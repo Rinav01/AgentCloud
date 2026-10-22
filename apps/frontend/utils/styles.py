@@ -16,8 +16,8 @@ html, body, [class*="css"] {
 /* Hide default streamlit chrome */
 #MainMenu {visibility: hidden;}
 footer {visibility: hidden;}
-header {visibility: hidden;}
 .stDeployButton {display:none;}
+header {background-color: transparent !important;}
 
 /* Main App Container */
 .main .block-container {
@@ -341,4 +341,14 @@ th {
 
 def inject_stitch_styles():
     """Inject Stitch dark design system styles into the Streamlit app."""
-    st.markdown(STITCH_CSS, unsafe_allow_html=True)
+    css = STITCH_CSS
+    
+    if st.session_state.get("presentation_mode", False):
+        css += """
+        <style>
+        [data-testid="stSidebar"] { display: none !important; }
+        [data-testid="collapsedControl"] { display: none !important; }
+        </style>
+        """
+        
+    st.markdown(css, unsafe_allow_html=True)

@@ -95,10 +95,6 @@ class SandboxConfig(BaseModel):
         default=False,
         description="Security boundary flag: must never be True."
     )
-    setup_commands: list[str] = Field(
-        default_factory=lambda: ["apt-get update -y", "apt-get install -y git"],
-        description="A list of shell commands to run sequentially immediately upon sandbox creation (e.g., 'apt-get install -y git')."
-    )
 
     @field_validator("memory_limit")
     @classmethod

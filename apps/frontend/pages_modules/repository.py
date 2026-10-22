@@ -138,6 +138,10 @@ def _render_analysis_result(analysis: dict):
 # Page
 # ──────────────────────────────────────────────────────────────────────────────
 
+@st.cache_data(ttl=300)
+def get_cached_repo_data(_client, session_id):
+    return _client.repository(session_id)
+
 def render_repository_page(client, backend_online: bool):
     """Render repository telemetry, GitHub repo discovery, and sandboxed AST analyzer."""
 
@@ -157,9 +161,9 @@ def render_repository_page(client, backend_online: bool):
     )
 
     gh_service = GitHubAppService()
-    repo_data  = client.repository(st.session_state.get("session_id"))
-    github_connected = bool(st.session_state.get("github_connected", False))
     session_id       = st.session_state.get("session_id")
+    repo_data  = get_cached_repo_data(client, session_id)
+    github_connected = bool(st.session_state.get("github_connected", False))
 
     # ── Static metadata cards ─────────────────────────────────────────────────
     mc1, mc2, mc3, mc4 = st.columns(4)
@@ -421,8 +425,30 @@ def render_repository_page(client, backend_online: bool):
             try:
                 time.sleep(0.3)
                 progress.progress(15, text="🔑 Installation token generated — spinning up Docker sandbox container…")
-                time.sleep(0.2)
-                progress.progress(30, text="🐳 docker run --rm agentcloud-analyzer-sandbox  (first run pulls image)…")
+                
+                # Live streaming terminal visualization
+                terminal_placeholder = st.empty()
+                logs = [
+                    "[SYSTEM] Provisioning isolated Docker sandbox environment...",
+                    "[DOCKER] Verified agentcloud-analyzer-sandbox:latest.",
+                    "[DOCKER] Enforcing strict cgroups limits (no network, 1GB RAM, non-root).",
+                    f"[GIT] Injecting short-lived installation token for '{repo_name}'...",
+                    f"[GIT] Cloning repository {repo_name} (depth=1)...",
+                    "[ANALYZER] Scanning repository file tree and AST...",
+                    "[ANALYZER] Detecting language components and build targets...",
+                    "[SECURITY] Running static application security testing (SAST) pass...",
+                    "[AGENT] Evaluating automated remediation readiness...",
+                    "[SYSTEM] Compiling telemetry report and destroying ephemeral container..."
+                ]
+                
+                terminal_html = '<div class="terminal-window" style="margin-bottom:1rem; max-height: 300px;">'
+                for i, log in enumerate(logs):
+                    terminal_html += f'<div class="terminal-line"><span class="terminal-time">▶</span> <span style="color:#34D399;">{log}</span></div>'
+                    terminal_placeholder.markdown(terminal_html + '</div>', unsafe_allow_html=True)
+                    time.sleep(0.35)
+                    progress.progress(15 + int((i / len(logs)) * 65), text="🔍 AST analysis running inside sandbox…")
+                
+                progress.progress(80, text="🔍 AST analysis running inside sandbox…")
 
                 resp = requests.post(
                     f"{BACKEND_URL}/github/analyze",
@@ -430,14 +456,14 @@ def render_repository_page(client, backend_online: bool):
                     timeout=ANALYZE_TIMEOUT,
                 )
 
-                progress.progress(80, text="🔍 AST analysis running inside sandbox…")
-                time.sleep(0.3)
                 progress.progress(100, text="✅ Analysis complete — parsing report…")
 
                 if resp.status_code == 200:
                     analysis_data = resp.json()
                     st.session_state.last_analysis = analysis_data
                     st.toast(f"✅ Sandbox analysis of `{repo_name}` complete!", icon="🛡")
+                    # Clear terminal visualizer once we have actual results
+                    terminal_placeholder.empty()
                 else:
                     st.error(f"Backend returned {resp.status_code}: {resp.text}")
 

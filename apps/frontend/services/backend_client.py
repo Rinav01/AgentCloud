@@ -72,6 +72,13 @@ class BackendClient:
                         demo["full_name"] = first.get("full_name", demo["full_name"])
                         demo["name"] = first.get("name", demo["name"])
                         demo["default_branch"] = first.get("default_branch", demo["default_branch"])
+                        
+                        size_kb = first.get("size", 0)
+                        if size_kb > 1024:
+                            demo["size"] = f"{round(size_kb / 1024, 2)} MB"
+                        else:
+                            demo["size"] = f"{size_kb} KB"
+                            
                         return demo
             except Exception:
                 pass

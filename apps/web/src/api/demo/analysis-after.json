@@ -1,0 +1,294 @@
+{
+  "repository_name": "tasktrack",
+  "repository_type": "monorepo",
+  "application_type": "full_stack",
+  "languages": [
+    "javascript",
+    "python",
+    "typescript"
+  ],
+  "components": [
+    {
+      "type": "frontend",
+      "root": "frontend",
+      "framework": "React",
+      "language": "typescript",
+      "package_manager": "npm",
+      "build_command": "vite build",
+      "start_command": "vite",
+      "port": null,
+      "confidence": 1.0,
+      "score": 16.0,
+      "evidence": [
+        {
+          "signal": "dependency",
+          "value": "react",
+          "weight": 5.0,
+          "source": "package.json"
+        },
+        {
+          "signal": "dependency",
+          "value": "react-dom",
+          "weight": 3.0,
+          "source": "package.json"
+        },
+        {
+          "signal": "dependency",
+          "value": "vite",
+          "weight": 3.0,
+          "source": "package.json"
+        },
+        {
+          "signal": "config_file",
+          "value": "vite.config.ts",
+          "weight": 3.0,
+          "source": "."
+        },
+        {
+          "signal": "source_extension",
+          "value": ".tsx (1 files)",
+          "weight": 2.0,
+          "source": "."
+        }
+      ]
+    },
+    {
+      "type": "backend",
+      "root": "backend",
+      "framework": "FastAPI",
+      "language": "python",
+      "package_manager": "pip",
+      "build_command": null,
+      "start_command": null,
+      "port": null,
+      "confidence": 0.7,
+      "score": 7.0,
+      "evidence": [
+        {
+          "signal": "dependency",
+          "value": "fastapi",
+          "weight": 5.0,
+          "source": "requirements.txt"
+        },
+        {
+          "signal": "dependency",
+          "value": "uvicorn",
+          "weight": 2.0,
+          "source": "requirements.txt"
+        }
+      ]
+    }
+  ],
+  "database": {
+    "detected": true,
+    "engine": "postgresql",
+    "engine_display": "postgresql",
+    "orm": "sqlalchemy",
+    "orm_display": "SQLAlchemy",
+    "migrations": {
+      "detected": true,
+      "tool": "alembic",
+      "tool_display": "Alembic",
+      "path": "alembic"
+    },
+    "schema_source": "Alembic_migrations_and_SQLAlchemy_models",
+    "evidence": [
+      "dependency:psycopg2-binary\u2192postgresql",
+      "dependency:redis\u2192redis",
+      "dependency:sqlalchemy\u2192orm:sqlalchemy",
+      "dependency:alembic\u2192orm:sqlalchemy",
+      "migration_dir:alembic"
+    ]
+  },
+  "infrastructure": {
+    "dockerfile_detected": true,
+    "dockerfile_status": "present",
+    "dockerfile_required": true,
+    "dockerfiles": [
+      {
+        "path": "frontend/Dockerfile",
+        "base_image": "node:20-alpine",
+        "stages": 2,
+        "exposed_ports": [
+          80
+        ],
+        "build_args": [],
+        "has_healthcheck": true
+      },
+      {
+        "path": "backend/Dockerfile",
+        "base_image": "python:3.11-slim",
+        "stages": 1,
+        "exposed_ports": [
+          8000
+        ],
+        "build_args": [],
+        "has_healthcheck": true
+      }
+    ],
+    "compose_detected": true,
+    "compose_status": "present",
+    "compose_required": false,
+    "compose_files": [
+      {
+        "path": "docker-compose.yml",
+        "services": [
+          {
+            "name": "backend",
+            "image": null,
+            "build_context": "./backend",
+            "ports": [],
+            "volumes": [],
+            "depends_on": [],
+            "environment_keys": []
+          },
+          {
+            "name": "frontend",
+            "image": null,
+            "build_context": "./frontend",
+            "ports": [],
+            "volumes": [],
+            "depends_on": [],
+            "environment_keys": []
+          },
+          {
+            "name": "db",
+            "image": "postgres:16-alpine",
+            "build_context": null,
+            "ports": [],
+            "volumes": [],
+            "depends_on": [],
+            "environment_keys": []
+          },
+          {
+            "name": "redis",
+            "image": "redis:7-alpine",
+            "build_context": null,
+            "ports": [],
+            "volumes": [],
+            "depends_on": [],
+            "environment_keys": []
+          }
+        ],
+        "named_volumes": [
+          "pgdata"
+        ],
+        "networks": []
+      }
+    ],
+    "nginx_detected": false,
+    "nginx_ports": [],
+    "procfile_detected": false,
+    "procfile_dyno_types": []
+  },
+  "environment": {
+    "files": [
+      ".env.example"
+    ],
+    "has_example": true,
+    "required_variables": [
+      {
+        "key": "DATABASE_URL",
+        "category": "database",
+        "secret": false,
+        "provided": false,
+        "default": "postgresql://user:password@db:5432/tasktrack",
+        "sources": [
+          ".env.example",
+          "backend/app/main.py"
+        ]
+      },
+      {
+        "key": "JWT_SECRET",
+        "category": "auth",
+        "secret": true,
+        "provided": false,
+        "default": "replace-with-a-long-random-string",
+        "sources": [
+          ".env.example"
+        ]
+      },
+      {
+        "key": "REDIS_URL",
+        "category": "database",
+        "secret": false,
+        "provided": false,
+        "default": "redis://redis:6379/0",
+        "sources": [
+          ".env.example",
+          "backend/app/main.py"
+        ]
+      }
+    ],
+    "missing_secrets": [
+      "JWT_SECRET"
+    ]
+  },
+  "readiness": {
+    "deployment_ready": false,
+    "status": "blocked",
+    "blocking_count": 2,
+    "warning_count": 1,
+    "issues": [
+      {
+        "id": "BACKEND_NO_START_COMMAND",
+        "severity": "warning",
+        "deployment_blocking": false,
+        "component": "backend",
+        "message": "No start command detected for FastAPI backend at 'backend'. The Dockerfile will need an explicit CMD or ENTRYPOINT.",
+        "resolution": {
+          "type": "auto_generate",
+          "agent_allowed": true,
+          "target_path": null,
+          "actions": [],
+          "description": "Agent can infer and add a CMD to the Dockerfile for a FastAPI application."
+        }
+      },
+      {
+        "id": "BACKEND_PORT_UNDETECTED",
+        "severity": "info",
+        "deployment_blocking": false,
+        "component": "backend",
+        "message": "No explicit port detected for FastAPI backend at 'backend'. PORT environment variable will be used as fallback.",
+        "resolution": {
+          "type": "auto_generate",
+          "agent_allowed": true,
+          "target_path": null,
+          "actions": [],
+          "description": "Agent will add a PORT env variable with a sensible default."
+        }
+      },
+      {
+        "id": "DATABASE_URL_MISSING",
+        "severity": "error",
+        "deployment_blocking": true,
+        "component": "database",
+        "message": "Postgresql detected via SQLAlchemy, but DATABASE_URL is not configured.",
+        "resolution": {
+          "type": "user_choice",
+          "agent_allowed": false,
+          "target_path": null,
+          "actions": [
+            "create_new_database",
+            "connect_existing_database"
+          ],
+          "description": "Provide a connection string or let the platform provision a managed database instance."
+        }
+      },
+      {
+        "id": "SECRET_MISSING_JWT_SECRET",
+        "severity": "error",
+        "deployment_blocking": true,
+        "component": "environment",
+        "message": "Secret environment variable 'JWT_SECRET' is required but not provided.",
+        "resolution": {
+          "type": "user_input_required",
+          "agent_allowed": false,
+          "target_path": null,
+          "actions": [],
+          "description": "Provide the value for 'JWT_SECRET' in the deployment environment."
+        }
+      }
+    ]
+  }
+}

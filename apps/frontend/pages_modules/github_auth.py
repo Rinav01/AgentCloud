@@ -6,6 +6,10 @@ from services.github_service import GitHubAppService
 from utils.security import mask_id, mask_token
 
 
+@st.cache_data(ttl=300)
+def get_cached_app_info():
+    return GitHubAppService().get_app_info()
+
 def render_github_auth_page(client, backend_online: bool):
     """Render real GitHub App authentication visualizer, JWT generator, and live installation status."""
     st.markdown(
@@ -23,7 +27,7 @@ def render_github_auth_page(client, backend_online: bool):
     )
 
     gh_service = GitHubAppService()
-    app_info = gh_service.get_app_info()
+    app_info = get_cached_app_info()
 
     # Authentication Flow Diagram
     st.markdown(

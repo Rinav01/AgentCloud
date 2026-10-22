@@ -136,9 +136,8 @@ async def github_repositories(
                 "private": repo["private"],
                 "html_url": repo["html_url"],
                 "clone_url": repo["clone_url"],
-                "default_branch": repo.get(
-                    "default_branch"
-                )
+                "default_branch": repo.get("default_branch"),
+                "size": repo.get("size", 0)
             })
 
         return {

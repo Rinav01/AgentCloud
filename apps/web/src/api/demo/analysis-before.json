@@ -1,0 +1,239 @@
+{
+  "repository_name": "tasktrack",
+  "repository_type": "monorepo",
+  "application_type": "full_stack",
+  "languages": [
+    "javascript",
+    "python",
+    "typescript"
+  ],
+  "components": [
+    {
+      "type": "frontend",
+      "root": "frontend",
+      "framework": "React",
+      "language": "typescript",
+      "package_manager": "npm",
+      "build_command": "vite build",
+      "start_command": "vite",
+      "port": null,
+      "confidence": 1.0,
+      "score": 16.0,
+      "evidence": [
+        {
+          "signal": "dependency",
+          "value": "react",
+          "weight": 5.0,
+          "source": "package.json"
+        },
+        {
+          "signal": "dependency",
+          "value": "react-dom",
+          "weight": 3.0,
+          "source": "package.json"
+        },
+        {
+          "signal": "dependency",
+          "value": "vite",
+          "weight": 3.0,
+          "source": "package.json"
+        },
+        {
+          "signal": "config_file",
+          "value": "vite.config.ts",
+          "weight": 3.0,
+          "source": "."
+        },
+        {
+          "signal": "source_extension",
+          "value": ".tsx (1 files)",
+          "weight": 2.0,
+          "source": "."
+        }
+      ]
+    },
+    {
+      "type": "backend",
+      "root": "backend",
+      "framework": "FastAPI",
+      "language": "python",
+      "package_manager": "pip",
+      "build_command": null,
+      "start_command": null,
+      "port": null,
+      "confidence": 0.7,
+      "score": 7.0,
+      "evidence": [
+        {
+          "signal": "dependency",
+          "value": "fastapi",
+          "weight": 5.0,
+          "source": "requirements.txt"
+        },
+        {
+          "signal": "dependency",
+          "value": "uvicorn",
+          "weight": 2.0,
+          "source": "requirements.txt"
+        }
+      ]
+    }
+  ],
+  "database": {
+    "detected": true,
+    "engine": "postgresql",
+    "engine_display": "postgresql",
+    "orm": "sqlalchemy",
+    "orm_display": "SQLAlchemy",
+    "migrations": {
+      "detected": true,
+      "tool": "alembic",
+      "tool_display": "Alembic",
+      "path": "alembic"
+    },
+    "schema_source": "Alembic_migrations_and_SQLAlchemy_models",
+    "evidence": [
+      "dependency:psycopg2-binary\u2192postgresql",
+      "dependency:redis\u2192redis",
+      "dependency:sqlalchemy\u2192orm:sqlalchemy",
+      "dependency:alembic\u2192orm:sqlalchemy",
+      "migration_dir:alembic"
+    ]
+  },
+  "infrastructure": {
+    "dockerfile_detected": false,
+    "dockerfile_status": "missing",
+    "dockerfile_required": true,
+    "dockerfiles": [],
+    "compose_detected": false,
+    "compose_status": "optional",
+    "compose_required": false,
+    "compose_files": [],
+    "nginx_detected": false,
+    "nginx_ports": [],
+    "procfile_detected": false,
+    "procfile_dyno_types": []
+  },
+  "environment": {
+    "files": [],
+    "has_example": false,
+    "required_variables": [
+      {
+        "key": "DATABASE_URL",
+        "category": "database",
+        "secret": false,
+        "provided": false,
+        "default": null,
+        "sources": [
+          "backend/app/main.py"
+        ]
+      },
+      {
+        "key": "REDIS_URL",
+        "category": "database",
+        "secret": false,
+        "provided": false,
+        "default": null,
+        "sources": [
+          "backend/app/main.py"
+        ]
+      }
+    ],
+    "missing_secrets": []
+  },
+  "readiness": {
+    "deployment_ready": false,
+    "status": "blocked",
+    "blocking_count": 2,
+    "warning_count": 3,
+    "issues": [
+      {
+        "id": "DOCKERFILE_MISSING",
+        "severity": "error",
+        "deployment_blocking": true,
+        "component": "infrastructure",
+        "message": "No Dockerfile found for FastAPI backend.",
+        "resolution": {
+          "type": "auto_generate",
+          "agent_allowed": true,
+          "target_path": "backend/Dockerfile",
+          "actions": [],
+          "description": "Agent can generate an optimised Dockerfile based on the detected stack."
+        }
+      },
+      {
+        "id": "COMPOSE_MISSING_FULLSTACK",
+        "severity": "warning",
+        "deployment_blocking": false,
+        "component": "infrastructure",
+        "message": "Full-stack application has no docker-compose.yml. Orchestration may be needed.",
+        "resolution": {
+          "type": "auto_generate",
+          "agent_allowed": true,
+          "target_path": "docker-compose.yml",
+          "actions": [],
+          "description": "Agent can generate a docker-compose.yml based on detected services."
+        }
+      },
+      {
+        "id": "BACKEND_NO_START_COMMAND",
+        "severity": "warning",
+        "deployment_blocking": false,
+        "component": "backend",
+        "message": "No start command detected for FastAPI backend at 'backend'. The Dockerfile will need an explicit CMD or ENTRYPOINT.",
+        "resolution": {
+          "type": "auto_generate",
+          "agent_allowed": true,
+          "target_path": null,
+          "actions": [],
+          "description": "Agent can infer and add a CMD to the Dockerfile for a FastAPI application."
+        }
+      },
+      {
+        "id": "BACKEND_PORT_UNDETECTED",
+        "severity": "info",
+        "deployment_blocking": false,
+        "component": "backend",
+        "message": "No explicit port detected for FastAPI backend at 'backend'. PORT environment variable will be used as fallback.",
+        "resolution": {
+          "type": "auto_generate",
+          "agent_allowed": true,
+          "target_path": null,
+          "actions": [],
+          "description": "Agent will add a PORT env variable with a sensible default."
+        }
+      },
+      {
+        "id": "DATABASE_URL_MISSING",
+        "severity": "error",
+        "deployment_blocking": true,
+        "component": "database",
+        "message": "Postgresql detected via SQLAlchemy, but DATABASE_URL is not configured.",
+        "resolution": {
+          "type": "user_choice",
+          "agent_allowed": false,
+          "target_path": null,
+          "actions": [
+            "create_new_database",
+            "connect_existing_database"
+          ],
+          "description": "Provide a connection string or let the platform provision a managed database instance."
+        }
+      },
+      {
+        "id": "ENV_EXAMPLE_MISSING",
+        "severity": "warning",
+        "deployment_blocking": false,
+        "component": "environment",
+        "message": "Environment variables are used but no .env.example file exists. Other developers and deployment pipelines cannot discover required variables.",
+        "resolution": {
+          "type": "auto_generate",
+          "agent_allowed": true,
+          "target_path": ".env.example",
+          "actions": [],
+          "description": "Agent can generate a .env.example from detected variable names."
+        }
+      }
+    ]
+  }
+}
