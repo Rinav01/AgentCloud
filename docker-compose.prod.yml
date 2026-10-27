@@ -6,7 +6,7 @@
 # Apps:      https://<slug>.${APPS_DOMAIN}
 #
 # DATABASE_URL is never hardcoded here — config.py assembles it from
-# POSTGRES_HOST/PORT/USER/PASSWORD/DB to avoid triggering GitHub secret scanning.
+# POSTGRES_HOST/PORT/USER/PASSWORD/DB to avoid triggering secret scanning.
 
 name: agentcloud
 
@@ -27,7 +27,7 @@ x-python-env: &python-env
 x-backend-env: &backend-env
   ENVIRONMENT: production
   # Individual POSTGRES_* vars — config.py assembles DATABASE_URL at runtime.
-  # This avoids a postgresql://user:password@host/db URI in a committed file.
+  # This avoids a connection string URI in a committed file.
   POSTGRES_HOST: postgres
   POSTGRES_PORT: "5432"
   POSTGRES_USER: ${POSTGRES_USER:-agentcloud}

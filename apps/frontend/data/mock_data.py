@@ -102,7 +102,7 @@ def get_demo_github_auth():
     return {
         "app_id": "****1234",
         "installation_id": "****8F21",
-        "app_name": "agentcloud-dev-a34656",
+        "app_name": "your-github-app-name",
         "authenticated_at": "10:31:02",
         "expires_at": "11:31:02 (in 54m)",
         "api_response_time": "182 ms",

@@ -303,7 +303,7 @@ def _redirect_params(resp):
 
 def test_dev_setup_issues_login_code_exchanged_for_bearer(api, monkeypatch):
     async def ok_token(installation_id):
-        return {"token": "ghs_x", "expires_at": "2026-01-01T00:00:00Z"}
+        return {"token": "mock-installation-token", "expires_at": "2026-01-01T00:00:00Z"}
 
     monkeypatch.setattr(main, "get_installation_token", ok_token)
     resp = api.client.get("/github/setup?installation_id=55&setup_action=install", follow_redirects=False)
@@ -331,7 +331,7 @@ def oauth(api, monkeypatch):
 
     async def exchange(code):
         assert code == "good-code"
-        return "ghu_usertoken"
+        return "mock-oauth-user-token"
 
     async def user(token):
         return {"id": 1001, "login": "octo"}
@@ -340,7 +340,7 @@ def oauth(api, monkeypatch):
         return {55}
 
     async def ok_token(installation_id):
-        return {"token": "ghs_x"}
+        return {"token": "mock-installation-token"}
 
     monkeypatch.setattr(main, "exchange_oauth_code", exchange)
     monkeypatch.setattr(main, "get_authenticated_user", user)
@@ -375,10 +375,10 @@ def test_oauth_setup_creates_user_scoped_session(oauth):
 
 def test_unexpected_errors_return_generic_message(api, monkeypatch):
     def boom(owner_key):
-        raise RuntimeError("database password is hunter2")
+        raise RuntimeError("database credentials secret internal detail")
 
     monkeypatch.setattr(api.store, "list_for_owner", boom)
     resp = api.client.get("/deployments", headers=login(api))
     assert resp.status_code == 500
-    assert "hunter2" not in resp.text
+    assert "internal detail" not in resp.text
     assert resp.json()["detail"] == "Internal server error"

@@ -14,9 +14,9 @@ def _bool(name: str, default: bool = False) -> bool:
 def _build_database_url() -> str:
     """Assemble a PostgreSQL URL from individual POSTGRES_* vars.
 
-    This avoids embedding ``postgresql://user:password@host/db`` URI strings
-    in compose files or other committed files, which triggers GitHub secret
-    scanning's ``postgres_connection_string`` pattern.
+    This avoids embedding connection string URI strings
+    in compose files or other committed files, which triggers secret
+    scanning.
 
     Priority:
       1. DATABASE_URL env var (explicit, e.g. from .env on a developer machine)
@@ -61,7 +61,7 @@ class Settings:
 
     # Infrastructure
     # DATABASE_URL is assembled from POSTGRES_* vars at runtime to avoid embedding
-    # a postgresql://user:password@host/db URI in any committed file.
+    # a database connection string URI in any committed file.
     DATABASE_URL = _build_database_url()
     REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
     DOCKER_TESTER_URL = os.getenv("DOCKER_TESTER_URL")

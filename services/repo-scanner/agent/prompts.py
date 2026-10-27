@@ -122,7 +122,7 @@ Context: The following environment variables are used by this project:
 
 Steps:
 1. Search the codebase for os.getenv, os.environ, process.env calls.
-2. Write "{root}/.env.example" with placeholder values (e.g. DATABASE_URL=postgresql://user:password@host:5432/dbname).
+2. Write "{root}/.env.example" with placeholder values (e.g. DATABASE_URL=postgresql://<user>:<password>@<host>:5432/<dbname>).
 3. Add a comment at the top explaining what each variable is for.
 4. NEVER write actual secret values, only placeholder examples.
 """,

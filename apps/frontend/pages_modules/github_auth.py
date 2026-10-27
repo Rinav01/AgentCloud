@@ -133,9 +133,9 @@ def render_github_auth_page(client, backend_online: bool):
                 st.success("RS256 JWT Token Successfully Signed!")
                 st.code(mask_token(jwt_str, prefix="jwt-rs256-"), language="text")
                 st.markdown(
-                    """
+                    f"""
                     <div style="font-size: 0.75rem; color: #10B981; font-family: 'JetBrains Mono', monospace; margin-top: 0.4rem;">
-                        ✓ Algorithm: RS256 | Issuer: 5024295 | Duration: 600s
+                        ✓ Algorithm: RS256 | Issuer: {app_info.get("app_id", "—")} | Duration: 600s
                     </div>
                     """,
                     unsafe_allow_html=True

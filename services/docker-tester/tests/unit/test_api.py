@@ -30,7 +30,7 @@ def setup(tmp_path):
 
 def new_workspace(client):
     resp = client.post("/workspaces", headers=AUTH, json={
-        "repo_full_name": "org/repo", "clone_url": "https://github.com/org/repo.git", "github_token": "ghs_x",
+        "repo_full_name": "org/repo", "clone_url": "https://github.com/org/repo.git", "github_token": "mock-token",
     })
     assert resp.status_code == 201, resp.text
     return resp.json()["sandbox_id"]

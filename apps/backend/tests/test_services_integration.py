@@ -29,7 +29,7 @@ def make_services(responses, token="svc-token"):
 
     async def token_provider(installation_id):
         assert installation_id == 7
-        return "ghs_installationtoken123"
+        return "test-installation-token-fake"  # not a real token — no ghs_ prefix to avoid secret scanners
 
     return AgentCloudDeploymentServices(client, token_provider, require_llm=False), recorder
 
@@ -53,7 +53,7 @@ def test_clone_sends_token_in_body_only_and_authenticates():
     assert req.headers["authorization"] == "Bearer svc-token"
     body = json.loads(req.content)
     assert body["clone_url"] == "https://github.com/o/demo.git"  # never tokenized
-    assert body["github_token"] == "ghs_installationtoken123"
+    assert body["github_token"] == "test-installation-token-fake"
     assert "ghs_" not in str(req.url)
 
 

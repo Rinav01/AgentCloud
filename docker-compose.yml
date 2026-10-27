@@ -10,7 +10,7 @@
 # Only docker-tester mounts the Docker socket. Backend and worker reach it over HTTP.
 #
 # DATABASE_URL is never hardcoded here — config.py assembles it from
-# POSTGRES_HOST/PORT/USER/PASSWORD/DB to avoid triggering GitHub secret scanning.
+# POSTGRES_HOST/PORT/USER/PASSWORD/DB to avoid triggering secret scanning.
 
 name: agentcloud
 
@@ -43,7 +43,7 @@ services:
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-agentcloud}
       # No inline password default: supply POSTGRES_PASSWORD in .env (see .env.example).
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agentcloud}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-agentcloud}
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -95,11 +95,11 @@ services:
     image: agentcloud-backend:dev
     environment:
       # Individual POSTGRES_* vars — config.py assembles DATABASE_URL at runtime.
-      # This avoids a postgresql://user:password@host/db URI in a committed file.
+      # This avoids a connection string URI in a committed file.
       POSTGRES_HOST: postgres
       POSTGRES_PORT: "5432"
       POSTGRES_USER: ${POSTGRES_USER:-agentcloud}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agentcloud}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-agentcloud}
       REDIS_URL: redis://redis:6379/0
       DOCKER_TESTER_URL: http://docker-tester:9999
@@ -117,11 +117,11 @@ services:
     command: ["celery", "-A", "worker.celery_app", "worker", "--beat", "--loglevel=INFO", "--concurrency=2"]
     environment:
       # Individual POSTGRES_* vars — config.py assembles DATABASE_URL at runtime.
-      # This avoids a postgresql://user:password@host/db URI in a committed file.
+      # This avoids a connection string URI in a committed file.
       POSTGRES_HOST: postgres
       POSTGRES_PORT: "5432"
       POSTGRES_USER: ${POSTGRES_USER:-agentcloud}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agentcloud}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-agentcloud}
       REDIS_URL: redis://redis:6379/0
       DOCKER_TESTER_URL: http://docker-tester:9999

@@ -86,7 +86,7 @@ GITHUB_APP_NAME=...
 GITHUB_APP_INSTALL_URL=https://github.com/apps/<slug>/installations/new
 GITHUB_CLIENT_ID=...
 GITHUB_CLIENT_SECRET=...
-GITHUB_PRIVATE_KEY=-----BEGIN RSA PRIVATE KEY-----\n...\n-----END RSA PRIVATE KEY-----
+GITHUB_PRIVATE_KEY="<paste-rsa-private-key-pem-content-here>"
 GEMINI_API_KEY=...
 ```
 
@@ -94,8 +94,8 @@ GEMINI_API_KEY=...
 `docker-compose.prod.yml` from `PLATFORM_DOMAIN`, so you don't need them in `.env`.
 `DATABASE_URL` is assembled automatically by `config.py` from `POSTGRES_HOST`,
 `POSTGRES_PORT`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` — so you
-don't need to set `DATABASE_URL` directly (which would require a
-`postgresql://user:password@host/db` URI in `.env`, a pattern blocked by GitHub secret scanning).
+don't need to set `DATABASE_URL` directly (avoiding connection string URIs
+in `.env` which trigger secret scanning).
 Keep `.env` at `chmod 600`. Back up `SECRETS_ENCRYPTION_KEY` separately: stored app secrets
 cannot be decrypted without it.
 

@@ -21,30 +21,35 @@ class GitHubAppService:
     """Service to handle real GitHub App JWT signing, installation tokens, and API requests."""
 
     def __init__(self):
-        self.app_id = os.getenv("GITHUB_APP_ID", "5024295")
-        self.app_name = os.getenv("GITHUB_APP_NAME", "agentcloud-dev-a34656")
+        # All values come exclusively from environment variables — never hardcoded.
+        # Set GITHUB_APP_ID, GITHUB_APP_NAME, and GITHUB_PRIVATE_KEY_PATH in .env.
+        self.app_id = os.getenv("GITHUB_APP_ID", "")
+        self.app_name = os.getenv("GITHUB_APP_NAME", "")
         self.private_key_path = self._resolve_private_key_path()
 
     def _resolve_private_key_path(self) -> Optional[Path]:
-        """Locate the RSA private key file in apps/backend/."""
-        env_key_name = os.getenv("GITHUB_PRIVATE_KEY_PATH", "agentcloud-dev-a34656.2026-09-21.private-key.pem")
+        """Locate the RSA private key file. Set GITHUB_PRIVATE_KEY_PATH in .env."""
+        env_key_name = os.getenv("GITHUB_PRIVATE_KEY_PATH", "")
         candidates = [
-            BACKEND_DIR / env_key_name,
-            PROJECT_ROOT / env_key_name,
-            Path(env_key_name),
-            BACKEND_DIR / "agentcloud-dev-a34656.2026-09-21.private-key.pem",
+            BACKEND_DIR / env_key_name if env_key_name else None,
+            PROJECT_ROOT / env_key_name if env_key_name else None,
+            Path(env_key_name) if env_key_name else None,
         ]
         for candidate in candidates:
-            if candidate.exists():
+            if candidate and candidate.exists():
                 return candidate
         return None
 
     def generate_app_jwt(self) -> str:
         """Generate a cryptographically signed RS256 JWT using the GitHub App Private Key."""
-        if not self.private_key_path or not self.private_key_path.exists():
-            raise FileNotFoundError(f"GitHub App private key not found at {self.private_key_path}")
+        env_key = os.getenv("GITHUB_PRIVATE_KEY", "")
+        if env_key:
+            private_key = env_key.replace("\\n", "\n")
+        elif self.private_key_path and self.private_key_path.exists():
+            private_key = self.private_key_path.read_text(encoding="utf-8")
+        else:
+            raise FileNotFoundError("GitHub App private key not found (set GITHUB_PRIVATE_KEY or GITHUB_PRIVATE_KEY_PATH in .env)")
 
-        private_key = self.private_key_path.read_text(encoding="utf-8")
         now = int(time.time())
         payload = {
             "iat": now - 60,
@@ -74,7 +79,7 @@ class GitHubAppService:
                     "authenticated": True,
                     "app_id": str(data.get("id", self.app_id)),
                     "app_name": data.get("name", self.app_name),
-                    "slug": data.get("slug", "agentcloud-dev-a34656"),
+                    "slug": data.get("slug", self.app_name),
                     "owner": data.get("owner", {}).get("login", "AgentCloud"),
                     "html_url": data.get("html_url", f"https://github.com/apps/{self.app_name}"),
                     "install_url": connect_github_url(),
