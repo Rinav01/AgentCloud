@@ -76,5 +76,13 @@ export async function apiRequest<T>(
   }
 }
 
+export function hasAuthToken(): boolean {
+  if (typeof window === "undefined") return false;
+  return Boolean(
+    localStorage.getItem("agentcloud_session_token") ||
+      document.cookie.includes("agentcloud_session_token")
+  );
+}
+
 export const API_BASE_URL = BASE_URL;
 

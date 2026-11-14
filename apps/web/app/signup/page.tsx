@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { ArrowRight, Check, Eye, EyeOff, AlertCircle } from "lucide-react";
 import { authApi } from "@/lib/api/authApi";
+import AgentCloudLogo from "@/components/ui/AgentCloudLogo";
 
 export default function SignupPage() {
   const [name, setName] = useState("");
@@ -68,9 +69,7 @@ export default function SignupPage() {
             href="/"
             className="group inline-flex items-center gap-2.5 rounded-xl border border-zinc-800 bg-[#121215] px-4 py-2 transition-all hover:border-zinc-700 hover:bg-[#18181b]"
           >
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-zinc-700 bg-zinc-900 text-white font-mono text-xs font-bold">
-              ◈
-            </span>
+            <AgentCloudLogo size={24} animation="hover" />
             <span className="font-heading text-base font-bold tracking-tight text-white">
               Agent<span className="text-zinc-400">Cloud</span>
             </span>

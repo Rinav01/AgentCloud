@@ -49,6 +49,10 @@ const nextConfig: NextConfig = {
         destination: `${backendUrl}/readyz`,
       },
       {
+        source: "/healthz",
+        destination: `${backendUrl}/healthz`,
+      },
+      {
         source: "/observability/:path*",
         destination: `${backendUrl}/observability/:path*`,
       },

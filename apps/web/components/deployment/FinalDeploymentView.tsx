@@ -27,6 +27,7 @@ import {
 import { DeploymentRecord, DeploymentState } from "@/lib/api/types";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
 import { servicesApi } from "@/lib/api/servicesApi";
+import { hasAuthToken } from "@/lib/api/client";
 import {
   DEPLOY_STAGES,
   DeploymentStageRail,
@@ -210,6 +211,7 @@ export default function FinalDeploymentView({
     if (!deploymentId) return;
     let cancelled = false;
     const fetchMetrics = () => {
+      if (!hasAuthToken()) return;
       servicesApi
         .getSandboxMetrics(deploymentId, true, 5)
         .then((res) => {

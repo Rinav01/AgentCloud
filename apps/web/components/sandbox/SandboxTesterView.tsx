@@ -26,6 +26,7 @@ import {
 } from "@/lib/services/serviceSimStore";
 import { useEffect, useState } from "react";
 import { servicesApi } from "@/lib/api/servicesApi";
+import { hasAuthToken } from "@/lib/api/client";
 import type { ProcessBubbleInput } from "@/lib/services/svgChartUtils";
 
 interface SandboxTesterViewProps {
@@ -63,6 +64,7 @@ export default function SandboxTesterView({
     let cancelled = false;
 
     const fetchTelemetry = () => {
+      if (!hasAuthToken()) return;
       servicesApi
         .getSandboxMetrics(targetId, true, 50)
         .then((res) => {

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { authApi } from "@/lib/api/authApi";
 import { ArrowLeft, ArrowRight, CheckCircle2, KeyRound, Loader2, Lock } from "lucide-react";
+import AgentCloudLogo from "@/components/ui/AgentCloudLogo";
 
 function ResetPasswordContent() {
   const router = useRouter();
@@ -59,12 +60,10 @@ function ResetPasswordContent() {
       <div className="pointer-events-none absolute left-1/2 top-0 h-[400px] w-[600px] -translate-x-1/2 rounded-full bg-cyan-500/[0.06] blur-[120px]" />
 
       <div className="relative z-10 w-full max-w-md rounded-3xl border border-white/10 bg-[#101319]/90 p-8 shadow-2xl sm:p-10">
-        <Link href="/" className="mb-8 flex items-center gap-3">
-          <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-xl text-cyan-400">
-            ◈
-          </span>
-          <span className="font-serif text-xl font-bold tracking-tight">
-            Agent<span className="text-cyan-400">Cloud</span>
+        <Link href="/" className="group mb-8 flex items-center gap-3">
+          <AgentCloudLogo size={32} animation="hover" />
+          <span className="font-heading text-xl font-bold tracking-tight text-white">
+            Agent<span className="text-zinc-400">Cloud</span>
           </span>
         </Link>
 
