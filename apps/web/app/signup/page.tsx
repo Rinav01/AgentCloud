@@ -69,7 +69,7 @@ export default function SignupPage() {
             href="/"
             className="group inline-flex items-center gap-2.5 rounded-xl border border-zinc-800 bg-[#121215] px-4 py-2 transition-all hover:border-zinc-700 hover:bg-[#18181b]"
           >
-            <AgentCloudLogo size={24} animation="hover" />
+            <AgentCloudLogo size={28} animation="ambient" />
             <span className="font-heading text-base font-bold tracking-tight text-white">
               Agent<span className="text-zinc-400">Cloud</span>
             </span>

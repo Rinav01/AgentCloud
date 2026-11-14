@@ -378,37 +378,64 @@
    -------------------------------------------------------------------------- */
 
 @keyframes acLayerFloatBack {
-  0%, 100% { transform: translateY(0px); }
-  50% { transform: translateY(3px); }
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(9px);
+  }
 }
 
 @keyframes acLayerFloatMid {
-  0%, 100% { transform: translateY(0px); }
-  50% { transform: translateY(-1px); }
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
 }
 
 @keyframes acLayerFloatFront {
-  0%, 100% { transform: translateY(0px); }
-  50% { transform: translateY(-4px); }
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-10px);
+  }
 }
 
 @keyframes acRimPulse {
-  0%, 100% { stroke-opacity: 0.45; }
-  50% { stroke-opacity: 0.95; }
+  0%, 100% {
+    stroke-opacity: 0.45;
+  }
+  50% {
+    stroke-opacity: 1;
+    filter: drop-shadow(0 0 4px rgba(182, 172, 255, 0.8));
+  }
+}
+
+@keyframes acGlyphGlow {
+  0%, 100% {
+    opacity: 0.9;
+  }
+  50% {
+    opacity: 1;
+    filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.85));
+  }
 }
 
 @keyframes acGlyphTrace {
-  0%, 15% {
-    stroke-dashoffset: 32;
-    opacity: 0.35;
+  0% {
+    stroke-dashoffset: 36;
+    opacity: 0.25;
   }
-  50%, 85% {
+  40%, 75% {
     stroke-dashoffset: 0;
     opacity: 1;
   }
   100% {
-    stroke-dashoffset: 0;
-    opacity: 0.85;
+    stroke-dashoffset: -36;
+    opacity: 0.25;
   }
 }
 
@@ -416,57 +443,85 @@
 .ac-logo-hover .ac-layer-mid,
 .ac-logo-hover .ac-layer-back,
 .ac-logo-hover .ac-logo-glyph,
-.ac-logo-hover .ac-logo-rim {
+.ac-logo-hover .ac-logo-rim,
+.ac-logo-ambient .ac-layer-front,
+.ac-logo-ambient .ac-layer-mid,
+.ac-logo-ambient .ac-layer-back,
+.ac-logo-ambient .ac-logo-glyph,
+.ac-logo-ambient .ac-logo-rim {
   transition:
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    stroke-opacity 220ms ease;
+    transform 280ms cubic-bezier(0.2, 0.9, 0.3, 1.2),
+    stroke-opacity 280ms ease,
+    filter 280ms ease;
   transform-box: fill-box;
   transform-origin: center;
 }
 
+/* Hover accordion expansion (works on both hover mode and ambient mode) */
 .group:hover .ac-logo-hover .ac-layer-front,
-.ac-logo-hover:hover .ac-layer-front {
-  transform: translateY(-4px);
+.ac-logo-hover:hover .ac-layer-front,
+.group:hover .ac-logo-ambient .ac-layer-front,
+.ac-logo-ambient:hover .ac-layer-front {
+  transform: translateY(-12px);
+  animation-play-state: paused;
 }
 
 .group:hover .ac-logo-hover .ac-layer-mid,
-.ac-logo-hover:hover .ac-layer-mid {
-  transform: translateY(-0.5px);
+.ac-logo-hover:hover .ac-layer-mid,
+.group:hover .ac-logo-ambient .ac-layer-mid,
+.ac-logo-ambient:hover .ac-layer-mid {
+  transform: translateY(-2px);
+  animation-play-state: paused;
 }
 
 .group:hover .ac-logo-hover .ac-layer-back,
-.ac-logo-hover:hover .ac-layer-back {
-  transform: translateY(3.5px);
+.ac-logo-hover:hover .ac-layer-back,
+.group:hover .ac-logo-ambient .ac-layer-back,
+.ac-logo-ambient:hover .ac-layer-back {
+  transform: translateY(11px);
+  animation-play-state: paused;
 }
 
 .group:hover .ac-logo-hover .ac-logo-rim,
-.ac-logo-hover:hover .ac-logo-rim {
-  stroke-opacity: 0.95;
+.ac-logo-hover:hover .ac-logo-rim,
+.group:hover .ac-logo-ambient .ac-logo-rim,
+.ac-logo-ambient:hover .ac-logo-rim {
+  stroke-opacity: 1;
+  filter: drop-shadow(0 0 5px rgba(182, 172, 255, 0.9));
 }
 
 .group:hover .ac-logo-hover .ac-logo-glyph,
-.ac-logo-hover:hover .ac-logo-glyph {
-  transform: scale(1.05);
+.ac-logo-hover:hover .ac-logo-glyph,
+.group:hover .ac-logo-ambient .ac-logo-glyph,
+.ac-logo-ambient:hover .ac-logo-glyph {
+  transform: scale(1.08);
+  filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.9));
 }
 
+/* Ambient levitation (continuous idle float) */
 .ac-logo-ambient .ac-layer-back {
-  animation: acLayerFloatBack 3.2s ease-in-out infinite;
+  animation: acLayerFloatBack 2.8s ease-in-out infinite;
 }
 
 .ac-logo-ambient .ac-layer-mid {
-  animation: acLayerFloatMid 3.2s ease-in-out infinite;
+  animation: acLayerFloatMid 2.8s ease-in-out infinite;
   animation-delay: 0.12s;
 }
 
 .ac-logo-ambient .ac-layer-front {
-  animation: acLayerFloatFront 3.2s ease-in-out infinite;
+  animation: acLayerFloatFront 2.8s ease-in-out infinite;
   animation-delay: 0.24s;
 }
 
 .ac-logo-ambient .ac-logo-rim {
-  animation: acRimPulse 3.2s ease-in-out infinite;
+  animation: acRimPulse 2.8s ease-in-out infinite;
 }
 
+.ac-logo-ambient .ac-logo-glyph {
+  animation: acGlyphGlow 2.8s ease-in-out infinite;
+}
+
+/* Loading animation (deployment / pipeline progress) */
 .ac-logo-loading .ac-layer-back {
   animation: acLayerFloatBack 1.35s ease-in-out infinite;
 }
@@ -484,7 +539,7 @@
 .ac-logo-loading .ac-glyph-left,
 .ac-logo-loading .ac-glyph-slash,
 .ac-logo-loading .ac-glyph-right {
-  stroke-dasharray: 32;
+  stroke-dasharray: 36;
   animation: acGlyphTrace 1.35s ease-in-out infinite;
 }
 

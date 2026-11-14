@@ -12,7 +12,7 @@ interface AgentCloudLogoProps {
 
 export default function AgentCloudLogo({
   size = 24,
-  animation = "hover",
+  animation = "ambient",
   className = "",
 }: AgentCloudLogoProps) {
   const rawId = useId();

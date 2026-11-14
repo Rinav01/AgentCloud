@@ -17,7 +17,7 @@ export default function PublicNavbar() {
             href="/"
             className="group flex items-center gap-2.5 font-semibold tracking-tight text-zinc-100 transition-colors hover:text-white"
           >
-            <AgentCloudLogo size={28} animation="hover" />
+            <AgentCloudLogo size={28} animation="ambient" />
             <span className="text-sm font-semibold tracking-tight">
               AgentCloud
             </span>

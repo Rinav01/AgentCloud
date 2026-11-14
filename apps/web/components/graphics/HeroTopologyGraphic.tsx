@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { motion } from "motion/react";
 import { GitCommit, ShieldCheck, Globe, Sparkles, Cpu } from "lucide-react";
+import AgentCloudLogo from "@/components/ui/AgentCloudLogo";
 
 const NODES = [
   {
@@ -57,8 +58,8 @@ export default function HeroTopologyGraphic() {
 
       {/* Top Minimal HUD Header */}
       <div className="relative z-10 flex items-center justify-between border-b border-zinc-800/80 pb-3.5 mb-2">
-        <div className="flex items-center gap-2">
-          <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+        <div className="flex items-center gap-2.5">
+          <AgentCloudLogo size={20} animation="ambient" />
           <span className="font-mono text-[11px] font-semibold tracking-wider text-zinc-300">
             AUTONOMOUS PIPELINE TOPOLOGY
           </span>

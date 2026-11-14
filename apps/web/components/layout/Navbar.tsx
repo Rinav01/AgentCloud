@@ -82,7 +82,7 @@ function NavbarContent() {
               href="/"
               className="group flex items-center gap-2 font-semibold tracking-tight text-zinc-100 transition-colors hover:text-white"
             >
-              <AgentCloudLogo size={24} animation="hover" />
+              <AgentCloudLogo size={24} animation="ambient" />
               <span className="text-[13px] font-semibold">AgentCloud</span>
             </Link>
 

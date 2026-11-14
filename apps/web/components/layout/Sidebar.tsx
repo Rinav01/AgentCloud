@@ -41,7 +41,7 @@ function SidebarContent() {
           aria-label="AgentCloud home"
           className="group flex items-center gap-2.5 overflow-hidden text-zinc-100"
         >
-          <AgentCloudLogo size={24} animation="hover" />
+          <AgentCloudLogo size={24} animation="ambient" />
           {!collapsed && (
             <span className="truncate text-[13px] font-semibold tracking-tight">
               AgentCloud

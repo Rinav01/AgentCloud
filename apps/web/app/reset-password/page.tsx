@@ -61,7 +61,7 @@ function ResetPasswordContent() {
 
       <div className="relative z-10 w-full max-w-md rounded-3xl border border-white/10 bg-[#101319]/90 p-8 shadow-2xl sm:p-10">
         <Link href="/" className="group mb-8 flex items-center gap-3">
-          <AgentCloudLogo size={32} animation="hover" />
+          <AgentCloudLogo size={32} animation="ambient" />
           <span className="font-heading text-xl font-bold tracking-tight text-white">
             Agent<span className="text-zinc-400">Cloud</span>
           </span>
