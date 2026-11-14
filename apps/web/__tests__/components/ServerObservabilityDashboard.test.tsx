@@ -148,7 +148,7 @@ describe("ServerObservabilityDashboard Component", () => {
     });
 
     // Verify switch
-    expect(memButton).toHaveClass("text-purple-300");
+    expect(memButton).toHaveClass("text-indigo-300");
   });
 
   it("switches between Server Telemetry and Sandbox Security tabs", async () => {

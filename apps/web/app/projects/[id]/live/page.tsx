@@ -130,7 +130,7 @@ function LiveDeploymentConfirmationContent() {
           {/* Deployment Confirmation Hero Card */}
           <div
             data-testid="deployment-confirmation-card"
-            className="relative overflow-hidden rounded-xl border border-emerald-500/40 bg-gradient-to-b from-emerald-950/25 via-[#121215] to-[#121215] p-6 sm:p-8 shadow-2xl"
+            className="relative overflow-hidden rounded-xl border border-emerald-500/40 bg-[#121215] p-6 sm:p-8 shadow-2xl"
           >
             <ConfettiBurst active={celebrate} />
 

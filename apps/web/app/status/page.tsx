@@ -76,7 +76,7 @@ export default function PlatformStatusPage() {
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800 pb-5">
           <div>
             <h1 className="flex items-center gap-2 text-xl font-semibold text-zinc-100">
-              <Activity className="h-5 w-5 text-cyan-400" />
+              <Activity className="h-5 w-5 text-blue-400" />
               <span>AgentCloud System Status</span>
             </h1>
             <p className="mt-1 text-xs text-zinc-400">
@@ -98,7 +98,7 @@ export default function PlatformStatusPage() {
           className={`rounded-lg border p-4 flex items-center justify-between ${
             allOk
               ? "border-emerald-500/30 bg-emerald-500/[0.06] text-emerald-300"
-              : "border-amber-500/30 bg-amber-500/[0.06] text-amber-300"
+              : "border-indigo-500/30 bg-indigo-500/[0.06] text-indigo-300"
           }`}
         >
           <div className="flex items-center gap-2.5 text-sm font-medium">
@@ -140,7 +140,7 @@ export default function PlatformStatusPage() {
         </div>
 
         <div className="text-xs text-zinc-500 flex items-center gap-4">
-          <Link href="/docs" className="text-cyan-400 hover:underline">Developer Docs</Link>
+          <Link href="/docs" className="text-blue-400 hover:underline">Developer Docs</Link>
           <Link href="/legal" className="hover:text-zinc-300">Privacy & Terms</Link>
         </div>
       </div>

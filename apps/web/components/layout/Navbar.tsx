@@ -74,7 +74,7 @@ function NavbarContent() {
 
   return (
     <>
-      <header className="sticky top-0 z-40 h-12 w-full border-b border-zinc-800 bg-[#09090b]/95 backdrop-blur-md">
+      <header className="sticky top-0 z-40 h-12 w-full border-b border-zinc-800 bg-[#09090b]">
         <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between px-4 sm:px-6">
           {/* Left: Brand & Breadcrumbs */}
           <div className="flex items-center gap-2 text-xs">
@@ -179,7 +179,7 @@ function NavbarContent() {
       {/* Command Palette Modal (⌘K) */}
       {commandOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-start justify-center bg-black/70 pt-24 px-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-start justify-center bg-black/85 pt-24 px-4"
           onClick={() => setCommandOpen(false)}
         >
           <div

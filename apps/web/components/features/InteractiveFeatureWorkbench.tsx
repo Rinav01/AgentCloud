@@ -70,12 +70,12 @@ export default function InteractiveFeatureWorkbench({
 
   const colorMap = {
     cyan: {
-      text: "text-cyan-400",
-      bg: "bg-cyan-500/10",
-      border: "border-cyan-500/30",
-      glow: "bg-cyan-500/15",
-      badge: "border-cyan-500/40 bg-cyan-950/40 text-cyan-300",
-      tabActive: "border-cyan-500/60 bg-cyan-950/30 text-cyan-300",
+      text: "text-blue-400",
+      bg: "bg-blue-500/10",
+      border: "border-blue-500/30",
+      glow: "bg-blue-500/15",
+      badge: "border-blue-500/40 bg-blue-950/40 text-blue-300",
+      tabActive: "border-blue-500/60 bg-blue-950/30 text-blue-300",
     },
     blue: {
       text: "text-blue-400",
@@ -86,12 +86,12 @@ export default function InteractiveFeatureWorkbench({
       tabActive: "border-blue-500/60 bg-blue-950/30 text-blue-300",
     },
     purple: {
-      text: "text-purple-400",
-      bg: "bg-purple-500/10",
-      border: "border-purple-500/30",
-      glow: "bg-purple-500/15",
-      badge: "border-purple-500/40 bg-purple-950/40 text-purple-300",
-      tabActive: "border-purple-500/60 bg-purple-950/30 text-purple-300",
+      text: "text-indigo-400",
+      bg: "bg-indigo-500/10",
+      border: "border-indigo-500/30",
+      glow: "bg-indigo-500/15",
+      badge: "border-indigo-500/40 bg-indigo-950/40 text-indigo-300",
+      tabActive: "border-indigo-500/60 bg-indigo-950/30 text-indigo-300",
     },
     emerald: {
       text: "text-emerald-400",
@@ -297,8 +297,8 @@ export default function InteractiveFeatureWorkbench({
               {/* macOS / Unix Traffic Light Indicators */}
               <div className="flex items-center gap-2">
                 <div className="flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-full bg-red-500/80" />
-                  <span className="h-2.5 w-2.5 rounded-full bg-amber-500/80" />
+                  <span className="h-2.5 w-2.5 rounded-full bg-indigo-500/80" />
+                  <span className="h-2.5 w-2.5 rounded-full bg-blue-500/80" />
                   <span className="h-2.5 w-2.5 rounded-full bg-emerald-500/80" />
                 </div>
                 <div className="h-3.5 w-px bg-zinc-800 mx-1" />

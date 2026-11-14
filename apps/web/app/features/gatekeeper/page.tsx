@@ -86,7 +86,7 @@ export default function GatekeeperFeaturePage() {
           <p className="text-zinc-500">// AgentCloud Cryptographic Artifact Audit Manifest</p>
           <p className="text-emerald-400">&#123;</p>
           <p className="pl-4 text-zinc-300">
-            &quot;artifact_id&quot;: <span className="text-cyan-300">&quot;ac-art-9821bf84&quot;</span>,
+            &quot;artifact_id&quot;: <span className="text-blue-300">&quot;ac-art-9821bf84&quot;</span>,
           </p>
           <p className="pl-4 text-zinc-300">
             &quot;sha256_digest&quot;: <span className="text-emerald-300">&quot;sha256:7f8a91c0e283ab45c61234890efba1283749281a98234bc&quot;</span>,
@@ -101,7 +101,7 @@ export default function GatekeeperFeaturePage() {
             &quot;status&quot;: <span className="text-emerald-300">&quot;PASSED&quot;</span>,
           </p>
           <p className="pl-8 text-zinc-300">
-            &quot;watchdog_duration&quot;: <span className="text-cyan-300">&quot;8000ms&quot;</span>,
+            &quot;watchdog_duration&quot;: <span className="text-blue-300">&quot;8000ms&quot;</span>,
           </p>
           <p className="pl-8 text-zinc-300">
             &quot;tests_passed&quot;: <span className="text-emerald-300">24</span>
@@ -128,14 +128,14 @@ export default function GatekeeperFeaturePage() {
       content: (
         <div className="space-y-1 font-mono text-xs">
           <p className="text-zinc-500"># Traefik v3 Dynamic HTTP Ingress Route Specification</p>
-          <p className="text-cyan-400">http:</p>
-          <p className="pl-2 text-cyan-400">routers:</p>
+          <p className="text-blue-400">http:</p>
+          <p className="pl-2 text-blue-400">routers:</p>
           <p className="pl-4 text-zinc-300">fastapi-app-router:</p>
           <p className="pl-6 text-zinc-400">rule: &quot;Host(`api.agentcloud.local`)&quot;</p>
           <p className="pl-6 text-zinc-400">service: &quot;fastapi-app-service&quot;</p>
           <p className="pl-6 text-zinc-400">entryPoints: [&quot;websecure&quot;]</p>
           <p className="pl-6 text-emerald-400">tls: &#123; certResolver: &quot;letsencrypt&quot; &#125;</p>
-          <p className="pl-2 text-cyan-400">services:</p>
+          <p className="pl-2 text-blue-400">services:</p>
           <p className="pl-4 text-zinc-300">fastapi-app-service:</p>
           <p className="pl-6 text-zinc-400">loadBalancer:</p>
           <p className="pl-8 text-zinc-400">servers:</p>

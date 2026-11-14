@@ -6,13 +6,6 @@ import { motion } from "motion/react";
 export default function RemediationLoopGraphic() {
   return (
     <div className="relative flex h-36 w-full items-center justify-center overflow-hidden">
-      {/* Soft Ambient Radial Glow */}
-      <motion.div
-        animate={{ opacity: [0.12, 0.28, 0.12], scale: [0.95, 1.05, 0.95] }}
-        transition={{ duration: 4, delay: 0.5, repeat: Infinity, ease: "easeInOut" }}
-        className="pointer-events-none absolute h-32 w-48 rounded-full bg-purple-500/15 blur-2xl"
-      />
-
       <svg
         viewBox="0 0 240 120"
         className="h-full w-full"
@@ -57,16 +50,16 @@ export default function RemediationLoopGraphic() {
           {/* Pulsing Energy Core */}
           <motion.circle
             r="16"
-            fill="#2e1065"
-            stroke="#9333ea"
+            fill="#1e1b4b"
+            stroke="#6366f1"
             strokeWidth="1.5"
-            animate={{ scale: [0.9, 1.15, 0.9], stroke: ["#9333ea", "#c084fc", "#9333ea"] }}
+            animate={{ scale: [0.9, 1.15, 0.9], stroke: ["#6366f1", "#a5b4fc", "#6366f1"] }}
             transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
           />
           {/* AI Sparkle Star Core */}
           <motion.path
             d="M 0 -8 L 2.5 -2.5 L 8 0 L 2.5 2.5 L 0 8 L -2.5 2.5 L -8 0 L -2.5 -2.5 Z"
-            fill="#d8b4fe"
+            fill="#c7d2fe"
             animate={{ rotate: 360, scale: [0.85, 1.15, 0.85] }}
             transition={{ rotate: { duration: 8, repeat: Infinity, ease: "linear" }, scale: { duration: 2.2, repeat: Infinity, ease: "easeInOut" } }}
           />
@@ -75,7 +68,7 @@ export default function RemediationLoopGraphic() {
         {/* Dynamic Beam Flow 1: Defect Pulled into AI Engine */}
         <motion.path
           d="M 78 60 H 104"
-          stroke="#a855f7"
+          stroke="#818cf8"
           strokeWidth="2"
           strokeLinecap="round"
           initial={{ pathLength: 0, opacity: 0 }}

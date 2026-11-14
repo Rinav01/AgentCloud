@@ -85,7 +85,7 @@ export default function GatekeeperModal({
   return (
     <div
       data-testid="gatekeeper-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4"
       onClick={onClose}
     >
       <div
@@ -95,7 +95,7 @@ export default function GatekeeperModal({
         {/* Modal Header */}
         <div className="flex items-center justify-between border-b border-zinc-800 bg-[#121215] px-5 py-3.5">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-7 w-7 items-center justify-center rounded-md border border-amber-500/30 bg-amber-500/10 text-amber-400">
+            <div className="flex h-7 w-7 items-center justify-center rounded-md border border-indigo-500/30 bg-indigo-500/10 text-indigo-400">
               <ShieldCheck className="h-4 w-4" />
             </div>
             <div>

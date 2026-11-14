@@ -61,8 +61,8 @@ export default function RemediationFeaturePage() {
         <div className="flex flex-col items-center justify-center py-6">
           <div className="w-full max-w-md rounded-lg border border-zinc-800 bg-[#09090c] p-6 shadow-inner">
             <div className="flex items-center justify-between pb-3 mb-4 border-b border-zinc-800/80 font-mono text-[11px]">
-              <span className="text-purple-400 font-semibold flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-purple-400 animate-ping" />
+              <span className="text-indigo-400 font-semibold flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-indigo-400 animate-ping" />
                 AUTONOMOUS_REPAIR_ENGINE
               </span>
               <span className="text-zinc-500">CYCLE: 1 OF 3</span>
@@ -88,11 +88,11 @@ export default function RemediationFeaturePage() {
           <p className="text-zinc-400">index 4b829ef..9102c4a 100644</p>
           <p className="text-zinc-500">--- a/Dockerfile</p>
           <p className="text-zinc-500">+++ b/Dockerfile</p>
-          <p className="text-cyan-400">@@ -12,7 +12,7 @@ WORKDIR /app</p>
+          <p className="text-blue-400">@@ -12,7 +12,7 @@ WORKDIR /app</p>
           <p className="text-red-400 bg-red-950/30 px-1 rounded">- EXPOSE 3000</p>
           <p className="text-emerald-400 bg-emerald-950/30 px-1 rounded">+ EXPOSE 8000</p>
           <p className="text-zinc-400"> ENV PORT=8000</p>
-          <p className="text-cyan-400">@@ -18,4 +18,4 @@ USER appdev</p>
+          <p className="text-blue-400">@@ -18,4 +18,4 @@ USER appdev</p>
           <p className="text-red-400 bg-red-950/30 px-1 rounded">- CMD [&quot;python&quot;, &quot;server.py&quot;]</p>
           <p className="text-emerald-400 bg-emerald-950/30 px-1 rounded">+ CMD [&quot;uvicorn&quot;, &quot;app.main:app&quot;, &quot;--host&quot;, &quot;0.0.0.0&quot;, &quot;--port&quot;, &quot;8000&quot;]</p>
           <p className="text-zinc-500 pt-2">// Patch Verification Status: PASS (24/24 smoke tests passed)</p>
@@ -121,7 +121,7 @@ export default function RemediationFeaturePage() {
           <p className="pl-4 text-zinc-300">
             • FastAPI app instantiated with port: <span className="text-emerald-400">8000</span>
           </p>
-          <p className="text-purple-400 pt-1">
+          <p className="text-indigo-400 pt-1">
             [REMEDIATION] Synthesizing minimal unified patch to align container port binding...
           </p>
           <p className="text-emerald-400">

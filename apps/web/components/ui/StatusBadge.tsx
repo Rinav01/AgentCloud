@@ -98,37 +98,37 @@ const STATE_CONFIG: Record<string, StateStyleConfig> = {
     pulsing: true,
   },
 
-  // AI Remediation (Purple/Violet)
+  // AI Remediation (Indigo)
   REMEDIATION_REQUIRED: {
     label: "REMEDIATION REQ",
-    badgeClass: "border-purple-500/30 bg-purple-500/10 text-purple-400",
-    dotClass: "bg-purple-500",
+    badgeClass: "border-indigo-500/30 bg-indigo-500/10 text-indigo-400",
+    dotClass: "bg-indigo-500",
     pulsing: false,
   },
   REMEDIATING: {
     label: "REMEDIATING",
-    badgeClass: "border-purple-500/30 bg-purple-500/10 text-purple-400",
-    dotClass: "bg-purple-500",
+    badgeClass: "border-indigo-500/30 bg-indigo-500/10 text-indigo-400",
+    dotClass: "bg-indigo-500",
     pulsing: true,
   },
 
-  // Gates & Warnings (Amber)
+  // Gates & Warnings (Indigo / Blue)
   AWAITING_APPROVAL: {
     label: "AWAITING APPROVAL",
-    badgeClass: "border-amber-500/30 bg-amber-500/10 text-amber-400",
-    dotClass: "bg-amber-500",
+    badgeClass: "border-indigo-500/30 bg-indigo-500/10 text-indigo-400",
+    dotClass: "bg-indigo-500",
     pulsing: false,
   },
   AWAITING_SECRETS: {
     label: "AWAITING SECRETS",
-    badgeClass: "border-amber-500/30 bg-amber-500/10 text-amber-400",
-    dotClass: "bg-amber-500",
+    badgeClass: "border-indigo-500/30 bg-indigo-500/10 text-indigo-400",
+    dotClass: "bg-indigo-500",
     pulsing: false,
   },
   BLOCKED: {
     label: "BLOCKED",
-    badgeClass: "border-amber-500/30 bg-amber-500/10 text-amber-400",
-    dotClass: "bg-amber-500",
+    badgeClass: "border-indigo-500/30 bg-indigo-500/10 text-indigo-400",
+    dotClass: "bg-indigo-500",
     pulsing: false,
   },
   Pending: {

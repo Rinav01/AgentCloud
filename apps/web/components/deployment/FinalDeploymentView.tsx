@@ -595,7 +595,7 @@ export default function FinalDeploymentView({
             </div>
             <div className="mt-1 flex items-center justify-between text-xs text-gray-500">
               <span>Docker rootless runtime</span>
-              <Link href="/metrics" className="text-[11px] text-cyan-400 hover:underline">
+              <Link href="/metrics" className="text-[11px] text-blue-400 hover:underline">
                 Live Telemetry →
               </Link>
             </div>
@@ -615,7 +615,7 @@ export default function FinalDeploymentView({
           <div className="rounded-md border border-zinc-800 bg-[#09090b] p-4">
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>CPU Usage</span>
-              <Cpu className="h-4 w-4 text-purple-400" />
+              <Cpu className="h-4 w-4 text-indigo-400" />
             </div>
             <div className="mt-2 text-sm font-semibold text-zinc-100">
               {liveCpu.toFixed(1)}% / 1.0 vCPU
@@ -626,7 +626,7 @@ export default function FinalDeploymentView({
           <div className="rounded-md border border-zinc-800 bg-[#09090b] p-4">
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Memory Usage</span>
-              <Activity className="h-4 w-4 text-amber-400" />
+              <Activity className="h-4 w-4 text-blue-400" />
             </div>
             <div className="mt-2 text-sm font-semibold text-zinc-100">
               {liveMemMb.toFixed(1)} MB / 512 MB
@@ -727,7 +727,7 @@ export default function FinalDeploymentView({
                 className={`font-semibold mr-2 ${log.level === "ERROR"
                     ? "text-rose-400"
                     : log.level === "WARN"
-                      ? "text-amber-400"
+                      ? "text-indigo-400"
                       : "text-emerald-400"
                   }`}
               >

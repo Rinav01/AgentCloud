@@ -47,7 +47,7 @@ export function ReadinessGauge({ value = 0, ghost = null, size = 190 }: Readines
   const ghostPct = ghost != null ? Math.max(0, Math.min(100, ghost)) / 100 : null;
 
   const color =
-    value >= 80 ? '#10b981' : value >= 60 ? '#f59e0b' : '#ef4444';
+    value >= 80 ? '#10b981' : value >= 60 ? '#60a5fa' : '#818cf8';
   const label =
     value >= 80 ? 'Ready to deploy' : value >= 60 ? 'Needs attention' : 'Not ready';
 
@@ -386,14 +386,14 @@ const SUNBURST_CAT_META: {
   color: string;
 }[] = [
   { key: 'dependencies', label: 'Dependencies', color: '#10b981' },
-  { key: 'config_files', label: 'Config files', color: '#a855f7' },
-  { key: 'folder_names', label: 'Folder names', color: '#f59e0b' },
+  { key: 'config_files', label: 'Config files', color: '#818cf8' },
+  { key: 'folder_names', label: 'Folder names', color: '#60a5fa' },
   { key: 'source_files', label: 'Source files', color: '#e4e4e7' },
 ];
 
 const COMP_COLORS: Record<string, string> = {
   frontend: '#10b981',
-  backend: '#a855f7',
+  backend: '#818cf8',
 };
 
 const CAT_COLORS: Record<string, string> = Object.fromEntries(
@@ -776,7 +776,7 @@ export function RepositoryScannerDAG({
                 <span
                   className={`rounded px-1.5 py-0.5 text-[10px] ${
                     ev.required && !ev.has_default
-                      ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+                      ? 'bg-indigo-500/10 text-indigo-400 border border-indigo-500/20'
                       : 'bg-zinc-800 text-zinc-400'
                   }`}
                 >
@@ -816,7 +816,7 @@ export function RepositoryScannerDAG({
                 {iss.severity === 'error' ? (
                   <XCircle className="h-4 w-4 text-rose-400 shrink-0 mt-0.5" />
                 ) : iss.severity === 'warning' ? (
-                  <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+                  <AlertTriangle className="h-4 w-4 text-indigo-400 shrink-0 mt-0.5" />
                 ) : (
                   <Info className="h-4 w-4 text-zinc-400 shrink-0 mt-0.5" />
                 )}

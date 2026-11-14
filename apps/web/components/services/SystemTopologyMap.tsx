@@ -53,9 +53,9 @@ const EDGES: EdgeDef[] = [
 const PHASE_COLORS: Record<PacketPhase, string> = {
   github: '#a1a1aa',
   analyzer: '#10b981',
-  agent: '#a855f7',
-  sandbox: '#f59e0b',
-  deploy: '#22c55e',
+  agent: '#818cf8',
+  sandbox: '#60a5fa',
+  deploy: '#34d399',
   api: '#d4d4d8',
 };
 
@@ -63,11 +63,11 @@ const NODE_COLORS: Record<NodeDef['kind'], string> = {
   client: '#e4e4e7',
   api: '#10b981',
   external: '#a1a1aa',
-  sandbox: '#f59e0b',
+  sandbox: '#60a5fa',
   analyzer: '#34d399',
-  agent: '#a855f7',
-  llm: '#c084fc',
-  runtime: '#22c55e',
+  agent: '#818cf8',
+  llm: '#a5b4fc',
+  runtime: '#34d399',
 };
 
 const LAYOUTS = {
@@ -455,7 +455,7 @@ export function SystemTopologyMap({
             width={layout.isoBox.w}
             height={layout.isoBox.h}
             rx={10}
-            fill="rgba(245, 158, 11, 0.03)"
+            fill="rgba(96, 165, 250, 0.04)"
             stroke="#3f3f46"
             strokeDasharray="5 4"
           />
@@ -463,7 +463,7 @@ export function SystemTopologyMap({
             <text
               x={layout.isoBox.x + 12}
               y={layout.isoBox.y + 18}
-              fill="#f59e0b"
+              fill="#60a5fa"
               fontSize="9.5"
               fontFamily="monospace"
               letterSpacing="0.06em"

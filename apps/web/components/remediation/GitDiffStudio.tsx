@@ -71,7 +71,7 @@ export default function GitDiffStudio({
       {/* Top Action Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-[#0c0c0e] px-4 py-2.5">
         <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
-          <FileCode className="h-4 w-4 text-purple-400" />
+          <FileCode className="h-4 w-4 text-indigo-400" />
           <span>MODIFIED FILES ({changes.length})</span>
         </div>
 
@@ -136,7 +136,7 @@ export default function GitDiffStudio({
               type="button"
               onClick={onOpenPr}
               disabled={prPending}
-              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-purple-500/30 bg-purple-500/10 px-2.5 text-xs font-medium text-purple-300 transition-colors hover:bg-purple-500/20 disabled:opacity-50"
+              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-indigo-500/30 bg-indigo-500/10 px-2.5 text-xs font-medium text-indigo-300 transition-colors hover:bg-indigo-500/20 disabled:opacity-50"
             >
               <GitPullRequest className="h-3.5 w-3.5" />
               <span>{prUrl ? "PR Created" : "Open Pull Request"}</span>

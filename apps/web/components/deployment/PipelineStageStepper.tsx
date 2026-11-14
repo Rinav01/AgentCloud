@@ -193,9 +193,9 @@ export default function PipelineStageStepper({
           titleColor = "text-zinc-100";
           subtextColor = "text-blue-400";
         } else if (status === "gate") {
-          cardBorder = "border-amber-500/40 bg-amber-500/[0.06]";
-          titleColor = "text-amber-200";
-          subtextColor = "text-amber-400";
+          cardBorder = "border-indigo-500/40 bg-indigo-500/[0.06]";
+          titleColor = "text-indigo-200";
+          subtextColor = "text-indigo-400";
         } else if (status === "failed") {
           cardBorder = "border-red-500/40 bg-red-500/[0.06]";
           titleColor = "text-red-200";
@@ -224,7 +224,7 @@ export default function PipelineStageStepper({
                 </span>
               )}
               {status === "gate" && (
-                <ShieldAlert className="h-4 w-4 shrink-0 text-amber-400" />
+                <ShieldAlert className="h-4 w-4 shrink-0 text-indigo-400" />
               )}
               {status === "failed" && (
                 <XCircle className="h-4 w-4 shrink-0 text-red-500" />
@@ -243,7 +243,7 @@ export default function PipelineStageStepper({
                 <button
                   type="button"
                   onClick={onOpenGateModal}
-                  className="shrink-0 rounded bg-amber-500 px-2 py-0.5 text-[10px] font-semibold text-zinc-950 hover:bg-amber-400"
+                  className="shrink-0 rounded bg-indigo-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-indigo-500"
                 >
                   Review Gate
                 </button>

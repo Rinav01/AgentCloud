@@ -28,7 +28,7 @@ export function Skeleton({
     >
       {/* Moving Shimmer Laser Highlight */}
       <div
-        className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-zinc-100/[0.06] to-transparent animate-shimmer-wave"
+        className="pointer-events-none absolute inset-0 -translate-x-full bg-zinc-100/[0.04] animate-shimmer-wave"
       />
     </div>
   );

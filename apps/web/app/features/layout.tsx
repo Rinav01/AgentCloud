@@ -95,7 +95,7 @@ export default function FeaturesLayout({
                       <span
                         className={`flex h-5 w-5 items-center justify-center rounded font-mono text-[10px] font-bold ${
                           isActive
-                            ? "bg-cyan-500/20 text-cyan-400 border border-cyan-500/40"
+                            ? "bg-blue-500/20 text-blue-400 border border-blue-500/40"
                             : "bg-zinc-900 text-zinc-500 border border-zinc-800"
                         }`}
                       >

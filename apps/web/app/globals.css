@@ -68,16 +68,16 @@
   --text-disabled: #52525b;        /* zinc-600: Inactive buttons */
 
   /* Functional Status Indicators */
-  --status-success: #22c55e;       /* emerald-500 */
-  --status-success-bg: rgba(34, 197, 94, 0.1);
-  --status-warning: #f59e0b;       /* amber-500 */
-  --status-warning-bg: rgba(245, 158, 11, 0.1);
-  --status-error: #ef4444;         /* red-500 */
-  --status-error-bg: rgba(239, 68, 68, 0.1);
-  --status-progress: #3b82f6;      /* blue-500 */
-  --status-progress-bg: rgba(59, 130, 246, 0.1);
-  --status-ai: #a855f7;            /* purple-500 */
-  --status-ai-bg: rgba(168, 85, 247, 0.1);
+  --status-success: #10b981;       /* emerald-500 */
+  --status-success-bg: rgba(16, 185, 129, 0.1);
+  --status-warning: #60a5fa;       /* blue-400 */
+  --status-warning-bg: rgba(96, 165, 250, 0.1);
+  --status-error: #818cf8;         /* indigo-400 */
+  --status-error-bg: rgba(129, 140, 248, 0.1);
+  --status-progress: #60a5fa;      /* blue-400 */
+  --status-progress-bg: rgba(96, 165, 250, 0.1);
+  --status-ai: #818cf8;            /* indigo-400 */
+  --status-ai-bg: rgba(129, 140, 248, 0.1);
 
   /* Shadcn/Tailwind compatibility mappings (Dark-first) */
   --background: #09090b;
@@ -521,6 +521,80 @@
   animation: acGlyphGlow 2.8s ease-in-out infinite;
 }
 
+/* Big Pulsating Light-Tone Backdrop Logo */
+@keyframes acBackdropPulse {
+  0%, 100% {
+    opacity: 0.18;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 0.30;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes acBackdropFloatBack {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(14px);
+  }
+}
+
+@keyframes acBackdropFloatMid {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes acBackdropFloatFront {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-15px);
+  }
+}
+
+.ac-logo-backdrop .ac-logo-composite {
+  opacity: 0.24;
+  animation: acBackdropPulse 3.4s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ac-logo-backdrop .ac-layer-back {
+  animation: acBackdropFloatBack 3.4s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ac-logo-backdrop .ac-layer-mid {
+  animation: acBackdropFloatMid 3.4s ease-in-out infinite;
+  animation-delay: 0.16s;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ac-logo-backdrop .ac-layer-front {
+  animation: acBackdropFloatFront 3.4s ease-in-out infinite;
+  animation-delay: 0.32s;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ac-logo-backdrop .ac-logo-rim {
+  animation: acRimPulse 3.4s ease-in-out infinite;
+}
+
+.ac-logo-backdrop .ac-logo-glyph {
+  animation: acGlyphGlow 3.4s ease-in-out infinite;
+}
+
 /* Loading animation (deployment / pipeline progress) */
 .ac-logo-loading .ac-layer-back {
   animation: acLayerFloatBack 1.35s ease-in-out infinite;
@@ -549,15 +623,5 @@
 
 .ac-logo-loading .ac-glyph-right {
   animation-delay: 0.24s;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ac-logo-ambient *,
-  .ac-logo-loading *,
-  .ac-logo-hover * {
-    animation: none !important;
-    transition: none !important;
-    transform: none !important;
-  }
 }
 

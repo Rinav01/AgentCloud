@@ -2,28 +2,27 @@
   <title>AgentCloud</title>
   <defs>
     <linearGradient id="ac-back" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#4a4fc4"/>
-      <stop offset="1" stop-color="#2b2f86"/>
+      <stop offset="0" stop-color="#6366f1"/>
+      <stop offset="1" stop-color="#6366f1"/>
     </linearGradient>
     <linearGradient id="ac-mid" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#4f8cff"/>
-      <stop offset="1" stop-color="#3037a8"/>
+      <stop offset="0" stop-color="#60a5fa"/>
+      <stop offset="1" stop-color="#60a5fa"/>
     </linearGradient>
     <linearGradient id="ac-front" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#9a8cff"/>
-      <stop offset="0.45" stop-color="#5a46d6"/>
-      <stop offset="1" stop-color="#2f2488"/>
+      <stop offset="0" stop-color="#34d399"/>
+      <stop offset="1" stop-color="#34d399"/>
     </linearGradient>
   </defs>
   <!-- back layer -->
-  <path d="M55 54 L99 79 L55 104 L11 79 Z" fill="url(#ac-back)" stroke="url(#ac-back)" stroke-width="8" stroke-linejoin="round" opacity="0.9"/>
+  <path d="M55 54 L99 79 L55 104 L11 79 Z" fill="url(#ac-back)" stroke="url(#ac-back)" stroke-width="8" stroke-linejoin="round"/>
   <!-- middle layer -->
-  <path d="M55 34 L99 59 L55 84 L11 59 Z" fill="url(#ac-mid)" stroke="url(#ac-mid)" stroke-width="8" stroke-linejoin="round" opacity="0.95"/>
+  <path d="M55 34 L99 59 L55 84 L11 59 Z" fill="url(#ac-mid)" stroke="url(#ac-mid)" stroke-width="8" stroke-linejoin="round"/>
   <!-- front layer -->
   <path d="M55 10 L99 35 L55 60 L11 35 Z" fill="url(#ac-front)" stroke="url(#ac-front)" stroke-width="8" stroke-linejoin="round"/>
-  <path d="M55 6 L103 35 L55 64 L7 35 Z" fill="none" stroke="#b6acff" stroke-opacity="0.55" stroke-width="1" stroke-linejoin="round"/>
+  <path d="M55 6 L103 35 L55 64 L7 35 Z" fill="none" stroke="#6ee7b7" stroke-opacity="0.7" stroke-width="1.2" stroke-linejoin="round"/>
   <!-- code glyph -->
-  <g fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+  <g fill="none" stroke="#09090b" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
     <polyline points="43,27 35,35 43,43"/>
     <line x1="60" y1="24" x2="50" y2="46"/>
     <polyline points="67,27 75,35 67,43"/>

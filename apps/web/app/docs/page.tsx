@@ -9,7 +9,7 @@ export default function DeveloperDocsPage() {
 
       <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 space-y-10">
         <header className="border-b border-zinc-800 pb-6">
-          <div className="inline-flex items-center gap-2 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-3 py-1 text-[11px] font-mono text-cyan-300 mb-3">
+          <div className="inline-flex items-center gap-2 rounded-full border border-blue-500/30 bg-blue-500/10 px-3 py-1 text-[11px] font-mono text-blue-300 mb-3">
             <BookOpen className="h-3.5 w-3.5" />
             <span>Developer Documentation</span>
           </div>
@@ -24,7 +24,7 @@ export default function DeveloperDocsPage() {
         <section className="grid grid-cols-1 gap-5 md:grid-cols-2">
           <div className="rounded-lg border border-zinc-800 bg-[#121215] p-5 space-y-3">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
-              <Cpu className="h-4 w-4 text-cyan-400" />
+              <Cpu className="h-4 w-4 text-blue-400" />
               <span>1. Supported Stacks & Detectors</span>
             </h2>
             <ul className="space-y-2 text-xs text-zinc-400 leading-relaxed">
@@ -50,7 +50,7 @@ export default function DeveloperDocsPage() {
 
           <div className="rounded-lg border border-zinc-800 bg-[#121215] p-5 space-y-3">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
-              <Database className="h-4 w-4 text-amber-400" />
+              <Database className="h-4 w-4 text-blue-300" />
               <span>3. Secrets & External Databases</span>
             </h2>
             <p className="text-xs text-zinc-400 leading-relaxed">
@@ -60,7 +60,7 @@ export default function DeveloperDocsPage() {
 
           <div className="rounded-lg border border-zinc-800 bg-[#121215] p-5 space-y-3">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
-              <GitBranch className="h-4 w-4 text-purple-400" />
+              <GitBranch className="h-4 w-4 text-indigo-400" />
               <span>4. Auto-Deploy Webhooks & Troubleshooting</span>
             </h2>
             <p className="text-xs text-zinc-400 leading-relaxed">
@@ -71,7 +71,7 @@ export default function DeveloperDocsPage() {
 
         <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-zinc-800 pt-6 text-xs text-zinc-500">
           <div className="flex items-center gap-4">
-            <Link href="/status" className="text-cyan-400 hover:underline">Platform Status</Link>
+            <Link href="/status" className="text-blue-400 hover:underline">Platform Status</Link>
             <Link href="/legal" className="hover:text-zinc-300">Privacy & Terms</Link>
           </div>
           <Link href="/projects" className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-[#121215] px-3 py-1.5 text-zinc-200 hover:bg-zinc-900">

@@ -6,13 +6,6 @@ import { motion } from "motion/react";
 export default function SandboxEnclaveGraphic() {
   return (
     <div className="relative flex h-36 w-full items-center justify-center overflow-hidden">
-      {/* Soft Ambient Radial Glow */}
-      <motion.div
-        animate={{ opacity: [0.1, 0.25, 0.1], scale: [0.95, 1.05, 0.95] }}
-        transition={{ duration: 4, delay: 0.5, repeat: Infinity, ease: "easeInOut" }}
-        className="pointer-events-none absolute h-32 w-48 rounded-full bg-blue-500/15 blur-2xl"
-      />
-
       <svg
         viewBox="0 0 240 120"
         className="h-full w-full"
@@ -67,7 +60,7 @@ export default function SandboxEnclaveGraphic() {
         <motion.circle
           cy="54"
           r="3.5"
-          fill="#38bdf8"
+          fill="#60a5fa"
           animate={{ cx: [145, 185] }}
           transition={{ duration: 1.8, repeat: Infinity, ease: "easeInOut" }}
         />

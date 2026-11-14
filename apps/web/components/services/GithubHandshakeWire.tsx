@@ -201,7 +201,7 @@ export function GithubHandshakeWire({
                 className={`absolute -top-1 h-2.5 w-2.5 rounded-full animate-service-wire ${
                   isConnected
                     ? 'bg-emerald-400 shadow-[0_0_10px_#10b981]'
-                    : 'bg-amber-400 shadow-[0_0_8px_#f59e0b]'
+                    : 'bg-indigo-400 shadow-[0_0_8px_#6366f1]'
                 }`}
               />
             </div>
@@ -212,7 +212,7 @@ export function GithubHandshakeWire({
                 className={`flex h-12 w-12 items-center justify-center rounded-xl border font-mono text-xs font-bold transition-colors ${
                   isConnected
                     ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400'
-                    : 'border-amber-500/30 bg-amber-500/10 text-amber-400'
+                    : 'border-indigo-500/30 bg-indigo-500/10 text-indigo-400'
                 }`}
               >
                 {isConnected ? <CheckCircle2 className="h-5 w-5" /> : 'JWT'}
@@ -242,7 +242,7 @@ export function GithubHandshakeWire({
                 className={`absolute -top-1 h-2.5 w-2.5 rounded-full animate-service-wire ${
                   isConnected
                     ? 'bg-emerald-400 shadow-[0_0_10px_#10b981]'
-                    : 'bg-amber-400 shadow-[0_0_8px_#f59e0b]'
+                    : 'bg-indigo-400 shadow-[0_0_8px_#6366f1]'
                 }`}
                 style={{ animationDelay: '0.4s' }}
               />
@@ -273,7 +273,7 @@ export function GithubHandshakeWire({
             <div className="flex items-center gap-2">
               <span
                 className={`h-2 w-2 rounded-full ${
-                  isConnected ? 'bg-emerald-400' : 'bg-amber-400'
+                  isConnected ? 'bg-emerald-400' : 'bg-indigo-400'
                 }`}
               />
               <span>
@@ -332,7 +332,7 @@ export function GithubHandshakeWire({
                     <div className="flex items-center justify-between gap-2 mb-2">
                       <div className="flex items-center gap-2 font-mono text-xs font-semibold text-zinc-100 truncate">
                         {repo.private ? (
-                          <Lock className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+                          <Lock className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
                         ) : (
                           <Globe className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
                         )}

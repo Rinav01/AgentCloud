@@ -10,21 +10,21 @@ const NODES = [
     id: "ast",
     label: "AST Syntax Parser",
     metric: "180ms • Zero-Exec",
-    color: "#22d3ee",
+    color: "#60a5fa",
     y: 75,
   },
   {
     id: "sandbox",
     label: "Cgroup Sandbox Enclave",
     metric: "512MB RAM • 24/24 Pass",
-    color: "#60a5fa",
+    color: "#6366f1",
     y: 170,
   },
   {
     id: "repair",
     label: "Autonomous SWE Patch",
     metric: "agent_repair.diff • Verified",
-    color: "#c084fc",
+    color: "#818cf8",
     y: 265,
   },
 ];
@@ -44,17 +44,7 @@ export default function HeroTopologyGraphic() {
   const activeNode = NODES[selectedLane];
 
   return (
-    <div className="relative rounded-3xl border border-zinc-800/90 bg-gradient-to-b from-[#111217] to-[#090a0e] p-5 sm:p-6 shadow-2xl overflow-hidden">
-      {/* Ambient Radial Backglow */}
-      <motion.div
-        animate={{
-          opacity: [0.15, 0.28, 0.15],
-          scale: [0.96, 1.04, 0.96],
-        }}
-        transition={{ duration: 5, repeat: Infinity, ease: "easeInOut" }}
-        className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-64 w-80 rounded-full blur-3xl"
-        style={{ backgroundColor: activeNode.color, opacity: 0.15 }}
-      />
+    <div className="relative rounded-3xl border border-zinc-800 bg-[#111216] p-5 sm:p-6 shadow-2xl overflow-hidden">
 
       {/* Top Minimal HUD Header */}
       <div className="relative z-10 flex items-center justify-between border-b border-zinc-800/80 pb-3.5 mb-2">
@@ -96,18 +86,18 @@ export default function HeroTopologyGraphic() {
         >
           <defs>
             <linearGradient id="beamCyan" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#22d3ee" stopOpacity="0.1" />
-              <stop offset="50%" stopColor="#22d3ee" stopOpacity="1" />
-              <stop offset="100%" stopColor="#34d399" stopOpacity="0.9" />
-            </linearGradient>
-            <linearGradient id="beamBlue" x1="0%" y1="0%" x2="100%" y2="0%">
               <stop offset="0%" stopColor="#60a5fa" stopOpacity="0.1" />
               <stop offset="50%" stopColor="#60a5fa" stopOpacity="1" />
               <stop offset="100%" stopColor="#34d399" stopOpacity="0.9" />
             </linearGradient>
+            <linearGradient id="beamBlue" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#6366f1" stopOpacity="0.1" />
+              <stop offset="50%" stopColor="#6366f1" stopOpacity="1" />
+              <stop offset="100%" stopColor="#34d399" stopOpacity="0.9" />
+            </linearGradient>
             <linearGradient id="beamPurple" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#c084fc" stopOpacity="0.1" />
-              <stop offset="50%" stopColor="#c084fc" stopOpacity="1" />
+              <stop offset="0%" stopColor="#818cf8" stopOpacity="0.1" />
+              <stop offset="50%" stopColor="#818cf8" stopOpacity="1" />
               <stop offset="100%" stopColor="#34d399" stopOpacity="0.9" />
             </linearGradient>
             <radialGradient id="hubGlow" cx="50%" cy="50%" r="50%">
@@ -281,19 +271,19 @@ export default function HeroTopologyGraphic() {
               height="52"
               rx="12"
               fill="#0d0f14"
-              stroke={selectedLane === 0 ? "#22d3ee" : "#27272a"}
+              stroke={selectedLane === 0 ? "#60a5fa" : "#27272a"}
               strokeWidth={selectedLane === 0 ? "1.8" : "1.2"}
             />
             {/* Mini AST Tree Graphic */}
-            <circle cx="-28" cy="0" r="3.5" fill="#22d3ee" />
-            <line x1="-24" y1="0" x2="-14" y2="-8" stroke="#22d3ee" strokeWidth="1.4" />
-            <line x1="-24" y1="0" x2="-14" y2="8" stroke="#22d3ee" strokeWidth="1.4" />
-            <circle cx="-12" cy="-8" r="2.5" fill="#22d3ee" />
-            <circle cx="-12" cy="8" r="2.5" fill="#22d3ee" />
+            <circle cx="-28" cy="0" r="3.5" fill="#60a5fa" />
+            <line x1="-24" y1="0" x2="-14" y2="-8" stroke="#60a5fa" strokeWidth="1.4" />
+            <line x1="-24" y1="0" x2="-14" y2="8" stroke="#60a5fa" strokeWidth="1.4" />
+            <circle cx="-12" cy="-8" r="2.5" fill="#60a5fa" />
+            <circle cx="-12" cy="8" r="2.5" fill="#60a5fa" />
             <text x="16" y="-3" textAnchor="middle" fill="#fafafa" fontSize="10" fontWeight="bold" fontFamily="monospace">
               AST SCAN
             </text>
-            <text x="16" y="11" textAnchor="middle" fill="#22d3ee" fontSize="8.5" fontFamily="monospace">
+            <text x="16" y="11" textAnchor="middle" fill="#60a5fa" fontSize="8.5" fontFamily="monospace">
               180ms
             </text>
           </g>
@@ -348,16 +338,16 @@ export default function HeroTopologyGraphic() {
               height="52"
               rx="12"
               fill="#0d0f14"
-              stroke={selectedLane === 2 ? "#c084fc" : "#27272a"}
+              stroke={selectedLane === 2 ? "#818cf8" : "#27272a"}
               strokeWidth={selectedLane === 2 ? "1.8" : "1.2"}
             />
             {/* Sparkle / Diff Loop Icon */}
-            <circle cx="-24" cy="0" r="8" stroke="#c084fc" strokeWidth="1.4" strokeDasharray="3 2" />
-            <circle cx="-24" cy="0" r="3" fill="#c084fc" />
+            <circle cx="-24" cy="0" r="8" stroke="#818cf8" strokeWidth="1.4" strokeDasharray="3 2" />
+            <circle cx="-24" cy="0" r="3" fill="#818cf8" />
             <text x="16" y="-3" textAnchor="middle" fill="#fafafa" fontSize="10" fontWeight="bold" fontFamily="monospace">
               AI REPAIR
             </text>
-            <text x="16" y="11" textAnchor="middle" fill="#c084fc" fontSize="8.5" fontFamily="monospace">
+            <text x="16" y="11" textAnchor="middle" fill="#818cf8" fontSize="8.5" fontFamily="monospace">
               Git Diff
             </text>
           </g>

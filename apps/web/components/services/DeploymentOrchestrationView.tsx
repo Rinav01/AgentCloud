@@ -142,7 +142,7 @@ export function DeploymentWaterfall({ activeIdx }: { activeIdx: number }) {
 
 export function ConfettiBurst({ active }: { active: boolean }) {
   if (!active) return null;
-  const colors = ['#10b981', '#34d399', '#a855f7', '#f59e0b', '#fafafa'];
+  const colors = ['#10b981', '#34d399', '#818cf8', '#60a5fa', '#fafafa'];
   const pieces = Array.from({ length: 28 }, (_, i) => ({
     id: i,
     left: (i * 37) % 100,
@@ -266,8 +266,8 @@ export function VerifiedLiveAppCard({
       <div className="mt-5 rounded-md border border-zinc-800 bg-[#09090b] overflow-hidden">
         <div className="flex items-center gap-3 border-b border-zinc-800 bg-zinc-900/70 px-4 py-2.5">
           <div className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-rose-500/70" />
-            <span className="h-2.5 w-2.5 rounded-full bg-amber-500/70" />
+            <span className="h-2.5 w-2.5 rounded-full bg-indigo-500/70" />
+            <span className="h-2.5 w-2.5 rounded-full bg-blue-500/70" />
             <span className="h-2.5 w-2.5 rounded-full bg-emerald-500/70" />
           </div>
           <div className="flex-1 flex items-center gap-2 rounded border border-zinc-800 bg-[#09090b] px-3 py-1 text-xs font-mono text-zinc-200">

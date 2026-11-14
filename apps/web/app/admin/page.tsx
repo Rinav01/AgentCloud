@@ -130,7 +130,7 @@ export default function AdminDashboardPage() {
         <Navbar />
         <div className="mx-auto max-w-[1440px] px-4 py-16 sm:px-6">
           <div className="mx-auto max-w-lg rounded-xl border border-zinc-800 bg-[#121215] p-8 text-center shadow-xl">
-            <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-400">
+            <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-indigo-500/30 bg-indigo-500/10 text-indigo-400">
               <ShieldAlert className="h-6 w-6" />
             </span>
             <h2 className="mt-4 text-lg font-semibold text-zinc-100">
@@ -169,7 +169,7 @@ export default function AdminDashboardPage() {
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800 pb-5">
           <div>
             <h1 className="text-xl font-semibold tracking-tight text-zinc-100 flex items-center gap-2">
-              <Activity className="h-5 w-5 text-cyan-400" />
+              <Activity className="h-5 w-5 text-blue-400" />
               Platform Administration & Telemetry
             </h1>
             <p className="mt-1 text-xs text-zinc-400">
@@ -179,7 +179,7 @@ export default function AdminDashboardPage() {
           <div className="flex items-center gap-2">
             <Link
               href="/metrics"
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-cyan-500/40 bg-cyan-500/10 px-3 text-xs font-medium text-cyan-300 hover:bg-cyan-500/20"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-blue-500/40 bg-blue-500/10 px-3 text-xs font-medium text-blue-300 hover:bg-blue-500/20"
             >
               <Activity className="h-3.5 w-3.5" />
               <span>Full Telemetry</span>
@@ -254,7 +254,7 @@ export default function AdminDashboardPage() {
                 </span>
                 <Link
                   href="/metrics"
-                  className="text-xs text-cyan-400 hover:underline font-mono"
+                  className="text-xs text-blue-400 hover:underline font-mono"
                 >
                   View live resource curves →
                 </Link>
@@ -281,7 +281,7 @@ export default function AdminDashboardPage() {
                     ) : (
                       sandboxes.map((sbx) => (
                         <tr key={sbx.id} className="hover:bg-[#18181b] transition-colors">
-                          <td className="px-4 py-3 text-cyan-400 font-semibold">{sbx.id}</td>
+                          <td className="px-4 py-3 text-blue-400 font-semibold">{sbx.id}</td>
                           <td className="px-4 py-3 text-zinc-300">{sbx.project}</td>
                           <td className="px-4 py-3 text-zinc-400">{sbx.cpu}</td>
                           <td className="px-4 py-3 text-zinc-400">{sbx.memory}</td>

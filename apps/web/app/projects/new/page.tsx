@@ -339,8 +339,8 @@ function NewProjectContent() {
         )}
 
         {isExchangingCode && (
-          <div className="mt-4 flex items-center gap-2.5 rounded-md border border-amber-500/30 bg-amber-950/20 p-3 text-xs text-amber-300">
-            <RefreshCw className="h-4 w-4 animate-spin text-amber-400 shrink-0" />
+          <div className="mt-4 flex items-center gap-2.5 rounded-md border border-indigo-500/30 bg-indigo-950/20 p-3 text-xs text-indigo-300">
+            <RefreshCw className="h-4 w-4 animate-spin text-indigo-400 shrink-0" />
             <span>Verifying GitHub App installation credentials and minting scoped session token...</span>
           </div>
         )}
@@ -757,7 +757,7 @@ function NewProjectContent() {
             <div className="rounded-md border border-zinc-800 bg-[#09090b] p-3.5">
               <label className="flex cursor-pointer items-center justify-between gap-3">
                 <span className="flex items-center gap-2.5 text-xs">
-                  <ShieldCheck className="h-4 w-4 text-amber-400 shrink-0" />
+                  <ShieldCheck className="h-4 w-4 text-indigo-400 shrink-0" />
                   <span>
                     <strong className="block font-semibold text-zinc-200">
                       Require Pre-Deployment Manual Sign-Off Gate

@@ -321,10 +321,10 @@ export default function ServerObservabilityDashboard({
                 : "text-zinc-400 hover:text-zinc-200"
             }`}
           >
-            <Server className="h-3.5 w-3.5 text-cyan-400" />
+            <Server className="h-3.5 w-3.5 text-blue-400" />
             <span>Server & Multi-Component Telemetry</span>
             {componentsList.length > 0 && (
-              <span className="rounded-full bg-cyan-500/20 px-1.5 py-0.2 font-mono text-[10px] text-cyan-300">
+              <span className="rounded-full bg-blue-500/20 px-1.5 py-0.2 font-mono text-[10px] text-blue-300">
                 {componentsList.length}
               </span>
             )}
@@ -361,7 +361,7 @@ export default function ServerObservabilityDashboard({
               type="checkbox"
               checked={autoRefresh}
               onChange={(e) => setAutoRefresh(e.target.checked)}
-              className="rounded border-zinc-700 bg-zinc-900 text-cyan-500 focus:ring-0"
+              className="rounded border-zinc-700 bg-zinc-900 text-blue-500 focus:ring-0"
             />
             <span className="font-mono text-[11px]">Auto-refresh (3s)</span>
           </label>
@@ -373,7 +373,7 @@ export default function ServerObservabilityDashboard({
             className="inline-flex items-center gap-1.5 rounded border border-zinc-800 bg-[#121215] px-2.5 py-1 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white disabled:opacity-50"
           >
             <RefreshCw
-              className={`h-3 w-3 ${loading ? "animate-spin text-cyan-400" : ""}`}
+              className={`h-3 w-3 ${loading ? "animate-spin text-blue-400" : ""}`}
             />
             <span>Refresh</span>
           </button>
@@ -401,7 +401,7 @@ export default function ServerObservabilityDashboard({
             <div className="rounded-lg border border-zinc-800 bg-[#121215] p-3.5 transition-colors hover:border-zinc-700">
               <div className="flex items-center justify-between text-xs text-zinc-400">
                 <span className="font-medium">Host CPU Usage</span>
-                <Cpu className="h-3.5 w-3.5 text-cyan-400" />
+                <Cpu className="h-3.5 w-3.5 text-blue-400" />
               </div>
               <div className="mt-2 flex items-baseline gap-2">
                 <span className="font-mono text-xl font-bold tracking-tight text-zinc-100">
@@ -415,7 +415,7 @@ export default function ServerObservabilityDashboard({
               </div>
               <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
                 <div
-                  className="h-full rounded-full bg-cyan-400 transition-all duration-500"
+                  className="h-full rounded-full bg-blue-400 transition-all duration-500"
                   style={{ width: `${Math.min(latestHost.cpu_percent || 0, 100)}%` }}
                 />
               </div>
@@ -425,7 +425,7 @@ export default function ServerObservabilityDashboard({
             <div className="rounded-lg border border-zinc-800 bg-[#121215] p-3.5 transition-colors hover:border-zinc-700">
               <div className="flex items-center justify-between text-xs text-zinc-400">
                 <span className="font-medium">Host Memory (RAM)</span>
-                <Layers className="h-3.5 w-3.5 text-purple-400" />
+                <Layers className="h-3.5 w-3.5 text-indigo-400" />
               </div>
               <div className="mt-2 flex items-baseline gap-2">
                 <span className="font-mono text-xl font-bold tracking-tight text-zinc-100">
@@ -443,7 +443,7 @@ export default function ServerObservabilityDashboard({
               </div>
               <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
                 <div
-                  className="h-full rounded-full bg-purple-400 transition-all duration-500"
+                  className="h-full rounded-full bg-indigo-400 transition-all duration-500"
                   style={{ width: `${Math.min(latestHost.memory_percent || 0, 100)}%` }}
                 />
               </div>
@@ -453,7 +453,7 @@ export default function ServerObservabilityDashboard({
             <div className="rounded-lg border border-zinc-800 bg-[#121215] p-3.5 transition-colors hover:border-zinc-700">
               <div className="flex items-center justify-between text-xs text-zinc-400">
                 <span className="font-medium">Host Disk Usage</span>
-                <HardDrive className="h-3.5 w-3.5 text-amber-400" />
+                <HardDrive className="h-3.5 w-3.5 text-blue-300" />
               </div>
               <div className="mt-2 flex items-baseline gap-2">
                 <span className="font-mono text-xl font-bold tracking-tight text-zinc-100">
@@ -471,7 +471,7 @@ export default function ServerObservabilityDashboard({
               </div>
               <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
                 <div
-                  className="h-full rounded-full bg-amber-400 transition-all duration-500"
+                  className="h-full rounded-full bg-blue-300 transition-all duration-500"
                   style={{ width: `${Math.min(latestHost.disk_percent || 0, 100)}%` }}
                 />
               </div>
@@ -501,10 +501,10 @@ export default function ServerObservabilityDashboard({
             <div className="rounded-lg border border-zinc-800 bg-[#121215] p-3.5 transition-colors hover:border-zinc-700">
               <div className="flex items-center justify-between text-xs text-zinc-400">
                 <span className="font-medium">Active Components</span>
-                <Server className="h-3.5 w-3.5 text-cyan-400" />
+                <Server className="h-3.5 w-3.5 text-blue-400" />
               </div>
               <div className="mt-2 flex items-baseline gap-2">
-                <span className="font-mono text-xl font-bold tracking-tight text-cyan-400">
+                <span className="font-mono text-xl font-bold tracking-tight text-blue-400">
                   {componentsList.length}
                 </span>
                 <span className="font-mono text-[10px] text-emerald-400">
@@ -522,7 +522,7 @@ export default function ServerObservabilityDashboard({
           <div className="rounded-lg border border-zinc-800/80 bg-[#101014] p-3.5">
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
-                <Network className="h-3.5 w-3.5 text-cyan-400" />
+                <Network className="h-3.5 w-3.5 text-blue-400" />
                 Deployment Architecture Topology
               </span>
               <span className="font-mono text-[10px] text-zinc-500">
@@ -531,13 +531,13 @@ export default function ServerObservabilityDashboard({
             </div>
             <div className="flex flex-wrap gap-2 text-xs">
               {[
-                { name: "app-archnet-frontend", port: "3000", role: "React/Next.js Client", color: "#38bdf8" },
-                { name: "app-archnet-backend", port: "8000", role: "FastAPI Engine", color: "#a855f7" },
-                { name: "agentcloud-traefik-1", port: "80/8080", role: "Dynamic Ingress Gateway", color: "#10b981" },
-                { name: "agentcloud-postgres-1", port: "5432", role: "PostgreSQL 16 DB", color: "#f59e0b" },
-                { name: "agentcloud-redis-1", port: "6379", role: "Redis Broker & Cache", color: "#ef4444" },
-                { name: "agentcloud-docker-tester-1", port: "9999", role: "Isolated Sandbox Runtime", color: "#ec4899" },
-                { name: "agentcloud-backend-1", port: "8001", role: "Control Plane", color: "#6366f1" },
+                { name: "app-archnet-frontend", port: "3000", role: "React/Next.js Client", color: "#60a5fa" },
+                { name: "app-archnet-backend", port: "8000", role: "FastAPI Engine", color: "#818cf8" },
+                { name: "agentcloud-traefik-1", port: "80/8080", role: "Dynamic Ingress Gateway", color: "#34d399" },
+                { name: "agentcloud-postgres-1", port: "5432", role: "PostgreSQL 16 DB", color: "#6366f1" },
+                { name: "agentcloud-redis-1", port: "6379", role: "Redis Broker & Cache", color: "#93c5fd" },
+                { name: "agentcloud-docker-tester-1", port: "9999", role: "Isolated Sandbox Runtime", color: "#3b82f6" },
+                { name: "agentcloud-backend-1", port: "8001", role: "Control Plane", color: "#10b981" },
               ].map((svc) => (
                 <div
                   key={svc.name}
@@ -566,7 +566,7 @@ export default function ServerObservabilityDashboard({
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 pb-3">
               <div>
                 <h3 className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
-                  <BarChart3 className="h-4 w-4 text-cyan-400" />
+                  <BarChart3 className="h-4 w-4 text-blue-400" />
                   Real-Time Resource Telemetry Curves
                 </h3>
                 <p className="mt-0.5 text-xs text-zinc-400">
@@ -581,7 +581,7 @@ export default function ServerObservabilityDashboard({
                   onClick={() => setMetricType("cpu")}
                   className={`rounded px-2.5 py-1 font-mono text-xs font-medium transition-colors ${
                     metricType === "cpu"
-                      ? "bg-zinc-800 text-cyan-300 shadow-sm"
+                      ? "bg-zinc-800 text-blue-300 shadow-sm"
                       : "text-zinc-400 hover:text-zinc-200"
                   }`}
                 >
@@ -592,7 +592,7 @@ export default function ServerObservabilityDashboard({
                   onClick={() => setMetricType("memory")}
                   className={`rounded px-2.5 py-1 font-mono text-xs font-medium transition-colors ${
                     metricType === "memory"
-                      ? "bg-zinc-800 text-purple-300 shadow-sm"
+                      ? "bg-zinc-800 text-indigo-300 shadow-sm"
                       : "text-zinc-400 hover:text-zinc-200"
                   }`}
                 >
@@ -865,7 +865,7 @@ export default function ServerObservabilityDashboard({
           <div>
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
-                <Layers className="h-4 w-4 text-cyan-400" />
+                <Layers className="h-4 w-4 text-blue-400" />
                 Active Deployment Components Inventory
               </h3>
               <span className="font-mono text-xs text-zinc-500">
@@ -888,7 +888,7 @@ export default function ServerObservabilityDashboard({
                     key={name}
                     className={`rounded-lg border p-3.5 transition-all ${
                       isSelectedForProc
-                        ? "border-cyan-500/60 bg-[#16161d]"
+                        ? "border-blue-500/60 bg-[#16161d]"
                         : "border-zinc-800 bg-[#121215] hover:border-zinc-700"
                     }`}
                   >
@@ -918,13 +918,13 @@ export default function ServerObservabilityDashboard({
                     <div className="mt-3 grid grid-cols-2 gap-2 border-t border-zinc-800/80 pt-2 font-mono text-[11px]">
                       <div>
                         <span className="text-zinc-500">CPU:</span>{" "}
-                        <span className="font-semibold text-cyan-400">
+                        <span className="font-semibold text-blue-400">
                           {comp.cpu_percent.toFixed(1)}%
                         </span>
                       </div>
                       <div>
                         <span className="text-zinc-500">RAM:</span>{" "}
-                        <span className="font-semibold text-purple-400">
+                        <span className="font-semibold text-indigo-400">
                           {comp.memory_mb.toFixed(1)} MB
                         </span>
                       </div>
@@ -951,7 +951,7 @@ export default function ServerObservabilityDashboard({
                       }}
                       className="mt-3 flex w-full items-center justify-center gap-1 rounded border border-zinc-800 bg-zinc-900/60 py-1 font-mono text-[11px] text-zinc-400 hover:border-zinc-700 hover:text-white"
                     >
-                      <Terminal className="h-3 w-3 text-cyan-400" />
+                      <Terminal className="h-3 w-3 text-blue-400" />
                       <span>Inspect Processes</span>
                     </button>
                   </div>
@@ -968,7 +968,7 @@ export default function ServerObservabilityDashboard({
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 pb-3">
               <div>
                 <h3 className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
-                  <Terminal className="h-4 w-4 text-cyan-400" />
+                  <Terminal className="h-4 w-4 text-blue-400" />
                   Component Process Telemetry Drill-Down
                 </h3>
                 <p className="mt-0.5 text-xs text-zinc-400">
@@ -1013,7 +1013,7 @@ export default function ServerObservabilityDashboard({
                 >
                   <RefreshCw
                     className={`h-3.5 w-3.5 ${
-                      loadingProcesses ? "animate-spin text-cyan-400" : ""
+                      loadingProcesses ? "animate-spin text-blue-400" : ""
                     }`}
                   />
                 </button>
@@ -1036,7 +1036,7 @@ export default function ServerObservabilityDashboard({
                     <tr>
                       <td colSpan={4} className="px-4 py-6 text-center text-zinc-500">
                         <div className="flex items-center justify-center gap-2">
-                          <RefreshCw className="h-4 w-4 animate-spin text-cyan-400" />
+                          <RefreshCw className="h-4 w-4 animate-spin text-blue-400" />
                           <span>Scanning container process table...</span>
                         </div>
                       </td>
@@ -1048,7 +1048,7 @@ export default function ServerObservabilityDashboard({
                         key={`${proc.pid}-${idx}`}
                         className="hover:bg-[#18181f] transition-colors"
                       >
-                        <td className="px-4 py-2.5 text-cyan-400 font-semibold">
+                        <td className="px-4 py-2.5 text-blue-400 font-semibold">
                           {proc.pid}
                         </td>
                         <td
@@ -1102,7 +1102,7 @@ export default function ServerObservabilityDashboard({
             <div className="rounded-lg border border-zinc-800 bg-[#121215] p-3.5">
               <div className="flex items-center justify-between text-xs text-zinc-400">
                 <span>Memory Quota Cap</span>
-                <Cpu className="h-3.5 w-3.5 text-cyan-400" />
+                <Cpu className="h-3.5 w-3.5 text-blue-400" />
               </div>
               <div className="mt-1 font-mono text-xl font-bold text-zinc-100">
                 512 MB Hard Cap
@@ -1115,7 +1115,7 @@ export default function ServerObservabilityDashboard({
             <div className="rounded-lg border border-zinc-800 bg-[#121215] p-3.5">
               <div className="flex items-center justify-between text-xs text-zinc-400">
                 <span>CPU Throttle Quota</span>
-                <Activity className="h-3.5 w-3.5 text-purple-400" />
+                <Activity className="h-3.5 w-3.5 text-indigo-400" />
               </div>
               <div className="mt-1 font-mono text-xl font-bold text-zinc-100">
                 1.0 vCPU
@@ -1128,7 +1128,7 @@ export default function ServerObservabilityDashboard({
             <div className="rounded-lg border border-zinc-800 bg-[#121215] p-3.5">
               <div className="flex items-center justify-between text-xs text-zinc-400">
                 <span>User Context</span>
-                <Server className="h-3.5 w-3.5 text-amber-400" />
+                <Server className="h-3.5 w-3.5 text-blue-300" />
               </div>
               <div className="mt-1 font-mono text-xl font-bold text-zinc-100">
                 UID 1001 Non-Root

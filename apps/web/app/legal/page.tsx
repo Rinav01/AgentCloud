@@ -42,7 +42,7 @@ export default function LegalCompliancePage() {
         </section>
 
         <footer className="flex items-center gap-4 border-t border-zinc-800 pt-5 text-xs text-zinc-500">
-          <Link href="/docs" className="text-cyan-400 hover:underline">Developer Docs</Link>
+          <Link href="/docs" className="text-blue-400 hover:underline">Developer Docs</Link>
           <Link href="/status" className="hover:text-zinc-300">Platform Status</Link>
         </footer>
       </div>

@@ -295,12 +295,12 @@ function ProjectSettingsContent() {
 
           {/* Guided Bring-Your-Own Database Onboarding Banner */}
           {missingDbSecret && (
-            <div className="rounded-lg border border-amber-500/30 bg-amber-500/[0.06] p-4 space-y-3">
+            <div className="rounded-lg border border-indigo-500/30 bg-indigo-500/[0.06] p-4 space-y-3">
               <div className="flex items-start gap-2.5">
-                <Database className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                <Database className="mt-0.5 h-4 w-4 shrink-0 text-indigo-400" />
                 <div>
                   <h3 className="text-xs font-semibold text-zinc-100">
-                    Database Connection Required (<code className="font-mono text-amber-300">{missingDbSecret.key}</code>)
+                    Database Connection Required (<code className="font-mono text-indigo-300">{missingDbSecret.key}</code>)
                   </h3>
                   <p className="mt-0.5 text-[11px] text-zinc-400">
                     The repository scanner detected a missing external database URL. Test reachability and save it securely to unblock deployment.
@@ -313,7 +313,7 @@ function ProjectSettingsContent() {
                   value={dbUriInput}
                   onChange={(e) => setDbUriInput(e.target.value)}
                   placeholder="postgresql://user:pass@host:5432/dbname or mongodb+srv://..."
-                  className="h-9 min-w-[260px] flex-1 rounded-md border border-zinc-800 bg-[#09090b] px-3 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-amber-500/60 focus:outline-none"
+                  className="h-9 min-w-[260px] flex-1 rounded-md border border-zinc-800 bg-[#09090b] px-3 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-indigo-500/60 focus:outline-none"
                 />
                 <button
                   type="button"
@@ -330,7 +330,7 @@ function ProjectSettingsContent() {
                     await handleSaveSecrets({ [missingDbSecret.key]: dbUriInput.trim() });
                     setDbUriInput("");
                   }}
-                  className="h-9 rounded-md bg-amber-400 px-3 text-xs font-semibold text-zinc-950 hover:bg-amber-300 disabled:opacity-50"
+                  className="h-9 rounded-md bg-indigo-600 px-3 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
                 >
                   Save & Resume
                 </button>
@@ -378,7 +378,7 @@ function ProjectSettingsContent() {
 
               <label className="flex cursor-pointer items-center justify-between rounded-md border border-zinc-800 bg-[#09090b] p-3">
                 <span className="flex items-center gap-2.5">
-                  <ShieldCheck className="h-4 w-4 text-amber-400" />
+                  <ShieldCheck className="h-4 w-4 text-indigo-400" />
                   <span>
                     <strong className="block font-semibold text-zinc-200">
                       Require Pre-Deployment Manual Sign-Off Gate

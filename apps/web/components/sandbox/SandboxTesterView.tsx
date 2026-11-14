@@ -236,14 +236,14 @@ export default function SandboxTesterView({
               <span>HTTP Health Probe</span>
               <Activity
                 className={`h-3.5 w-3.5 ${
-                  probeHealthy ? "text-emerald-500" : "text-amber-500"
+                  probeHealthy ? "text-emerald-500" : "text-indigo-500"
                 }`}
               />
             </div>
             <div className="mt-1.5 flex items-center gap-2 text-sm font-semibold text-zinc-100">
               <span
                 className={`h-2 w-2 rounded-full ${
-                  probeHealthy ? "bg-emerald-500" : "bg-amber-500"
+                  probeHealthy ? "bg-emerald-500" : "bg-indigo-500"
                 }`}
               />
               <span>{probeStatusLabel}</span>
@@ -251,7 +251,7 @@ export default function SandboxTesterView({
             <div className="mt-1 flex items-center justify-between font-mono text-[11px] text-zinc-500">
               <span>Target: {probeTargetLabel}</span>
               <span
-                className={probeHealthy ? "text-emerald-400" : "text-amber-400"}
+                className={probeHealthy ? "text-emerald-400" : "text-indigo-400"}
               >
                 {probeLatencyLabel}
               </span>
@@ -334,7 +334,7 @@ export default function SandboxTesterView({
         <LiveMetricChart
           title="Memory RSS"
           unit=" MB"
-          color="#a855f7"
+          color="#818cf8"
           samples={liveSamples}
           accessor={(s) => s.mem_mb}
           yMax={512}
@@ -343,7 +343,7 @@ export default function SandboxTesterView({
         <LiveMetricChart
           title="Active Processes"
           unit=" pids"
-          color="#f59e0b"
+          color="#60a5fa"
           samples={liveSamples}
           accessor={(s) => s.pids}
           yMax={24}

@@ -41,6 +41,25 @@ describe("AgentCloudLogo & Navbar Brand Replacement", () => {
     expect(svg).not.toHaveClass("ac-logo-loading");
   });
 
+  it("supports backdrop variant with light-tone solid static 2+1 palette stops", () => {
+    const { container } = render(
+      <AgentCloudLogo size={560} variant="backdrop" animation="backdrop" />
+    );
+
+    const svg = container.querySelector("svg[aria-label='AgentCloud']");
+    expect(svg).toBeInTheDocument();
+    expect(svg).toHaveClass("ac-logo-backdrop");
+    expect(svg).toHaveAttribute("width", "560");
+    expect(svg).toHaveAttribute("height", "560");
+
+    const stopColors = Array.from(container.querySelectorAll("stop")).map((el) =>
+      el.getAttribute("stop-color")
+    );
+    expect(stopColors).toContain("#818cf8");
+    expect(stopColors).toContain("#93c5fd");
+    expect(stopColors).toContain("#6ee7b7");
+  });
+
   it("renders the SVG brand mark in Navbar instead of the AC placeholder box", () => {
     render(<Navbar />);
     expect(screen.getByRole("img", { name: "AgentCloud" })).toBeInTheDocument();

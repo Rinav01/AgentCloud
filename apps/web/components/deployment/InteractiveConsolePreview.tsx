@@ -30,7 +30,7 @@ const STAGES: StageItem[] = [
     label: "✓ Ready",
     status: "AstParsed",
     color: "text-emerald-400",
-    accent: "group-hover:text-cyan-400",
+    accent: "group-hover:text-blue-400",
     href: "/features/scanner",
   },
   {
@@ -47,8 +47,8 @@ const STAGES: StageItem[] = [
     step: "3. AI PATCH",
     label: "+18 / -2",
     status: "Verified",
-    color: "text-purple-400",
-    accent: "group-hover:text-purple-400",
+    color: "text-indigo-400",
+    accent: "group-hover:text-indigo-400",
     href: "/features/remediation",
   },
   {
@@ -115,7 +115,7 @@ export default function InteractiveConsolePreview() {
             title="Open project cockpit"
             className="group flex items-center gap-2 font-mono text-zinc-300 transition-colors hover:text-white"
           >
-            <div className="flex h-5 w-5 items-center justify-center rounded border border-zinc-700 bg-zinc-900 text-zinc-400 group-hover:border-cyan-500/50 group-hover:text-cyan-400">
+            <div className="flex h-5 w-5 items-center justify-center rounded border border-zinc-700 bg-zinc-900 text-zinc-400 group-hover:border-blue-500/50 group-hover:text-blue-400">
               <Terminal className="h-3 w-3" />
             </div>
             <span className="font-semibold text-zinc-200 group-hover:underline">
@@ -136,7 +136,7 @@ export default function InteractiveConsolePreview() {
             className="hidden items-center gap-1.5 rounded border border-zinc-800 bg-zinc-900/80 px-2 py-1 font-mono text-[10px] text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-200 sm:inline-flex disabled:opacity-50"
             title="Simulate autonomous test & patch run"
           >
-            <RotateCw className={`h-2.5 w-2.5 ${isSimulating ? "animate-spin text-cyan-400" : ""}`} />
+            <RotateCw className={`h-2.5 w-2.5 ${isSimulating ? "animate-spin text-blue-400" : ""}`} />
             <span>{isSimulating ? "Simulating..." : "Trigger Pipeline"}</span>
           </button>
           <StatusBadge state="RUNNING" size="sm" />
@@ -157,15 +157,15 @@ export default function InteractiveConsolePreview() {
                 href={s.href}
                 className={`group relative overflow-hidden rounded-lg border p-3 font-mono transition-all duration-200 ${
                   isActive
-                    ? "border-cyan-500/50 bg-[#151922] shadow-[0_0_15px_rgba(6,182,212,0.12)]"
-                    : "border-zinc-800/80 bg-[#09090b]/80 hover:border-zinc-700 hover:bg-zinc-900/60"
+                    ? "border-blue-500/50 bg-[#151922]"
+                    : "border-zinc-800/80 bg-[#09090b] hover:border-zinc-700 hover:bg-zinc-900"
                 }`}
               >
                 {/* Active Stage Indicator Line on Top */}
                 {isActive && (
                   <motion.div
                     layoutId="activeStageGlow"
-                    className="absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-cyan-500 via-blue-500 to-emerald-500"
+                    className="absolute inset-x-0 top-0 h-0.5 bg-blue-500"
                     transition={{ type: "spring", stiffness: 350, damping: 30 }}
                   />
                 )}
@@ -173,7 +173,7 @@ export default function InteractiveConsolePreview() {
                 <div className="flex items-center justify-between text-[10px]">
                   <span
                     className={`font-medium ${
-                      isActive ? "text-cyan-400 font-semibold" : "text-zinc-500 " + s.accent
+                      isActive ? "text-blue-400 font-semibold" : "text-zinc-500 " + s.accent
                     }`}
                   >
                     {s.step}
@@ -197,7 +197,7 @@ export default function InteractiveConsolePreview() {
         {/* Real-time Flow Connector Beam */}
         <div className="relative my-3.5 h-1 w-full overflow-hidden rounded-full bg-zinc-900">
           <motion.div
-            className="absolute h-full w-28 bg-gradient-to-r from-transparent via-cyan-400 to-transparent"
+            className="absolute h-full w-28 bg-blue-400/75"
             animate={{ x: ["-100%", "400%"] }}
             transition={{ duration: 2.8, repeat: Infinity, ease: "linear" }}
           />
@@ -220,7 +220,7 @@ export default function InteractiveConsolePreview() {
                   log.level === "INFO"
                     ? "text-blue-400 bg-blue-950/40 border-blue-800/40"
                     : log.level === "PATCH"
-                    ? "text-purple-400 bg-purple-950/40 border-purple-800/40"
+                    ? "text-indigo-400 bg-indigo-950/40 border-indigo-800/40"
                     : log.level === "PASS"
                     ? "text-emerald-400 bg-emerald-950/40 border-emerald-800/40"
                     : "text-emerald-300 bg-emerald-950/60 border-emerald-600/50";
@@ -252,12 +252,12 @@ export default function InteractiveConsolePreview() {
 
           {/* Terminal Input Prompt Cursor */}
           <div className="mt-2.5 flex items-center gap-2 pt-2 border-t border-zinc-900 text-zinc-500 text-[10px]">
-            <span className="text-cyan-500 font-bold">&gt;</span>
+            <span className="text-blue-500 font-bold">&gt;</span>
             <span className="text-zinc-400">Cluster ingress operational on </span>
             <span className="text-emerald-400 font-semibold underline underline-offset-2">
               https://fastapi-gateway.apps.agentcloud.io
             </span>
-            <span className="inline-block h-3 w-1.5 bg-cyan-400 animate-pulse ml-0.5" />
+            <span className="inline-block h-3 w-1.5 bg-blue-400 animate-pulse ml-0.5" />
           </div>
         </div>
       </div>

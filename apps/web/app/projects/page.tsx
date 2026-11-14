@@ -28,16 +28,16 @@ const statusStyles: Record<string, { bg: string; text: string; border: string; d
     dot: "bg-emerald-400 shadow-[0_0_8px_#34d399]",
   },
   Processing: {
-    bg: "bg-amber-500/10",
-    text: "text-amber-400",
-    border: "border-amber-500/20",
-    dot: "bg-amber-400 shadow-[0_0_8px_#fbbf24]",
+    bg: "bg-indigo-500/10",
+    text: "text-indigo-400",
+    border: "border-indigo-500/20",
+    dot: "bg-indigo-400 shadow-[0_0_8px_#818cf8]",
   },
   Pending: {
-    bg: "bg-amber-500/10",
-    text: "text-amber-400",
-    border: "border-amber-500/20",
-    dot: "bg-amber-400 shadow-[0_0_8px_#fbbf24]",
+    bg: "bg-indigo-500/10",
+    text: "text-indigo-400",
+    border: "border-indigo-500/20",
+    dot: "bg-indigo-400 shadow-[0_0_8px_#818cf8]",
   },
   Failed: {
     bg: "bg-rose-500/10",
@@ -309,8 +309,8 @@ export default function ProjectsPage() {
             label="In progress"
             value={stats.processing}
             description="Projects being processed"
-            accent="text-amber-400"
-            icon={<Clock className="h-4 w-4 text-amber-400" />}
+            accent="text-indigo-400"
+            icon={<Clock className="h-4 w-4 text-indigo-400" />}
             loading={isLoading}
           />
           <StatCard
@@ -369,14 +369,14 @@ export default function ProjectsPage() {
                 <div>
                   <div className="flex items-center justify-between text-xs font-mono">
                     <span className="inline-flex items-center gap-2 text-zinc-300">
-                      <span className="h-2 w-2 rounded-full bg-amber-400" />
+                      <span className="h-2 w-2 rounded-full bg-indigo-400" />
                       Currently processing
                     </span>
                     <span className="font-bold text-white">{stats.processing}</span>
                   </div>
                   <div className="mt-2 h-1.5 w-full rounded-full bg-zinc-800">
                     <div
-                      className="h-full rounded-full bg-amber-400 transition-all duration-700"
+                      className="h-full rounded-full bg-indigo-400 transition-all duration-700"
                       style={{ width: `${stats.total > 0 ? (stats.processing / stats.total) * 100 : 0}%` }}
                     />
                   </div>
@@ -601,7 +601,7 @@ export default function ProjectsPage() {
         </section>
 
         {/* 5. Bottom Workflow Banner */}
-        <section className="mt-14 overflow-hidden rounded-2xl border border-zinc-800 bg-gradient-to-r from-[#121215] via-[#16161a] to-[#121215] p-8 sm:p-10">
+        <section className="mt-14 overflow-hidden rounded-2xl border border-zinc-800 bg-[#121215] p-8 sm:p-10">
           <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
             <div>
               <p className="font-mono text-xs uppercase tracking-widest text-zinc-400">

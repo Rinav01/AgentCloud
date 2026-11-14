@@ -6,13 +6,6 @@ import { motion } from "motion/react";
 export default function GatekeeperDigestGraphic() {
   return (
     <div className="relative flex h-36 w-full items-center justify-center overflow-hidden">
-      {/* Soft Ambient Radial Glow */}
-      <motion.div
-        animate={{ opacity: [0.12, 0.28, 0.12], scale: [0.95, 1.05, 0.95] }}
-        transition={{ duration: 4, delay: 1, repeat: Infinity, ease: "easeInOut" }}
-        className="pointer-events-none absolute h-32 w-48 rounded-full bg-emerald-500/15 blur-2xl"
-      />
-
       <svg
         viewBox="0 0 240 120"
         className="h-full w-full"

@@ -254,9 +254,9 @@ export default function RepositoryScannerView({
         {/* Subtle Radar sweep animation during active scan */}
         {isScanning && (
           <motion.div
-            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-transparent via-emerald-500/[0.08] to-transparent"
+            className="pointer-events-none absolute inset-y-0 left-0 w-40 bg-emerald-500/[0.08]"
             initial={{ x: "-100%" }}
-            animate={{ x: "200%" }}
+            animate={{ x: "600%" }}
             transition={{ repeat: Infinity, duration: 1.5, ease: "linear" }}
           />
         )}
@@ -337,7 +337,7 @@ export default function RepositoryScannerView({
           <div className="rounded-md border border-zinc-800 bg-[#09090b] p-4">
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Database Binding</span>
-              <Database className="h-3.5 w-3.5 text-purple-400" />
+              <Database className="h-3.5 w-3.5 text-indigo-400" />
             </div>
             <div className="mt-2 text-base font-semibold text-zinc-100">
               {report.raw_analysis?.database?.detected
@@ -368,7 +368,7 @@ export default function RepositoryScannerView({
           <div className="rounded-md border border-zinc-800 bg-[#09090b] p-4">
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Environment Variables</span>
-              <KeyRound className="h-3.5 w-3.5 text-amber-400" />
+              <KeyRound className="h-3.5 w-3.5 text-indigo-400" />
             </div>
             <div className="mt-2 text-base font-semibold text-zinc-100">
               {((report.raw_analysis?.environment as any)?.missing_secrets?.length ||
@@ -382,7 +382,7 @@ export default function RepositoryScannerView({
                 ? "Inspecting variables..."
                 : "All Secrets Ready"}
             </div>
-            <div className="mt-1 text-xs text-amber-300/80 truncate">
+            <div className="mt-1 text-xs text-indigo-300/80 truncate">
               {(report.raw_analysis?.environment as any)?.missing_secrets?.join(", ") ||
                 (report.raw_analysis?.environment as any)?.missing_variables?.join(", ") ||
                 (isPendingScan ? "Pending AST scan" : "No required secrets pending")}
@@ -512,7 +512,7 @@ export default function RepositoryScannerView({
                 issue.deployment_blocking
                   ? "border-rose-500/30 bg-rose-950/[0.08] hover:border-rose-500/50"
                   : issue.severity === "warning"
-                  ? "border-amber-500/20 bg-amber-950/[0.05] hover:border-amber-500/40"
+                  ? "border-indigo-500/20 bg-indigo-950/[0.08] hover:border-indigo-500/40"
                   : "border-white/[0.08] bg-[#0c0e14] hover:border-white/[0.15]"
               }`}
             >
@@ -522,9 +522,9 @@ export default function RepositoryScannerView({
                     {issue.deployment_blocking ? (
                       <ShieldAlert className="h-5 w-5 text-rose-400" />
                     ) : issue.severity === "warning" ? (
-                      <AlertTriangle className="h-5 w-5 text-amber-400" />
+                      <AlertTriangle className="h-5 w-5 text-indigo-400" />
                     ) : (
-                      <Info className="h-5 w-5 text-sky-400" />
+                      <Info className="h-5 w-5 text-blue-400" />
                     )}
                   </span>
                   <div>
@@ -587,14 +587,14 @@ export default function RepositoryScannerView({
                     <ul className="mt-2 space-y-1 text-xs text-gray-300">
                       {issue.actions?.map((action, aidx) => (
                         <li key={aidx} className="flex items-center gap-2">
-                          <span className="h-1.5 w-1.5 rounded-full bg-cyan-400" />
+                          <span className="h-1.5 w-1.5 rounded-full bg-blue-400" />
                           {action}
                         </li>
                       ))}
                     </ul>
                     {issue.remediable_by_agent && (
-                      <div className="mt-3 inline-flex items-center gap-2 rounded-lg bg-cyan-950/40 border border-cyan-500/30 px-3 py-2 text-xs text-cyan-200">
-                        <Sparkles className="h-4 w-4 text-cyan-400" />
+                      <div className="mt-3 inline-flex items-center gap-2 rounded-lg bg-blue-950/40 border border-blue-500/30 px-3 py-2 text-xs text-blue-200">
+                        <Sparkles className="h-4 w-4 text-blue-400" />
                         This blocker will be autonomously repaired by the Remediation Agent during the pipeline.
                       </div>
                     )}
@@ -609,7 +609,7 @@ export default function RepositoryScannerView({
       {/* Secrets Management Drawer */}
       <AnimatePresence>
         {secretDrawerOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4">
             <motion.div
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}

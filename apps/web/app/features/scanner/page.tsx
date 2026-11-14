@@ -61,8 +61,8 @@ export default function ScannerFeaturePage() {
         <div className="flex flex-col items-center justify-center py-6">
           <div className="w-full max-w-md rounded-lg border border-zinc-800 bg-[#09090c] p-6 shadow-inner">
             <div className="flex items-center justify-between pb-3 mb-4 border-b border-zinc-800/80 font-mono text-[11px]">
-              <span className="text-cyan-400 font-semibold flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-cyan-400 animate-ping" />
+              <span className="text-blue-400 font-semibold flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-blue-400 animate-ping" />
                 AST_SYNTAX_SCAN_STREAM
               </span>
               <span className="text-zinc-500">NODES: 28</span>
@@ -83,7 +83,7 @@ export default function ScannerFeaturePage() {
       content: (
         <div className="space-y-1 font-mono text-xs">
           <p className="text-zinc-500">// Abstract Syntax Tree Inspection Dump</p>
-          <p className="text-cyan-400">&#123;</p>
+          <p className="text-blue-400">&#123;</p>
           <p className="pl-4 text-zinc-300">
             &quot;entrypoint&quot;: <span className="text-emerald-300">&quot;main.py&quot;</span>,
           </p>
@@ -104,13 +104,13 @@ export default function ScannerFeaturePage() {
             &quot;ports&quot;: &#123;
           </p>
           <p className="pl-8 text-zinc-300">
-            &quot;detected&quot;: <span className="text-cyan-300">[8000]</span>,
+            &quot;detected&quot;: <span className="text-blue-300">[8000]</span>,
           </p>
           <p className="pl-8 text-zinc-300">
             &quot;bind_address&quot;: <span className="text-emerald-300">&quot;0.0.0.0&quot;</span>,
           </p>
           <p className="pl-8 text-zinc-300">
-            &quot;dockerfile_mismatch&quot;: <span className="text-amber-400">false</span>
+            &quot;dockerfile_mismatch&quot;: <span className="text-indigo-400">false</span>
           </p>
           <p className="pl-4 text-zinc-300">&#125;,</p>
           <p className="pl-4 text-zinc-300">
@@ -123,7 +123,7 @@ export default function ScannerFeaturePage() {
             &#123; &quot;key&quot;: <span className="text-emerald-300">&quot;JWT_SECRET&quot;</span>, &quot;required&quot;: true, &quot;provided&quot;: true &#125;
           </p>
           <p className="pl-4 text-zinc-300">]</p>
-          <p className="text-cyan-400">&#125;</p>
+          <p className="text-blue-400">&#125;</p>
         </div>
       ),
     },
@@ -140,7 +140,7 @@ export default function ScannerFeaturePage() {
           <p className="text-zinc-400">
             <span className="text-zinc-600">[00:00.064]</span> [SCANNER] Found &apos;requirements.txt&apos; and &apos;Dockerfile&apos;.
           </p>
-          <p className="text-cyan-400">
+          <p className="text-blue-400">
             <span className="text-zinc-600">[00:00.098]</span> [AST] Initializing Python AST visitor on 14 source files...
           </p>
           <p className="text-emerald-400">
@@ -152,7 +152,7 @@ export default function ScannerFeaturePage() {
           <p className="text-zinc-300">
             <span className="text-zinc-600">[00:00.210]</span> [AUDIT] Checking environment variables against os.environ: 3 required, 3 provided.
           </p>
-          <p className="text-cyan-400">
+          <p className="text-blue-400">
             <span className="text-zinc-600">[00:00.238]</span> [VERDICT] AST Static Readiness: PASSED (ready for ephemeral sandbox).
           </p>
         </div>

@@ -94,7 +94,7 @@ function DeployPipelineContent() {
               className={`h-3.5 w-3.5 ${
                 connectionStatus === "connected"
                   ? "text-emerald-400"
-                  : "text-amber-400"
+                  : "text-indigo-400"
               }`}
             />
             <span className="font-mono text-zinc-300">

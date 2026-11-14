@@ -167,7 +167,7 @@ export default function ProjectWorkspaceHeader({
           <button
             type="button"
             onClick={() => setGateModalOpen(true)}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 text-xs font-medium text-amber-300 transition-colors hover:bg-amber-500/20"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-indigo-500/30 bg-indigo-500/10 px-3 text-xs font-medium text-indigo-300 transition-colors hover:bg-indigo-500/20"
           >
             <ShieldCheck className="h-3.5 w-3.5" />
             <span>Sign-Off Gate</span>

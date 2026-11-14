@@ -260,12 +260,12 @@ export default function AnsiTerminal({
 
             let levelBadge = "text-blue-400";
             if (line.level === "ERROR") levelBadge = "text-red-400 font-semibold";
-            else if (line.level === "WARN") levelBadge = "text-amber-400";
+            else if (line.level === "WARN") levelBadge = "text-indigo-400";
             else if (line.level === "PASS") levelBadge = "text-emerald-400";
 
             let msgColor = "text-zinc-300";
             if (line.level === "ERROR") msgColor = "text-red-300";
-            else if (line.level === "WARN") msgColor = "text-amber-200";
+            else if (line.level === "WARN") msgColor = "text-indigo-200";
             else if (line.level === "PASS") msgColor = "text-emerald-300";
 
             return (
@@ -273,7 +273,7 @@ export default function AnsiTerminal({
                 key={line.index}
                 className={`flex items-start gap-2.5 rounded px-1.5 py-0.5 transition-colors ${
                   isHighlightedMatch
-                    ? "bg-amber-500/20 ring-1 ring-amber-500/40"
+                    ? "bg-indigo-500/20 ring-1 ring-indigo-500/40"
                     : "hover:bg-zinc-900/60"
                 }`}
               >

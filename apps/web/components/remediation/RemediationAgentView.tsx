@@ -114,13 +114,13 @@ export default function RemediationAgentView({
       <div
         className={`rounded-lg border p-5 ${
           pipelineState === "AWAITING_APPROVAL"
-            ? "border-amber-500/40 bg-[#121215]"
+            ? "border-indigo-500/40 bg-[#121215]"
             : "border-zinc-800 bg-[#121215]"
         }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-md border border-purple-500/30 bg-purple-500/10 text-purple-400">
+            <span className="flex h-9 w-9 items-center justify-center rounded-md border border-indigo-500/30 bg-indigo-500/10 text-indigo-400">
               <Sparkles className="h-4 w-4" />
             </span>
             <div>
@@ -128,7 +128,7 @@ export default function RemediationAgentView({
                 <h2 className="text-[15px] font-semibold text-zinc-100">
                   Remediation Agent
                 </h2>
-                <span className="rounded border border-purple-500/30 bg-purple-500/10 px-2 py-0.5 font-mono text-xs text-purple-300">
+                <span className="rounded border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 font-mono text-xs text-indigo-300">
                   Attempt {remediationStatus?.attempt || remediationResult?.attempt || 1} of 3
                 </span>
                 <span className="rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 font-mono text-xs text-zinc-400">
@@ -227,8 +227,8 @@ export default function RemediationAgentView({
                   className="rounded-md border border-zinc-800 bg-[#09090b] p-3"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-purple-300">
-                      <span className="h-1.5 w-1.5 rounded-full bg-purple-400" />
+                    <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-indigo-300">
+                      <span className="h-1.5 w-1.5 rounded-full bg-indigo-400" />
                       <span>{call.tool}</span>
                     </span>
                     <span className="font-mono text-[10px] text-zinc-500">

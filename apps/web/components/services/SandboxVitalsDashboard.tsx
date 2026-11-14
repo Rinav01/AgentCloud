@@ -388,7 +388,7 @@ export function ProcessBubblesCard({
           />
           {packed.map((b) => {
             const isHot = b.cpu >= 4;
-            const strokeColor = isHot ? '#10b981' : '#a855f7';
+            const strokeColor = isHot ? '#10b981' : '#818cf8';
             return (
               <g
                 key={b.pid}
@@ -399,7 +399,7 @@ export function ProcessBubblesCard({
               >
                 <circle
                   r={b.r}
-                  fill={isHot ? 'rgba(16, 185, 129, 0.16)' : 'rgba(168, 85, 247, 0.14)'}
+                  fill={isHot ? 'rgba(16, 185, 129, 0.16)' : 'rgba(129, 140, 248, 0.14)'}
                   stroke={strokeColor}
                   strokeWidth="1.6"
                 />
@@ -546,7 +546,7 @@ export function SandboxVitalsDashboard({
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-zinc-800 bg-[#121215] p-5">
         <div>
           <div className="inline-flex items-center gap-2 rounded border border-zinc-800 bg-[#09090b] px-2.5 py-1 text-[11px] font-mono uppercase tracking-wider text-zinc-300 mb-2">
-            <Activity className="h-3.5 w-3.5 text-amber-400" />
+            <Activity className="h-3.5 w-3.5 text-blue-400" />
             Service 03 · Isolated Sandbox Tester &amp; Telemetry
           </div>
           <h3 className="text-lg font-semibold text-zinc-100 tracking-tight">
@@ -641,7 +641,7 @@ export function SandboxVitalsDashboard({
         <LiveMetricChart
           title="Memory RSS"
           unit=" MB"
-          color="#a855f7"
+          color="#818cf8"
           samples={visibleSamples}
           accessor={(s) => s.mem_mb}
           yMax={512}
@@ -650,7 +650,7 @@ export function SandboxVitalsDashboard({
         <LiveMetricChart
           title="Active Processes"
           unit=" pids"
-          color="#f59e0b"
+          color="#60a5fa"
           samples={visibleSamples}
           accessor={(s) => s.pids}
           yMax={24}

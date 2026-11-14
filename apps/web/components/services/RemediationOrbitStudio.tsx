@@ -126,9 +126,9 @@ export const ORBIT_TOOLS: OrbitToolMeta[] = [
     humanLabel: 'Run Sandbox',
     category: 'exec',
     categoryLabel: 'Execution',
-    color: '#f59e0b',
-    bgColor: 'rgba(245, 158, 11, 0.1)',
-    borderColor: 'rgba(245, 158, 11, 0.3)',
+    color: '#60a5fa',
+    bgColor: 'rgba(96, 165, 250, 0.1)',
+    borderColor: 'rgba(96, 165, 250, 0.3)',
     description: 'Executes commands inside the isolated Docker sandbox (e.g. py_compile, build tests) without modifying host environment.',
     iconName: 'Terminal',
   },
@@ -137,9 +137,9 @@ export const ORBIT_TOOLS: OrbitToolMeta[] = [
     humanLabel: 'Compute Diff',
     category: 'verify',
     categoryLabel: 'Verification',
-    color: '#a855f7',
-    bgColor: 'rgba(168, 85, 247, 0.1)',
-    borderColor: 'rgba(168, 85, 247, 0.3)',
+    color: '#818cf8',
+    bgColor: 'rgba(129, 140, 248, 0.1)',
+    borderColor: 'rgba(129, 140, 248, 0.3)',
     description: 'Computes granular unified git diff across all modified and synthesized files for developer review and sign-off.',
     iconName: 'GitCommit',
   },
@@ -148,9 +148,9 @@ export const ORBIT_TOOLS: OrbitToolMeta[] = [
     humanLabel: 'Verify Score',
     category: 'verify',
     categoryLabel: 'Verification',
-    color: '#06b6d4',
-    bgColor: 'rgba(6, 182, 212, 0.1)',
-    borderColor: 'rgba(6, 182, 212, 0.3)',
+    color: '#3b82f6',
+    bgColor: 'rgba(59, 130, 246, 0.1)',
+    borderColor: 'rgba(59, 130, 246, 0.3)',
     description: 'Re-evaluates the repository with AST heuristic engine to measure readiness score improvements and verify zero blockers.',
     iconName: 'ShieldCheck',
   },
@@ -301,7 +301,7 @@ export function ToolOrbitSVG({
         <defs>
           {/* Radial gradient for central core aura */}
           <radialGradient id="orbitCoreGradEnhanced" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#a855f7" stopOpacity="0.45" />
+            <stop offset="0%" stopColor="#818cf8" stopOpacity="0.45" />
             <stop offset="60%" stopColor="#3b82f6" stopOpacity="0.15" />
             <stop offset="100%" stopColor="#10b981" stopOpacity="0.0" />
           </radialGradient>
@@ -317,7 +317,7 @@ export function ToolOrbitSVG({
 
           {/* Active beam linear gradient */}
           <linearGradient id="activeBeamGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#a855f7" />
+            <stop offset="0%" stopColor="#818cf8" />
             <stop offset="100%" stopColor="#10b981" />
           </linearGradient>
         </defs>
@@ -409,7 +409,7 @@ export function ToolOrbitSVG({
           <circle
             r="56"
             fill="none"
-            stroke="rgba(168, 85, 247, 0.4)"
+            stroke="rgba(129, 140, 248, 0.4)"
             strokeWidth="1.5"
             className="animate-service-breathe"
           />
@@ -423,7 +423,7 @@ export function ToolOrbitSVG({
           {/* AI Sparkle Icon Indicator */}
           <circle
             r="40"
-            fill="rgba(168, 85, 247, 0.08)"
+            fill="rgba(129, 140, 248, 0.08)"
           />
 
           <text
@@ -440,7 +440,7 @@ export function ToolOrbitSVG({
           <text
             textAnchor="middle"
             y="6"
-            fill="#a855f7"
+            fill="#818cf8"
             fontSize="8.5"
             fontFamily="monospace"
             fontWeight="700"
@@ -661,7 +661,7 @@ export function SandboxDiffViewer({ diffText }: { diffText: string }) {
           if (ln.startsWith('+++') || ln.startsWith('---') || ln.startsWith('index')) {
             rowClass = 'text-zinc-500';
           } else if (ln.startsWith('@@')) {
-            rowClass = 'text-purple-400 bg-purple-500/10 py-0.5 font-semibold';
+            rowClass = 'text-indigo-400 bg-indigo-500/10 py-0.5 font-semibold';
           } else if (ln.startsWith('+')) {
             rowClass = 'text-emerald-300 bg-emerald-500/10 font-medium';
           } else if (ln.startsWith('-')) {
@@ -752,8 +752,8 @@ export function RemediationOrbitStudio({ compact = false }: RemediationOrbitStud
       <div className="rounded-xl border border-zinc-800 bg-[#121215] p-5 shadow-lg">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-full border border-purple-500/30 bg-purple-500/10 px-3 py-1 text-[11px] font-mono uppercase tracking-wider text-purple-300 mb-2">
-              <Bot className="h-3.5 w-3.5 text-purple-400" />
+            <div className="inline-flex items-center gap-2 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3 py-1 text-[11px] font-mono uppercase tracking-wider text-indigo-300 mb-2">
+              <Bot className="h-3.5 w-3.5 text-indigo-400" />
               Service 04 · Autonomous Remediation Agent
             </div>
             <h3 className="text-lg font-semibold text-zinc-100 tracking-tight flex items-center gap-2.5">
@@ -774,7 +774,7 @@ export function RemediationOrbitStudio({ compact = false }: RemediationOrbitStud
               onClick={() => setShowWorkflowGuide((g) => !g)}
               className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900/80 hover:bg-zinc-800 px-3 py-2 text-xs font-mono text-zinc-300 transition-colors cursor-pointer"
             >
-              <Info className="h-3.5 w-3.5 text-cyan-400" />
+              <Info className="h-3.5 w-3.5 text-blue-400" />
               {showWorkflowGuide ? 'Hide How It Works' : 'How It Works'}
             </button>
 
@@ -785,7 +785,7 @@ export function RemediationOrbitStudio({ compact = false }: RemediationOrbitStud
             >
               {playing ? (
                 <>
-                  <Pause className="h-3.5 w-3.5 text-amber-400" />
+                  <Pause className="h-3.5 w-3.5 text-indigo-400" />
                   Pause Loop
                 </>
               ) : (
@@ -830,13 +830,13 @@ export function RemediationOrbitStudio({ compact = false }: RemediationOrbitStud
               </p>
             </div>
 
-            <div className="rounded-lg border border-purple-500/20 bg-purple-500/[0.03] p-3 space-y-1">
-              <div className="flex items-center gap-2 text-xs font-semibold text-purple-300">
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-purple-500/20 text-[10px] text-purple-300 font-mono">3</span>
+            <div className="rounded-lg border border-indigo-500/20 bg-indigo-500/[0.03] p-3 space-y-1">
+              <div className="flex items-center gap-2 text-xs font-semibold text-indigo-300">
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-indigo-500/20 text-[10px] text-indigo-300 font-mono">3</span>
                 <span>3. Build &amp; AST Verification</span>
               </div>
               <p className="text-[11px] text-zinc-400 leading-normal">
-                Executes syntax tests in Docker with <span className="text-amber-400 font-mono">run_command</span>, re-runs the readiness engine with <span className="text-cyan-400 font-mono">run_analyzer</span>, and surfaces a git diff for approval.
+                Executes syntax tests in Docker with <span className="text-blue-300 font-mono">run_command</span>, re-runs the readiness engine with <span className="text-blue-400 font-mono">run_analyzer</span>, and surfaces a git diff for approval.
               </p>
             </div>
           </div>
@@ -910,11 +910,11 @@ export function RemediationOrbitStudio({ compact = false }: RemediationOrbitStud
               <span>Synthesis (Write/Patch)</span>
             </span>
             <span className="flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
+              <span className="h-2.5 w-2.5 rounded-full bg-blue-300" />
               <span>Sandbox Exec (Test)</span>
             </span>
             <span className="flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-cyan-400" />
+              <span className="h-2.5 w-2.5 rounded-full bg-blue-500" />
               <span>Verification (Audit/Diff)</span>
             </span>
           </div>
@@ -937,7 +937,7 @@ export function RemediationOrbitStudio({ compact = false }: RemediationOrbitStud
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
                 </button>
-                <span className="text-xs font-mono font-semibold text-purple-400 px-1.5">
+                <span className="text-xs font-mono font-semibold text-indigo-400 px-1.5">
                   Step {currentCall.step} of {calls.length}
                 </span>
                 <button
@@ -1025,8 +1025,8 @@ export function RemediationOrbitStudio({ compact = false }: RemediationOrbitStud
             </div>
 
             {/* Why Gemini did this */}
-            <div className="rounded-md border border-purple-500/20 bg-purple-500/[0.04] p-2.5">
-              <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-purple-400 font-semibold mb-1">
+            <div className="rounded-md border border-indigo-500/20 bg-indigo-500/[0.04] p-2.5">
+              <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-indigo-400 font-semibold mb-1">
                 <Sparkles className="h-3 w-3" />
                 Agent Reasoning &amp; Purpose
               </div>
@@ -1060,7 +1060,7 @@ export function RemediationOrbitStudio({ compact = false }: RemediationOrbitStud
           {/* Post-Remediation Operator Notes */}
           <div className="rounded-xl border border-zinc-800 bg-[#09090b] p-3.5 space-y-2">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5 text-[11px] font-mono uppercase text-amber-400 font-semibold">
+              <div className="flex items-center gap-1.5 text-[11px] font-mono uppercase text-indigo-400 font-semibold">
                 <Wrench className="h-3.5 w-3.5" />
                 Post-Remediation Operator Action Items
               </div>

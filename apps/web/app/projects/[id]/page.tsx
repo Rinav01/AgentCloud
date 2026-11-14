@@ -143,8 +143,8 @@ function ProjectDetailContent() {
           <WorkspaceCockpitSkeleton />
         ) : notFound ? (
           <div className="my-12 flex min-h-[460px] flex-col items-center justify-center rounded-2xl border border-zinc-800 bg-[#121215] p-10 text-center">
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-zinc-700 bg-zinc-900 text-amber-400">
-              <AlertTriangle className="h-7 w-7 text-amber-400" />
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-zinc-700 bg-zinc-900 text-indigo-400">
+              <AlertTriangle className="h-7 w-7 text-indigo-400" />
             </div>
             <h2 className="mt-5 font-heading text-2xl font-bold text-white">Project Not Found</h2>
             <p className="mt-2 max-w-md text-xs sm:text-sm text-zinc-400 leading-relaxed">

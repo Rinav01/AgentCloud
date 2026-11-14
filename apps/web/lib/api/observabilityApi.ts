@@ -10,15 +10,15 @@ export interface ServerMetricsOptions {
 }
 
 export const COMPONENT_COLORS: Record<string, string> = {
-  "app-archnet-frontend": "#38bdf8", // Sky Blue
-  "app-archnet-backend": "#a855f7", // Purple
-  "agentcloud-traefik-1": "#10b981", // Emerald Green
-  "agentcloud-postgres-1": "#f59e0b", // Amber
-  "agentcloud-redis-1": "#ef4444", // Red
-  "agentcloud-docker-tester-1": "#ec4899", // Pink
-  "agentcloud-backend-1": "#6366f1", // Indigo
-  "agentcloud-frontend-1": "#14b8a6", // Teal
-  "agentcloud-cloudflared": "#f97316", // Orange
+  "app-archnet-frontend": "#60a5fa", // Blue 400
+  "app-archnet-backend": "#818cf8", // Indigo 400
+  "agentcloud-traefik-1": "#34d399", // Emerald 400
+  "agentcloud-postgres-1": "#6366f1", // Indigo 500
+  "agentcloud-redis-1": "#93c5fd", // Blue 300
+  "agentcloud-docker-tester-1": "#3b82f6", // Blue 500
+  "agentcloud-backend-1": "#10b981", // Emerald 500
+  "agentcloud-frontend-1": "#a5b4fc", // Indigo 300
+  "agentcloud-cloudflared": "#6ee7b7", // Emerald 300
   HOST_SYSTEM: "#94a3b8", // Slate Gray
 };
 
@@ -28,14 +28,14 @@ export function getComponentColor(name: string): string {
     if (name.includes(key) || key.includes(name)) return color;
   }
   const fallbackColors = [
-    "#38bdf8",
-    "#a855f7",
+    "#60a5fa",
+    "#818cf8",
+    "#34d399",
+    "#6366f1",
+    "#93c5fd",
+    "#3b82f6",
     "#10b981",
-    "#f59e0b",
-    "#ef4444",
-    "#ec4899",
-    "#14b8a6",
-    "#06b6d4",
+    "#6ee7b7",
   ];
   let hash = 0;
   for (let i = 0; i < name.length; i++) {

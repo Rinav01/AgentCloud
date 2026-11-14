@@ -6,18 +6,11 @@ import { motion } from "motion/react";
 export default function AstScannerGraphic() {
   return (
     <div className="relative flex h-36 w-full items-center justify-center overflow-hidden">
-      {/* Soft Ambient Radial Glow */}
-      <motion.div
-        animate={{ opacity: [0.1, 0.25, 0.1], scale: [0.95, 1.05, 0.95] }}
-        transition={{ duration: 4, repeat: Infinity, ease: "easeInOut" }}
-        className="pointer-events-none absolute h-32 w-48 rounded-full bg-cyan-500/15 blur-2xl"
-      />
-
       {/* Moving Laser Sweep Beam */}
       <motion.div
         animate={{ y: [-30, 90, -30] }}
         transition={{ duration: 3.5, repeat: Infinity, ease: "easeInOut" }}
-        className="pointer-events-none absolute inset-x-0 h-10 bg-gradient-to-b from-cyan-400/20 via-cyan-400/5 to-transparent blur-xs"
+        className="pointer-events-none absolute inset-x-0 h-[2px] bg-blue-400/45"
       />
 
       <svg
@@ -43,7 +36,7 @@ export default function AstScannerGraphic() {
         {/* Animated Light Pulses on Branches */}
         <motion.path
           d="M 30 60 H 75"
-          stroke="#06b6d4"
+          stroke="#3b82f6"
           strokeWidth="2"
           strokeLinecap="round"
           initial={{ pathLength: 0, opacity: 0 }}
@@ -53,7 +46,7 @@ export default function AstScannerGraphic() {
 
         <motion.path
           d="M 75 60 L 120 35 H 165"
-          stroke="#06b6d4"
+          stroke="#3b82f6"
           strokeWidth="2"
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -82,9 +75,9 @@ export default function AstScannerGraphic() {
           cy="60"
           r="5"
           fill="#18181b"
-          stroke="#06b6d4"
+          stroke="#3b82f6"
           strokeWidth="1.8"
-          animate={{ stroke: ["#06b6d4", "#67e8f9", "#06b6d4"] }}
+          animate={{ stroke: ["#3b82f6", "#93c5fd", "#3b82f6"] }}
           transition={{ duration: 2, repeat: Infinity }}
         />
 
@@ -97,7 +90,7 @@ export default function AstScannerGraphic() {
           cx="165"
           cy="35"
           r="5.5"
-          fill="#06b6d4"
+          fill="#3b82f6"
           animate={{ scale: [1, 1.25, 1], opacity: [0.7, 1, 0.7] }}
           transition={{ duration: 1.8, repeat: Infinity, ease: "easeInOut" }}
         />
