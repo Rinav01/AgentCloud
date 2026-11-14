@@ -14,6 +14,7 @@ import {
 import PublicNavbar from "@/components/layout/PublicNavbar";
 import HeroTopologyGraphic from "@/components/graphics/HeroTopologyGraphic";
 import AgentCloudLogo from "@/components/ui/AgentCloudLogo";
+import BrandHeroShowcase from "@/components/ui/BrandHeroShowcase";
 
 const STAGES = [
   {
@@ -377,6 +378,18 @@ export default function LandingIntroductionPage() {
           <div className="lg:col-span-6 relative">
             <HeroTopologyGraphic />
           </div>
+        </motion.section>
+
+        {/* ================================================================= */}
+        {/* 1.5. INTERACTIVE BRAND LOGO & ARCHITECTURE SHOWCASE               */}
+        {/* ================================================================= */}
+        <motion.section
+          initial={{ opacity: 0, y: 20 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.15 }}
+          transition={{ duration: 0.5 }}
+        >
+          <BrandHeroShowcase />
         </motion.section>
 
         {/* ================================================================= */}
