@@ -14,7 +14,6 @@ import {
 import PublicNavbar from "@/components/layout/PublicNavbar";
 import HeroTopologyGraphic from "@/components/graphics/HeroTopologyGraphic";
 import AgentCloudLogo from "@/components/ui/AgentCloudLogo";
-import BrandHeroShowcase from "@/components/ui/BrandHeroShowcase";
 
 const STAGES = [
   {
@@ -322,7 +321,7 @@ export default function LandingIntroductionPage() {
         >
           <div className="lg:col-span-6 space-y-6">
             <div className="inline-flex items-center gap-2.5 rounded-full border border-zinc-800/90 bg-[#121215]/90 px-3.5 py-1.5 text-xs text-zinc-300">
-              <AgentCloudLogo size={18} animation="ambient" />
+              <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
               <span className="font-mono text-[11px] tracking-wide text-zinc-300">
                 AUTONOMOUS CLOUD ORCHESTRATION
               </span>
@@ -355,41 +354,11 @@ export default function LandingIntroductionPage() {
                 <span>Explore Features</span>
               </Link>
             </div>
-
-            {/* Live Interactive Brand Showcase Badge */}
-            <div className="group rounded-xl border border-zinc-800/80 bg-[#101014]/80 p-3.5 backdrop-blur-sm flex items-center justify-between gap-4 max-w-md transition-all hover:border-indigo-500/40 hover:bg-[#13131a]">
-              <div className="flex items-center gap-3">
-                <AgentCloudLogo size={36} animation="ambient" />
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-white tracking-tight">AgentCloud Engine</span>
-                    <span className="rounded bg-indigo-500/10 border border-indigo-500/30 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-indigo-300">
-                      VECTOR LOGO
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-zinc-400">
-                    Ambient floating layers • Hover to expand accordion stack
-                  </p>
-                </div>
-              </div>
-            </div>
           </div>
 
           <div className="lg:col-span-6 relative">
             <HeroTopologyGraphic />
           </div>
-        </motion.section>
-
-        {/* ================================================================= */}
-        {/* 1.5. INTERACTIVE BRAND LOGO & ARCHITECTURE SHOWCASE               */}
-        {/* ================================================================= */}
-        <motion.section
-          initial={{ opacity: 0, y: 20 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.15 }}
-          transition={{ duration: 0.5 }}
-        >
-          <BrandHeroShowcase />
         </motion.section>
 
         {/* ================================================================= */}
