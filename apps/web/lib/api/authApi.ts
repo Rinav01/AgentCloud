@@ -1,4 +1,4 @@
-import { apiRequest } from "./client";
+import { apiRequest, hasAuthToken } from "./client";
 
 export interface LoginPayload {
   email: string;
@@ -86,6 +86,9 @@ export const authApi = {
   },
 
   getMe: async (): Promise<UserResponse | null> => {
+    if (!hasAuthToken()) {
+      return null;
+    }
     try {
       const user = await apiRequest<UserResponse>("/api/auth/me");
       if (typeof window !== "undefined" && user) {

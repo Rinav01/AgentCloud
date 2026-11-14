@@ -1,4 +1,4 @@
-import { apiRequest } from "./client";
+import { apiRequest, hasAuthToken } from "./client";
 import { Project, RepositoryOption } from "./types";
 
 export interface CreateProjectPayload {
@@ -43,39 +43,41 @@ export const projectsApi = {
       // Continue to check deployments
     }
 
-    // 2. Query /deployments
-    try {
-      const depRes = await apiRequest<{
-        deployments: Array<{
-          id: string;
-          slug?: string;
-          state?: string;
-          repository?: { full_name?: string };
-          url?: string;
-          updated_at?: string;
-        }>;
-      }>("/deployments");
+    // 2. Query /deployments (only when authenticated)
+    if (hasAuthToken()) {
+      try {
+        const depRes = await apiRequest<{
+          deployments: Array<{
+            id: string;
+            slug?: string;
+            state?: string;
+            repository?: { full_name?: string };
+            url?: string;
+            updated_at?: string;
+          }>;
+        }>("/deployments");
 
-      if (depRes?.deployments && Array.isArray(depRes.deployments)) {
-        for (const d of depRes.deployments) {
-          if (!seenIds.has(d.id)) {
-            seenIds.add(d.id);
-            projectsList.push({
-              id: d.id,
-              name: d.repository?.full_name?.split("/")[1] || d.slug || `Project ${d.id.slice(0, 8)}`,
-              description: `Automated deployment for ${d.repository?.full_name || d.slug || d.id}`,
-              status: (d.state === "RUNNING" || d.state === "LIVE" ? "Deployed" : d.state === "FAILED" ? "Failed" : "Processing") as Project["status"],
-              updated: d.updated_at ? new Date(d.updated_at).toLocaleDateString() : "Just now",
-              repo: d.repository?.full_name ? `github.com/${d.repository.full_name}` : "",
-              deployment_id: d.id,
-              url: d.url,
-              state: d.state as any,
-            });
+        if (depRes?.deployments && Array.isArray(depRes.deployments)) {
+          for (const d of depRes.deployments) {
+            if (!seenIds.has(d.id)) {
+              seenIds.add(d.id);
+              projectsList.push({
+                id: d.id,
+                name: d.repository?.full_name?.split("/")[1] || d.slug || `Project ${d.id.slice(0, 8)}`,
+                description: `Automated deployment for ${d.repository?.full_name || d.slug || d.id}`,
+                status: (d.state === "RUNNING" || d.state === "LIVE" ? "Deployed" : d.state === "FAILED" ? "Failed" : "Processing") as Project["status"],
+                updated: d.updated_at ? new Date(d.updated_at).toLocaleDateString() : "Just now",
+                repo: d.repository?.full_name ? `github.com/${d.repository.full_name}` : "",
+                deployment_id: d.id,
+                url: d.url,
+                state: d.state as any,
+              });
+            }
           }
         }
+      } catch {
+        // Ignore
       }
-    } catch {
-      // Ignore
     }
 
     return projectsList;
