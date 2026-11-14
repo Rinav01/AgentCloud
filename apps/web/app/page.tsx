@@ -320,9 +320,9 @@ export default function LandingIntroductionPage() {
           className="grid items-center gap-12 lg:grid-cols-12"
         >
           <div className="lg:col-span-6 space-y-6">
-            <div className="inline-flex items-center gap-2.5 rounded-full border border-zinc-800/90 bg-[#121215]/90 px-3.5 py-1.5 text-xs text-zinc-300">
-              <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span className="font-mono text-[11px] tracking-wide text-zinc-300">
+            <div className="inline-flex items-center gap-2.5 rounded-full border border-indigo-500/30 bg-[#12131a] px-3.5 py-1.5 text-xs text-zinc-300 shadow-[0_0_20px_-5px_rgba(99,102,241,0.2)]">
+              <AgentCloudLogo size={18} animation="ambient" />
+              <span className="font-mono text-[11px] tracking-wide text-zinc-200">
                 AUTONOMOUS CLOUD ORCHESTRATION
               </span>
             </div>

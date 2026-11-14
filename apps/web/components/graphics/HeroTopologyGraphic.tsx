@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { motion } from "motion/react";
 import { GitCommit, ShieldCheck, Globe, Sparkles, Cpu } from "lucide-react";
+import AgentCloudLogo from "@/components/ui/AgentCloudLogo";
 
 const NODES = [
   {
@@ -57,8 +58,8 @@ export default function HeroTopologyGraphic() {
 
       {/* Top Minimal HUD Header */}
       <div className="relative z-10 flex items-center justify-between border-b border-zinc-800/80 pb-3.5 mb-2">
-        <div className="flex items-center gap-2">
-          <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+        <div className="flex items-center gap-2.5">
+          <AgentCloudLogo size={20} animation="ambient" />
           <span className="font-mono text-[11px] font-semibold tracking-wider text-zinc-300">
             AUTONOMOUS PIPELINE TOPOLOGY
           </span>
@@ -113,6 +114,24 @@ export default function HeroTopologyGraphic() {
               <stop offset="0%" stopColor="#34d399" stopOpacity="0.28" />
               <stop offset="100%" stopColor="#34d399" stopOpacity="0" />
             </radialGradient>
+            <radialGradient id="engineAura" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#818cf8" stopOpacity="0.4" />
+              <stop offset="60%" stopColor="#4f46e5" stopOpacity="0.15" />
+              <stop offset="100%" stopColor="#312e81" stopOpacity="0" />
+            </radialGradient>
+            <linearGradient id="ac-topo-back" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="#4a4fc4" />
+              <stop offset="100%" stopColor="#2b2f86" />
+            </linearGradient>
+            <linearGradient id="ac-topo-mid" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="#4f8cff" />
+              <stop offset="100%" stopColor="#3037a8" />
+            </linearGradient>
+            <linearGradient id="ac-topo-front" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="#9a8cff" />
+              <stop offset="45%" stopColor="#5a46d6" />
+              <stop offset="100%" stopColor="#2f2488" />
+            </linearGradient>
           </defs>
 
           {/* Subtle Technical Grid Lines */}
@@ -344,32 +363,123 @@ export default function HeroTopologyGraphic() {
           </g>
 
           {/* ============================================================== */}
-          {/* CRYPTOGRAPHIC GATEKEEPER HUB (x=415, y=170)                    */}
+          {/* AGENTCLOUD ORCHESTRATOR ENGINE NEXUS (x=415, y=170)           */}
           {/* ============================================================== */}
           <g transform="translate(415, 170)">
-            <circle r="42" fill="url(#hubGlow)" />
+            {/* Ambient Backing Aura */}
+            <circle r="48" fill="url(#engineAura)" />
             <motion.circle
-              r="28"
-              fill="#0c1015"
-              stroke="#34d399"
-              strokeWidth="1.5"
-              strokeDasharray="4 4"
+              r="34"
+              fill="#090a0f"
+              stroke={activeNode.color}
+              strokeWidth="1.2"
+              strokeDasharray="4 6"
               animate={{ rotate: 360 }}
-              transition={{ duration: 16, repeat: Infinity, ease: "linear" }}
+              transition={{ duration: 18, repeat: Infinity, ease: "linear" }}
             />
-            <circle r="20" fill="#090d11" stroke="#10b981" strokeWidth="1.4" />
-            {/* Lock Vector */}
-            <rect x="-6" y="-2" width="12" height="9" rx="2" stroke="#34d399" strokeWidth="1.5" />
-            <path d="M -3.5 -2 V -5 A 3.5 3.5 0 0 1 3.5 -5 V -2" stroke="#34d399" strokeWidth="1.5" />
+
+            {/* Embedded 3D Stacked Rhombus AgentCloud Engine Mark */}
+            <g transform="translate(-25, -25) scale(0.46)">
+              {/* Back Tier (AST / Persistent State) */}
+              <motion.path
+                d="M55 54 L99 79 L55 104 L11 79 Z"
+                fill="url(#ac-topo-back)"
+                stroke="url(#ac-topo-back)"
+                strokeWidth="8"
+                strokeLinejoin="round"
+                animate={
+                  selectedLane === 0
+                    ? { y: [0, 9, 0], opacity: [0.85, 1, 0.85] }
+                    : { y: [0, 5, 0], opacity: 0.85 }
+                }
+                transition={{ duration: 2.8, repeat: Infinity, ease: "easeInOut" }}
+              />
+
+              {/* Middle Tier (Docker Cgroup Sandbox) */}
+              <motion.path
+                d="M55 34 L99 59 L55 84 L11 59 Z"
+                fill="url(#ac-topo-mid)"
+                stroke="url(#ac-topo-mid)"
+                strokeWidth="8"
+                strokeLinejoin="round"
+                animate={
+                  selectedLane === 1
+                    ? { y: [0, -3.5, 0], opacity: [0.9, 1, 0.9] }
+                    : { y: [0, -1.5, 0], opacity: 0.9 }
+                }
+                transition={{ duration: 2.8, repeat: Infinity, ease: "easeInOut", delay: 0.12 }}
+              />
+
+              {/* Front Tier (Autonomous AI SWE Remediation & Deploy) */}
+              <motion.g
+                animate={
+                  selectedLane === 2
+                    ? { y: [0, -11, 0] }
+                    : { y: [0, -7, 0] }
+                }
+                transition={{ duration: 2.8, repeat: Infinity, ease: "easeInOut", delay: 0.24 }}
+              >
+                <path
+                  d="M55 10 L99 35 L55 60 L11 35 Z"
+                  fill="url(#ac-topo-front)"
+                  stroke="url(#ac-topo-front)"
+                  strokeWidth="8"
+                  strokeLinejoin="round"
+                />
+                {/* Glowing Outer Rim Highlight */}
+                <motion.path
+                  d="M55 6 L103 35 L55 64 L7 35 Z"
+                  fill="none"
+                  stroke="#b6acff"
+                  strokeWidth="1.2"
+                  strokeLinejoin="round"
+                  animate={{ strokeOpacity: [0.45, 0.95, 0.45] }}
+                  transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
+                />
+                {/* Code Glyph </> */}
+                <motion.g
+                  fill="none"
+                  stroke="#ffffff"
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  animate={
+                    selectedLane === 2
+                      ? { scale: [1, 1.15, 1], opacity: [0.85, 1, 0.85] }
+                      : { opacity: [0.75, 1, 0.75] }
+                  }
+                  transition={{ duration: 1.8, repeat: Infinity, ease: "easeInOut" }}
+                  style={{ originX: "55px", originY: "35px" }}
+                >
+                  <polyline points="43,27 35,35 43,43" />
+                  <line x1="60" y1="24" x2="50" y2="46" />
+                  <polyline points="67,27 75,35 67,43" />
+                </motion.g>
+              </motion.g>
+            </g>
+
+            {/* Label below the engine */}
             <text
               x="0"
-              y="44"
+              y="46"
               textAnchor="middle"
-              fill="#34d399"
-              fontSize="9"
+              fill="#c4b5fd"
+              fontSize="8.5"
+              fontWeight="bold"
+              fontFamily="monospace"
+              letterSpacing="0.06em"
+            >
+              AGENTCLOUD
+            </text>
+            <text
+              x="0"
+              y="56"
+              textAnchor="middle"
+              fill="#71717a"
+              fontSize="7"
               fontFamily="monospace"
             >
-              SHA-256
+              ENGINE
             </text>
           </g>
 
