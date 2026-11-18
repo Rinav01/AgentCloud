@@ -214,22 +214,53 @@ def test_invalid_secret_name_is_rejected(api):
 
 
 def test_rate_limit_on_deployments(api, monkeypatch):
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
     monkeypatch.setattr(settings, "RATE_LIMIT_DEPLOYMENTS_PER_HOUR", 1)
     monkeypatch.setattr(settings, "MAX_ACTIVE_PIPELINES_PER_USER", 10)
     headers = login(api)
     make_deployment(api, headers)
     resp = api.client.post("/deployments", json={"repository_id": REPO["id"]}, headers=headers)
     assert resp.status_code == 429
+    assert "Retry-After" in resp.headers
     assert "Rate limit" in resp.json()["detail"]
 
 
 def test_per_user_concurrent_pipeline_cap(api, monkeypatch):
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
     monkeypatch.setattr(settings, "MAX_ACTIVE_PIPELINES_PER_USER", 1)
     headers = login(api)
     make_deployment(api, headers)
     resp = api.client.post("/deployments", json={"repository_id": REPO["id"]}, headers=headers)
     assert resp.status_code == 429
     assert "in progress" in resp.json()["detail"]
+
+
+def test_rate_limit_disabled_in_development_mode(api, monkeypatch):
+    monkeypatch.setattr(settings, "ENVIRONMENT", "development")
+    monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", False)
+    monkeypatch.setattr(settings, "RATE_LIMIT_DEPLOYMENTS_PER_HOUR", 1)
+    monkeypatch.setattr(settings, "MAX_ACTIVE_PIPELINES_PER_USER", 1)
+    headers = login(api)
+    make_deployment(api, headers)
+    second = api.client.post("/deployments", json={"repository_id": REPO["id"]}, headers=headers)
+    assert second.status_code == 202
+
+
+def test_auth_ip_rate_limit_only_active_in_production(api, monkeypatch):
+    monkeypatch.setattr(settings, "RATE_LIMIT_AUTH_PER_MINUTE", 1)
+
+    # Development mode: unthrottled
+    monkeypatch.setattr(settings, "ENVIRONMENT", "development")
+    monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", False)
+    assert api.client.post("/auth/session", json={"login_code": "bad-1"}).status_code == 401
+    assert api.client.post("/auth/session", json={"login_code": "bad-2"}).status_code == 401
+
+    # Production mode: enforced with Retry-After header
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    assert api.client.post("/auth/session", json={"login_code": "bad-3"}).status_code == 401
+    blocked = api.client.post("/auth/session", json={"login_code": "bad-4"})
+    assert blocked.status_code == 429
+    assert blocked.headers.get("Retry-After") == "60"
 
 
 def test_stop_and_delete_running_deployment(api):
@@ -394,10 +425,24 @@ def test_unexpected_errors_return_generic_message(api, monkeypatch):
     ("post", "/deployments/orchestrate"),
     ("get", "/sandboxes/x/metrics"),
     ("get", "/sandboxes/ctr-abc/logs"),
+    ("get", "/api/repositories"),
+    ("get", "/api/projects/00000000-0000-0000-0000-000000000001"),
 ])
 def test_protected_routes_reject_unauthenticated_callers(api, method, path):
     kwargs = {"json": {"repository": {"name": "r"}, "access_token": "t"}} if path.endswith("/orchestrate") else {}
     assert getattr(api.client, method)(path, **kwargs).status_code == 401
+
+
+def test_password_reset_token_rejected_for_api_auth(api):
+    from core.security import create_access_token
+
+    reset_jwt = create_access_token(
+        subject="00000000-0000-0000-0000-000000000001",
+        extra_claims={"purpose": "password_reset"},
+    )
+    headers = {"Authorization": f"Bearer {reset_jwt}"}
+    assert api.client.get("/api/auth/me", headers=headers).status_code == 401
+    assert api.client.get("/deployments", headers=headers).status_code == 401
 
 
 def test_observability_routes_require_admin_role(api):

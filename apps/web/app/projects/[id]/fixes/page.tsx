@@ -26,37 +26,12 @@ function RemediationFixesContent() {
     useState<RemediationJobResult | null>(null);
 
   const loadData = async () => {
-    try {
-      try {
-        const d = await deploymentsApi.getDeployment(id);
-        setDeployment(d);
-      } catch {
-        // Fallback
-      }
-
-      try {
-        const status = await deploymentsApi.getRemediationStatus(id);
-        setRemediationStatus(status);
-      } catch {
-        // Fallback
-      }
-
-      try {
-        const changes = await deploymentsApi.getRemediationChanges(id);
-        setRemediationChanges(changes);
-      } catch {
-        // Fallback
-      }
-
-      try {
-        const result = await deploymentsApi.getRemediationResult(id);
-        setRemediationResult(result);
-      } catch {
-        // Fallback
-      }
-    } catch {
-      // Fallback
-    }
+    await Promise.all([
+      deploymentsApi.getDeployment(id).then(setDeployment).catch(() => null),
+      deploymentsApi.getRemediationStatus(id).then(setRemediationStatus).catch(() => null),
+      deploymentsApi.getRemediationChanges(id).then(setRemediationChanges).catch(() => null),
+      deploymentsApi.getRemediationResult(id).then(setRemediationResult).catch(() => null),
+    ]);
   };
 
   useEffect(() => {

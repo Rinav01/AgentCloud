@@ -32,7 +32,7 @@ from github_auth import (
     get_installation_token,
     get_user_installation_ids,
 )
-from rate_limit import rate_limited
+from rate_limit import rate_limited, rate_limited_ip
 from sandbox_cloner import SandboxedRepositoryAnalyzer
 from session_auth import bearer_token, get_current_session, require_admin
 from stores import SessionRecord
@@ -76,8 +76,9 @@ app.add_middleware(
         "http://localhost:8501",
         "http://127.0.0.1:8501",
         "https://agentcloud.kiitroboticsociety.in",
+        *settings.CORS_ALLOWED_ORIGINS,
     ],
-    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:[0-9]+)?",
+    allow_origin_regex=r"https://.*\.vercel\.app|https?://(localhost|127\.0\.0\.1)(:[0-9]+)?",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -255,7 +256,10 @@ class LoginCodeExchange(BaseModel):
     login_code: str
 
 
-@app.post("/auth/session")
+@app.post(
+    "/auth/session",
+    dependencies=[Depends(rate_limited_ip("auth", lambda: settings.RATE_LIMIT_AUTH_PER_MINUTE, window_seconds=60))],
+)
 def create_session(body: LoginCodeExchange, sessions=Depends(get_session_store)):
     redeemed = sessions.redeem_login_code(body.login_code)
     if redeemed is None:

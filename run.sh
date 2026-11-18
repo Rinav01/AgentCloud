@@ -45,6 +45,7 @@ export POSTGRES_PASSWORD=AgentCloud123
 export POSTGRES_DB=agentcloud
 export REDIS_URL="redis://${REDIS_HOST}:6379/0"
 export FRONTEND_URL="http://localhost:3000/projects/new"
+export PIPELINE_EXECUTOR="${PIPELINE_EXECUTOR:-inline}"
 export GITHUB_PRIVATE_KEY_PATH="agentcloud-dev-a34656.2026-09-21.private-key.pem"
 export DOCKER_TESTER_URL="http://${DOCKER_TESTER_HOST}:9999"
 if [ -n "$DOCKER_TESTER_AUTH_TOKEN" ]; then

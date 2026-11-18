@@ -2,7 +2,7 @@ import os
 # pyrefly: ignore [missing-import]
 from dotenv import load_dotenv
 
-load_dotenv(override=True)
+load_dotenv(override=False)
 
 
 def _bool(name: str, default: bool = False) -> bool:
@@ -60,6 +60,9 @@ class Settings:
     BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8000")  # public URL of this API
     FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000/projects/new")
     COOKIE_SECURE = _bool("COOKIE_SECURE", BACKEND_URL.startswith("https://"))
+    CORS_ALLOWED_ORIGINS = [
+        o.strip() for o in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",") if o.strip()
+    ]
 
     # Infrastructure
     # DATABASE_URL is assembled from POSTGRES_* vars at runtime to avoid embedding
@@ -98,7 +101,7 @@ class Settings:
         if mode == "pathprefix":
             return f"{scheme}://{domain}{port_suffix}/apps/{slug}"
         return f"{scheme}://{slug}.{domain}{port_suffix}"
-    PIPELINE_EXECUTOR = os.getenv("PIPELINE_EXECUTOR", "celery")  # celery | inline
+    PIPELINE_EXECUTOR = os.getenv("PIPELINE_EXECUTOR", "inline")  # celery | inline
     USE_CELERY = _bool("USE_CELERY", PIPELINE_EXECUTOR == "celery")
 
     # Sessions & secrets
@@ -118,11 +121,14 @@ class Settings:
     JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
     ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "1440"))
 
-    # Limits
+    # Limits (active in production or when RATE_LIMIT_ENABLED=true)
+    RATE_LIMIT_ENABLED = _bool("RATE_LIMIT_ENABLED", ENVIRONMENT == "production")
     MAX_ACTIVE_PIPELINES_PER_USER = int(os.getenv("MAX_ACTIVE_PIPELINES_PER_USER", "2"))
     MAX_APPS_PER_USER = int(os.getenv("MAX_APPS_PER_USER", "5"))
     RATE_LIMIT_DEPLOYMENTS_PER_HOUR = int(os.getenv("RATE_LIMIT_DEPLOYMENTS_PER_HOUR", "20"))
     RATE_LIMIT_REMEDIATIONS_PER_HOUR = int(os.getenv("RATE_LIMIT_REMEDIATIONS_PER_HOUR", "10"))
+    RATE_LIMIT_AUTH_PER_MINUTE = int(os.getenv("RATE_LIMIT_AUTH_PER_MINUTE", "15"))
+    RATE_LIMIT_CONN_TEST_PER_MINUTE = int(os.getenv("RATE_LIMIT_CONN_TEST_PER_MINUTE", "20"))
 
     # AI Remediation Agent
     GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
@@ -140,6 +146,10 @@ class Settings:
     @property
     def is_production(self) -> bool:
         return self.ENVIRONMENT == "production"
+
+    @property
+    def rate_limiting_active(self) -> bool:
+        return self.is_production or bool(self.RATE_LIMIT_ENABLED)
 
     @property
     def oauth_enabled(self) -> bool:

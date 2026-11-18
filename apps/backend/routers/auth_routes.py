@@ -39,6 +39,13 @@ except ModuleNotFoundError as err:
     else:
         raise
 
+try:
+    from config import settings
+    from rate_limit import rate_limited_ip
+except ImportError:
+    from apps.backend.config import settings
+    from apps.backend.rate_limit import rate_limited_ip
+
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
 
@@ -47,6 +54,7 @@ router = APIRouter(prefix="/api/auth", tags=["Authentication"])
     response_model=UserResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Register a new user",
+    dependencies=[Depends(rate_limited_ip("auth", lambda: settings.RATE_LIMIT_AUTH_PER_MINUTE, window_seconds=60))],
 )
 async def register(
     user_in: UserRegisterRequest,
@@ -108,6 +116,7 @@ async def register(
     "/login",
     response_model=TokenResponse,
     summary="Authenticate and receive access token",
+    dependencies=[Depends(rate_limited_ip("auth", lambda: settings.RATE_LIMIT_AUTH_PER_MINUTE, window_seconds=60))],
 )
 async def login(
     credentials: UserLoginRequest,
@@ -173,6 +182,7 @@ async def get_me(
     "/forgot-password",
     response_model=PasswordResetResponse,
     summary="Request a password recovery reset token",
+    dependencies=[Depends(rate_limited_ip("auth", lambda: settings.RATE_LIMIT_AUTH_PER_MINUTE, window_seconds=60))],
 )
 async def forgot_password(
     request: ForgotPasswordRequest,
@@ -214,6 +224,7 @@ async def forgot_password(
     "/reset-password",
     response_model=PasswordResetResponse,
     summary="Reset password using verified token",
+    dependencies=[Depends(rate_limited_ip("auth", lambda: settings.RATE_LIMIT_AUTH_PER_MINUTE, window_seconds=60))],
 )
 async def reset_password(
     request: ResetPasswordRequest,

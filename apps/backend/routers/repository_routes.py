@@ -31,10 +31,16 @@ router = APIRouter(prefix="/api/repositories", tags=["Repositories"])
     summary="List all accessible repositories",
 )
 async def list_repositories(
+    current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> list[dict]:
-    """Retrieve all repositories for projects."""
-    result = await db.execute(select(Repository))
+    """Retrieve all repositories belonging to projects owned by the authenticated user."""
+    stmt = select(Repository)
+    if not current_user.is_superuser:
+        stmt = stmt.join(Project, Repository.project_id == Project.id).where(
+            Project.user_id == current_user.id
+        )
+    result = await db.execute(stmt)
     repos = result.scalars().all()
     return [
         {

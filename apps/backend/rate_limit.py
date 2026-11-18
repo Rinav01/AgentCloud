@@ -6,7 +6,7 @@ import threading
 import time
 from typing import Callable
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 
 from config import settings
 from session_auth import get_current_session
@@ -60,12 +60,38 @@ def get_rate_limiter() -> RateLimiter:
     return limiter
 
 
+def _enforce_rate_limit(rl: RateLimiter, bucket_key: str, limit: Callable[[], int], window_seconds: int) -> None:
+    if not settings.rate_limiting_active:
+        return
+    limit_val = limit()
+    if not rl.hit(bucket_key, limit_val, window_seconds):
+        raise HTTPException(
+            status_code=429,
+            detail="Rate limit exceeded; try again later",
+            headers={
+                "Retry-After": str(window_seconds),
+                "X-RateLimit-Limit": str(limit_val),
+            },
+        )
+
+
 def rate_limited(name: str, limit: Callable[[], int], window_seconds: int = 3600):
     def dependency(
         session: SessionRecord = Depends(get_current_session),
         rl: RateLimiter = Depends(get_rate_limiter),
     ) -> None:
-        if not rl.hit(f"{name}:{session.owner_key}", limit(), window_seconds):
-            raise HTTPException(status_code=429, detail="Rate limit exceeded; try again later")
+        _enforce_rate_limit(rl, f"{name}:{session.owner_key}", limit, window_seconds)
+
+    return dependency
+
+
+def rate_limited_ip(name: str, limit: Callable[[], int], window_seconds: int = 60):
+    def dependency(
+        request: Request,
+        rl: RateLimiter = Depends(get_rate_limiter),
+    ) -> None:
+        forwarded = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+        client_ip = forwarded or (request.client.host if request.client else "unknown")
+        _enforce_rate_limit(rl, f"{name}:ip:{client_ip}", limit, window_seconds)
 
     return dependency

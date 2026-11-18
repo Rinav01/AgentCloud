@@ -34,7 +34,7 @@ function ProjectDetailContent() {
   const isTerminalRef = useRef(false);
 
   const loadData = async () => {
-    if (!id || notFound || isTerminalRef.current) return;
+    if (!id || notFound) return;
     try {
       let liveDeployment: DeploymentRecord | null = null;
       let deploymentFound = false;
@@ -67,10 +67,8 @@ function ProjectDetailContent() {
           });
 
           // Check if deployment reached a terminal state
-          const terminalStates = ["BLOCKED", "LIVE", "RUNNING", "FAILED", "CANCELLED", "STOPPED"];
-          if (terminalStates.includes(liveDeployment.state)) {
-            isTerminalRef.current = true;
-          }
+          const terminalStates = ["LIVE", "RUNNING", "FAILED", "CANCELLED", "STOPPED"];
+          isTerminalRef.current = terminalStates.includes(liveDeployment.state);
         }
       } catch {
         // If 404, it doesn't exist in deployment store
@@ -124,7 +122,20 @@ function ProjectDetailContent() {
   useEffect(() => {
     if (notFound || isTerminalRef.current) return;
 
-    const inFlightStates = ["QUEUED", "CLONING", "SCANNING", "CONFIG_READY", "TESTING", "DEPLOYING"];
+    const inFlightStates = [
+      "QUEUED",
+      "CLONING",
+      "SCANNING",
+      "SCAN_COMPLETED",
+      "SANDBOX_PROVISIONING",
+      "CONFIG_READY",
+      "TESTING",
+      "REMEDIATION_REQUIRED",
+      "REMEDIATING",
+      "RE_TESTING",
+      "PASSED",
+      "DEPLOYING",
+    ];
     const interval = setInterval(() => {
       if (deployment && inFlightStates.includes(deployment.state) && !isTerminalRef.current) {
         loadData();

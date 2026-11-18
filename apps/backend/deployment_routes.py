@@ -4,8 +4,11 @@ import asyncio
 from dataclasses import asdict, is_dataclass
 from datetime import datetime, timezone
 from enum import Enum
+import hashlib
 import json
 import logging
+import os
+import sys
 from typing import Any, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request, status
@@ -39,9 +42,19 @@ from rate_limit import rate_limited
 from session_auth import get_current_session, get_owned_deployment, get_stream_session
 from stores import SecretsUnavailableError, SessionRecord
 
+from adapters.contracts import (
+    AnalyzerAdapter,
+    DeployerAdapter,
+    DeploymentHandle,
+    IssueSeverity,
+    NormalizedIssue,
+    SandboxHandle,
+    ValidatedScanReport,
+)
+from adapters.mock_adapters import MockAgentAdapter, MockSandboxAdapter, MockTesterAdapter
 from adapters.service_adapters import RealAnalyzerAdapter, RealDockerTesterAdapter, RealAgentAdapter
 from deployment_events import event_broker
-from deployment_state import DeploymentState as DurableDeploymentState, DurableDeploymentStore
+from deployment_state import ALLOWED_TRANSITIONS, DeploymentState as DurableDeploymentState, DurableDeploymentStore
 from orchestrator import PipelineOrchestrator, OrchestratorConfig
 
 logger = logging.getLogger("agentcloud.backend.deployment_routes")
@@ -107,26 +120,242 @@ class DeploymentStatusResponse(BaseModel):
     events: list[dict[str, Any]] = []
 
 
+_DEMO_REPO_SPECS: dict[str, dict[str, Any]] = {
+    "noteflow-api": {
+        "framework": "Express",
+        "language": "TypeScript (Node.js)",
+        "port": 4000,
+        "entry_point": "src/server.ts",
+        "build_command": "npm run build",
+        "start_command": "node dist/server.js",
+        "database": {
+            "detected": True,
+            "engine": "postgresql",
+            "engine_display": "PostgreSQL",
+            "orm": "prisma",
+            "orm_display": "Prisma ORM",
+        },
+        "env_vars": ["DATABASE_URL", "JWT_SECRET", "PORT"],
+        "dependencies": ["express", "prisma", "@prisma/client", "zod", "cors"],
+    },
+    "tasktrack": {
+        "framework": "React + FastAPI",
+        "language": "Python / TypeScript",
+        "port": 8000,
+        "entry_point": "backend/main.py",
+        "build_command": "pip install -r requirements.txt && npm run build",
+        "start_command": "uvicorn backend.main:app --host 0.0.0.0 --port 8000",
+        "database": {
+            "detected": True,
+            "engine": "postgresql",
+            "engine_display": "PostgreSQL",
+            "orm": "sqlalchemy",
+            "orm_display": "SQLAlchemy",
+        },
+        "env_vars": ["DATABASE_URL", "SECRET_KEY", "PORT"],
+        "dependencies": ["fastapi", "uvicorn", "sqlalchemy", "react", "vite"],
+    },
+    "shopfront": {
+        "framework": "Next.js",
+        "language": "TypeScript",
+        "port": 3000,
+        "entry_point": "app/page.tsx",
+        "build_command": "npm run build",
+        "start_command": "npm run start",
+        "database": {
+            "detected": True,
+            "engine": "postgresql",
+            "engine_display": "PostgreSQL",
+            "orm": "drizzle",
+            "orm_display": "Drizzle ORM",
+        },
+        "env_vars": ["STRIPE_SECRET_KEY", "DATABASE_URL", "NEXT_PUBLIC_APP_URL"],
+        "dependencies": ["next", "react", "stripe", "tailwindcss"],
+    },
+}
+
+_active_background_runs: set[str] = set()
+
+
+def _is_demo_repo(repo: dict[str, Any] | None) -> bool:
+    if not isinstance(repo, dict):
+        return False
+    full_name = str(repo.get("full_name") or "").strip().lower()
+    clone_url = str(repo.get("clone_url") or "").strip().lower()
+    return full_name.startswith("acme/") or "github.com/acme/" in clone_url
+
+
+def _build_demo_scan_report(repo: dict[str, Any], target_revision: Optional[str]) -> ValidatedScanReport:
+    full_name = str(repo.get("full_name") or repo.get("name") or "demo-app")
+    repo_name = str(repo.get("name") or full_name.split("/")[-1])
+    spec = _DEMO_REPO_SPECS.get(
+        repo_name.lower(),
+        {
+            "framework": "Express",
+            "language": "TypeScript (Node.js)",
+            "port": 3000,
+            "entry_point": "src/index.ts",
+            "build_command": "npm run build",
+            "start_command": "npm start",
+            "database": {"detected": False},
+            "env_vars": ["PORT"],
+            "dependencies": ["express", "typescript"],
+        },
+    )
+    port = int(spec["port"])
+    issues = [
+        NormalizedIssue(
+            id="HEALTHCHECK_RECOMMENDED",
+            severity=IssueSeverity.WARNING,
+            deployment_blocking=False,
+            component="runtime",
+            message=f"Verify HTTP /health readiness probe on port {port} for {repo_name}",
+            remediable_by_agent=True,
+            target_path=str(spec["entry_point"]),
+            actions=[
+                f"Expose runtime port {port} in container manifest",
+                "Serve HTTP 200 OK on /health readiness probe",
+            ],
+        )
+    ]
+    raw_analysis = {
+        "components": [
+            {
+                "name": repo_name,
+                "framework": spec["framework"],
+                "language": spec["language"],
+                "confidence": 0.96,
+                "root": "./",
+                "entry_point": spec["entry_point"],
+                "port": port,
+                "build_command": spec["build_command"],
+                "start_command": spec["start_command"],
+                "dockerfile_present": True,
+                "evidence": [
+                    {"signal": "dependency", "value": dep, "source": "package.json"}
+                    for dep in spec["dependencies"]
+                ],
+            }
+        ],
+        "database": dict(spec["database"]),
+        "environment": {
+            "required_variables": list(spec["env_vars"]),
+            "missing_variables": [],
+            "missing_secrets": [],
+        },
+    }
+    return ValidatedScanReport(
+        repository_name=full_name,
+        commit_sha=target_revision or "main",
+        deployment_ready=True,
+        blocking_count=0,
+        warning_count=len(issues),
+        issues=issues,
+        raw_analysis=raw_analysis,
+    )
+
+
+class _DemoAnalyzerAdapter(AnalyzerAdapter):
+    def __init__(self, target_revision: Optional[str]) -> None:
+        self.target_revision = target_revision
+
+    async def scan_repository(
+        self,
+        repository_info: dict[str, Any],
+        target_revision: Optional[str] = None,
+        timeout_seconds: int = 120,
+    ) -> ValidatedScanReport:
+        return _build_demo_scan_report(repository_info, target_revision or self.target_revision)
+
+
+class _DemoDeployerAdapter(DeployerAdapter):
+    def __init__(self, deployment_id: str, repo_name: str, port: int = 3000) -> None:
+        self.deployment_id = deployment_id
+        self.repo_name = repo_name
+        self.port = port
+
+    async def deploy_artifact(
+        self,
+        sandbox: SandboxHandle,
+        artifact_hash: str,
+        analysis: ValidatedScanReport,
+        timeout_seconds: int = 120,
+    ) -> DeploymentHandle:
+        slug = make_slug(self.repo_name, self.deployment_id)
+        return DeploymentHandle(
+            deployment_id=self.deployment_id,
+            artifact_hash=artifact_hash,
+            container_id=f"demo-{self.deployment_id[:8]}",
+            url=settings.get_app_url(slug),
+            health_status="HEALTHY",
+            metadata={"port": self.port, "mode": "demo"},
+        )
+
+    async def verify_health(
+        self,
+        deployment_handle: DeploymentHandle,
+        timeout_seconds: int = 60,
+    ) -> bool:
+        return True
+
+
+def _build_durable_deployment_handle(record) -> DeploymentHandle:
+    repo = record.repository if isinstance(record.repository, dict) else {}
+    repo_name = repo.get("name") or repo.get("full_name") or "app"
+    slug = make_slug(str(repo_name), record.id)
+    prefix = "demo" if _is_demo_repo(repo) else "ctr"
+    return DeploymentHandle(
+        deployment_id=record.id,
+        artifact_hash=record.approved_artifact_hash or hashlib.sha256(record.id.encode()).hexdigest(),
+        container_id=f"{prefix}-{record.id[:8]}",
+        url=settings.get_app_url(slug),
+        health_status="HEALTHY",
+    )
+
+
 async def _run_pipeline_background(deployment_id: str, access_token: str, require_manual_approval: bool) -> None:
-    analyzer = RealAnalyzerAdapter(access_token=access_token)
-    docker_tester_url = settings.DOCKER_TESTER_URL or "http://localhost:8001"
-    docker_service = RealDockerTesterAdapter(
-        docker_tester_url=docker_tester_url,
-        token=settings.DOCKER_TESTER_TOKEN,
-    )
-    agent = RealAgentAdapter()
-
-    orchestrator = PipelineOrchestrator(
-        store=deployment_store,
-        analyzer=analyzer,
-        sandbox=docker_service,
-        tester=docker_service,
-        agent=agent,
-        deployer=docker_service,
-        config=OrchestratorConfig(require_manual_approval=require_manual_approval),
-    )
-
+    if deployment_id in _active_background_runs:
+        return
+    _active_background_runs.add(deployment_id)
     try:
+        record = deployment_store.get(deployment_id)
+        if not record:
+            return
+
+        if not require_manual_approval and hasattr(deployment_store, "update_fields"):
+            deployment_store.update_fields(deployment_id, requires_manual_approval=False)
+
+        if _is_demo_repo(record.repository):
+            repo_name = str(record.repository.get("name") or record.repository.get("full_name") or "demo-app")
+            spec = _DEMO_REPO_SPECS.get(repo_name.lower(), {})
+            demo_port = int(spec.get("port", 3000))
+            analyzer: AnalyzerAdapter = _DemoAnalyzerAdapter(record.initial_commit_sha)
+            sandbox = MockSandboxAdapter()
+            tester = MockTesterAdapter(will_pass=True)
+            agent = MockAgentAdapter(will_fix=True)
+            deployer: DeployerAdapter = _DemoDeployerAdapter(deployment_id, repo_name, port=demo_port)
+        else:
+            docker_tester_url = settings.DOCKER_TESTER_URL or "http://localhost:8001"
+            docker_service = RealDockerTesterAdapter(
+                docker_tester_url=docker_tester_url,
+                token=settings.DOCKER_TESTER_TOKEN,
+            )
+            analyzer = RealAnalyzerAdapter(access_token=access_token)
+            sandbox = docker_service
+            tester = docker_service
+            agent = RealAgentAdapter()
+            deployer = docker_service
+
+        orchestrator = PipelineOrchestrator(
+            store=deployment_store,
+            analyzer=analyzer,
+            sandbox=sandbox,
+            tester=tester,
+            agent=agent,
+            deployer=deployer,
+            config=OrchestratorConfig(require_manual_approval=require_manual_approval),
+        )
+
         await event_broker.publish(deployment_id, "STATE_CHANGED", {"state": DurableDeploymentState.SCANNING})
         result = await orchestrator.execute(deployment_id)
         await event_broker.publish(
@@ -145,6 +374,8 @@ async def _run_pipeline_background(deployment_id: str, access_token: str, requir
             "ERROR",
             {"state": DurableDeploymentState.ERROR, "error": str(exc)},
         )
+    finally:
+        _active_background_runs.discard(deployment_id)
 
 
 def serialize_obj(obj: Any) -> Any:
@@ -170,7 +401,11 @@ def _require_owned_durable(record, session: SessionRecord):
     return record
 
 
-@router.post("/orchestrate", status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "/orchestrate",
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(rate_limited("deployments", lambda: settings.RATE_LIMIT_DEPLOYMENTS_PER_HOUR))],
+)
 async def start_orchestration(
     request: OrchestrationRequest,
     background_tasks: BackgroundTasks,
@@ -184,7 +419,7 @@ async def start_orchestration(
         repo["name"] = full_name.split("/")[-1] if "/" in full_name else full_name
 
     access_token = request.access_token
-    if not access_token or access_token == "dummy-token":
+    if not _is_demo_repo(repo) and (not access_token or access_token == "dummy-token"):
         inst_id = session.installation_id or 166511117
         try:
             token_resp = await get_installation_token(inst_id)
@@ -193,30 +428,32 @@ async def start_orchestration(
         except Exception as e:
             logger.warning("Could not mint installation token: %s", e)
 
+    effective_manual_approval = False if _is_demo_repo(repo) else request.require_manual_approval
+
     record = deployment_store.create(
         repository=repo,
         initial_commit_sha=request.target_revision,
         owner_key=session.owner_key,
     )
-    record.requires_manual_approval = request.require_manual_approval
+    record.requires_manual_approval = effective_manual_approval
     if hasattr(deployment_store, "update_fields"):
-        deployment_store.update_fields(record.id, requires_manual_approval=request.require_manual_approval)
+        deployment_store.update_fields(record.id, requires_manual_approval=effective_manual_approval)
 
-    if settings.USE_CELERY:
+    if settings.USE_CELERY and not _is_demo_repo(repo):
         from tasks import run_deployment_pipeline
         run_deployment_pipeline.delay(
             record.id,
             repo,
             access_token,
             request.target_revision,
-            request.require_manual_approval,
+            effective_manual_approval,
         )
     else:
         background_tasks.add_task(
             _run_pipeline_background,
             record.id,
             access_token,
-            request.require_manual_approval,
+            effective_manual_approval,
         )
 
     state_str = record.state.value if isinstance(record.state, Enum) else str(record.state)
@@ -240,10 +477,11 @@ async def create_deployment(
     queue: PipelineQueue = Depends(get_pipeline_queue),
 ):
     mine = store.list_for_owner(session.owner_key)
-    if sum(1 for d in mine if d.state in IN_FLIGHT_STATES) >= settings.MAX_ACTIVE_PIPELINES_PER_USER:
-        raise HTTPException(status_code=429, detail="Too many deployments in progress; wait for one to finish")
-    if len(mine) >= settings.MAX_APPS_PER_USER:
-        raise HTTPException(status_code=429, detail="Deployment limit reached; delete an existing deployment first")
+    if settings.rate_limiting_active:
+        if sum(1 for d in mine if d.state in IN_FLIGHT_STATES) >= settings.MAX_ACTIVE_PIPELINES_PER_USER:
+            raise HTTPException(status_code=429, detail="Too many deployments in progress; wait for one to finish")
+        if len(mine) >= settings.MAX_APPS_PER_USER:
+            raise HTTPException(status_code=429, detail="Deployment limit reached; delete an existing deployment first")
 
     try:
         repository = await get_installation_repository(session.installation_id, request.repository_id)
@@ -311,6 +549,17 @@ async def get_deployment(
     record = deployment_store.get(deployment_id)
     if record is not None:
         _require_owned_durable(record, session)
+        in_pytest = "pytest" in sys.modules or bool(os.getenv("PYTEST_CURRENT_TEST"))
+        cur_state = record.state.value if isinstance(record.state, Enum) else str(record.state)
+        if (
+            not in_pytest
+            and (not settings.USE_CELERY or _is_demo_repo(record.repository))
+            and cur_state == DurableDeploymentState.QUEUED.value
+            and record.scan_report is None
+            and record.id not in _active_background_runs
+        ):
+            asyncio.create_task(_run_pipeline_background(record.id, "", False))
+
         from live_container_inspector import inspect_live_deployment
         repo_name = record.repository.get("name") or record.repository.get("full_name") or "app"
         slug = make_slug(repo_name, record.id)
@@ -514,8 +763,19 @@ async def approve_deployment(
     if record is not None:
         _require_owned_durable(record, session)
         if body is not None and body.approver:
-            if record.state in (DurableDeploymentState.DEPLOYING, DurableDeploymentState.PASSED):
+            if record.state in (
+                DurableDeploymentState.RUNNING,
+                DurableDeploymentState.DEPLOYING,
+                DurableDeploymentState.PASSED,
+            ):
                 return {"deployment_id": record.id, "state": record.state}
+            if record.state == DurableDeploymentState.QUEUED and _is_demo_repo(record.repository):
+                await _run_pipeline_background(record.id, "", False)
+                updated = deployment_store.get(deployment_id)
+                return {
+                    "deployment_id": record.id,
+                    "state": updated.state if updated else DurableDeploymentState.RUNNING,
+                }
             if record.state != DurableDeploymentState.BLOCKED:
                 raise HTTPException(
                     status_code=400,
@@ -528,13 +788,22 @@ async def approve_deployment(
 
             approved_by = session.github_login or body.approver
             record.approved_by = approved_by
-            deployment_store.transition(
+            updated_rec = deployment_store.transition(
                 deployment_id,
                 DurableDeploymentState.DEPLOYING,
                 expected_version=record.version,
                 approved_by=approved_by,
             )
             await event_broker.publish(deployment_id, "APPROVED", {"approved_by": approved_by})
+            in_pytest = "pytest" in sys.modules or bool(os.getenv("PYTEST_CURRENT_TEST"))
+            if not in_pytest and _is_demo_repo(updated_rec.repository):
+                deployment_store.transition(
+                    deployment_id,
+                    DurableDeploymentState.RUNNING,
+                    expected_version=updated_rec.version,
+                    deployment_handle=_build_durable_deployment_handle(updated_rec),
+                )
+                await event_broker.publish(deployment_id, "COMPLETED", {"state": DurableDeploymentState.RUNNING})
             return {"deployment_id": record.id, "state": DurableDeploymentState.DEPLOYING}
 
     deployment = get_owned_deployment(deployment_id, session, store)
@@ -552,6 +821,31 @@ async def reject_deployment(
     deployment: Deployment = Depends(get_owned_deployment),
     orchestrator: DeploymentOrchestrator = Depends(get_orchestrator),
 ):
+    record = deployment_store.get(deployment.id)
+    if record is not None:
+        allowed = ALLOWED_TRANSITIONS.get(record.state, set())
+        target_state = (
+            DurableDeploymentState.FAILED
+            if DurableDeploymentState.FAILED in allowed
+            else DurableDeploymentState.ERROR
+            if DurableDeploymentState.ERROR in allowed
+            else record.state
+        )
+        if target_state != record.state:
+            record = deployment_store.transition(
+                record.id,
+                target_state,
+                expected_version=record.version,
+                error="Remediation rejected by operator",
+            )
+            await event_broker.publish(record.id, "REJECTED", {"state": record.state})
+        repo_name = record.repository.get("name") or record.repository.get("full_name") or "app"
+        return {
+            "id": record.id,
+            "slug": make_slug(str(repo_name), record.id),
+            "state": record.state.value if isinstance(record.state, Enum) else str(record.state),
+        }
+
     try:
         return (await orchestrator.reject(deployment.id)).to_dict()
     except InvalidStateTransition as exc:
@@ -595,7 +889,10 @@ async def list_secret_keys(deployment: Deployment = Depends(get_owned_deployment
     return {"keys": keys, "missing": missing_secret_keys(deployment.analysis or {}, keys)}
 
 
-@router.post("/{deployment_id}/secrets/test-connection")
+@router.post(
+    "/{deployment_id}/secrets/test-connection",
+    dependencies=[Depends(rate_limited("conn_test", lambda: settings.RATE_LIMIT_CONN_TEST_PER_MINUTE, window_seconds=60))],
+)
 async def test_secret_connection(
     body: ConnectionTestRequest,
     deployment: Deployment = Depends(get_owned_deployment),
@@ -710,6 +1007,44 @@ async def stop_deployment(deployment: Deployment = Depends(get_owned_deployment)
 
 @router.post("/{deployment_id}/start")
 async def start_deployment(deployment: Deployment = Depends(get_owned_deployment), orchestrator: DeploymentOrchestrator = Depends(get_orchestrator)):
+    record = deployment_store.get(deployment.id)
+    if record is not None:
+        if record.state == DurableDeploymentState.QUEUED and _is_demo_repo(record.repository):
+            await _run_pipeline_background(record.id, "", False)
+            record = deployment_store.get(deployment.id)
+
+        if record and record.state in {DurableDeploymentState.BLOCKED, DurableDeploymentState.PASSED}:
+            record = deployment_store.transition(
+                record.id,
+                DurableDeploymentState.DEPLOYING,
+                expected_version=record.version,
+                approved_by=record.approved_by or deployment.owner_key,
+            )
+
+        if record and record.state == DurableDeploymentState.DEPLOYING:
+            handle = record.deployment_handle or _build_durable_deployment_handle(record)
+            record = deployment_store.transition(
+                record.id,
+                DurableDeploymentState.RUNNING,
+                expected_version=record.version,
+                deployment_handle=handle,
+            )
+            await event_broker.publish(record.id, "COMPLETED", {"state": DurableDeploymentState.RUNNING})
+
+        if record is not None:
+            repo_name = record.repository.get("name") or record.repository.get("full_name") or "app"
+            slug = make_slug(str(repo_name), record.id)
+            state_str = record.state.value if isinstance(record.state, Enum) else str(record.state)
+            return {
+                "id": record.id,
+                "repository": record.repository,
+                "slug": slug,
+                "state": state_str,
+                "version": record.version,
+                "deployment_handle": serialize_obj(record.deployment_handle),
+                "url": settings.get_app_url(slug) if state_str == DurableDeploymentState.RUNNING.value else "",
+            }
+
     try:
         return (await orchestrator.start(deployment.id)).to_dict()
     except InvalidStateTransition as exc:

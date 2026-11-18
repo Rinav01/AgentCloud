@@ -1,10 +1,16 @@
-from typing import Annotated
-from uuid import UUID
+from datetime import datetime, timezone
+from typing import Annotated, Any
+from uuid import NAMESPACE_OID, UUID, uuid5
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+
+try:
+    from dependencies import get_session_store
+except ImportError:
+    from apps.backend.dependencies import get_session_store
 
 try:
     from apps.backend.core.security import decode_access_token
@@ -17,60 +23,113 @@ except ImportError:
 
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
+oauth2_scheme_optional = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
 
 
-async def get_current_user(
-    token: Annotated[str, Depends(oauth2_scheme)],
-    db: Annotated[AsyncSession, Depends(get_db)],
-) -> User:
-    """Retrieve the authenticated AgentCloud user from the JWT."""
+async def _resolve_user_from_session_record(session_rec: Any, db: AsyncSession) -> User:
+    """Resolve a DB User matching an opaque GitHub session record, or synthesize an ephemeral User."""
+    owner_key = str(getattr(session_rec, "owner_key", "") or "")
+    github_login = getattr(session_rec, "github_login", None)
+    user: User | None = None
 
+    try:
+        if owner_key.startswith("user:"):
+            uid = UUID(owner_key.removeprefix("user:"))
+            user = (await db.execute(select(User).where(User.id == uid))).scalar_one_or_none()
+        if user is None and github_login:
+            user = (await db.execute(select(User).where(User.username == github_login))).scalar_one_or_none()
+    except Exception:
+        user = None
+
+    if user is not None:
+        return user
+
+    return User(
+        id=uuid5(NAMESPACE_OID, owner_key or str(getattr(session_rec, "id", "session"))),
+        email=f"{getattr(session_rec, 'id', 'github')}@session.agentcloud.local",
+        username=github_login or "github-user",
+        is_active=True,
+        is_superuser=getattr(session_rec, "role", "user") == "admin",
+        created_at=datetime.now(timezone.utc),
+    )
+
+
+async def _resolve_user(
+    token: str,
+    db: AsyncSession,
+    sessions: Any,
+    *,
+    strict: bool,
+) -> User | None:
     payload = decode_access_token(token)
+    if payload is not None:
+        if payload.get("purpose"):
+            if strict:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Token is not authorized for API authentication",
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+            return None
 
-    if not payload:
+        subject = payload.get("sub")
+        if not subject:
+            if strict:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Authentication token is missing subject",
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+            return None
+
+        try:
+            user_id = UUID(subject)
+        except (ValueError, TypeError):
+            if strict:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Invalid user identifier in authentication token",
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+            return None
+
+        user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+        if user is None:
+            if strict:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="User not found",
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+            return None
+        return user
+
+    session_rec = sessions.get(token) if sessions is not None else None
+    if session_rec is not None:
+        return await _resolve_user_from_session_record(session_rec, db)
+
+    if strict:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired authentication token",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    return None
 
-    subject = payload.get("sub")
 
-    if not subject:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication token is missing subject",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    try:
-        user_id = UUID(subject)
-    except (ValueError, TypeError):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid user identifier in authentication token",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    result = await db.execute(
-        select(User).where(User.id == user_id)
-    )
-
-    user = result.scalar_one_or_none()
-
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User not found",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
+async def get_current_user(
+    token: Annotated[str, Depends(oauth2_scheme)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    sessions: Annotated[Any, Depends(get_session_store)],
+) -> User:
+    """Retrieve the authenticated AgentCloud user from a JWT or opaque session token."""
+    user = await _resolve_user(token, db, sessions, strict=True)
+    assert user is not None
     if not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="User account is inactive",
         )
-
     return user
 
 
@@ -86,25 +145,16 @@ async def require_admin_user(
     return current_user
 
 
-oauth2_scheme_optional = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
-
-
 async def get_optional_current_user(
     token: Annotated[str | None, Depends(oauth2_scheme_optional)],
     db: Annotated[AsyncSession, Depends(get_db)],
+    sessions: Annotated[Any, Depends(get_session_store)],
 ) -> User | None:
     """Retrieve the authenticated user if token present, or None if anonymous."""
     if not token:
         return None
     try:
-        payload = decode_access_token(token)
-        if not payload or not payload.get("sub"):
-            return None
-        user_id = UUID(payload["sub"])
-        result = await db.execute(select(User).where(User.id == user_id))
-        user = result.scalar_one_or_none()
-        if user and user.is_active:
-            return user
-        return None
+        user = await _resolve_user(token, db, sessions, strict=False)
+        return user if (user and user.is_active) else None
     except Exception:
         return None

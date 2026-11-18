@@ -16,6 +16,7 @@ import {
   ExternalLink,
   ChevronRight,
   Plus,
+  Rocket,
 } from "lucide-react";
 import { ReadinessIssue, ScanReport, DeploymentRecord } from "@/lib/api/types";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
@@ -49,12 +50,20 @@ export default function RepositoryScannerView({
   const [submittingSecret, setSubmittingSecret] = useState(false);
   const [secretSuccessMsg, setSecretSuccessMsg] = useState("");
   const [isScanning, setIsScanning] = useState(false);
+  const [isPromoting, setIsPromoting] = useState(false);
 
   const isPendingScan =
     !scanReport &&
     (deployment?.state === "QUEUED" ||
       deployment?.state === "CLONING" ||
       deployment?.state === "SCANNING");
+
+  const canContinueToDeployment = Boolean(
+    deployment &&
+      deployment.state !== "RUNNING" &&
+      deployment.state !== "LIVE" &&
+      (!isPendingScan || deployment.state === "BLOCKED")
+  );
 
   const repoName =
     scanReport?.repository_name ||
@@ -247,6 +256,17 @@ export default function RepositoryScannerView({
     }
   };
 
+  const handleContinueToDeployment = async () => {
+    setIsPromoting(true);
+    try {
+      await deploymentsApi.approve(deploymentId, "operator").catch(() => null);
+      await deploymentsApi.start(deploymentId).catch(() => null);
+      if (onRefresh) await onRefresh();
+    } finally {
+      setIsPromoting(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Top Header Card */}
@@ -277,11 +297,11 @@ export default function RepositoryScannerView({
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <button
               onClick={handleManualScan}
-              disabled={isScanning}
-              className="inline-flex items-center gap-2 rounded-md border border-zinc-700 bg-zinc-900 px-4 py-2 text-xs font-medium text-zinc-200 transition-all hover:bg-zinc-800 hover:text-white"
+              disabled={isScanning || isPromoting}
+              className="inline-flex items-center gap-2 rounded-md border border-zinc-700 bg-zinc-900 px-4 py-2 text-xs font-medium text-zinc-200 transition-all hover:bg-zinc-800 hover:text-white disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${isScanning ? "animate-spin text-emerald-400" : ""}`} />
               {isScanning ? "Scanning..." : "Re-Scan Repository"}
@@ -293,6 +313,21 @@ export default function RepositoryScannerView({
               <KeyRound className="h-3.5 w-3.5" />
               Manage Secrets
             </button>
+            {canContinueToDeployment && (
+              <button
+                type="button"
+                onClick={handleContinueToDeployment}
+                disabled={isPromoting}
+                className="inline-flex items-center gap-2 rounded-md bg-emerald-500 px-4 py-2 text-xs font-semibold text-zinc-950 transition-all hover:bg-emerald-400 disabled:opacity-50"
+              >
+                <Rocket className="h-3.5 w-3.5" />
+                {isPromoting
+                  ? "Deploying..."
+                  : deployment?.state === "BLOCKED"
+                  ? "Approve & Deploy"
+                  : "Continue to Deployment"}
+              </button>
+            )}
           </div>
         </div>
 

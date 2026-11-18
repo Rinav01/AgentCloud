@@ -32,7 +32,7 @@ def _resolve_jwt_session(token: str) -> SessionRecord | None:
     except Exception:
         return None
 
-    if not payload or not payload.get("sub"):
+    if not payload or payload.get("purpose") or not payload.get("sub"):
         return None
 
     try:
