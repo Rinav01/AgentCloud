@@ -14,13 +14,24 @@ export class ApiError extends Error {
   }
 }
 
+function readCookieSessionToken(): string | null {
+  if (typeof document === "undefined") return null;
+  const match = document.cookie
+    .split("; ")
+    .find((row) => row.startsWith("agentcloud_session_token="));
+  if (!match) return null;
+  const val = match.slice("agentcloud_session_token=".length).trim();
+  return val ? decodeURIComponent(val) : null;
+}
+
+function getSessionToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return localStorage.getItem("agentcloud_session_token") || readCookieSessionToken();
+}
+
 function getAuthHeader(): Record<string, string> {
-  if (typeof window === "undefined") return {};
-  const token = localStorage.getItem("agentcloud_session_token");
-  if (token) {
-    return { Authorization: `Bearer ${token}` };
-  }
-  return {};
+  const token = getSessionToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
 export async function apiRequest<T>(
@@ -77,11 +88,7 @@ export async function apiRequest<T>(
 }
 
 export function hasAuthToken(): boolean {
-  if (typeof window === "undefined") return false;
-  return Boolean(
-    localStorage.getItem("agentcloud_session_token") ||
-      document.cookie.includes("agentcloud_session_token")
-  );
+  return Boolean(getSessionToken());
 }
 
 export const API_BASE_URL = BASE_URL;

@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from typing import Annotated, Any
 from uuid import NAMESPACE_OID, UUID, uuid5
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -118,12 +118,20 @@ async def _resolve_user(
 
 
 async def get_current_user(
-    token: Annotated[str, Depends(oauth2_scheme)],
+    request: Request,
+    token: Annotated[str | None, Depends(oauth2_scheme_optional)],
     db: Annotated[AsyncSession, Depends(get_db)],
     sessions: Annotated[Any, Depends(get_session_store)],
 ) -> User:
     """Retrieve the authenticated AgentCloud user from a JWT or opaque session token."""
-    user = await _resolve_user(token, db, sessions, strict=True)
+    resolved_token = token or (request.cookies.get("agentcloud_session_token") or "").strip()
+    if not resolved_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Not authenticated",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    user = await _resolve_user(resolved_token, db, sessions, strict=True)
     assert user is not None
     if not user.is_active:
         raise HTTPException(
@@ -146,15 +154,17 @@ async def require_admin_user(
 
 
 async def get_optional_current_user(
+    request: Request,
     token: Annotated[str | None, Depends(oauth2_scheme_optional)],
     db: Annotated[AsyncSession, Depends(get_db)],
     sessions: Annotated[Any, Depends(get_session_store)],
 ) -> User | None:
     """Retrieve the authenticated user if token present, or None if anonymous."""
-    if not token:
+    resolved_token = token or (request.cookies.get("agentcloud_session_token") or "").strip()
+    if not resolved_token:
         return None
     try:
-        user = await _resolve_user(token, db, sessions, strict=False)
+        user = await _resolve_user(resolved_token, db, sessions, strict=False)
         return user if (user and user.is_active) else None
     except Exception:
         return None

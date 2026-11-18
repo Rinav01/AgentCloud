@@ -1,4 +1,4 @@
-import { apiRequest, API_BASE_URL } from './client';
+import { apiRequest, API_BASE_URL, hasAuthToken } from './client';
 import type {
   ScannerAnalysisResult,
   SandboxMetricSample,
@@ -46,6 +46,9 @@ export const servicesApi = {
     apiRequest<{ expires_at: string; token_generated: boolean }>('/github/token'),
 
   listGithubRepositories: async (): Promise<DemoRepoItem[]> => {
+    if (!hasAuthToken()) {
+      return [];
+    }
     try {
       const res = await apiRequest<{ repositories: DemoRepoItem[] }>(
         '/github/repositories'

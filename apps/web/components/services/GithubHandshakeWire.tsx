@@ -17,6 +17,7 @@ import {
   emitServicePacket,
   type DemoRepoItem,
 } from '@/lib/services/serviceSimStore';
+import { hasAuthToken } from '@/lib/api/client';
 import { servicesApi } from '@/lib/api/servicesApi';
 
 export interface GithubHandshakeWireProps {
@@ -51,6 +52,10 @@ export function GithubHandshakeWire({
   const isConnected = controlledConnected ?? internalConnected;
 
   React.useEffect(() => {
+    if (!hasAuthToken()) {
+      return;
+    }
+
     let cancelled = false;
     servicesApi
       .listGithubRepositories()
