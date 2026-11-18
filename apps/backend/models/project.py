@@ -1,9 +1,13 @@
+import sys as _sys
 import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import DateTime, ForeignKey, JSON, String, Text, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+_sys.modules.setdefault("apps.backend.models.project", _sys.modules[__name__])
+_sys.modules.setdefault("models.project", _sys.modules[__name__])
 
 try:
     from apps.backend.db.base import Base

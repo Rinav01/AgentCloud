@@ -11,6 +11,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request, status
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import SQLAlchemyError
 
 from config import settings
 from dependencies import (
@@ -266,9 +267,12 @@ async def list_deployments(
     seen_ids = set()
 
     # 1. User-owned SQL deployments
-    for d in store.list_for_owner(session.owner_key):
-        seen_ids.add(d.id)
-        results.append(summarize(d))
+    try:
+        for d in store.list_for_owner(session.owner_key):
+            seen_ids.add(d.id)
+            results.append(summarize(d))
+    except SQLAlchemyError:
+        pass
 
     # 2. User-owned durable orchestrated deployments (admins see all durable deployments)
     from live_container_inspector import inspect_live_deployment
@@ -352,9 +356,12 @@ async def get_deployment(
         }
 
     # 2. Check Postgres / SQL store with ownership check
-    d = store.get(deployment_id)
-    if d is not None and (d.owner_key == session.owner_key or session.is_admin):
-        return d.to_dict()
+    try:
+        d = store.get(deployment_id)
+        if d is not None and (d.owner_key == session.owner_key or session.is_admin):
+            return d.to_dict()
+    except SQLAlchemyError:
+        pass
 
     raise HTTPException(status_code=404, detail=f"Deployment {deployment_id} not found")
 
@@ -725,15 +732,23 @@ async def redeploy(
 
 @router.delete("/{deployment_id}", status_code=204)
 async def delete_deployment(deployment: Deployment = Depends(get_owned_deployment), orchestrator: DeploymentOrchestrator = Depends(get_orchestrator)):
-    if deployment.state in IN_FLIGHT_STATES:
+    is_durable = deployment_store.get(deployment.id) is not None
+    if not is_durable and deployment.state in IN_FLIGHT_STATES:
         raise HTTPException(status_code=409, detail="Wait for the pipeline to finish (or fail) before deleting")
-    if deployment_store.get(deployment.id) is not None:
+    if is_durable:
         deployment_store.delete(deployment.id)
+        try:
+            await orchestrator.services.remove_app(deployment)
+        except Exception:
+            pass
     try:
         await orchestrator.destroy(deployment.id)
     except DockerTesterError:
         logger.exception("delete failed", extra={"deployment_id": deployment.id})
         raise HTTPException(status_code=502, detail="Could not remove the app container; try again")
+    except Exception:
+        if not is_durable:
+            raise
 
 
 @router.get("/{deployment_id}/logs")

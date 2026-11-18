@@ -13,6 +13,7 @@ import {
   Sparkles,
   Search,
   RefreshCw,
+  Trash2,
 } from "lucide-react";
 import Navbar from "@/components/layout/Navbar";
 import { Project } from "@/lib/api/types";
@@ -160,7 +161,15 @@ function StatCard({
   );
 }
 
-function ProjectCard({ project }: { project: Project }) {
+function ProjectCard({
+  project,
+  onDelete,
+  isDeleting = false,
+}: {
+  project: Project;
+  onDelete: (project: Project) => void;
+  isDeleting?: boolean;
+}) {
   const style = statusStyles[project.status] || statusStyles.Processing;
 
   return (
@@ -186,15 +195,27 @@ function ProjectCard({ project }: { project: Project }) {
         </p>
       </div>
 
-      <div className="mt-6 flex items-center justify-between border-t border-zinc-800/80 pt-4 font-mono text-xs">
-        <span className="text-zinc-500">Updated {project.updated}</span>
-        <Link
-          href={`/projects/${project.id}`}
-          className="inline-flex items-center gap-1 text-zinc-300 transition-colors group-hover:text-white"
-        >
-          <span>Open project</span>
-          <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-        </Link>
+      <div className="mt-6 flex items-center justify-between gap-2 border-t border-zinc-800/80 pt-4 font-mono text-xs">
+        <span className="truncate text-zinc-500">Updated {project.updated}</span>
+        <div className="flex shrink-0 items-center gap-3">
+          <button
+            type="button"
+            onClick={() => onDelete(project)}
+            disabled={isDeleting}
+            aria-label={`Delete ${project.name}`}
+            className="inline-flex items-center gap-1 rounded-lg border border-rose-500/20 bg-rose-500/10 px-2.5 py-1 text-[11px] font-medium text-rose-400 transition-colors hover:bg-rose-500/20 disabled:opacity-50"
+          >
+            <Trash2 className="h-3 w-3" />
+            <span>{isDeleting ? "Deleting..." : "Delete"}</span>
+          </button>
+          <Link
+            href={`/projects/${project.id}`}
+            className="inline-flex items-center gap-1 text-zinc-300 transition-colors group-hover:text-white"
+          >
+            <span>Open project</span>
+            <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+          </Link>
+        </div>
       </div>
     </div>
   );
@@ -205,6 +226,8 @@ export default function ProjectsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedStatus, setSelectedStatus] = useState<string>("All");
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const loadProjects = async () => {
     setIsLoading(true);
@@ -215,6 +238,21 @@ export default function ProjectsPage() {
       setProjects([]);
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleDeleteProject = async (project: Project) => {
+    setDeletingId(project.id);
+    setDeleteError(null);
+    try {
+      await projectsApi.delete(project.id, project.deployment_id);
+      setProjects((prev) => prev.filter((p) => p.id !== project.id));
+    } catch (err) {
+      setDeleteError(
+        err instanceof Error ? err.message : `Failed to delete ${project.name}`
+      );
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -547,11 +585,22 @@ export default function ProjectsPage() {
             </div>
           )}
 
+          {deleteError && (
+            <div className="rounded-xl border border-rose-500/20 bg-rose-500/10 px-4 py-3 font-mono text-xs text-rose-400">
+              {deleteError}
+            </div>
+          )}
+
           {/* Real Projects Grid */}
           {!isLoading && filteredProjects.length > 0 && (
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
               {filteredProjects.map((project) => (
-                <ProjectCard key={project.id} project={project} />
+                <ProjectCard
+                  key={project.id}
+                  project={project}
+                  onDelete={handleDeleteProject}
+                  isDeleting={deletingId === project.id}
+                />
               ))}
             </div>
           )}

@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import sys as _sys
 import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import Boolean, DateTime, Float, Integer, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
+
+_sys.modules.setdefault("apps.backend.models.observability", _sys.modules[__name__])
+_sys.modules.setdefault("models.observability", _sys.modules[__name__])
 
 try:
     from apps.backend.db.base import Base

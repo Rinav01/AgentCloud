@@ -188,5 +188,31 @@ export const authApi = {
     if (typeof window === "undefined") return false;
     return Boolean(localStorage.getItem(TOKEN_KEY));
   },
+
+  getCachedUser: (): Partial<UserResponse> | null => {
+    if (typeof window === "undefined") return null;
+    try {
+      const raw = localStorage.getItem(USER_KEY);
+      if (!raw) return null;
+      return JSON.parse(raw) as Partial<UserResponse>;
+    } catch {
+      return null;
+    }
+  },
+
+  updateProfile: async (payload: {
+    username?: string;
+    email?: string;
+    password?: string;
+  }): Promise<UserResponse> => {
+    const res = await apiRequest<UserResponse>("/api/users/me", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+    if (typeof window !== "undefined" && res) {
+      localStorage.setItem(USER_KEY, JSON.stringify(res));
+    }
+    return res;
+  },
 };
 

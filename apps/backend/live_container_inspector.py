@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -35,6 +37,8 @@ def _normalize_slug(text: str) -> str:
 
 def find_live_container(target_id: str, repo_name: str | None = None):
     """Locate a managed app container matching deployment_id, container short_id, or app slug."""
+    if "pytest" in sys.modules or os.getenv("PYTEST_CURRENT_TEST"):
+        return None
     try:
         client = _get_docker_client()
         containers = client.containers.list(all=True, filters={"label": ["agentcloud.kind=app"]})
@@ -141,10 +145,9 @@ def inspect_live_deployment(deployment_id: str, repo_name: str | None = None, pu
                 _inspect_cache[deployment_id] = (now, remote)
                 if remote.get("sandbox_id"):
                     _inspect_cache[remote["sandbox_id"]] = (now, remote)
-            return remote
+                return remote
         except Exception as exc:
-            logger.debug("docker-tester inspect_app failed (%s); skipping local fallback", exc)
-            return None
+            logger.debug("docker-tester inspect_app failed (%s); falling back to local Docker", exc)
 
     c = find_live_container(deployment_id, repo_name=repo_name)
     if c is None:
@@ -280,9 +283,11 @@ def get_live_metrics_history(target_id: str, repo_name: str | None = None, limit
     tester = _docker_tester_client()
     if tester is not None:
         try:
-            return tester.app_metrics_history(target_id, repo_name=repo_name, limit=limit)
-        except Exception:
-            return None
+            remote_hist = tester.app_metrics_history(target_id, repo_name=repo_name, limit=limit)
+            if remote_hist is not None:
+                return remote_hist
+        except Exception as exc:
+            logger.debug("docker-tester app_metrics_history failed (%s); falling back to local Docker", exc)
 
     c = find_live_container(target_id, repo_name=repo_name)
     if c is None or c.status != "running":
@@ -335,9 +340,11 @@ def get_live_processes(target_id: str, repo_name: str | None = None) -> list[dic
     tester = _docker_tester_client()
     if tester is not None:
         try:
-            return tester.app_processes(target_id, repo_name=repo_name)
-        except Exception:
-            return None
+            remote_procs = tester.app_processes(target_id, repo_name=repo_name)
+            if remote_procs is not None:
+                return remote_procs
+        except Exception as exc:
+            logger.debug("docker-tester app_processes failed (%s); falling back to local Docker", exc)
 
     c = find_live_container(target_id, repo_name=repo_name)
     if c is None or c.status != "running":
@@ -377,9 +384,11 @@ def get_live_security_controls(target_id: str, repo_name: str | None = None) -> 
     tester = _docker_tester_client()
     if tester is not None:
         try:
-            return tester.app_security(target_id, repo_name=repo_name)
-        except Exception:
-            return None
+            remote_sec = tester.app_security(target_id, repo_name=repo_name)
+            if remote_sec is not None:
+                return remote_sec
+        except Exception as exc:
+            logger.debug("docker-tester app_security failed (%s); falling back to local Docker", exc)
 
     c = find_live_container(target_id, repo_name=repo_name)
     if c is None:

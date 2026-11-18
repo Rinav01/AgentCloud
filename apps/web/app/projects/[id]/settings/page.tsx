@@ -196,7 +196,7 @@ function ProjectSettingsContent() {
       return;
     }
     try {
-      await deploymentsApi.delete(id);
+      await projectsApi.delete(id, deployment?.id);
       router.push("/projects");
     } catch {
       router.push("/projects");

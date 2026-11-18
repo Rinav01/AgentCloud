@@ -138,6 +138,27 @@ export const projectsApi = {
     };
   },
 
+  // Delete a deployment or project without triggering a parallel 404 on the other resource
+  delete: async (id: string, deploymentId?: string): Promise<void> => {
+    const endpoints = deploymentId
+      ? [`/deployments/${deploymentId}`, `/api/projects/${id}`]
+      : [`/api/projects/${id}`, `/deployments/${id}`];
+
+    let lastError: unknown;
+    for (const endpoint of endpoints) {
+      try {
+        await apiRequest<void>(endpoint, { method: "DELETE" });
+        return;
+      } catch (err) {
+        lastError = err;
+      }
+    }
+
+    throw lastError instanceof Error
+      ? lastError
+      : new Error("Failed to delete deployment or project");
+  },
+
   // List connected GitHub repositories
   listRepositories: async (): Promise<RepositoryOption[]> => {
     try {

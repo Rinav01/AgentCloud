@@ -23,6 +23,7 @@ const navItems = [
   { label: "Admin", href: "/admin" },
   { label: "Docs", href: "/docs" },
   { label: "Status", href: "/status" },
+  { label: "Profile", href: "/profile" },
 ];
 
 const quickJumpCommands = [
@@ -34,6 +35,7 @@ const quickJumpCommands = [
   { label: "Platform Health & Status", href: "/status", category: "Platform", icon: Activity },
   { label: "About AgentCloud", href: "/about", category: "Platform", icon: BookOpen },
   { label: "Privacy & Legal", href: "/legal", category: "Platform", icon: ShieldCheck },
+  { label: "Account Profile & Settings", href: "/profile", category: "Account", icon: User },
   { label: "Account Sign In", href: "/login", category: "Account", icon: User },
 ];
 
@@ -166,7 +168,8 @@ function NavbarContent() {
             </Link>
 
             <Link
-              href="/login"
+              href="/profile"
+              title="Account profile & logout"
               aria-label="Account sign in"
               className="flex h-7 w-7 items-center justify-center rounded-md border border-zinc-800 bg-[#121215] text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-white"
             >

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from fastapi import Depends, Header, HTTPException, Request
+from sqlalchemy.exc import SQLAlchemyError
 
 from dependencies import get_database, get_deployment_store, get_session_store
 from deployment import Deployment
@@ -40,8 +41,12 @@ def _resolve_jwt_session(token: str) -> SessionRecord | None:
         return None
 
     try:
-        from models.user import User
-        from models.github_connection import GitHubConnection
+        try:
+            from apps.backend.models.user import User
+            from apps.backend.models.github_connection import GitHubConnection
+        except ImportError:
+            from models.user import User
+            from models.github_connection import GitHubConnection
         from sqlalchemy import select
 
         db = get_database()
@@ -49,12 +54,17 @@ def _resolve_jwt_session(token: str) -> SessionRecord | None:
             user = s.execute(select(User).where(User.id == user_id)).scalar_one_or_none()
             if user is None or not user.is_active:
                 return None
-            conn = s.execute(
-                select(GitHubConnection)
-                .where(GitHubConnection.user_id == user.id, GitHubConnection.is_active.is_(True))
-                .order_by(GitHubConnection.created_at.desc())
-            ).scalar_one_or_none()
-            inst_id = int(conn.installation_id) if conn and getattr(conn, "installation_id", None) else 0
+            inst_id = 0
+            try:
+                conn_inst = s.execute(
+                    select(GitHubConnection.installation_id)
+                    .where(GitHubConnection.user_id == user.id)
+                    .order_by(GitHubConnection.created_at.desc())
+                ).scalar_one_or_none()
+                if conn_inst:
+                    inst_id = int(conn_inst)
+            except Exception:
+                inst_id = 0
             role = "admin" if user.is_superuser else "user"
             return SessionRecord(
                 id=str(user.id),
@@ -168,8 +178,11 @@ def get_owned_deployment(
         pass
 
     # 2. Check SQL store
-    deployment = store.get(deployment_id)
-    if deployment is not None and (deployment.owner_key == session.owner_key or session.is_admin):
-        return deployment
+    try:
+        deployment = store.get(deployment_id)
+        if deployment is not None and (deployment.owner_key == session.owner_key or session.is_admin):
+            return deployment
+    except SQLAlchemyError:
+        pass
 
     raise HTTPException(status_code=404, detail="Deployment not found")

@@ -58,5 +58,73 @@ describe("Projects API (projectsApi.ts)", () => {
     expect(repos).toHaveLength(1);
     expect(repos[0].full_name).toBe("custom/repo");
   });
+
+  it("delete() calls /deployments first when deploymentId is provided and skips /api/projects on 204", async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 204,
+      json: async () => ({}),
+    });
+
+    await expect(projectsApi.delete("proj-1", "dep-123")).resolves.toBeUndefined();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(global.fetch).toHaveBeenCalledWith(
+      expect.stringContaining("/deployments/dep-123"),
+      expect.objectContaining({ method: "DELETE" })
+    );
+  });
+
+  it("delete() falls back to /api/projects when /deployments returns 404", async () => {
+    global.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/deployments/dep-123")) {
+        return {
+          ok: false,
+          status: 404,
+          json: async () => ({ detail: "Deployment not found" }),
+        };
+      }
+      return { ok: true, status: 204, json: async () => ({}) };
+    });
+
+    await expect(projectsApi.delete("proj-1", "dep-123")).resolves.toBeUndefined();
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(global.fetch).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining("/deployments/dep-123"),
+      expect.objectContaining({ method: "DELETE" })
+    );
+    expect(global.fetch).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining("/api/projects/proj-1"),
+      expect.objectContaining({ method: "DELETE" })
+    );
+  });
+
+  it("delete() calls /api/projects first when deploymentId is omitted", async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 204,
+      json: async () => ({}),
+    });
+
+    await expect(projectsApi.delete("proj-1")).resolves.toBeUndefined();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(global.fetch).toHaveBeenCalledWith(
+      expect.stringContaining("/api/projects/proj-1"),
+      expect.objectContaining({ method: "DELETE" })
+    );
+  });
+
+  it("delete() throws when both /api/projects and /deployments fail", async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 500,
+      json: async () => ({ detail: "Internal server error" }),
+    });
+
+    await expect(projectsApi.delete("dep-missing")).rejects.toThrow("Internal server error");
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
 });
 

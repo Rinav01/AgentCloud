@@ -222,8 +222,8 @@ async def get_sandbox_logs(
             raise HTTPException(status_code=500, detail=f"Failed to fetch sandbox logs: {e}")
 
     live = await asyncio.to_thread(inspect_live_deployment, id, _repo_name_for_id(id))
-    if live and live.get("raw_logs"):
-        lines = [ln for ln in live["raw_logs"].splitlines() if ln.strip()]
+    if live is not None:
+        lines = [ln for ln in (live.get("raw_logs") or "").splitlines() if ln.strip()]
         return {"logs": lines[-limit:]}
 
     params = {"limit": limit, "offset": offset}

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-const PROTECTED_PREFIXES = ["/projects", "/admin"];
+const PROTECTED_PREFIXES = ["/projects", "/admin", "/profile"];
 const AUTH_PAGES = ["/login", "/signup", "/forgot-password", "/reset-password"];
 
 export function middleware(request: NextRequest) {
@@ -34,6 +34,7 @@ export const config = {
   matcher: [
     "/projects/:path*",
     "/admin/:path*",
+    "/profile/:path*",
     "/login",
     "/signup",
     "/forgot-password",
