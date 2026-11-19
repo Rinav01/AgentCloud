@@ -12,7 +12,10 @@ import urllib.request
 from datetime import datetime
 from typing import Any
 
-import docker
+try:
+    import docker
+except ImportError:
+    docker = None
 
 logger = logging.getLogger("agentcloud.backend.live_inspector")
 
@@ -26,8 +29,13 @@ _docker_client = None
 
 def _get_docker_client():
     global _docker_client
+    if docker is None:
+        return None
     if _docker_client is None:
-        _docker_client = docker.from_env(timeout=3)
+        try:
+            _docker_client = docker.from_env(timeout=3)
+        except Exception:
+            return None
     return _docker_client
 
 
