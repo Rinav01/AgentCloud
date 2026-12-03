@@ -1,0 +1,24 @@
+name: GitHub Projects automation
+
+on:
+  issues:
+    types: [opened, reopened, transferred]
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+
+# This workflow only enrolls items. Project field/status transitions are
+# managed by the project's native workflows to avoid competing updates.
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  add-to-project:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Add issue or pull request to AgentCloud Development
+        uses: actions/add-to-project@v1
+        with:
+          project-url: ${{ vars.PROJECT_URL }}
+          github-token: ${{ secrets.GH_PROJECT_TOKEN }}

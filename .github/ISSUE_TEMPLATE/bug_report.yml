@@ -1,0 +1,59 @@
+name: Bug report
+description: Report a reproducible defect in AgentCloud
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "Search existing issues before creating a duplicate. Never include credentials, tokens, connection strings, or private repository secrets."
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the observed behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Include commands, API requests, or UI steps with sensitive values removed.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Affected component
+      options:
+        - Backend API
+        - Next.js web app
+        - Streamlit frontend
+        - Repository scanner / AI agent
+        - Docker tester / sandbox
+        - Deployment / infrastructure
+        - CI / GitHub automation
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or screenshots
+      description: Redact secrets, tokens, connection strings, and personal data.
+      render: text
+    validations:
+      required: false
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: OS, Docker version, Python version, browser, commit SHA
+    validations:
+      required: false

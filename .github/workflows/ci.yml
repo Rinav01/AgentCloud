@@ -65,7 +65,8 @@ jobs:
 
   build-images:
     runs-on: ubuntu-latest
-    needs: test
+    # Do not publish images unless both backend and frontend checks pass.
+    needs: [test, web-checks]
     permissions:
       contents: read
       packages: write
