@@ -136,5 +136,38 @@ describe("Deployments API (deploymentsApi.ts)", () => {
     expect(res.summary.files_added).toBe(1);
     expect(res.changes[0].file_path).toBe("Dockerfile");
   });
+
+  it("orchestrate() forwards dual_repo fields when provided", async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 202,
+      json: async () => ({ deployment_id: "dep-dual", state: "CLONING" }),
+    });
+
+    await deploymentsApi.orchestrate({
+      repository: { full_name: "org/backend" },
+      target_revision: "main",
+      require_manual_approval: true,
+      architecture: "dual_repo",
+      frontend_repository: { full_name: "org/frontend" },
+      frontend_revision: "main",
+    });
+
+    expect(global.fetch).toHaveBeenCalledWith(
+      `${API_BASE_URL}/deployments/orchestrate`,
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          repository: { full_name: "org/backend" },
+          access_token: "dummy-token",
+          target_revision: "main",
+          require_manual_approval: true,
+          architecture: "dual_repo",
+          frontend_repository: { full_name: "org/frontend" },
+          frontend_revision: "main",
+        }),
+      })
+    );
+  });
 });
 

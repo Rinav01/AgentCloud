@@ -394,9 +394,10 @@ class RunAgent:
     """
 
     def __init__(self, sandbox_id: str,
-                 health_window: int = HEALTH_WINDOW_SECONDS) -> None:
+                 health_window: int = HEALTH_WINDOW_SECONDS,
+                 tools: SandboxTools | None = None) -> None:
         self.sandbox_id = sandbox_id
-        self.tools = SandboxTools(sandbox_id)
+        self.tools = tools or SandboxTools(sandbox_id)
         self._runner = RepoRunner(self.tools, health_window=health_window)
         self._provider: ProviderAdapter | None = get_provider()
         self._tool_log: list[ToolCallLog] = []

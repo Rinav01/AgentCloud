@@ -22,6 +22,13 @@ _MUTABLE_FIELDS = {
 }
 
 
+def _safe_state(raw: str) -> DeploymentState | str:
+    try:
+        return DeploymentState(raw)
+    except ValueError:
+        return raw
+
+
 class PostgresDeploymentStore:
     def __init__(self, database: Database) -> None:
         self.db = database
@@ -36,7 +43,7 @@ class PostgresDeploymentStore:
             owner_key=row.owner_key,
             installation_id=row.installation_id,
             slug=row.slug,
-            state=DeploymentState(row.state),
+            state=_safe_state(row.state),  # type: ignore[arg-type]
             created_at=as_utc(row.created_at),
             updated_at=as_utc(row.updated_at),
             error=row.error,
@@ -46,7 +53,7 @@ class PostgresDeploymentStore:
             test_result=row.test_result,
             deployment_result=row.deployment_result,
             remediation_status=row.remediation_status,
-            events=[{"state": DeploymentState(e.state), "at": as_utc(e.at), "error": e.error} for e in events],
+            events=[{"state": _safe_state(e.state), "at": as_utc(e.created_at), "error": e.error} for e in events],
             sandbox_id=row.sandbox_id,
             commit_sha=row.commit_sha,
             url=row.url,
@@ -59,7 +66,7 @@ class PostgresDeploymentStore:
         events = (
             session.query(DeploymentEventRow)
             .filter(DeploymentEventRow.deployment_id == deployment_id)
-            .order_by(DeploymentEventRow.id)
+            .order_by(DeploymentEventRow.created_at)
             .all()
         )
         return self._to_domain(row, events)
@@ -76,7 +83,9 @@ class PostgresDeploymentStore:
                 installation_id=installation_id,
                 slug=make_slug(repository.get("name", ""), deployment_id),
                 repository=repository,
+                repository_info=repository,
                 state=DeploymentState.PROJECT_CREATED.value,
+                version=1,
                 created_at=now,
                 updated_at=now,
             ))
@@ -131,6 +140,7 @@ class PostgresDeploymentStore:
                 raise InvalidStateTransition(f"Cannot transition {current} to {target}")
             now = datetime.now(timezone.utc)
             row.state = target.value
+            row.version = (row.version or 1) + 1
             row.updated_at = now
             if target == DeploymentState.REPOSITORIES_UPLOADED:
                 row.error = None
@@ -138,7 +148,7 @@ class PostgresDeploymentStore:
                 row.error = error
             for key, value in data.items():
                 setattr(row, key, value)
-            s.add(DeploymentEventRow(deployment_id=deployment_id, state=target.value, error=error, at=now))
+            s.add(DeploymentEventRow(deployment_id=deployment_id, state=target.value, version=row.version, error=error, created_at=now))
             s.commit()
             deployment = self._load(s, deployment_id)
 

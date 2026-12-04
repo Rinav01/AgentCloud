@@ -44,6 +44,8 @@ class Database:
             from apps.backend import db_models  # noqa: F401
 
         DbBase.metadata.create_all(self.engine)
+        if self.url.startswith("sqlite"):
+            self._sync_sqlite_columns()
 
         try:
             from apps.backend.models.observability import AlertEvent, LlmUsageLog, MetricSample
@@ -52,6 +54,26 @@ class Database:
 
         for table in (MetricSample.__table__, LlmUsageLog.__table__, AlertEvent.__table__):
             table.create(self.engine, checkfirst=True)
+
+    def _sync_sqlite_columns(self) -> None:
+        migrations = {
+            "deployments": {
+                "repository_info": "JSON NOT NULL DEFAULT '{}'",
+                "version": "INTEGER NOT NULL DEFAULT 1",
+            },
+            "deployment_events": {
+                "version": "INTEGER NOT NULL DEFAULT 1",
+                "created_at": "DATETIME",
+            },
+        }
+        with self.engine.begin() as conn:
+            for table, cols in migrations.items():
+                existing = {
+                    row[1] for row in conn.execute(text(f"PRAGMA table_info({table})"))
+                }
+                for col, ddl in cols.items():
+                    if col not in existing:
+                        conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}"))
 
     def ping(self) -> None:
         with self.engine.connect() as conn:

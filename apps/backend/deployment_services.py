@@ -8,6 +8,10 @@ only ever sent to docker-tester for the one-shot clone.
 from __future__ import annotations
 
 import asyncio
+import json
+import logging
+import os
+import posixpath
 import sys
 from pathlib import Path
 from typing import Any, Awaitable, Callable
@@ -19,16 +23,128 @@ if str(repo_scanner_path) not in sys.path:
     sys.path.insert(0, str(repo_scanner_path))
 
 from config import settings
-from deployment import Deployment
+from deployment import Deployment, make_slug, select_monorepo_components
 from docker_tester_client import DockerTesterClient
 
+logger = logging.getLogger("agentcloud.backend.deployment_services")
+
 TokenProvider = Callable[[int], Awaitable[str]]
+_TRANSIENT_CLONE_TOKENS: dict[str, str] = {}
+_FRONTEND_SANDBOX_IDS: dict[str, str] = {}
+
+
+def register_transient_clone_token(deployment_id: str, token: str | None) -> None:
+    """Keep a caller-supplied clone token in memory for the single clone call without persisting it."""
+    clean = (token or "").strip()
+    if clean and clean != "dummy-token":
+        _TRANSIENT_CLONE_TOKENS[deployment_id] = clean
 
 
 async def installation_token_provider(installation_id: int) -> str:
     from github_auth import get_installation_token
 
     return (await get_installation_token(installation_id))["token"]
+
+
+def _backend_slug_for(deployment: Deployment) -> str:
+    repo_name = (deployment.repository or {}).get("name") or "app"
+    return make_slug(f"{repo_name}-api", deployment.id)
+
+
+def _component_id(deployment_id: str, suffix: str) -> str:
+    # Fits ImageBuilder tag regex: ^agentcloud/app-[a-z0-9-]{1,64}:...
+    clean = "".join(ch for ch in deployment_id.lower() if ch.isalnum() or ch == "-")[:55]
+    return f"{clean}-{suffix}"
+
+
+def _build_default_dockerfile(
+    comp: dict[str, Any],
+    *,
+    is_node: bool,
+    start_command: str | None = None,
+    port: int | None = None,
+    extra_env: dict[str, str] | None = None,
+) -> str:
+    env_lines = "\n".join(f'ENV {k}="{v}"' for k, v in (extra_env or {}).items() if v)
+    if env_lines:
+        env_lines = env_lines + "\n"
+
+    if is_node:
+        fw = str(comp.get("framework") or "").lower()
+        is_static_spa = fw in ("react", "vite", "vue", "angular", "svelte")
+        if is_static_spa:
+            resolved_port = int(port or 80)
+            return (
+                "FROM node:20-alpine AS builder\n"
+                "WORKDIR /app\n"
+                f"{env_lines}"
+                "COPY package*.json ./\n"
+                "RUN npm install --legacy-peer-deps || npm install\n"
+                "COPY . .\n"
+                "RUN npm run build\n\n"
+                "FROM nginx:alpine\n"
+                "COPY --from=builder /app/dist /usr/share/nginx/html\n"
+                f"EXPOSE {resolved_port}\n"
+                'CMD ["nginx", "-g", "daemon off;"]\n'
+            )
+        resolved_port = int(port or 3000)
+        cmd = start_command or "npm start"
+        cmd_json = json.dumps(["sh", "-c", cmd])
+        return (
+            "FROM node:20-alpine\n"
+            "WORKDIR /app\n"
+            "ENV NODE_ENV=production\n"
+            f"ENV PORT={resolved_port}\n"
+            'ENV HOSTNAME="0.0.0.0"\n'
+            f"{env_lines}"
+            "COPY package*.json ./\n"
+            "RUN npm install --legacy-peer-deps || npm install\n"
+            "COPY . .\n"
+            'RUN if grep -q \'"build"\' package.json; then npm run build; fi\n'
+            f"EXPOSE {resolved_port}\n"
+            f"CMD {cmd_json}\n"
+        )
+
+    resolved_port = int(port or 8000)
+    cmd = start_command or f"uvicorn main:app --host 0.0.0.0 --port {resolved_port}"
+    cmd_json = json.dumps(["sh", "-c", cmd])
+    return (
+        "FROM python:3.11-slim\n"
+        "WORKDIR /app\n"
+        "RUN apt-get update && apt-get install -y --no-install-recommends curl build-essential && rm -rf /var/lib/apt/lists/*\n"
+        "COPY requirements*.txt ./\n"
+        "RUN if [ -f requirements.txt ]; then pip install --no-cache-dir -r requirements.txt; fi\n"
+        "COPY . .\n"
+        f"{env_lines}"
+        f"ENV PORT={resolved_port}\n"
+        f"EXPOSE {resolved_port}\n"
+        f"CMD {cmd_json}\n"
+    )
+
+
+def _normalize_frontend_dockerfile_issue(analysis: dict[str, Any]) -> dict[str, Any]:
+    """Ensure DOCKERFILE_MISSING is non-blocking info for pure frontend SPAs."""
+    if not isinstance(analysis, dict) or analysis.get("application_type") != "frontend":
+        return analysis
+    readiness = analysis.get("readiness")
+    if not isinstance(readiness, dict):
+        return analysis
+    issues = list(readiness.get("issues") or [])
+    changed = False
+    for issue in issues:
+        if isinstance(issue, dict) and issue.get("id") == "DOCKERFILE_MISSING" and issue.get("deployment_blocking"):
+            issue["severity"] = "info"
+            issue["deployment_blocking"] = False
+            issue["message"] = (
+                "No Dockerfile in frontend repository (optional — AgentCloud will auto-containerize the build)."
+            )
+            changed = True
+    if changed:
+        readiness["blocking_count"] = sum(1 for i in issues if i.get("deployment_blocking"))
+        readiness["warning_count"] = sum(1 for i in issues if i.get("severity") == "warning")
+        readiness["deployment_ready"] = readiness["blocking_count"] == 0
+        readiness["status"] = "ready" if readiness["blocking_count"] == 0 else "blocked"
+    return analysis
 
 
 class AgentCloudDeploymentServices:
@@ -43,77 +159,452 @@ class AgentCloudDeploymentServices:
         self.token_provider = token_provider
         self.require_llm = settings.REQUIRE_GEMINI if require_llm is None else require_llm
 
-    async def clone(self, deployment: Deployment) -> dict[str, Any]:
-        if deployment.installation_id is None:
-            raise RuntimeError("Deployment has no GitHub installation to clone with")
-        token = await self.token_provider(deployment.installation_id)
-        repo = deployment.repository
-        return await asyncio.to_thread(
-            self.client.create_workspace, repo["full_name"], repo["clone_url"], repo.get("default_branch"), token
+    @staticmethod
+    def _components_for(deployment: Deployment) -> list[dict[str, Any]]:
+        repo = deployment.repository or {}
+        return select_monorepo_components(
+            deployment.analysis or {},
+            backend_dir=repo.get("backend_dir"),
+            frontend_dir=repo.get("frontend_dir"),
         )
 
-    async def scan(self, deployment: Deployment) -> dict[str, Any]:
-        return await asyncio.to_thread(self.client.analyze, self._sandbox(deployment))
+    async def clone(self, deployment: Deployment) -> dict[str, Any]:
+        repo = deployment.repository or {}
+        token = _TRANSIENT_CLONE_TOKENS.pop(deployment.id, "") or str(repo.get("_access_token") or "")
+        if not token:
+            if deployment.installation_id is None:
+                raise RuntimeError("Deployment has no GitHub installation to clone with")
+            if deployment.installation_id:
+                try:
+                    token = await self.token_provider(deployment.installation_id)
+                except Exception as exc:
+                    logger.warning("GitHub installation token lookup failed (%s); falling back to public clone", exc)
+                    token = ""
+        ref = repo.get("default_branch")
+        if not ref and deployment.commit_sha and deployment.commit_sha not in ("HEAD", "latest"):
+            # Only pass short branch/tag names, not 40-char commit SHAs.
+            if len(deployment.commit_sha) < 40:
+                ref = deployment.commit_sha
+        primary = await asyncio.to_thread(
+            self.client.create_workspace, repo["full_name"], repo["clone_url"], ref, token
+        )
+        fe_repo = repo.get("frontend_repository")
+        if isinstance(fe_repo, dict) and fe_repo.get("full_name") and fe_repo.get("clone_url"):
+            fe_ref = fe_repo.get("default_branch") or fe_repo.get("branch")
+            if fe_ref in ("HEAD", "latest", ""):
+                fe_ref = None
+            fe_ws = await asyncio.to_thread(
+                self.client.create_workspace, fe_repo["full_name"], fe_repo["clone_url"], fe_ref, token
+            )
+            if fe_ws.get("sandbox_id"):
+                _FRONTEND_SANDBOX_IDS[deployment.id] = fe_ws["sandbox_id"]
+        return primary
 
-    async def remediate(self, deployment: Deployment, issues: list[dict[str, Any]], analysis: dict[str, Any]) -> dict[str, Any]:
+    async def scan(self, deployment: Deployment) -> dict[str, Any]:
+        be_analysis = _normalize_frontend_dockerfile_issue(
+            await asyncio.to_thread(self.client.analyze, self._sandbox(deployment))
+        )
+        fe_sandbox = _FRONTEND_SANDBOX_IDS.get(deployment.id)
+        if not fe_sandbox:
+            return be_analysis
+
+        fe_analysis = _normalize_frontend_dockerfile_issue(
+            await asyncio.to_thread(self.client.analyze, fe_sandbox)
+        )
+        be_comps = [{**c, "_workspace": "backend", "type": "backend"} for c in (be_analysis.get("components") or [])]
+        fe_comps = [{**c, "_workspace": "frontend", "type": "frontend"} for c in (fe_analysis.get("components") or [])]
+        if not be_comps:
+            be_comps = [{"type": "backend", "_workspace": "backend", "root": ".", "framework": "Backend", "port": 8000}]
+        if not fe_comps:
+            fe_comps = [{"type": "frontend", "_workspace": "frontend", "root": ".", "framework": "Frontend", "port": 3000}]
+
+        be_issues = list((be_analysis.get("readiness") or {}).get("issues") or [])
+        fe_issues = list((fe_analysis.get("readiness") or {}).get("issues") or [])
+        all_issues = be_issues + fe_issues
+        blocking_count = sum(1 for i in all_issues if i.get("deployment_blocking"))
+        warning_count = sum(1 for i in all_issues if i.get("severity") == "warning")
+        be_env = be_analysis.get("environment") or {}
+        fe_env = fe_analysis.get("environment") or {}
+        return {
+            **be_analysis,
+            "repository_type": "dual_repo",
+            "application_type": "full_stack",
+            "components": [*be_comps, *fe_comps],
+            "environment": {
+                "required_variables": sorted(set((be_env.get("required_variables") or []) + (fe_env.get("required_variables") or []))),
+                "missing_variables": sorted(set((be_env.get("missing_variables") or []) + (fe_env.get("missing_variables") or []))),
+                "missing_secrets": sorted(set((be_env.get("missing_secrets") or []) + (fe_env.get("missing_secrets") or []))),
+            },
+            "readiness": {
+                "issues": all_issues,
+                "blocking_count": blocking_count,
+                "warning_count": warning_count,
+                "deployment_ready": blocking_count == 0,
+                "status": "ready" if blocking_count == 0 else "blocked",
+            },
+        }
+
+    async def remediate(
+        self,
+        deployment: Deployment,
+        issues: list[dict[str, Any]],
+        analysis: dict[str, Any],
+        test_failure_summary: str | None = None,
+    ) -> dict[str, Any]:
         from agent.remediation_agent import RemediationOrchestrator
         from agent.sandbox_tools import SandboxTools
 
         sandbox_id = self._sandbox(deployment)
         tools = SandboxTools(sandbox_id, base_url=self.client.base_url, token=settings.DOCKER_TESTER_TOKEN)
         orchestrator = RemediationOrchestrator(sandbox_id, tools=tools, require_llm=self.require_llm)
-        result = await asyncio.to_thread(orchestrator.remediate, issues, analysis)
+        result = await asyncio.to_thread(orchestrator.remediate, issues, analysis, test_failure_summary)
         return result.model_dump(mode="json")
 
-    async def build(self, deployment: Deployment) -> dict[str, Any]:
+    async def verify_in_sandbox(self, deployment: Deployment, env: dict[str, str]) -> dict[str, Any] | None:
+        """Run RunAgent inside the workspace sandbox and ensure every component has a Dockerfile."""
+        from agent.run_agent import RunAgent
+        from agent.sandbox_tools import SandboxTools
+
+        sandbox_id = self._sandbox(deployment)
+        tools = SandboxTools(sandbox_id, base_url=self.client.base_url, token=settings.DOCKER_TESTER_TOKEN)
+
+        run_result = None
+        try:
+            agent = RunAgent(sandbox_id, health_window=5, tools=tools)
+            run_result = await asyncio.to_thread(agent.run)
+            logger.info(
+                "RunAgent sandbox check finished",
+                extra={"deployment_id": deployment.id, "health_ok": getattr(run_result, "health_ok", False)},
+            )
+        except Exception as exc:
+            logger.warning("RunAgent sandbox verification encountered non-fatal error: %s", exc)
+
+        analysis = deployment.analysis or {}
+        components = self._components_for(deployment)
+        fe_sandbox = _FRONTEND_SANDBOX_IDS.get(deployment.id)
+        is_multi = len(components) >= 2
+        be_slug = _backend_slug_for(deployment) if is_multi else deployment.slug
+        be_comp = next((c for c in components if c.get("component_type") == "backend"), None)
+        be_port = int((be_comp or {}).get("port") or 8000)
+        be_public_url = settings.get_app_url(be_slug)
+        be_internal_url = f"http://app-{be_slug}:{be_port}"
+
+        discovered_cmd = None
+        discovered_port = None
+        if run_result is not None:
+            if getattr(run_result, "start_step", None):
+                discovered_cmd = run_result.start_step.command
+            disc_plan = (getattr(run_result, "discovery", None) or {}).get("plan") or {}
+            if not discovered_cmd:
+                discovered_cmd = disc_plan.get("start_command")
+            discovered_port = disc_plan.get("port")
+
+        wrote_any = False
+        for comp in components:
+            comp_sandbox = fe_sandbox if (comp.get("workspace") == "frontend" and fe_sandbox) else sandbox_id
+            comp_tools = tools if comp_sandbox == sandbox_id else SandboxTools(comp_sandbox, base_url=self.client.base_url, token=settings.DOCKER_TESTER_TOKEN)
+            context = comp.get("context") or "."
+            dockerfile_name = comp.get("dockerfile") or "Dockerfile"
+            rel_df = dockerfile_name if context == "." else posixpath.join(context, dockerfile_name)
+            try:
+                comp_tools.read_file(rel_df, max_lines=5)
+                has_df = True
+            except Exception:
+                has_df = False
+
+            if has_df:
+                continue
+
+            pkg_rel = "package.json" if context == "." else posixpath.join(context, "package.json")
+            try:
+                comp_tools.read_file(pkg_rel, max_lines=5)
+                is_node = True
+            except Exception:
+                lang = str(comp.get("language") or "").lower()
+                fw = str(comp.get("framework") or "").lower()
+                is_node = lang in ("javascript", "typescript") or fw in ("nextjs", "react", "vite", "vue", "express")
+
+            extra_env: dict[str, str] = {}
+            if is_multi and comp.get("component_type") == "frontend":
+                extra_env = {
+                    "NEXT_PUBLIC_API_URL": be_public_url,
+                    "NEXT_PUBLIC_GRAPHQL_URL": f"{be_public_url}/graphql",
+                    "VITE_API_URL": be_public_url,
+                    "REACT_APP_API_URL": be_public_url,
+                    "API_URL": be_public_url,
+                    "BACKEND_URL": be_internal_url,
+                    "INTERNAL_API_URL": be_internal_url,
+                }
+
+            start_cmd = comp.get("start_command") or (discovered_cmd if not is_multi or comp.get("component_type") == "backend" else None)
+            port = comp.get("port") or (discovered_port if not is_multi else None)
+            content = _build_default_dockerfile(
+                comp,
+                is_node=is_node,
+                start_command=start_cmd,
+                port=port,
+                extra_env=extra_env,
+            )
+            comp_tools.write_file(rel_df, content)
+            wrote_any = True
+
+        if wrote_any or (run_result is not None and any(tc.tool_name in ("write_file", "modify_file") for tc in getattr(run_result, "tool_calls", []))):
+            return await self.scan(deployment)
+        return None
+
+    async def heal_failure(self, deployment: Deployment, stage: str, failure_summary: str) -> bool:
+        """Invoke Gemini RemediationOrchestrator with real build/runtime failure logs."""
+        gemini_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+        if not gemini_key:
+            return False
+
+        analysis = deployment.analysis or {}
         target = deployment.primary_component or {}
-        return await asyncio.to_thread(
-            self.client.build,
-            self._sandbox(deployment),
-            deployment.id,
-            (deployment.commit_sha or "latest")[:12],
-            target.get("context", "."),
-            target.get("dockerfile", "Dockerfile"),
-        )
+        issue = {
+            "id": "DOCKER_BUILD_FAILED" if stage == "build" else "RUNTIME_TEST_FAILED",
+            "severity": "error",
+            "deployment_blocking": True,
+            "component": target.get("component_type") or "infrastructure",
+            "message": f"{stage.capitalize()} verification failed inside sandbox/container; inspect logs and fix.",
+            "resolution": {
+                "type": "automated",
+                "agent_allowed": True,
+                "target_path": target.get("dockerfile") or "Dockerfile",
+                "actions": [
+                    f"Diagnose the {stage} failure from the failure logs",
+                    "Fix the Dockerfile, dependencies, entry point, host binding (0.0.0.0), or exposed port",
+                ],
+            },
+        }
+        try:
+            res = await self.remediate(deployment, [issue], analysis, test_failure_summary=failure_summary)
+            return bool(res.get("files_changed")) or res.get("status") == "completed"
+        except Exception as exc:
+            logger.warning("Gemini self-healing attempt failed: %s", exc)
+            return False
+
+    async def build(self, deployment: Deployment) -> dict[str, Any]:
+        components = self._components_for(deployment)
+        sha = (deployment.commit_sha or "latest")[:12]
+        if len(components) <= 1:
+            target = deployment.primary_component or components[0]
+            return await asyncio.to_thread(
+                self.client.build,
+                self._sandbox(deployment),
+                deployment.id,
+                sha,
+                target.get("context", "."),
+                target.get("dockerfile", "Dockerfile"),
+            )
+
+        # Monorepo / Dual-Repo: build both backend and frontend images
+        sandbox_id = self._sandbox(deployment)
+        fe_sandbox = _FRONTEND_SANDBOX_IDS.get(deployment.id)
+        results: list[dict[str, Any]] = []
+        be_image = None
+        fe_image = None
+        for comp in components:
+            ctype = comp.get("component_type") or "app"
+            suffix = "be" if ctype == "backend" else "fe"
+            comp_sandbox = fe_sandbox if (comp.get("workspace") == "frontend" and fe_sandbox) else sandbox_id
+            res = await asyncio.to_thread(
+                self.client.build,
+                comp_sandbox,
+                _component_id(deployment.id, suffix),
+                sha,
+                comp.get("context", "."),
+                comp.get("dockerfile", "Dockerfile"),
+            )
+            results.append({"component": ctype, **res})
+            if not res.get("success"):
+                return {
+                    "success": False,
+                    "failure_reason": f"{ctype} build failed: {res.get('failure_reason') or 'error'}",
+                    "logs": res.get("logs", ""),
+                    "components": results,
+                }
+            if ctype == "backend":
+                be_image = res.get("image")
+            else:
+                fe_image = res.get("image")
+
+        return {
+            "success": True,
+            "image": fe_image or be_image,
+            "backend_image": be_image,
+            "frontend_image": fe_image,
+            "components": results,
+            "logs": "\n".join(r.get("logs", "") for r in results if r.get("logs")),
+        }
 
     async def test(self, deployment: Deployment, env: dict[str, str]) -> dict[str, Any]:
-        target = deployment.primary_component or {}
-        payload = {
-            "image": (deployment.build_result or {}).get("image"),
-            "deployment_id": deployment.id,
+        components = self._components_for(deployment)
+        build_res = deployment.build_result or {}
+        if len(components) <= 1 or not build_res.get("backend_image"):
+            target = deployment.primary_component or components[0]
+            payload = {
+                "image": build_res.get("image"),
+                "deployment_id": deployment.id,
+                "env": env,
+                "port": target.get("port"),
+                "exposed_ports": target.get("exposed_ports") or [],
+                "test_command": target.get("test_command"),
+            }
+            return await asyncio.to_thread(self.client.test, payload)
+
+        # Monorepo: smoke-test backend first, then frontend
+        be_comp = next((c for c in components if c.get("component_type") == "backend"), components[0])
+        fe_comp = next((c for c in components if c.get("component_type") == "frontend"), components[-1])
+
+        be_res = await asyncio.to_thread(self.client.test, {
+            "image": build_res.get("backend_image"),
+            "deployment_id": _component_id(deployment.id, "be"),
             "env": env,
-            "port": target.get("port"),
-            "exposed_ports": target.get("exposed_ports") or [],
-            "test_command": target.get("test_command"),
+            "port": be_comp.get("port"),
+            "exposed_ports": be_comp.get("exposed_ports") or [],
+            "test_command": be_comp.get("test_command"),
+        })
+        if not be_res.get("passed"):
+            return {
+                "passed": False,
+                "failure_reason": f"backend test failed: {be_res.get('failure_reason') or 'error'}",
+                "logs": be_res.get("logs", ""),
+            }
+
+        be_slug = _backend_slug_for(deployment)
+        be_port = be_res.get("port") or be_comp.get("port") or 8000
+        be_public_url = settings.get_app_url(be_slug)
+        be_internal_url = f"http://app-{be_slug}:{be_port}"
+        fe_env = {
+            **env,
+            "NEXT_PUBLIC_API_URL": be_public_url,
+            "VITE_API_URL": be_public_url,
+            "REACT_APP_API_URL": be_public_url,
+            "API_URL": be_public_url,
+            "BACKEND_URL": be_internal_url,
+            "INTERNAL_API_URL": be_internal_url,
         }
-        return await asyncio.to_thread(self.client.test, payload)
+        fe_res = await asyncio.to_thread(self.client.test, {
+            "image": build_res.get("frontend_image") or build_res.get("image"),
+            "deployment_id": _component_id(deployment.id, "fe"),
+            "env": fe_env,
+            "port": fe_comp.get("port"),
+            "exposed_ports": fe_comp.get("exposed_ports") or [],
+            "test_command": fe_comp.get("test_command"),
+        })
+        if not fe_res.get("passed"):
+            return {
+                "passed": False,
+                "failure_reason": f"frontend test failed: {fe_res.get('failure_reason') or 'error'}",
+                "logs": fe_res.get("logs", ""),
+            }
+        return {
+            **fe_res,
+            "backend_port": be_port,
+            "logs": (be_res.get("logs", "") + "\n" + fe_res.get("logs", "")).strip(),
+        }
 
     async def deploy(self, deployment: Deployment, env: dict[str, str]) -> dict[str, Any]:
-        target = deployment.primary_component or {}
-        port = (deployment.test_result or {}).get("port") or target.get("port") or 8000
-        payload = {
-            "image": (deployment.build_result or {}).get("image"),
-            "slug": deployment.slug,
-            "port": int(port),
+        components = self._components_for(deployment)
+        build_res = deployment.build_result or {}
+        test_res = deployment.test_result or {}
+
+        if len(components) <= 1 or not build_res.get("backend_image"):
+            target = deployment.primary_component or components[0]
+            port = test_res.get("port") or target.get("port") or 8000
+            payload = {
+                "image": build_res.get("image"),
+                "slug": deployment.slug,
+                "port": int(port),
+                "deployment_id": deployment.id,
+                "env": env,
+            }
+            if deployment.owner_key:
+                payload["tenant_id"] = deployment.owner_key
+            return await asyncio.to_thread(self.client.deploy, payload)
+
+        # Monorepo: deploy backend first, then frontend wired to backend
+        be_comp = next((c for c in components if c.get("component_type") == "backend"), components[0])
+        fe_comp = next((c for c in components if c.get("component_type") == "frontend"), components[-1])
+        be_slug = _backend_slug_for(deployment)
+        be_port = int(test_res.get("backend_port") or be_comp.get("port") or 8000)
+
+        be_payload: dict[str, Any] = {
+            "image": build_res.get("backend_image"),
+            "slug": be_slug,
+            "port": be_port,
             "deployment_id": deployment.id,
             "env": env,
         }
         if deployment.owner_key:
-            payload["tenant_id"] = deployment.owner_key
-        return await asyncio.to_thread(self.client.deploy, payload)
+            be_payload["tenant_id"] = deployment.owner_key
+        be_dep = await asyncio.to_thread(self.client.deploy, be_payload)
+
+        be_public_url = be_dep.get("url") or settings.get_app_url(be_slug)
+        be_internal_url = f"http://app-{be_slug}:{be_port}"
+        fe_port = int(test_res.get("port") or fe_comp.get("port") or 3000)
+        fe_env = {
+            **env,
+            "PORT": str(fe_port),
+            "NEXT_PUBLIC_API_URL": be_public_url,
+            "NEXT_PUBLIC_GRAPHQL_URL": f"{be_public_url}/graphql",
+            "VITE_API_URL": be_public_url,
+            "REACT_APP_API_URL": be_public_url,
+            "API_URL": be_public_url,
+            "BACKEND_URL": be_internal_url,
+            "INTERNAL_API_URL": be_internal_url,
+        }
+        fe_payload: dict[str, Any] = {
+            "image": build_res.get("frontend_image") or build_res.get("image"),
+            "slug": deployment.slug,
+            "port": fe_port,
+            "deployment_id": deployment.id,
+            "env": fe_env,
+        }
+        if deployment.owner_key:
+            fe_payload["tenant_id"] = deployment.owner_key
+        fe_dep = await asyncio.to_thread(self.client.deploy, fe_payload)
+        return {
+            **fe_dep,
+            "backend_url": be_public_url,
+            "backend_slug": be_slug,
+        }
 
     async def cleanup(self, deployment: Deployment) -> None:
         if deployment.sandbox_id:
             await asyncio.to_thread(self.client.delete_workspace, deployment.sandbox_id)
+        fe_sandbox = _FRONTEND_SANDBOX_IDS.pop(deployment.id, None)
+        if fe_sandbox:
+            await asyncio.to_thread(self.client.delete_workspace, fe_sandbox)
 
     async def stop_app(self, deployment: Deployment) -> dict[str, Any]:
-        return await asyncio.to_thread(self.client.stop_app, deployment.slug)
+        res = await asyncio.to_thread(self.client.stop_app, deployment.slug)
+        be_slug = (deployment.deployment_result or {}).get("backend_slug")
+        if be_slug:
+            try:
+                await asyncio.to_thread(self.client.stop_app, be_slug)
+            except Exception:
+                pass
+        return res
 
     async def start_app(self, deployment: Deployment) -> dict[str, Any]:
+        be_slug = (deployment.deployment_result or {}).get("backend_slug")
+        if be_slug:
+            try:
+                await asyncio.to_thread(self.client.start_app, be_slug)
+            except Exception:
+                pass
         return await asyncio.to_thread(self.client.start_app, deployment.slug)
 
     async def remove_app(self, deployment: Deployment) -> dict[str, Any]:
-        return await asyncio.to_thread(self.client.remove_app, deployment.slug)
+        res = await asyncio.to_thread(self.client.remove_app, deployment.slug)
+        be_slug = (deployment.deployment_result or {}).get("backend_slug")
+        if be_slug:
+            try:
+                await asyncio.to_thread(self.client.remove_app, be_slug)
+            except Exception:
+                pass
+        return res
 
     @staticmethod
     def _sandbox(deployment: Deployment) -> str:

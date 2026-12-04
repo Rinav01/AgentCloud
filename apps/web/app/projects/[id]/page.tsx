@@ -124,15 +124,20 @@ function ProjectDetailContent() {
 
     const inFlightStates = [
       "QUEUED",
+      "REPOSITORIES_UPLOADED",
       "CLONING",
       "SCANNING",
       "SCAN_COMPLETED",
+      "CONFIGURATION_READY",
       "SANDBOX_PROVISIONING",
       "CONFIG_READY",
+      "BUILDING",
       "TESTING",
       "REMEDIATION_REQUIRED",
       "REMEDIATING",
       "RE_TESTING",
+      "AWAITING_APPROVAL",
+      "AWAITING_SECRETS",
       "PASSED",
       "DEPLOYING",
     ];

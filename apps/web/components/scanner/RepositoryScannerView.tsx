@@ -58,11 +58,26 @@ export default function RepositoryScannerView({
       deployment?.state === "CLONING" ||
       deployment?.state === "SCANNING");
 
+  const curState = String(deployment?.state || "");
+  const isPipelineBusy = [
+    "QUEUED",
+    "REPOSITORIES_UPLOADED",
+    "CLONING",
+    "SCANNING",
+    "CONFIGURATION_READY",
+    "REMEDIATING",
+    "BUILDING",
+    "TESTING",
+    "RE_TESTING",
+    "DEPLOYING",
+  ].includes(curState);
+
   const canContinueToDeployment = Boolean(
     deployment &&
       deployment.state !== "RUNNING" &&
       deployment.state !== "LIVE" &&
-      (!isPendingScan || deployment.state === "BLOCKED")
+      !isPipelineBusy &&
+      (!isPendingScan || curState === "BLOCKED")
   );
 
   const repoName =
@@ -212,15 +227,51 @@ export default function RepositoryScannerView({
   const handleManualScan = async () => {
     setIsScanning(true);
     try {
+      const cur = (deployment?.state || "").toUpperCase();
+      if (
+        deploymentId &&
+        ["RUNNING", "STOPPED", "FAILED", "ERROR"].includes(cur)
+      ) {
+        await deploymentsApi.redeploy(deploymentId);
+        if (onRefresh) onRefresh();
+        return;
+      }
       const targetFullName =
         deployment?.repository?.full_name || report.repository_name;
       if (targetFullName && targetFullName !== "Repository") {
-        await deploymentsApi.orchestrate({
+        const repoMeta = (deployment?.repository || {}) as unknown as Record<string, unknown>;
+        const res = await deploymentsApi.orchestrate({
           repository: {
             full_name: targetFullName,
           },
           target_revision: deployment?.initial_commit_sha || undefined,
+          ...(repoMeta.architecture === "monorepo" || repoMeta.architecture === "dual_repo"
+            ? { architecture: repoMeta.architecture }
+            : {}),
+          ...(typeof repoMeta.backend_dir === "string"
+            ? { backend_dir: repoMeta.backend_dir }
+            : {}),
+          ...(typeof repoMeta.frontend_dir === "string"
+            ? { frontend_dir: repoMeta.frontend_dir }
+            : {}),
+          ...(repoMeta.frontend_repository && typeof repoMeta.frontend_repository === "object"
+            ? {
+                frontend_repository: repoMeta.frontend_repository as {
+                  full_name: string;
+                  id?: number;
+                  name?: string;
+                },
+              }
+            : {}),
         });
+        if (
+          res?.deployment_id &&
+          res.deployment_id !== deploymentId &&
+          typeof window !== "undefined"
+        ) {
+          window.location.assign(`/projects/${res.deployment_id}`);
+          return;
+        }
       }
     } catch (err) {
       console.warn("Manual scan trigger error:", err);
@@ -257,10 +308,19 @@ export default function RepositoryScannerView({
   };
 
   const handleContinueToDeployment = async () => {
+    if (curState === "AWAITING_SECRETS") {
+      setSecretDrawerOpen(true);
+      return;
+    }
     setIsPromoting(true);
     try {
-      await deploymentsApi.approve(deploymentId, "operator").catch(() => null);
-      await deploymentsApi.start(deploymentId).catch(() => null);
+      if (curState === "AWAITING_APPROVAL" || curState === "BLOCKED") {
+        await deploymentsApi.approve(deploymentId, "operator");
+      } else if (curState === "FAILED" || curState === "ERROR") {
+        await deploymentsApi.redeploy(deploymentId);
+      } else if (curState === "STOPPED" || curState === "PASSED") {
+        await deploymentsApi.start(deploymentId);
+      }
       if (onRefresh) await onRefresh();
     } finally {
       setIsPromoting(false);
@@ -322,9 +382,13 @@ export default function RepositoryScannerView({
               >
                 <Rocket className="h-3.5 w-3.5" />
                 {isPromoting
-                  ? "Deploying..."
-                  : deployment?.state === "BLOCKED"
-                  ? "Approve & Deploy"
+                  ? "Processing..."
+                  : curState === "AWAITING_SECRETS"
+                  ? "Provide Required Secrets"
+                  : curState === "AWAITING_APPROVAL" || curState === "BLOCKED"
+                  ? "Approve Repairs & Deploy"
+                  : curState === "FAILED" || curState === "ERROR"
+                  ? "Repair & Retry Pipeline"
                   : "Continue to Deployment"}
               </button>
             )}

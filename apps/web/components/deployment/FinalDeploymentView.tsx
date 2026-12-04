@@ -506,9 +506,20 @@ export default function FinalDeploymentView({
                 7-Stage Deployment Verification Rail &amp; Latency Waterfall
               </h3>
             </div>
-            <span className="text-xs font-mono text-emerald-400">
+            <span
+              className={`text-xs font-mono ${
+                deployment?.state === "AWAITING_SECRETS" ||
+                deployment?.state === "AWAITING_APPROVAL"
+                  ? "text-amber-400"
+                  : "text-emerald-400"
+              }`}
+            >
               {activeStageIdx === DEPLOY_STAGES.length - 1
                 ? "All 7 verification gates passed"
+                : deployment?.state === "AWAITING_SECRETS"
+                ? "Paused: Waiting for Missing Secrets (Settings & Secrets)"
+                : deployment?.state === "AWAITING_APPROVAL"
+                ? "Paused: Awaiting Sign-Off Gate Approval"
                 : `Stage ${activeStageIdx + 1} of 7: ${DEPLOY_STAGES[activeStageIdx].label}`}
             </span>
           </div>

@@ -26,6 +26,7 @@ from dependencies import (
     get_secret_store,
     get_session_store,
 )
+from deployment_store_sql import PostgresDeploymentStore
 from deployment import (
     IN_FLIGHT_STATES,
     Deployment,
@@ -101,6 +102,11 @@ class OrchestrationRequest(BaseModel):
     access_token: str
     target_revision: Optional[str] = None
     require_manual_approval: bool = False
+    architecture: Optional[str] = None
+    backend_dir: Optional[str] = None
+    frontend_dir: Optional[str] = None
+    frontend_repository: Optional[dict[str, Any]] = None
+    frontend_revision: Optional[str] = None
 
 
 class ApprovalRequest(BaseModel):
@@ -306,11 +312,118 @@ def _build_durable_deployment_handle(record) -> DeploymentHandle:
     prefix = "demo" if _is_demo_repo(repo) else "ctr"
     return DeploymentHandle(
         deployment_id=record.id,
-        artifact_hash=record.approved_artifact_hash or hashlib.sha256(record.id.encode()).hexdigest(),
+        artifact_hash=getattr(record, "approved_artifact_hash", None) or hashlib.sha256(record.id.encode()).hexdigest(),
         container_id=f"{prefix}-{record.id[:8]}",
-        url=settings.get_app_url(slug),
+        url=getattr(record, "url", None) or settings.get_app_url(slug),
         health_status="HEALTHY",
     )
+
+
+def _build_scan_report_from_analysis(res: Deployment) -> dict[str, Any]:
+    analysis = res.analysis or {}
+    readiness = analysis.get("readiness") or {}
+    raw_issues = readiness.get("issues") or []
+    normalized = []
+    for i in raw_issues:
+        resolution = i.get("resolution") or {}
+        normalized.append({
+            "id": i.get("id", "ISSUE"),
+            "severity": i.get("severity", "warning"),
+            "deployment_blocking": bool(i.get("deployment_blocking", False)),
+            "component": i.get("component", "general"),
+            "message": i.get("message", ""),
+            "remediable_by_agent": bool(resolution.get("agent_allowed", False)),
+            "target_path": resolution.get("target_path"),
+            "actions": resolution.get("actions") or [],
+        })
+    repo = res.repository or {}
+    return {
+        "repository_name": analysis.get("repository_name") or repo.get("full_name") or repo.get("name") or "repo",
+        "commit_sha": res.commit_sha or "HEAD",
+        "deployment_ready": bool(readiness.get("deployment_ready", len([x for x in normalized if x["deployment_blocking"]]) == 0)),
+        "blocking_count": int(readiness.get("blocking_count", len([x for x in normalized if x["deployment_blocking"]]))),
+        "warning_count": int(readiness.get("warning_count", len([x for x in normalized if not x["deployment_blocking"]]))),
+        "issues": normalized,
+        "raw_analysis": analysis,
+        "scanned_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def _sync_deployment_to_durable(durable_store: Any, res: Deployment, *, error: Optional[str] = None) -> None:
+    if not hasattr(durable_store, "update_fields") or res is None:
+        return
+    state_str = res.state.value if isinstance(res.state, Enum) else str(res.state)
+    updates: dict[str, Any] = {
+        "state": state_str,
+        "sandbox_id": res.sandbox_id,
+    }
+    if error:
+        updates["error"] = error
+    elif res.error:
+        updates["error"] = res.error
+    elif state_str == "RUNNING":
+        updates["error"] = None
+    if res.analysis:
+        updates["scan_report"] = _build_scan_report_from_analysis(res)
+    if res.test_result:
+        tr = dict(res.test_result)
+        passed = bool(tr.get("passed", False))
+        updates["last_test_result"] = {
+            "passed": passed,
+            "exit_code": tr.get("exit_code", 0 if passed else 1),
+            "stdout": tr.get("logs") or tr.get("stdout") or "",
+            "stderr": tr.get("failure_reason") or tr.get("stderr") or "",
+            "port": tr.get("port"),
+            "duration_ms": int(float(tr.get("duration", 0) or 0) * 1000),
+            **tr,
+        }
+    if res.url or res.deployment_result:
+        dep_res = res.deployment_result or {}
+        handle = _build_durable_deployment_handle(res)
+        if dep_res.get("container_id"):
+            handle.container_id = dep_res["container_id"]
+        if res.url:
+            handle.url = res.url
+        updates["deployment_handle"] = handle
+    durable_store.update_fields(res.id, **updates)
+
+
+class _OrchestratorEventBridgeStore:
+    """Wraps PostgresDeploymentStore to forward state transitions and updates to event_broker and deployment_store."""
+
+    def __init__(self, inner_store: Any, durable_store: Any, broker: Any) -> None:
+        self._inner = inner_store
+        self._durable = durable_store
+        self._broker = broker
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+    def update(self, deployment_id: str, **data: Any) -> Any:
+        res = self._inner.update(deployment_id, **data)
+        try:
+            _sync_deployment_to_durable(self._durable, res)
+        except Exception as exc:
+            logger.debug("Failed syncing durable store on update: %s", exc)
+        return res
+
+    def transition(self, deployment_id: str, target: Any, *, error: Optional[str] = None, **data: Any) -> Any:
+        res = self._inner.transition(deployment_id, target, error=error, **data)
+        target_str = target.value if isinstance(target, Enum) else str(target)
+        try:
+            _sync_deployment_to_durable(self._durable, res, error=error)
+        except Exception as exc:
+            logger.debug("Failed updating durable store fields: %s", exc)
+        try:
+            loop = asyncio.get_running_loop()
+            loop.create_task(self._broker.publish(
+                deployment_id,
+                "STATE_CHANGED",
+                {"state": target_str, "error": error},
+            ))
+        except Exception as exc:
+            logger.debug("Failed publishing STATE_CHANGED to event_broker: %s", exc)
+        return res
 
 
 async def _run_pipeline_background(deployment_id: str, access_token: str, require_manual_approval: bool) -> None:
@@ -334,39 +447,51 @@ async def _run_pipeline_background(deployment_id: str, access_token: str, requir
             tester = MockTesterAdapter(will_pass=True)
             agent = MockAgentAdapter(will_fix=True)
             deployer: DeployerAdapter = _DemoDeployerAdapter(deployment_id, repo_name, port=demo_port)
-        else:
-            docker_tester_url = settings.DOCKER_TESTER_URL or "http://localhost:8001"
-            docker_service = RealDockerTesterAdapter(
-                docker_tester_url=docker_tester_url,
-                token=settings.DOCKER_TESTER_TOKEN,
+
+            orchestrator = PipelineOrchestrator(
+                store=deployment_store,
+                analyzer=analyzer,
+                sandbox=sandbox,
+                tester=tester,
+                agent=agent,
+                deployer=deployer,
+                config=OrchestratorConfig(require_manual_approval=require_manual_approval),
             )
-            analyzer = RealAnalyzerAdapter(access_token=access_token)
-            sandbox = docker_service
-            tester = docker_service
-            agent = RealAgentAdapter()
-            deployer = docker_service
 
-        orchestrator = PipelineOrchestrator(
-            store=deployment_store,
-            analyzer=analyzer,
-            sandbox=sandbox,
-            tester=tester,
-            agent=agent,
-            deployer=deployer,
-            config=OrchestratorConfig(require_manual_approval=require_manual_approval),
-        )
+            await event_broker.publish(deployment_id, "STATE_CHANGED", {"state": DurableDeploymentState.SCANNING})
+            result = await orchestrator.execute(deployment_id)
+            await event_broker.publish(
+                deployment_id,
+                "COMPLETED",
+                {
+                    "state": result.state,
+                    "artifact_hash": result.approved_artifact_hash,
+                    "error": result.error,
+                },
+            )
+        else:
+            import inspect
+            import dependencies
+            from deployment_services import register_transient_clone_token
 
-        await event_broker.publish(deployment_id, "STATE_CHANGED", {"state": DurableDeploymentState.SCANNING})
-        result = await orchestrator.execute(deployment_id)
-        await event_broker.publish(
-            deployment_id,
-            "COMPLETED",
-            {
-                "state": result.state,
-                "artifact_hash": result.approved_artifact_hash,
-                "error": result.error,
-            },
-        )
+            register_transient_clone_token(deployment_id, access_token)
+            orch = dependencies.build_orchestrator()
+            orch.store = _OrchestratorEventBridgeStore(orch.store, deployment_store, event_broker)
+            sig = inspect.signature(orch.run)
+            if "require_manual_approval" in sig.parameters:
+                dep = await orch.run(deployment_id, require_manual_approval=require_manual_approval)
+            else:
+                dep = await orch.run(deployment_id)
+            state_val = dep.state.value if isinstance(dep.state, Enum) else str(dep.state)
+            await event_broker.publish(
+                deployment_id,
+                "COMPLETED",
+                {
+                    "state": state_val,
+                    "url": dep.url,
+                    "error": dep.error,
+                },
+            )
     except Exception as exc:
         logger.error("Pipeline background execution failed for %s: %s", deployment_id, exc)
         await event_broker.publish(
@@ -401,6 +526,53 @@ def _require_owned_durable(record, session: SessionRecord):
     return record
 
 
+def _seed_repo_secrets(
+    sql_store: Any,
+    secret_store: Any,
+    owner_key: str,
+    full_name: str,
+    target_deployment_id: str,
+    durable_record: Any = None,
+) -> list[str]:
+    """Inherit saved secrets from the owner's most recent prior deployment for the same repo."""
+    if not full_name or not owner_key or not sql_store or not secret_store:
+        return []
+    target_slug = full_name.strip().lower()
+    try:
+        candidates = list(sql_store.list_for_owner(owner_key) or [])
+    except Exception:
+        return []
+
+    def _sort_key(d: Any) -> str:
+        val = getattr(d, "updated_at", None) or getattr(d, "created_at", None)
+        return val.isoformat() if hasattr(val, "isoformat") else str(val or "")
+
+    candidates.sort(key=_sort_key, reverse=True)
+    for prev in candidates:
+        prev_id = getattr(prev, "id", None)
+        if not prev_id or prev_id == target_deployment_id:
+            continue
+        prev_repo = getattr(prev, "repository", None) or {}
+        prev_slug = str(prev_repo.get("full_name") or prev_repo.get("name") or "").strip().lower()
+        if prev_slug != target_slug:
+            continue
+        try:
+            prev_values = secret_store.get_all(prev_id)
+        except Exception:
+            continue
+        if prev_values:
+            try:
+                copied = secret_store.set_many(target_deployment_id, prev_values)
+                if durable_record is not None:
+                    if not hasattr(durable_record, "secrets") or not isinstance(durable_record.secrets, dict):
+                        durable_record.secrets = {}
+                    durable_record.secrets.update(prev_values)
+                return copied
+            except Exception:
+                return []
+    return []
+
+
 @router.post(
     "/orchestrate",
     status_code=status.HTTP_202_ACCEPTED,
@@ -410,17 +582,38 @@ async def start_orchestration(
     request: OrchestrationRequest,
     background_tasks: BackgroundTasks,
     session: SessionRecord = Depends(get_current_session),
+    sql_store: PostgresDeploymentStore = Depends(get_deployment_store),
+    secrets=Depends(get_secret_store),
 ) -> dict[str, Any]:
+    active_sql_store = sql_store or get_deployment_store()
+
     repo = dict(request.repository)
     full_name = repo.get("full_name") or repo.get("name") or "repo"
     if not repo.get("clone_url"):
         repo["clone_url"] = f"https://github.com/{full_name}.git"
     if not repo.get("name"):
         repo["name"] = full_name.split("/")[-1] if "/" in full_name else full_name
+    if request.architecture:
+        repo["architecture"] = request.architecture
+    if request.backend_dir:
+        repo["backend_dir"] = request.backend_dir
+    if request.frontend_dir:
+        repo["frontend_dir"] = request.frontend_dir
+    if request.frontend_repository:
+        fe_repo = dict(request.frontend_repository)
+        fe_full = fe_repo.get("full_name") or fe_repo.get("name") or "frontend"
+        if not fe_repo.get("clone_url"):
+            fe_repo["clone_url"] = f"https://github.com/{fe_full}.git"
+        if not fe_repo.get("name"):
+            fe_repo["name"] = fe_full.split("/")[-1] if "/" in fe_full else fe_full
+        if request.frontend_revision:
+            fe_repo["branch"] = request.frontend_revision
+        repo["frontend_repository"] = fe_repo
+
+    inst_id = (session.installation_id if getattr(session, "installation_id", None) else None) or repo.get("installation_id") or 166511117
 
     access_token = request.access_token
     if not _is_demo_repo(repo) and (not access_token or access_token == "dummy-token"):
-        inst_id = session.installation_id or 166511117
         try:
             token_resp = await get_installation_token(inst_id)
             if token_resp and "token" in token_resp:
@@ -430,14 +623,41 @@ async def start_orchestration(
 
     effective_manual_approval = False if _is_demo_repo(repo) else request.require_manual_approval
 
-    record = deployment_store.create(
+    sql_dep = active_sql_store.create(
         repository=repo,
-        initial_commit_sha=request.target_revision,
         owner_key=session.owner_key,
+        installation_id=int(inst_id) if inst_id else None,
     )
-    record.requires_manual_approval = effective_manual_approval
-    if hasattr(deployment_store, "update_fields"):
-        deployment_store.update_fields(record.id, requires_manual_approval=effective_manual_approval)
+    active_sql_store.update(sql_dep.id, commit_sha=request.target_revision or "HEAD")
+
+    existing_durable = deployment_store.get(sql_dep.id)
+    if existing_durable is not None:
+        initial_state = DurableDeploymentState.QUEUED.value if _is_demo_repo(repo) else sql_dep.state.value
+        record = deployment_store.update_fields(
+            sql_dep.id,
+            initial_commit_sha=request.target_revision,
+            requires_manual_approval=effective_manual_approval,
+            state=initial_state,
+        ) or existing_durable
+    else:
+        record = deployment_store.create(
+            repository=repo,
+            initial_commit_sha=request.target_revision,
+            owner_key=session.owner_key,
+            deployment_id=sql_dep.id,
+        )
+        record.requires_manual_approval = effective_manual_approval
+        if hasattr(deployment_store, "update_fields"):
+            deployment_store.update_fields(record.id, requires_manual_approval=effective_manual_approval)
+
+    _seed_repo_secrets(
+        active_sql_store,
+        secrets or get_secret_store(),
+        session.owner_key,
+        full_name,
+        sql_dep.id,
+        record,
+    )
 
     if settings.USE_CELERY and not _is_demo_repo(repo):
         from tasks import run_deployment_pipeline
@@ -586,6 +806,18 @@ async def get_deployment(
                         if not comps[0].get("port"):
                             comps[0]["port"] = live_info["port"]
 
+        handle_url = (handle_dict or {}).get("url") if isinstance(handle_dict, dict) else getattr(record.deployment_handle, "url", None)
+        resolved_url = handle_url or app_url
+        try:
+            sql_dep = store.get(deployment_id)
+            if sql_dep is not None:
+                if sql_dep.url:
+                    resolved_url = sql_dep.url
+                if sql_dep.test_result and isinstance(test_dict, dict) and not test_dict.get("port") and sql_dep.test_result.get("port"):
+                    test_dict["port"] = sql_dep.test_result.get("port")
+        except SQLAlchemyError:
+            pass
+
         return {
             "id": record.id,
             "repository": record.repository,
@@ -598,7 +830,7 @@ async def get_deployment(
             "scan_report": scan_dict,
             "last_test_result": test_dict,
             "deployment_handle": handle_dict,
-            "url": app_url if state_str in {"RUNNING", "DEPLOYING", "DEPLOYED"} else "",
+            "url": resolved_url if state_str in {"RUNNING", "DEPLOYING", "DEPLOYED"} else "",
             "events": events_list,
             "created_at": record.created_at.isoformat() if hasattr(record.created_at, "isoformat") else str(record.created_at),
             "updated_at": record.updated_at.isoformat() if hasattr(record.updated_at, "isoformat") else str(record.updated_at),
@@ -712,6 +944,25 @@ async def cancel_deployment(
     store=Depends(get_deployment_store),
     orchestrator: DeploymentOrchestrator = Depends(get_orchestrator),
 ) -> dict[str, Any]:
+    try:
+        sql_dep = store.get(deployment_id)
+    except SQLAlchemyError:
+        sql_dep = None
+
+    if sql_dep is not None and (sql_dep.owner_key == session.owner_key or session.is_admin):
+        if sql_dep.state not in IN_FLIGHT_STATES and sql_dep.state not in {DeploymentState.AWAITING_APPROVAL, DeploymentState.AWAITING_SECRETS}:
+            raise HTTPException(status_code=409, detail="Only in-flight deployments can be cancelled")
+        try:
+            updated = await orchestrator.cancel(sql_dep.id)
+        except InvalidStateTransition as exc:
+            raise _conflict(exc)
+        try:
+            _sync_deployment_to_durable(deployment_store, updated)
+        except Exception:
+            pass
+        await event_broker.publish(deployment_id, "CANCELLED", {"state": "CANCELLED"})
+        return updated.to_dict()
+
     record = deployment_store.get(deployment_id)
     if record is not None:
         _require_owned_durable(record, session)
@@ -762,7 +1013,8 @@ async def approve_deployment(
     record = deployment_store.get(deployment_id)
     if record is not None:
         _require_owned_durable(record, session)
-        if body is not None and body.approver:
+        cur_state = record.state.value if isinstance(record.state, Enum) else str(record.state)
+        if cur_state != DeploymentState.AWAITING_APPROVAL.value and body is not None and body.approver:
             if record.state in (
                 DurableDeploymentState.RUNNING,
                 DurableDeploymentState.DEPLOYING,
@@ -811,7 +1063,12 @@ async def approve_deployment(
         updated = orchestrator.approve(deployment.id)
     except InvalidStateTransition as exc:
         raise _conflict(exc)
-    queue.enqueue_run(deployment.id)
+    if record is not None:
+        _sync_deployment_to_durable(deployment_store, updated)
+    if settings.USE_CELERY or record is None:
+        queue.enqueue_run(deployment.id)
+    else:
+        asyncio.create_task(_run_pipeline_background(deployment.id, "", False))
     return updated.to_dict()
 
 
@@ -822,6 +1079,16 @@ async def reject_deployment(
     orchestrator: DeploymentOrchestrator = Depends(get_orchestrator),
 ):
     record = deployment_store.get(deployment.id)
+    if deployment.state == DeploymentState.AWAITING_APPROVAL:
+        try:
+            updated = await orchestrator.reject(deployment.id)
+        except InvalidStateTransition as exc:
+            raise _conflict(exc)
+        if record is not None:
+            _sync_deployment_to_durable(deployment_store, updated)
+            await event_broker.publish(deployment.id, "REJECTED", {"state": updated.state})
+        return updated.to_dict()
+
     if record is not None:
         allowed = ALLOWED_TRANSITIONS.get(record.state, set())
         target_state = (
@@ -974,7 +1241,18 @@ async def submit_secrets(
 
     if updated:
         if updated.state == DeploymentState.CONFIGURATION_READY:
-            queue.enqueue_run(deployment.id)
+            if durable is not None:
+                _sync_deployment_to_durable(deployment_store, updated)
+            if settings.USE_CELERY or durable is None:
+                queue.enqueue_run(deployment.id)
+            else:
+                asyncio.create_task(
+                    _run_pipeline_background(
+                        deployment.id,
+                        "",
+                        bool(getattr(durable, "requires_manual_approval", False)),
+                    )
+                )
         current_state = updated.state.value if hasattr(updated.state, "value") else str(updated.state)
         analysis_data = updated.analysis or {}
     else:
@@ -1008,8 +1286,8 @@ async def stop_deployment(deployment: Deployment = Depends(get_owned_deployment)
 @router.post("/{deployment_id}/start")
 async def start_deployment(deployment: Deployment = Depends(get_owned_deployment), orchestrator: DeploymentOrchestrator = Depends(get_orchestrator)):
     record = deployment_store.get(deployment.id)
-    if record is not None:
-        if record.state == DurableDeploymentState.QUEUED and _is_demo_repo(record.repository):
+    if record is not None and _is_demo_repo(record.repository):
+        if record.state == DurableDeploymentState.QUEUED:
             await _run_pipeline_background(record.id, "", False)
             record = deployment_store.get(deployment.id)
 

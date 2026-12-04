@@ -58,11 +58,11 @@ ALLOWED_TRANSITIONS: dict[DeploymentState, set[DeploymentState]] = {
     S.CLONING: {S.SCANNING, S.ERROR},
     S.SCANNING: {S.CONFIGURATION_READY, S.ERROR},
     S.CONFIGURATION_READY: {S.REMEDIATING, S.AWAITING_SECRETS, S.BUILDING, S.ERROR},
-    S.REMEDIATING: {S.AWAITING_APPROVAL, S.ERROR},
+    S.REMEDIATING: {S.AWAITING_APPROVAL, S.CONFIGURATION_READY, S.BUILDING, S.FAILED, S.ERROR},
     S.AWAITING_APPROVAL: {S.CONFIGURATION_READY, S.REMEDIATING, S.ERROR},
     S.AWAITING_SECRETS: {S.CONFIGURATION_READY, S.ERROR},
-    S.BUILDING: {S.TESTING, S.FAILED, S.ERROR},
-    S.TESTING: {S.PASSED, S.FAILED, S.ERROR},
+    S.BUILDING: {S.TESTING, S.REMEDIATING, S.FAILED, S.ERROR},
+    S.TESTING: {S.PASSED, S.REMEDIATING, S.FAILED, S.ERROR},
     S.PASSED: {S.DEPLOYING, S.ERROR},
     S.FAILED: {S.REPOSITORIES_UPLOADED},
     S.DEPLOYING: {S.RUNNING, S.ERROR},
@@ -269,6 +269,61 @@ def select_build_target(analysis: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def select_monorepo_components(
+    analysis: dict[str, Any],
+    *,
+    backend_dir: str | None = None,
+    frontend_dir: str | None = None,
+) -> list[dict[str, Any]]:
+    """Return all distinct deployable targets (e.g. [backend, frontend] for monorepos/dual-repos, or [primary])."""
+    components = list(analysis.get("components") or [])
+    dockerfiles = list((analysis.get("infrastructure") or {}).get("dockerfiles") or [])
+
+    def by_dir(directory: str) -> dict | None:
+        return next((d for d in dockerfiles if _norm_root(posixpath.dirname(d.get("path", ""))) == directory), None)
+
+    order = {"backend": 0, "frontend": 1}
+    sorted_comps = sorted(components, key=lambda c: (order.get(c.get("type"), 2), -(c.get("confidence") or 0)))
+
+    seen_keys: set[tuple[str, str]] = set()
+    targets: list[dict[str, Any]] = []
+    for comp in sorted_comps:
+        ctype = comp.get("type")
+        if ctype not in ("backend", "frontend"):
+            continue
+        workspace_role = comp.get("_workspace") or "primary"
+        raw_root = backend_dir if (ctype == "backend" and backend_dir and backend_dir not in ("auto", "./", "")) else (
+            frontend_dir if (ctype == "frontend" and frontend_dir and frontend_dir not in ("auto", "./", "")) else comp.get("root")
+        )
+        root = _norm_root(raw_root)
+        key = (workspace_role, root)
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        df = by_dir(root)
+        exposed = [int(p) for p in df.get("exposed_ports") or []] if df else []
+        targets.append({
+            "component_type": ctype,
+            "workspace": workspace_role,
+            "framework": comp.get("framework"),
+            "language": comp.get("language"),
+            "package_manager": comp.get("package_manager"),
+            "entry_point": comp.get("entry_point"),
+            "start_command": comp.get("start_command"),
+            "root": root,
+            "context": _norm_root(posixpath.dirname(df["path"])) if df else root,
+            "dockerfile": posixpath.basename(df["path"]) if df else "Dockerfile",
+            "port": comp.get("port") or (exposed[0] if exposed else None),
+            "exposed_ports": exposed,
+            "test_command": comp.get("test_command"),
+            "has_dockerfile": df is not None,
+        })
+
+    if len(targets) >= 2:
+        return targets
+    return [select_build_target(analysis)]
+
+
 def agent_fixable_blocking_issues(analysis: dict[str, Any]) -> list[dict[str, Any]]:
     issues = (analysis.get("readiness") or {}).get("issues") or []
     return [i for i in issues if i.get("deployment_blocking") and (i.get("resolution") or {}).get("agent_allowed")]
@@ -321,7 +376,7 @@ class DeploymentOrchestrator:
 
     # -- pipeline -----------------------------------------------------------
 
-    async def run(self, deployment_id: str) -> Deployment:
+    async def run(self, deployment_id: str, *, require_manual_approval: bool = True) -> Deployment:
         """Advance the pipeline as far as it can go and persist the exact stage at which it stops."""
         deployment = self.store.get(deployment_id)
         if deployment is None:
@@ -333,7 +388,7 @@ class DeploymentOrchestrator:
                 return deployment
             elif deployment.state != S.CONFIGURATION_READY:
                 raise PipelineInterrupted(f"Pipeline was interrupted during {deployment.state}; redeploy to retry")
-            return await self._from_configuration(deployment_id)
+            return await self._from_configuration(deployment_id, require_manual_approval=require_manual_approval)
         except Exception as exc:
             current = self.store.get(deployment_id)
             if current and current.state not in SETTLED_STATES:
@@ -354,14 +409,27 @@ class DeploymentOrchestrator:
             deployment_id, S.CONFIGURATION_READY, analysis=analysis, primary_component=select_build_target(analysis)
         )
 
-    async def _from_configuration(self, deployment_id: str) -> Deployment:
+    async def _from_configuration(self, deployment_id: str, *, require_manual_approval: bool = True) -> Deployment:
         deployment = self.store.get(deployment_id)
         analysis = deployment.analysis or {}
 
         if deployment.remediation_status is None:
             if agent_fixable_blocking_issues(analysis):
-                return await self._remediate(deployment_id)
-            deployment = self.store.update(deployment_id, remediation_status="not_needed")
+                remediated = await self._remediate(deployment_id)
+                if require_manual_approval:
+                    return remediated
+                # Auto-approve when manual approval is not requested
+                self.store.transition(deployment_id, S.CONFIGURATION_READY, remediation_status="approved")
+                deployment = self.store.get(deployment_id)
+                analysis = await self.services.scan(deployment)
+                deployment = self.store.update(
+                    deployment_id,
+                    analysis=analysis,
+                    primary_component=select_build_target(analysis),
+                    remediation_status="applied",
+                )
+            else:
+                deployment = self.store.update(deployment_id, remediation_status="not_needed")
         elif deployment.remediation_status == "approved":
             # The agent changed files: re-analyse so build target and secrets reflect them.
             analysis = await self.services.scan(deployment)
@@ -375,6 +443,17 @@ class DeploymentOrchestrator:
         missing = missing_secret_keys(analysis, self.secrets.keys(deployment_id))
         if missing:
             return self.store.transition(deployment_id, S.AWAITING_SECRETS)
+
+        verify_fn = getattr(self.services, "verify_in_sandbox", None)
+        if verify_fn is not None and deployment.sandbox_id:
+            updated_analysis = await verify_fn(deployment, self.secrets.get_all(deployment_id))
+            if updated_analysis:
+                analysis = updated_analysis
+                deployment = self.store.update(
+                    deployment_id,
+                    analysis=analysis,
+                    primary_component=select_build_target(analysis),
+                )
 
         return await self._build_test_deploy(deployment_id)
 
@@ -391,22 +470,68 @@ class DeploymentOrchestrator:
         return self.store.transition(deployment_id, S.AWAITING_APPROVAL, remediation_status="pending_approval")
 
     async def _build_test_deploy(self, deployment_id: str) -> Deployment:
-        deployment = self.store.transition(deployment_id, S.BUILDING)
-        build = await self.services.build(deployment)
-        if not build.get("success"):
-            reason = build.get("failure_reason") or "Image build failed"
-            failed = self.store.transition(deployment_id, S.FAILED, build_result=build, error=reason)
-            await self._cleanup(deployment_id)
-            return failed
-
-        deployment = self.store.transition(deployment_id, S.TESTING, build_result=build)
+        heal_fn = getattr(self.services, "heal_failure", None)
+        max_heal_attempts = 2 if heal_fn is not None else 0
+        heal_attempts = 0
         env = self.secrets.get_all(deployment_id)
-        test_result = await self.services.test(deployment, env)
-        if not test_result.get("passed", False):
-            reason = test_result.get("failure_reason") or test_result.get("error") or "Docker test service reported a failed test run"
-            failed = self.store.transition(deployment_id, S.FAILED, test_result=test_result, error=reason)
-            await self._cleanup(deployment_id)
-            return failed
+
+        while True:
+            deployment = self.store.transition(deployment_id, S.BUILDING)
+            build = await self.services.build(deployment)
+            if not build.get("success"):
+                reason = build.get("failure_reason") or "Image build failed"
+                if heal_fn is not None and heal_attempts < max_heal_attempts:
+                    heal_attempts += 1
+                    logs = (build.get("logs") or "")[-3000:]
+                    deployment = self.store.transition(deployment_id, S.REMEDIATING, build_result=build)
+                    healed = await heal_fn(deployment, "build", f"{reason}\n\n{logs}".strip())
+                    if healed:
+                        try:
+                            refreshed = await self.services.scan(deployment)
+                            self.store.update(
+                                deployment_id,
+                                analysis=refreshed,
+                                primary_component=select_build_target(refreshed),
+                            )
+                        except Exception:
+                            pass
+                        continue
+                    failed = self.store.transition(deployment_id, S.FAILED, build_result=build, error=reason)
+                    await self._cleanup(deployment_id)
+                    return failed
+                failed = self.store.transition(deployment_id, S.FAILED, build_result=build, error=reason)
+                await self._cleanup(deployment_id)
+                return failed
+
+            deployment = self.store.transition(deployment_id, S.TESTING, build_result=build)
+            env = self.secrets.get_all(deployment_id)
+            test_result = await self.services.test(deployment, env)
+            if not test_result.get("passed", False):
+                reason = test_result.get("failure_reason") or test_result.get("error") or "Docker test service reported a failed test run"
+                if heal_fn is not None and heal_attempts < max_heal_attempts:
+                    heal_attempts += 1
+                    logs = (test_result.get("logs") or test_result.get("test_output") or "")[-3000:]
+                    deployment = self.store.transition(deployment_id, S.REMEDIATING, test_result=test_result)
+                    healed = await heal_fn(deployment, "test", f"{reason}\n\n{logs}".strip())
+                    if healed:
+                        try:
+                            refreshed = await self.services.scan(deployment)
+                            self.store.update(
+                                deployment_id,
+                                analysis=refreshed,
+                                primary_component=select_build_target(refreshed),
+                            )
+                        except Exception:
+                            pass
+                        continue
+                    failed = self.store.transition(deployment_id, S.FAILED, test_result=test_result, error=reason)
+                    await self._cleanup(deployment_id)
+                    return failed
+                failed = self.store.transition(deployment_id, S.FAILED, test_result=test_result, error=reason)
+                await self._cleanup(deployment_id)
+                return failed
+            break
+
         self.store.transition(deployment_id, S.PASSED, test_result=test_result)
 
         deployment = self.store.transition(deployment_id, S.DEPLOYING)
@@ -442,6 +567,12 @@ class DeploymentOrchestrator:
         )
         await self._cleanup(deployment_id)
         return rejected
+
+    async def cancel(self, deployment_id: str) -> Deployment:
+        self._require_state(deployment_id, set(IN_FLIGHT_STATES) | set(WAITING_STATES))
+        cancelled = self.store.transition(deployment_id, S.ERROR, error="Deployment cancelled by user")
+        await self._cleanup(deployment_id)
+        return cancelled
 
     def request_remediation_rerun(self, deployment_id: str) -> Deployment:
         self._require_state(deployment_id, {S.AWAITING_APPROVAL})

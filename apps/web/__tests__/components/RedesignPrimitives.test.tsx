@@ -138,5 +138,15 @@ describe("Redesign Real-World UI Primitives", () => {
       expect(onSave).toHaveBeenCalledWith({ OPENAI_API_KEY: "sk_test_999" });
     });
   });
+
+  it("PipelineStageStepper keeps Sandbox & Tests pending during REMEDIATING", () => {
+    render(<PipelineStageStepper currentState="REMEDIATING" />);
+
+    expect(screen.getByText("1. Repository Scan")).toBeInTheDocument();
+    const sandboxTitle = screen.getByText("2. Sandbox & Tests");
+    const sandboxCard = sandboxTitle.closest("div.rounded-lg");
+    expect(sandboxCard?.className).not.toContain("border-emerald-500/30");
+    expect(screen.getByText(/Attempt 1\/3: REMEDIATING/i)).toBeInTheDocument();
+  });
 });
 

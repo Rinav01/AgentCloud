@@ -104,7 +104,8 @@ export default function PipelineStageStepper({
   const getStageInfo = (
     stage: StageDefinition
   ): { status: StageStatus; subtext: string } => {
-    if (currentState === "RUNNING") {
+    const s = String(currentState);
+    if (s === "RUNNING" || s === "LIVE") {
       if (stage.id === 4) {
         return { status: "completed", subtext: "Live container healthy" };
       }
@@ -120,7 +121,7 @@ export default function PipelineStageStepper({
       return { status: "completed", subtext: stage.defaultSubtext };
     }
 
-    if (currentState === "BLOCKED") {
+    if (s === "BLOCKED") {
       if (stage.id === 1) {
         return { status: "gate", subtext: "Blocked by scan findings" };
       }
@@ -128,45 +129,54 @@ export default function PipelineStageStepper({
     }
 
     if (isTerminalFailure) {
-      if (stage.id < activeRank) {
-        return { status: "completed", subtext: stage.defaultSubtext };
-      }
-      if (stage.id === activeRank) {
-        return {
-          status: "failed",
-          subtext: `Stopped at ${currentState.replace(/_/g, " ")}`,
-        };
+      if (stage.id === 1) {
+        return { status: "failed", subtext: `Stopped at ${s.replace(/_/g, " ")}` };
       }
       return { status: "pending", subtext: stage.defaultSubtext };
     }
 
-    if (stage.id < activeRank) {
+    // Stage 1: Repository Scan
+    if (stage.id === 1) {
+      if (["QUEUED", "PROJECT_CREATED", "REPOSITORIES_UPLOADED", "CLONING", "SCANNING"].includes(s)) {
+        return { status: "active", subtext: `Active: ${s.replace(/_/g, " ")}` };
+      }
       return { status: "completed", subtext: stage.defaultSubtext };
     }
 
-    if (stage.id === activeRank) {
-      if (stage.id === 4 && isGateBlocked) {
-        return {
-          status: "gate",
-          subtext:
-            currentState === "AWAITING_SECRETS"
-              ? "Missing runtime secrets"
-              : "Awaiting sign-off gate",
-        };
+    // Stage 2: Sandbox & Tests (only active during build/test, completed only after PASSED)
+    if (stage.id === 2) {
+      if (["SANDBOX_PROVISIONING", "BUILDING", "TESTING", "RE_TESTING"].includes(s)) {
+        return { status: "active", subtext: `Active: ${s.replace(/_/g, " ")}` };
       }
-      if (stage.id === 3) {
+      if (["PASSED", "DEPLOYING", "RUNNING", "LIVE"].includes(s)) {
+        return { status: "completed", subtext: "Sandbox build & tests passed" };
+      }
+      return { status: "pending", subtext: stage.defaultSubtext };
+    }
+
+    // Stage 3: AI Remediation & Gate
+    if (stage.id === 3) {
+      if (["REMEDIATION_REQUIRED", "REMEDIATING"].includes(s)) {
         return {
           status: "active",
-          subtext: `Attempt ${remediationAttempt}/${maxAttempts}: ${currentState.replace(
-            /_/g,
-            " "
-          )}`,
+          subtext: `Attempt ${remediationAttempt}/${maxAttempts}: ${s.replace(/_/g, " ")}`,
         };
       }
-      return {
-        status: "active",
-        subtext: `Active: ${currentState.replace(/_/g, " ")}`,
-      };
+      if (s === "AWAITING_APPROVAL") {
+        return { status: "gate", subtext: "Awaiting sign-off gate" };
+      }
+      if (["BUILDING", "TESTING", "RE_TESTING", "PASSED", "DEPLOYING", "RUNNING", "LIVE"].includes(s)) {
+        return { status: "completed", subtext: "Verified & ready" };
+      }
+      return { status: "pending", subtext: stage.defaultSubtext };
+    }
+
+    // Stage 4: Production Deploy
+    if (s === "AWAITING_SECRETS") {
+      return { status: "gate", subtext: "Missing runtime secrets" };
+    }
+    if (["PASSED", "DEPLOYING"].includes(s)) {
+      return { status: "active", subtext: `Active: ${s.replace(/_/g, " ")}` };
     }
 
     return { status: "pending", subtext: stage.defaultSubtext };

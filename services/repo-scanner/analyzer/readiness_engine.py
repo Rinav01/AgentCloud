@@ -144,34 +144,40 @@ class ReadinessEngine:
 
         # ── RULE: Dockerfile missing ──────────────────────────────────
         if not infra.get("dockerfile_detected", False):
-            # Determine what Dockerfile to generate
+            # Pure frontend SPAs (React/Vite/Vue/Angular) compile to static assets and do not require
+            # a user-authored Dockerfile; AgentCloud containerizes them automatically at build time.
+            is_frontend_only = application_type == "frontend"
             if application_type in ("backend", "full_stack"):
                 be = next((c for c in components if c.get("type") == "backend"), None)
                 framework = (be or {}).get("framework", "application")
                 component_root = (be or {}).get("root", ".")
                 target = f"{component_root}/Dockerfile" if component_root != "." else "Dockerfile"
                 msg = f"No Dockerfile found for {framework} backend."
-            elif application_type == "frontend":
+            elif is_frontend_only:
                 fe = next((c for c in components if c.get("type") == "frontend"), None)
                 framework = (fe or {}).get("framework", "application")
                 component_root = (fe or {}).get("root", ".")
                 target = f"{component_root}/Dockerfile" if component_root != "." else "Dockerfile"
-                msg = f"No Dockerfile found for {framework} frontend."
+                msg = f"No Dockerfile in {framework} frontend (optional — AgentCloud auto-containerizes static/frontend builds)."
             else:
                 target = "Dockerfile"
                 msg = "No Dockerfile found."
 
             issues.append(ReadinessIssue(
                 id="DOCKERFILE_MISSING",
-                severity="error",
-                deployment_blocking=True,
+                severity="info" if is_frontend_only else "error",
+                deployment_blocking=not is_frontend_only,
                 component="infrastructure",
                 message=msg,
                 resolution=Resolution(
                     type="auto_generate",
                     agent_allowed=True,
                     target_path=target,
-                    description="Agent can generate an optimised Dockerfile based on the detected stack.",
+                    description=(
+                        "Static frontend builds do not require a manual Dockerfile; AgentCloud generates one during build if needed."
+                        if is_frontend_only
+                        else "Agent can generate an optimised Dockerfile based on the detected stack."
+                    ),
                 ),
             ))
 

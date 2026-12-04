@@ -27,7 +27,7 @@ oauth2_scheme_optional = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_e
 
 
 async def _resolve_user_from_session_record(session_rec: Any, db: AsyncSession) -> User:
-    """Resolve a DB User matching an opaque GitHub session record, or synthesize an ephemeral User."""
+    """Resolve a DB User matching an opaque GitHub session record, or synthesize and persist a User."""
     owner_key = str(getattr(session_rec, "owner_key", "") or "")
     github_login = getattr(session_rec, "github_login", None)
     user: User | None = None
@@ -44,14 +44,28 @@ async def _resolve_user_from_session_record(session_rec: Any, db: AsyncSession) 
     if user is not None:
         return user
 
-    return User(
-        id=uuid5(NAMESPACE_OID, owner_key or str(getattr(session_rec, "id", "session"))),
+    synth_id = uuid5(NAMESPACE_OID, owner_key or str(getattr(session_rec, "id", "session")))
+    user = (await db.execute(select(User).where(User.id == synth_id))).scalar_one_or_none()
+    if user is not None:
+        return user
+
+    user = User(
+        id=synth_id,
         email=f"{getattr(session_rec, 'id', 'github')}@session.agentcloud.local",
-        username=github_login or "github-user",
+        username=github_login or f"github-user-{str(synth_id)[:8]}",
         is_active=True,
         is_superuser=getattr(session_rec, "role", "user") == "admin",
         created_at=datetime.now(timezone.utc),
     )
+    db.add(user)
+    try:
+        await db.commit()
+        await db.refresh(user)
+    except Exception:
+        await db.rollback()
+        user = (await db.execute(select(User).where(User.id == synth_id))).scalar_one_or_none() or user
+
+    return user
 
 
 async def _resolve_user(

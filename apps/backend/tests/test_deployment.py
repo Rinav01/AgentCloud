@@ -10,6 +10,7 @@ from deployment import (
     InvalidStateTransition,
     make_slug,
     select_build_target,
+    select_monorepo_components,
 )
 from stores import InMemoryRemediationJobStore, InMemorySecretStore
 
@@ -236,6 +237,65 @@ class DeploymentOrchestratorTests(unittest.TestCase):
         again = run(orchestrator.run(self.deployment.id))
         self.assertEqual(again.state, S.AWAITING_SECRETS)
 
+    def test_auto_approves_when_manual_approval_not_required(self):
+        analysis = {
+            **READY_ANALYSIS,
+            "readiness": {"issues": [{
+                "id": "DOCKERFILE_MISSING", "deployment_blocking": True,
+                "resolution": {"type": "auto_generate", "agent_allowed": True},
+            }]},
+        }
+        services = PassingServices(analysis)
+        done = run(self.orchestrator(services).run(self.deployment.id, require_manual_approval=False))
+        self.assertEqual(done.state, S.RUNNING)
+        self.assertEqual(done.remediation_status, "applied")
+        self.assertIn("remediate", services.calls)
+        self.assertIn("build", services.calls)
+
+    def test_self_healing_retries_build_and_test_failures(self):
+        class SelfHealingServices(PassingServices):
+            def __init__(self):
+                super().__init__()
+                self.build_attempts = 0
+                self.test_attempts = 0
+                self.heal_calls = []
+
+            async def verify_in_sandbox(self, deployment, env):
+                self.calls.append("verify_in_sandbox")
+                return None
+
+            async def build(self, deployment):
+                self.build_attempts += 1
+                self.calls.append("build")
+                if self.build_attempts == 1:
+                    return {"success": False, "failure_reason": "missing dep", "logs": "ModuleNotFoundError"}
+                return {"success": True, "image": f"agentcloud/app-{deployment.id}:abc123"}
+
+            async def test(self, deployment, env):
+                self.test_attempts += 1
+                self.calls.append(("test", dict(env)))
+                if self.test_attempts == 1:
+                    return {"passed": False, "failure_reason": "bound to 127.0.0.1", "logs": "connection refused"}
+                return {"passed": True, "port": 8000}
+
+            async def heal_failure(self, deployment, stage, failure_summary):
+                self.heal_calls.append((stage, failure_summary))
+                return True
+
+        services = SelfHealingServices()
+        done = run(self.orchestrator(services).run(self.deployment.id))
+        self.assertEqual(done.state, S.RUNNING)
+        self.assertEqual([s for s, _ in services.heal_calls], ["build", "test"])
+        self.assertIn("verify_in_sandbox", services.calls)
+
+    def test_cancel_moves_in_flight_deployment_to_error_and_cleans_up(self):
+        self.store.transition(self.deployment.id, S.CLONING)
+        self.store.update(self.deployment.id, sandbox_id="sbx-cancel")
+        services = PassingServices()
+        cancelled = run(self.orchestrator(services).cancel(self.deployment.id))
+        self.assertEqual(cancelled.state, S.ERROR)
+        self.assertIn(("cleanup", "sbx-cancel"), services.calls)
+
 
 class BuildTargetTests(unittest.TestCase):
     def test_prefers_component_with_its_own_dockerfile(self):
@@ -272,6 +332,21 @@ class BuildTargetTests(unittest.TestCase):
         slug = make_slug("My_Cool.Repo!!", "0f3c9e2a-1111-2222-3333-444455556666")
         self.assertRegex(slug, r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
         self.assertTrue(slug.startswith("my-cool-repo-"))
+
+    def test_select_monorepo_components_returns_backend_then_frontend(self):
+        analysis = {
+            "components": [
+                {"type": "frontend", "root": "web", "port": 3000, "confidence": 0.9},
+                {"type": "backend", "root": "api", "port": 8000, "confidence": 0.8},
+            ],
+            "infrastructure": {"dockerfiles": [
+                {"path": "web/Dockerfile", "exposed_ports": [3000]},
+                {"path": "api/Dockerfile", "exposed_ports": [8000]},
+            ]},
+        }
+        targets = select_monorepo_components(analysis)
+        self.assertEqual([t["component_type"] for t in targets], ["backend", "frontend"])
+        self.assertEqual([t["context"] for t in targets], ["api", "web"])
 
 
 if __name__ == "__main__":

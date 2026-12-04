@@ -113,14 +113,15 @@ export default function SecretsTable({
     for (const rawLine of lines) {
       const trimmed = rawLine.trim();
       if (!trimmed || trimmed.startsWith("#")) continue;
-      const eqIdx = trimmed.indexOf("=");
+      const cleanedLine = trimmed.replace(/^export\s+/i, "");
+      const eqIdx = cleanedLine.indexOf("=");
       if (eqIdx === -1) continue;
-      const k = trimmed
+      const k = cleanedLine
         .slice(0, eqIdx)
         .trim()
         .toUpperCase()
         .replace(/[^A-Z0-9_]/g, "_");
-      const v = trimmed
+      const v = cleanedLine
         .slice(eqIdx + 1)
         .trim()
         .replace(/^['"]|['"]$/g, "");
@@ -326,14 +327,26 @@ export default function SecretsTable({
               className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs transition-colors hover:bg-[#18181b]/60"
             >
               <div className="flex min-w-[200px] items-center gap-2.5">
-                <Lock className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                <Lock
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    secret.value.startsWith("Not configured")
+                      ? "text-amber-400"
+                      : "text-emerald-500"
+                  }`}
+                />
                 <span className="font-mono font-semibold text-zinc-100">
                   {secret.key}
                 </span>
               </div>
 
               {/* Masked / Revealed Value */}
-              <div className="flex flex-1 items-center gap-2 font-mono text-xs text-zinc-400">
+              <div
+                className={`flex flex-1 items-center gap-2 font-mono text-xs ${
+                  secret.value.startsWith("Not configured")
+                    ? "text-amber-300"
+                    : "text-zinc-400"
+                }`}
+              >
                 <span className="truncate max-w-[260px]">
                   {secret.revealed ? secret.value : "••••••••••••••••••••••••"}
                 </span>

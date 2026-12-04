@@ -166,7 +166,9 @@ class SandboxTools:
     def _exec_shell(self, shell_cmd: str, timeout: int = 60) -> MockCompletedProcess:
         """Run a shell string inside the sandbox via /bin/sh -c."""
         if getattr(self, "_client", None) is not None:
-            res = self._request("POST", "/exec", json={"argv": ["/bin/sh", "-c", shell_cmd], "timeout": timeout})
+            res = self._request("POST", "/exec", json={"argv": ["/bin/sh", "-c", shell_cmd], "timeout": min(max(1, int(timeout)), 600)})
+            if res.get("timed_out"):
+                raise SandboxToolError(f"Command timed out after {timeout}s: {shell_cmd}")
             return MockCompletedProcess(
                 returncode=res.get("exit_code", 0),
                 stdout=res.get("stdout", ""),

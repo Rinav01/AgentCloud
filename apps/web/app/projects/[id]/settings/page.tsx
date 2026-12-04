@@ -41,6 +41,10 @@ function ProjectSettingsContent() {
   const [dbUriInput, setDbUriInput] = useState("");
   const [testingDb, setTestingDb] = useState(false);
   const [dbProbeResult, setDbProbeResult] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [secretsFeedback, setSecretsFeedback] = useState<{
+    kind: "missing" | "ok" | "error";
+    msg: string;
+  } | null>(null);
   const prevStateRef = useRef<string | null>(null);
 
   const loadData = async () => {
@@ -97,12 +101,6 @@ function ProjectSettingsContent() {
       const missingKeys = secData?.missing || [];
 
       const rows: SecretRow[] = [
-        ...configuredKeys.map((k) => ({
-          key: k,
-          value: "••••••••••••••••",
-          environments: ["Production", "Preview"] as Array<"Production" | "Preview" | "Development">,
-          revealed: false,
-        })),
         ...missingKeys
           .filter((m) => !configuredKeys.includes(m))
           .map((m) => ({
@@ -111,6 +109,12 @@ function ProjectSettingsContent() {
             environments: ["Production"] as Array<"Production" | "Preview" | "Development">,
             revealed: true,
           })),
+        ...configuredKeys.map((k) => ({
+          key: k,
+          value: "••••••••••••••••",
+          environments: ["Production", "Preview"] as Array<"Production" | "Preview" | "Development">,
+          revealed: false,
+        })),
       ];
       setSecretsList(rows);
     } catch (err) {
@@ -160,10 +164,22 @@ function ProjectSettingsContent() {
   };
 
   const handleSaveSecrets = async (secretsMap: Record<string, string>) => {
+    setSecretsFeedback(null);
     try {
       const res = await deploymentsApi.submitSecrets(id, secretsMap);
       await loadData();
       const updated = await deploymentsApi.getDeployment(id).catch(() => null);
+      if (res?.missing && res.missing.length > 0) {
+        setSecretsFeedback({
+          kind: "missing",
+          msg: `Secrets saved, but pipeline is still waiting for missing variable(s): ${res.missing.join(", ")}`,
+        });
+      } else {
+        setSecretsFeedback({
+          kind: "ok",
+          msg: "All required secrets configured — pipeline is resuming.",
+        });
+      }
       if (
         res?.state === "RUNNING" ||
         res?.state === "CONFIGURATION_READY" ||
@@ -174,6 +190,10 @@ function ProjectSettingsContent() {
       }
     } catch (err) {
       console.error("Error submitting secrets:", err);
+      setSecretsFeedback({
+        kind: "error",
+        msg: err instanceof Error ? err.message : "Failed to save secrets.",
+      });
     }
   };
 
@@ -340,6 +360,20 @@ function ProjectSettingsContent() {
                   {dbProbeResult.msg}
                 </p>
               )}
+            </div>
+          )}
+
+          {secretsFeedback && (
+            <div
+              className={`rounded-lg border px-4 py-3 text-xs font-mono ${
+                secretsFeedback.kind === "missing"
+                  ? "border-amber-500/40 bg-amber-500/10 text-amber-200"
+                  : secretsFeedback.kind === "error"
+                  ? "border-red-500/40 bg-red-500/10 text-red-200"
+                  : "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
+              }`}
+            >
+              {secretsFeedback.msg}
             </div>
           )}
 

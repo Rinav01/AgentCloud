@@ -40,7 +40,7 @@ class WorkspaceCreate(BaseModel):
     repo_full_name: str
     clone_url: str
     ref: str | None = None
-    github_token: str = Field(..., min_length=1, repr=False)
+    github_token: str = Field(default="", repr=False)
 
 
 class ExecRequest(BaseModel):

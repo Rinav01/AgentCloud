@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from datetime import datetime
+from uuid import uuid4
 
-from sqlalchemy import JSON, BigInteger, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, BigInteger, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from db import Base
@@ -27,12 +28,14 @@ class SessionRow(Base):
 class DeploymentRow(Base):
     __tablename__ = "deployments"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
     owner_key: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     installation_id: Mapped[int | None] = mapped_column(BigInteger)
     slug: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     repository: Mapped[dict] = mapped_column(JSON, nullable=False)
+    repository_info: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     state: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     error: Mapped[str | None] = mapped_column(Text)
     analysis: Mapped[dict | None] = mapped_column(JSON)
     primary_component: Mapped[dict | None] = mapped_column(JSON)
@@ -50,11 +53,12 @@ class DeploymentRow(Base):
 class DeploymentEventRow(Base):
     __tablename__ = "deployment_events"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    deployment_id: Mapped[str] = mapped_column(String(36), ForeignKey("deployments.id", ondelete="CASCADE"), index=True)
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    deployment_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("deployments.id", ondelete="CASCADE"), index=True)
     state: Mapped[str] = mapped_column(String(32), nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     error: Mapped[str | None] = mapped_column(Text)
-    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 class RemediationJobRow(Base):

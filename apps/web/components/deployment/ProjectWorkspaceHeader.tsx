@@ -164,14 +164,16 @@ export default function ProjectWorkspaceHeader({
             <span>{showTopologyStrip ? "Hide Service Map" : "Live Service Map"}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setGateModalOpen(true)}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-indigo-500/30 bg-indigo-500/10 px-3 text-xs font-medium text-indigo-300 transition-colors hover:bg-indigo-500/20"
-          >
-            <ShieldCheck className="h-3.5 w-3.5" />
-            <span>Sign-Off Gate</span>
-          </button>
+          {["AWAITING_APPROVAL", "BLOCKED", "REMEDIATING", "REMEDIATION_REQUIRED", "PASSED"].includes(currentState) && (
+            <button
+              type="button"
+              onClick={() => setGateModalOpen(true)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-indigo-500/30 bg-indigo-500/10 px-3 text-xs font-medium text-indigo-300 transition-colors hover:bg-indigo-500/20"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>Sign-Off Gate</span>
+            </button>
+          )}
 
           <Link
             href={`/projects/${projectId}/deploy`}
@@ -181,15 +183,17 @@ export default function ProjectWorkspaceHeader({
             <span>Console</span>
           </Link>
 
-          <a
-            href={appUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-zinc-100 px-3 text-xs font-semibold text-zinc-950 transition-colors hover:bg-white"
-          >
-            <span>Open Live App</span>
-            <ExternalLink className="h-3.5 w-3.5" />
-          </a>
+          {isDeployed && (
+            <a
+              href={appUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-zinc-100 px-3 text-xs font-semibold text-zinc-950 transition-colors hover:bg-white"
+            >
+              <span>Open Live App</span>
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          )}
         </div>
       </div>
 

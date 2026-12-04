@@ -7,15 +7,22 @@ import {
   ScanReport,
 } from "./types";
 
+export interface OrchestrateRepository {
+  id?: number;
+  full_name: string;
+  name?: string;
+}
+
 export interface OrchestrateOptions {
-  repository: {
-    id?: number;
-    full_name: string;
-    name?: string;
-  };
+  repository: OrchestrateRepository;
   access_token?: string;
   target_revision?: string;
   require_manual_approval?: boolean;
+  architecture?: "monorepo" | "dual_repo";
+  backend_dir?: string;
+  frontend_dir?: string;
+  frontend_repository?: OrchestrateRepository;
+  frontend_revision?: string;
 }
 
 export interface OrchestrationResponse {
@@ -35,6 +42,15 @@ export const deploymentsApi = {
         access_token: options.access_token || "dummy-token",
         target_revision: options.target_revision,
         require_manual_approval: options.require_manual_approval ?? true,
+        ...(options.architecture ? { architecture: options.architecture } : {}),
+        ...(options.backend_dir ? { backend_dir: options.backend_dir } : {}),
+        ...(options.frontend_dir ? { frontend_dir: options.frontend_dir } : {}),
+        ...(options.frontend_repository
+          ? { frontend_repository: options.frontend_repository }
+          : {}),
+        ...(options.frontend_revision
+          ? { frontend_revision: options.frontend_revision }
+          : {}),
       }),
     }),
 

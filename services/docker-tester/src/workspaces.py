@@ -67,6 +67,8 @@ def git_auth_env(token: str, host: str) -> dict[str, str]:
     GIT_CONFIG_COUNT/KEY/VALUE (git >= 2.31) inject ``http.<url>.extraheader`` for this single
     process: the token never appears in argv, in the clone URL, or in .git/config.
     """
+    if not token:
+        return {"GIT_TERMINAL_PROMPT": "0"}
     basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
     return {
         "GIT_TERMINAL_PROMPT": "0",

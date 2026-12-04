@@ -181,13 +181,19 @@ def model_to_record(model: Deployment) -> DeploymentRecord:
         for ev in (model.events or [])
     ]
 
+    raw_state = str(model.state or DeploymentState.QUEUED.value)
+    try:
+        parsed_state: DeploymentState | str = DeploymentState(raw_state)
+    except ValueError:
+        parsed_state = raw_state
+
     repo_info = dict(model.repository_info or {})
     external_id = repo_info.get("_external_id")
     record = DeploymentRecord(
         id=str(external_id or model.id),
         repository=repo_info,
         owner_key=getattr(model, "owner_key", "") or "",
-        state=DeploymentState(model.state),
+        state=parsed_state,  # type: ignore[arg-type]
         version=model.version,
         initial_commit_sha=model.initial_commit_sha,
         approved_artifact_hash=model.approved_artifact_hash,
