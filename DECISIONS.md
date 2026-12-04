@@ -28,3 +28,4 @@ This document records the engineering decisions made while bringing AgentCloud t
 
 7. **Repository Selection Hygiene (`apps/web/app/projects/new/page.tsx`)**:
    - Removed any automatic selection (`formatted[0]`) and removed `DEMO_REPOS[0]` defaults across the wizard so every new deployment starts with zero repository selected and requires explicit confirmation of repository, branch, topology, and environment.
+

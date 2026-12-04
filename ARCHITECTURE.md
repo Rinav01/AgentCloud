@@ -49,3 +49,4 @@ This document captures the baseline end-to-end architecture of AgentCloud as sur
 1. `DeploymentOrchestrator._remediate` invokes `AgentCloudDeploymentServices.remediate` (`apps/backend/deployment_services.py`), which executes `RunAgent` / `RemediationAgent` (`services/repo-scanner/agent/`) inside the sandbox using 9 file/command/analyzer tools (`SandboxTools`).
 2. When `require_manual_approval=True`, remediation pauses in `AWAITING_APPROVAL`; `POST /deployments/{id}/approve` resumes from `CONFIGURATION_READY` and re-runs `scan()`.
 3. `remediation_routes.py` exposes `POST /remediate/{id}` and `GET /remediate/{id}/{status,result,changes}` for the `RemediationAgentView` / `GitDiffStudio` UI.
+

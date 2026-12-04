@@ -1,6 +1,49 @@
 # AgentCloud
 
-AgentCloud is a platform designed to automatically analyze repositories for deployment readiness and provide AI-driven automated remediation for issues found. It clones repositories in an isolated Docker sandbox, runs a deep inspection engine to discover missing configurations, and leverages an AI agent to fix those issues directly within the sandbox.
+AgentCloud is an autonomous cloud deployment platform that takes any GitHub repository (or demo repo), checks deployment readiness with a 7-item preflight checklist, collects only user-owned app secrets (encrypted at rest via AES-256-GCM and strictly masked in UI), builds & runs in isolated sandboxes, promotes to `LIVE` only after real HTTP 2xx health checks pass, and automatically diagnoses & repairs failures via an AI remediation loop.
+
+## Quickstart (Local & YC Demo Mode)
+
+### Prerequisites
+- Python 3.11+ with `.venv` (`pip install -r apps/backend/requirements.txt`)
+- Node.js 20+ & npm (`cd apps/web && npm install`)
+- Docker + Docker Compose (for PostgreSQL & Redis; Demo Mode runs a real local Python FastAPI-compatible service runtime with HTTP 2xx `/healthz` checks)
+
+### Environment Setup
+
+1. Copy `.env.example` to `.env`:
+   ```bash
+   cp .env.example .env
+   ```
+2. In `ENVIRONMENT=development` (default), AgentCloud validates environment variables at startup using Pydantic (`apps/backend/env_validation.py`) and Zod (`apps/web/lib/env.ts`) and automatically generates CSPRNG platform secrets (`JWT_SECRET_KEY`, `SESSION_SECRET`, `SECRETS_ENCRYPTION_KEY`) into a gitignored `0600` file (`.agentcloud.runtime.secrets.json`).
+3. In `ENVIRONMENT=production`, all three secrets (`JWT_SECRET_KEY`, `SESSION_SECRET`, `SECRETS_ENCRYPTION_KEY`) must be explicitly configured or startup fails fast with clear actionable instructions.
+
+See [`.env.example`](.env.example) for all variables and inline comments.
+
+### Run Everything Locally
+
+```bash
+./run.sh
+```
+This starts PostgreSQL & Redis, runs Alembic migrations (`alembic upgrade head`), launches the FastAPI backend on `http://localhost:8000`, and starts the Next.js web app on `http://localhost:3000`.
+
+Follow [`DEMO_SCRIPT.md`](DEMO_SCRIPT.md) for the reliable ~2 minute YC live demo walkthrough (`agentcloud/demo-fastapi` & `agentcloud/demo-broken`).
+
+### Verification Suites
+
+```bash
+# Backend & scanner pytest suites
+.venv/bin/pytest apps/backend/tests/ tests/security/ services/repo-scanner/tests/test_readiness_integration.py services/repo-scanner/tests/test_run_agent_discovery.py -q
+.venv/bin/pytest services/docker-tester/tests/unit/ -q
+
+# Frontend lint, typecheck, unit tests, production build & Playwright E2E
+cd apps/web
+npm run lint
+npx tsc --noEmit
+npm test
+npm run build
+npx playwright test --config=playwright.config.ts
+```
 
 ## Architecture Overview
 
