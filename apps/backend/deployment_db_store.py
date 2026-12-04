@@ -557,6 +557,12 @@ class SqlDurableDeploymentStore:
                 **updates,
             )
 
+    def clear_transient_history(self, deployment_id: str) -> None:
+        dep_uuid = _coerce_uuid(deployment_id)
+        with self.db.session() as s:
+            s.query(DeploymentEvent).filter(DeploymentEvent.deployment_id == dep_uuid).delete()
+            s.commit()
+
     def delete(self, deployment_id: str) -> None:
         dep_uuid = _coerce_uuid(deployment_id)
         with self.db.session() as s:

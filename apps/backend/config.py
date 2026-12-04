@@ -2,6 +2,11 @@ import os
 # pyrefly: ignore [missing-import]
 from dotenv import load_dotenv
 
+try:
+    from env_validation import ensure_runtime_platform_secrets, validate_runtime_env
+except ImportError:
+    from apps.backend.env_validation import ensure_runtime_platform_secrets, validate_runtime_env
+
 load_dotenv(override=False)
 
 
@@ -106,18 +111,11 @@ class Settings:
 
     # Sessions & secrets
     SESSION_TTL_HOURS = int(os.getenv("SESSION_TTL_HOURS", "24"))
-    _raw_secrets_key = (os.getenv("SECRETS_ENCRYPTION_KEY") or "").strip()
-    if not _raw_secrets_key and ENVIRONMENT != "production":
-        import base64
-        import hashlib
-        _derived = hashlib.sha256(b"agentcloud-dev-only-secrets-key").digest()
-        _raw_secrets_key = base64.urlsafe_b64encode(_derived).decode()
-    SECRETS_ENCRYPTION_KEY = _raw_secrets_key  # Fernet key (required in production)
+    _platform_secrets = ensure_runtime_platform_secrets(ENVIRONMENT)
+    SESSION_SECRET = _platform_secrets["SESSION_SECRET"]
+    SECRETS_ENCRYPTION_KEY = _platform_secrets["SECRETS_ENCRYPTION_KEY"]
 
-    _raw_jwt_secret = (os.getenv("JWT_SECRET_KEY") or "").strip()
-    if not _raw_jwt_secret and ENVIRONMENT != "production":
-        _raw_jwt_secret = "agentcloud-dev-only-jwt-secret-not-for-production"
-    JWT_SECRET_KEY = _raw_jwt_secret
+    JWT_SECRET_KEY = _platform_secrets["JWT_SECRET_KEY"]
     JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
     ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "1440"))
 
@@ -156,18 +154,8 @@ class Settings:
         return bool(self.GITHUB_CLIENT_ID and self.GITHUB_CLIENT_SECRET)
 
     def validate_production_secrets(self) -> None:
-        """Fail fast at startup if required production cryptographic keys are missing."""
-        if not self.is_production:
-            return
-        missing = []
-        if not self.JWT_SECRET_KEY:
-            missing.append("JWT_SECRET_KEY")
-        if not self.SECRETS_ENCRYPTION_KEY:
-            missing.append("SECRETS_ENCRYPTION_KEY")
-        if missing:
-            raise RuntimeError(
-                f"Missing required production secrets: {', '.join(missing)}. Refusing to start with insecure defaults."
-            )
+        """Validate runtime environment configuration and cryptographic keys at startup."""
+        validate_runtime_env(self)
 
 
 settings = Settings()

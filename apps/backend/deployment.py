@@ -330,8 +330,41 @@ def agent_fixable_blocking_issues(analysis: dict[str, Any]) -> list[dict[str, An
 
 
 def missing_secret_keys(analysis: dict[str, Any], provided: list[str]) -> list[str]:
-    missing = (analysis.get("environment") or {}).get("missing_secrets") or []
-    return sorted(set(missing) - set(provided))
+    try:
+        from secret_catalog import filter_user_required_secrets
+    except ImportError:
+        from apps.backend.secret_catalog import filter_user_required_secrets
+
+    raw_missing = list((analysis.get("environment") or {}).get("missing_secrets") or [])
+    user_required, _ = filter_user_required_secrets(raw_missing)
+    return sorted(set(user_required) - set(provided))
+
+
+def _ensure_auto_generated_secrets(analysis: dict[str, Any], secrets_store: Any, deployment_id: str) -> None:
+    """Auto-generate cryptographically random values for internal platform/app signing secrets."""
+    try:
+        from secret_catalog import filter_user_required_secrets, generate_internal_secret_values
+    except ImportError:
+        from apps.backend.secret_catalog import filter_user_required_secrets, generate_internal_secret_values
+
+    env_block = analysis.get("environment") or {}
+    candidates = list(env_block.get("auto_generated_secrets") or []) + list(env_block.get("missing_secrets") or [])
+    _, internal_keys = filter_user_required_secrets(candidates)
+    if not internal_keys or secrets_store is None:
+        return
+    try:
+        already = set(secrets_store.keys(deployment_id) or [])
+    except Exception:
+        return
+    to_generate = [k for k in internal_keys if k not in already]
+    if not to_generate:
+        return
+    values = generate_internal_secret_values(to_generate)
+    if values:
+        try:
+            secrets_store.set_many(deployment_id, values)
+        except Exception:
+            pass
 
 
 # ---------------------------------------------------------------------------
@@ -443,6 +476,8 @@ class DeploymentOrchestrator:
         missing = missing_secret_keys(analysis, self.secrets.keys(deployment_id))
         if missing:
             return self.store.transition(deployment_id, S.AWAITING_SECRETS)
+
+        _ensure_auto_generated_secrets(analysis, self.secrets, deployment_id)
 
         verify_fn = getattr(self.services, "verify_in_sandbox", None)
         if verify_fn is not None and deployment.sandbox_id:

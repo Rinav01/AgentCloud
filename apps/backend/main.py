@@ -20,7 +20,7 @@ if str(repo_scanner_path) not in sys.path:
 
 from config import settings
 from logging_config import configure_logging
-from dependencies import get_database, get_docker_tester, get_session_store
+from dependencies import get_database, get_deployment_store, get_docker_tester, get_session_store
 from docker_tester_client import DockerTesterClient, DockerTesterError
 from github_auth import (
     GitHubError,
@@ -260,18 +260,82 @@ class LoginCodeExchange(BaseModel):
     "/auth/session",
     dependencies=[Depends(rate_limited_ip("auth", lambda: settings.RATE_LIMIT_AUTH_PER_MINUTE, window_seconds=60))],
 )
-def create_session(body: LoginCodeExchange, sessions=Depends(get_session_store)):
+def create_session(
+    body: LoginCodeExchange,
+    sessions=Depends(get_session_store),
+    sql_store=Depends(get_deployment_store),
+):
     redeemed = sessions.redeem_login_code(body.login_code)
     if redeemed is None:
         raise HTTPException(status_code=401, detail="Invalid or expired login code")
     token, record = redeemed
+    try:
+        from session_lifecycle import session_lifecycle
+        from deployment_events import event_broker
+        from deployment_routes import deployment_store
+
+        session_lifecycle.register_new_session(
+            record.owner_key,
+            sid=record.id,
+            session_store=sessions,
+            deployment_store=deployment_store,
+            sql_store=sql_store,
+            event_broker=event_broker,
+        )
+    except Exception:
+        pass
     return {
         "session_token": token,
         "token_type": "bearer",
+        "session_id": record.id,
         "expires_at": record.expires_at,
         "github_login": record.github_login,
         "installation_id": record.installation_id,
     }
+
+
+@app.post("/api/sessions/new")
+def start_fresh_session(
+    session: SessionRecord = Depends(get_current_session),
+    sessions=Depends(get_session_store),
+    sql_store=Depends(get_deployment_store),
+):
+    """Close previous active sessions for the user, cancel running jobs/streams, and return a fresh session token."""
+    from core.security import create_access_token
+    from session_lifecycle import session_lifecycle
+    from deployment_events import event_broker
+    from deployment_routes import deployment_store
+
+    new_sid = str(uuid.uuid4())
+    summary = session_lifecycle.register_new_session(
+        session.owner_key,
+        sid=new_sid,
+        session_store=sessions,
+        deployment_store=deployment_store,
+        sql_store=sql_store,
+        event_broker=event_broker,
+    )
+    if session.owner_key.startswith("user:") and "-" in session.owner_key:
+        user_sub = session.owner_key.split(":", 1)[1]
+        token = create_access_token(
+            subject=user_sub,
+            extra_claims={"role": session.role, "sid": new_sid},
+        )
+        return {**summary, "access_token": token, "token_type": "bearer"}
+    code, rec = sessions.create(session.installation_id, session.github_user_id, session.github_login)
+    redeemed = sessions.redeem_login_code(code)
+    if redeemed:
+        opaque, rec = redeemed
+        session_lifecycle.register_new_session(
+            rec.owner_key,
+            sid=rec.id,
+            session_store=sessions,
+            deployment_store=deployment_store,
+            sql_store=sql_store,
+            event_broker=event_broker,
+        )
+        return {**summary, "session_id": rec.id, "access_token": opaque, "token_type": "bearer"}
+    return summary
 
 
 @app.get("/auth/me")
@@ -288,27 +352,38 @@ def whoami(session: SessionRecord = Depends(get_current_session)):
 
 @app.post("/auth/logout", status_code=204)
 def logout(token: str = Depends(bearer_token), sessions=Depends(get_session_store)):
+    existing = sessions.get(token)
     sessions.revoke(token)
+    if existing is not None:
+        try:
+            from session_lifecycle import session_lifecycle
+            session_lifecycle.close_sid(existing.id, existing.owner_key)
+        except Exception:
+            pass
 
 
 @app.get("/github/repositories")
 async def github_repositories(session: SessionRecord = Depends(get_current_session)):
+    if not session.installation_id or session.installation_id <= 0:
+        return {"repositories": [], "connected": False}
     try:
         repositories = await get_installation_repositories(session.installation_id)
     except Exception:
-        logger.exception("Repository discovery error")
-        raise HTTPException(status_code=502, detail="Unable to retrieve GitHub repositories")
-    return {"repositories": [format_repository(repo) for repo in repositories]}
+        logger.warning("Repository discovery unavailable for installation %s", session.installation_id)
+        return {"repositories": [], "connected": False}
+    return {"repositories": [format_repository(repo) for repo in repositories], "connected": True}
 
 
 @app.get("/github/token")
 async def github_token(session: SessionRecord = Depends(get_current_session)):
+    if not session.installation_id or session.installation_id <= 0:
+        return {"expires_at": None, "token_generated": False, "connected": False}
     try:
         token_data = await get_installation_token(session.installation_id)
     except Exception:
-        logger.exception("Token generation error")
-        raise HTTPException(status_code=502, detail="Unable to generate GitHub token")
-    return {"expires_at": token_data["expires_at"], "token_generated": True}
+        logger.warning("GitHub token unavailable for installation %s", session.installation_id)
+        return {"expires_at": None, "token_generated": False, "connected": False}
+    return {"expires_at": token_data["expires_at"], "token_generated": True, "connected": True}
 
 
 class AnalyzeRequest(BaseModel):

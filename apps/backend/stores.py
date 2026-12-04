@@ -7,7 +7,9 @@ Each store has an in-memory implementation (unit tests, single-process dev) and 
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import os
 import re
 import secrets as pysecrets
 import uuid
@@ -17,6 +19,7 @@ from threading import RLock
 from typing import Any, Protocol
 
 from cryptography.fernet import Fernet, InvalidToken
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 LOGIN_CODE_TTL = timedelta(minutes=2)
 ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
@@ -51,6 +54,8 @@ class SessionRecord:
     expires_at: datetime = field(default_factory=utcnow)
     owner_key_override: str | None = None
     role: str = "user"
+    status: str = "ACTIVE"
+    closed_at: datetime | None = None
 
     @property
     def owner_key(self) -> str:
@@ -64,6 +69,10 @@ class SessionRecord:
     @property
     def is_admin(self) -> bool:
         return self.role.lower() == "admin"
+
+    @property
+    def is_active(self) -> bool:
+        return self.status == "ACTIVE"
 
 
 class SessionStore(Protocol):
@@ -115,15 +124,31 @@ class InMemorySessionStore:
         with self._lock:
             for row in self._rows.values():
                 if row["token_hash"] == token_hash:
-                    return row["record"] if row["record"].expires_at > utcnow() else None
+                    rec = row["record"]
+                    return rec if rec.is_active and rec.expires_at > utcnow() else None
         return None
 
     def revoke(self, token):
         token_hash = hash_token(token)
+        now = utcnow()
         with self._lock:
             for key, row in list(self._rows.items()):
                 if row["token_hash"] == token_hash:
+                    row["record"].status = "CLOSED"
+                    row["record"].closed_at = now
                     del self._rows[key]
+
+    def close_for_owner(self, owner_key: str, *, keep_sid: str | None = None) -> int:
+        closed = 0
+        now = utcnow()
+        with self._lock:
+            for row in self._rows.values():
+                rec = row["record"]
+                if rec.owner_key == owner_key and rec.id != keep_sid and rec.status == "ACTIVE":
+                    rec.status = "CLOSED"
+                    rec.closed_at = now
+                    closed += 1
+        return closed
 
 
 class SqlSessionStore:
@@ -133,18 +158,30 @@ class SqlSessionStore:
 
     @staticmethod
     def _record(row) -> SessionRecord:
-        return SessionRecord(row.id, row.installation_id, row.github_user_id, row.github_login, as_utc(row.created_at), as_utc(row.expires_at))
+        return SessionRecord(
+            row.id,
+            row.installation_id,
+            row.github_user_id,
+            row.github_login,
+            as_utc(row.created_at),
+            as_utc(row.expires_at),
+            status=getattr(row, "status", "ACTIVE") or "ACTIVE",
+            closed_at=as_utc(getattr(row, "closed_at", None)),
+        )
 
     def create(self, installation_id, github_user_id=None, github_login=None):
         from db_models import SessionRow
 
         code = pysecrets.token_urlsafe(32)
         now = utcnow()
+        owner_key = f"user:{github_user_id}" if github_user_id is not None else f"installation:{int(installation_id)}"
         row = SessionRow(
             id=str(uuid.uuid4()),
             installation_id=int(installation_id),
             github_user_id=github_user_id,
             github_login=github_login,
+            owner_key=owner_key,
+            status="ACTIVE",
             login_code_hash=hash_token(code),
             login_code_expires_at=now + LOGIN_CODE_TTL,
             created_at=now,
@@ -160,7 +197,7 @@ class SqlSessionStore:
 
         with self.db.session() as s:
             row = s.query(SessionRow).filter(SessionRow.login_code_hash == hash_token(code)).with_for_update().one_or_none()
-            if row is None:
+            if row is None or getattr(row, "status", "ACTIVE") != "ACTIVE":
                 return None
             row.login_code_hash = None
             if as_utc(row.login_code_expires_at) < utcnow():
@@ -176,16 +213,36 @@ class SqlSessionStore:
 
         with self.db.session() as s:
             row = s.query(SessionRow).filter(SessionRow.token_hash == hash_token(token)).one_or_none()
-            if row is None or as_utc(row.expires_at) <= utcnow():
+            if row is None or getattr(row, "status", "ACTIVE") != "ACTIVE" or as_utc(row.expires_at) <= utcnow():
                 return None
             return self._record(row)
 
     def revoke(self, token):
         from db_models import SessionRow
 
+        now = utcnow()
         with self.db.session() as s:
-            s.query(SessionRow).filter(SessionRow.token_hash == hash_token(token)).delete()
+            rows = s.query(SessionRow).filter(SessionRow.token_hash == hash_token(token)).all()
+            for row in rows:
+                row.status = "CLOSED"
+                row.closed_at = now
+                row.token_hash = None
             s.commit()
+
+    def close_for_owner(self, owner_key: str, *, keep_sid: str | None = None) -> int:
+        from db_models import SessionRow
+
+        now = utcnow()
+        with self.db.session() as s:
+            q = s.query(SessionRow).filter(SessionRow.owner_key == owner_key, SessionRow.status == "ACTIVE")
+            if keep_sid:
+                q = q.filter(SessionRow.id != keep_sid)
+            rows = q.all()
+            for row in rows:
+                row.status = "CLOSED"
+                row.closed_at = now
+            s.commit()
+            return len(rows)
 
     def purge_expired(self) -> int:
         from db_models import SessionRow
@@ -281,35 +338,82 @@ class SqlRemediationJobStore:
 
 
 # ---------------------------------------------------------------------------
-# App secrets (Fernet-encrypted at rest, never returned by the API)
+# App secrets (AES-256-GCM encrypted at rest, never returned in plaintext)
 # ---------------------------------------------------------------------------
 
 class SecretsUnavailableError(RuntimeError):
     """SECRETS_ENCRYPTION_KEY is missing or invalid."""
 
 
+def mask_secret_value(value: str) -> str:
+    """Return a masked display placeholder showing at most the trailing 4 characters."""
+    if not value or len(value) < 6:
+        return "••••••"
+    return f"••••{value[-4:]}"
+
+
 class _Cipher:
     def __init__(self, key: str | None) -> None:
-        self._fernet = None
+        self._aes_key: bytes | None = None
+        self._fernet: Fernet | None = None
         if key:
+            key_str = key.decode() if isinstance(key, bytes) else str(key)
+            key_bytes = key_str.encode("utf-8")
             try:
-                self._fernet = Fernet(key.encode() if isinstance(key, str) else key)
-            except (ValueError, TypeError) as exc:
-                raise SecretsUnavailableError("SECRETS_ENCRYPTION_KEY is not a valid Fernet key") from exc
+                decoded = base64.urlsafe_b64decode(key_bytes)
+                if len(decoded) == 32:
+                    self._aes_key = decoded
+                    try:
+                        self._fernet = Fernet(key_bytes)
+                    except Exception:
+                        self._fernet = None
+                    return
+            except Exception:
+                pass
+            # Derive a fixed 32-byte AES-256 key from arbitrary passphrase keys
+            if len(key_bytes) >= 16:
+                self._aes_key = hashlib.sha256(key_bytes).digest()
+                try:
+                    self._fernet = Fernet(base64.urlsafe_b64encode(self._aes_key))
+                except Exception:
+                    self._fernet = None
+            else:
+                raise SecretsUnavailableError("SECRETS_ENCRYPTION_KEY must be a 32-byte base64 key or >=16 chars")
 
-    def _require(self) -> Fernet:
-        if self._fernet is None:
+    def _require_aes(self) -> bytes:
+        if self._aes_key is None:
             raise SecretsUnavailableError("SECRETS_ENCRYPTION_KEY is not configured")
-        return self._fernet
+        return self._aes_key
 
     def encrypt(self, value: str) -> str:
-        return self._require().encrypt(value.encode()).decode()
+        key_bytes = self._require_aes()
+        nonce = os.urandom(12)
+        ct = AESGCM(key_bytes).encrypt(nonce, value.encode("utf-8"), None)
+        return (
+            "gcm1:"
+            + base64.urlsafe_b64encode(nonce).decode("ascii")
+            + ":"
+            + base64.urlsafe_b64encode(ct).decode("ascii")
+        )
 
     def decrypt(self, token: str) -> str:
-        try:
-            return self._require().decrypt(token.encode()).decode()
-        except InvalidToken as exc:
-            raise SecretsUnavailableError("Stored secret cannot be decrypted with the current key") from exc
+        key_bytes = self._require_aes()
+        if token.startswith("gcm1:"):
+            parts = token.split(":", 2)
+            if len(parts) != 3:
+                raise SecretsUnavailableError("Stored secret envelope is malformed")
+            try:
+                nonce = base64.urlsafe_b64decode(parts[1].encode("ascii"))
+                ct = base64.urlsafe_b64decode(parts[2].encode("ascii"))
+                return AESGCM(key_bytes).decrypt(nonce, ct, None).decode("utf-8")
+            except Exception as exc:
+                raise SecretsUnavailableError("Stored secret cannot be decrypted with the current key") from exc
+        if self._fernet is not None:
+            try:
+                return self._fernet.decrypt(token.encode("utf-8")).decode("utf-8")
+            except InvalidToken as exc:
+                raise SecretsUnavailableError("Stored secret cannot be decrypted with the current key") from exc
+        raise SecretsUnavailableError("Stored secret format cannot be decrypted")
 
 
 def validate_secret_values(values: dict[str, str]) -> dict[str, str]:
@@ -353,6 +457,21 @@ class InMemorySecretStore:
             items = dict(self._data.get(deployment_id, {}))
         return {k: self._cipher.decrypt(v) for k, v in items.items()}
 
+    def masked_entries(self, deployment_id: str) -> list[dict[str, Any]]:
+        decrypted = self.get_all(deployment_id)
+        return [
+            {"key": k, "masked_value": mask_secret_value(decrypted[k])}
+            for k in sorted(decrypted)
+        ]
+
+    def delete_key(self, deployment_id: str, key: str) -> bool:
+        with self._lock:
+            bucket = self._data.get(deployment_id)
+            if bucket and key in bucket:
+                del bucket[key]
+                return True
+            return False
+
     def delete_all(self, deployment_id):
         with self._lock:
             self._data.pop(deployment_id, None)
@@ -392,6 +511,37 @@ class SqlSecretStore:
         with self.db.session() as s:
             rows = s.query(AppSecretRow).filter(AppSecretRow.deployment_id == deployment_id).all()
             return {r.key: self._cipher.decrypt(r.value_encrypted) for r in rows}
+
+    def masked_entries(self, deployment_id: str) -> list[dict[str, Any]]:
+        from db_models import AppSecretRow
+
+        with self.db.session() as s:
+            rows = (
+                s.query(AppSecretRow)
+                .filter(AppSecretRow.deployment_id == deployment_id)
+                .order_by(AppSecretRow.key.asc())
+                .all()
+            )
+            return [
+                {
+                    "key": r.key,
+                    "masked_value": mask_secret_value(self._cipher.decrypt(r.value_encrypted)),
+                    "updated_at": as_utc(r.updated_at).isoformat() if r.updated_at else None,
+                }
+                for r in rows
+            ]
+
+    def delete_key(self, deployment_id: str, key: str) -> bool:
+        from db_models import AppSecretRow
+
+        with self.db.session() as s:
+            deleted = (
+                s.query(AppSecretRow)
+                .filter(AppSecretRow.deployment_id == deployment_id, AppSecretRow.key == key)
+                .delete()
+            )
+            s.commit()
+            return bool(deleted)
 
     def delete_all(self, deployment_id):
         from db_models import AppSecretRow

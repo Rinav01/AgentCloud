@@ -1,6 +1,6 @@
 from datetime import timedelta
 from typing import Annotated
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
@@ -154,9 +154,33 @@ async def login(
             detail="User account is inactive",
         )
 
+    sid = str(uuid4())
+    owner_key = f"user:{user.id}"
+    try:
+        try:
+            from apps.backend.session_lifecycle import session_lifecycle
+            from apps.backend.dependencies import get_deployment_store, get_session_store
+            from apps.backend.deployment_events import event_broker
+            from apps.backend.deployment_routes import deployment_store
+        except ImportError:
+            from session_lifecycle import session_lifecycle
+            from dependencies import get_deployment_store, get_session_store
+            from deployment_events import event_broker
+            from deployment_routes import deployment_store
+        session_lifecycle.register_new_session(
+            owner_key,
+            sid=sid,
+            session_store=get_session_store(),
+            deployment_store=deployment_store,
+            sql_store=get_deployment_store(),
+            event_broker=event_broker,
+        )
+    except Exception:
+        pass
+
     access_token = create_access_token(
         subject=str(user.id),
-        extra_claims={"role": user.role},
+        extra_claims={"role": user.role, "sid": sid},
     )
     return TokenResponse(access_token=access_token, token_type="bearer")
 
@@ -212,6 +236,11 @@ async def forgot_password(
         extra_claims={"purpose": "password_reset", "email": str(user.email)},
     )
     reset_url = f"/reset-password?token={reset_token}"
+
+    if settings.is_production:
+        return PasswordResetResponse(
+            message=f"If an account is associated with {request.email}, password reset instructions have been sent.",
+        )
 
     return PasswordResetResponse(
         message=f"Password reset instructions have been generated for {request.email}.",

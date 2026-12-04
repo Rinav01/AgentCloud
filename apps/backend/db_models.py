@@ -21,6 +21,9 @@ class SessionRow(Base):
     installation_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
     github_user_id: Mapped[int | None] = mapped_column(BigInteger)
     github_login: Mapped[str | None] = mapped_column(String(100))
+    owner_key: Mapped[str | None] = mapped_column(String(64), index=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="ACTIVE", index=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
 

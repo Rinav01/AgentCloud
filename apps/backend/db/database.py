@@ -46,6 +46,8 @@ class Database:
         DbBase.metadata.create_all(self.engine)
         if self.url.startswith("sqlite"):
             self._sync_sqlite_columns()
+        else:
+            self._sync_postgres_columns()
 
         try:
             from apps.backend.models.observability import AlertEvent, LlmUsageLog, MetricSample
@@ -57,6 +59,11 @@ class Database:
 
     def _sync_sqlite_columns(self) -> None:
         migrations = {
+            "sessions": {
+                "owner_key": "VARCHAR(64)",
+                "status": "VARCHAR(16) NOT NULL DEFAULT 'ACTIVE'",
+                "closed_at": "DATETIME",
+            },
             "deployments": {
                 "repository_info": "JSON NOT NULL DEFAULT '{}'",
                 "version": "INTEGER NOT NULL DEFAULT 1",
@@ -74,6 +81,19 @@ class Database:
                 for col, ddl in cols.items():
                     if col not in existing:
                         conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}"))
+
+    def _sync_postgres_columns(self) -> None:
+        stmts = [
+            "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS owner_key VARCHAR(64)",
+            "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE'",
+            "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS closed_at TIMESTAMPTZ",
+        ]
+        try:
+            with self.engine.begin() as conn:
+                for sql in stmts:
+                    conn.execute(text(sql))
+        except Exception:
+            pass
 
     def ping(self) -> None:
         with self.engine.connect() as conn:

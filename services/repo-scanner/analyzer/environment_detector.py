@@ -41,6 +41,13 @@ _SECRET_KEYWORDS = frozenset({
     "access_key", "access_secret",
 })
 
+_AUTO_GENERATED_SECRET_RE = re.compile(
+    r"^(SESSION_SECRET|NEXTAUTH_SECRET|AUTH_SECRET|JWT_SECRET|JWT_SECRET_KEY|"
+    r"(?:FLASK|DJANGO)_SECRET_KEY|SECRET_KEY|APP_SECRET(?:_KEY)?|"
+    r"(?:COOKIE|CSRF)_SECRET|ENCRYPTION_KEY|SECRETS_ENCRYPTION_KEY|WEBHOOK_SECRET)$",
+    re.IGNORECASE,
+)
+
 # Category rules  (checked in order against the lowercase key name)
 _CATEGORY_RULES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"database_url|db_url|db_host|db_port|db_name|db_user|db_pass|postgres|mysql|mongo|redis"), "database"),
@@ -68,6 +75,7 @@ class EnvVariable:
     key: str
     category: str = "config"
     secret: bool = False
+    auto_generatable: bool = False
     provided: bool = False          # Found in an actual .env (not just .env.example)
     default: Optional[str] = None   # Value from .env.example or inline default
     sources: list[str] = field(default_factory=list)  # where it was found
@@ -78,7 +86,8 @@ class EnvironmentDetectionResult:
     files: list[str] = field(default_factory=list)          # .env files found
     has_example: bool = False                               # .env.example present
     required_variables: list[EnvVariable] = field(default_factory=list)
-    missing_secrets: list[str] = field(default_factory=list)  # secret vars not provided
+    missing_secrets: list[str] = field(default_factory=list)  # user-required secret vars not provided
+    auto_generated_secrets: list[str] = field(default_factory=list)  # internal signing/session secrets
 
 
 # ---------------------------------------------------------------------------
@@ -97,7 +106,7 @@ class EnvironmentDetector:
         How deep to recurse for inline process.env / os.getenv scanning.
     """
 
-    def __init__(self, repo_root: Path, max_inline_depth: int = 3) -> None:
+    def __init__(self, repo_root: Path, max_inline_depth: int = 5) -> None:
         self.repo_root = repo_root
         self.max_inline_depth = max_inline_depth
 
@@ -122,11 +131,15 @@ class EnvironmentDetector:
         # 3. Scan docker-compose for environment sections
         self._scan_compose_files(all_vars)
 
-        # 4. Finalise: mark missing secrets
+        # 4. Finalise: separate user-owned missing secrets from auto-generatable internal secrets
         result.required_variables = sorted(all_vars.values(), key=lambda v: v.key)
+        result.auto_generated_secrets = [
+            v.key for v in result.required_variables
+            if v.auto_generatable and not v.provided
+        ]
         result.missing_secrets = [
             v.key for v in result.required_variables
-            if v.secret and not v.provided
+            if v.secret and not v.auto_generatable and not v.provided
         ]
 
         return result
@@ -155,7 +168,7 @@ class EnvironmentDetector:
             if source_name not in var.sources:
                 var.sources.append(source_name)
 
-            if not is_example:
+            if not is_example and value:
                 var.provided = True
             elif not var.default and value:
                 var.default = value
@@ -164,6 +177,7 @@ class EnvironmentDetector:
             if var.category == "config":
                 var.category = self._classify_category(key)
             var.secret = var.secret or self._is_secret(key)
+            var.auto_generatable = var.auto_generatable or self._is_auto_generatable(key)
 
     # ------------------------------------------------------------------
     # Inline source scanning
@@ -204,6 +218,7 @@ class EnvironmentDetector:
                 if var.category == "config":
                     var.category = self._classify_category(key)
                 var.secret = var.secret or self._is_secret(key)
+                var.auto_generatable = var.auto_generatable or self._is_auto_generatable(key)
 
     # ------------------------------------------------------------------
     # Docker-compose scanning
@@ -235,6 +250,7 @@ class EnvironmentDetector:
             if var.category == "config":
                 var.category = self._classify_category(key)
             var.secret = var.secret or self._is_secret(key)
+            var.auto_generatable = var.auto_generatable or self._is_auto_generatable(key)
             if not var.default and value and "${" not in value:
                 var.default = value
 
@@ -254,3 +270,7 @@ class EnvironmentDetector:
     def _is_secret(key: str) -> bool:
         lower = key.lower()
         return any(kw in lower for kw in _SECRET_KEYWORDS)
+
+    @staticmethod
+    def _is_auto_generatable(key: str) -> bool:
+        return bool(_AUTO_GENERATED_SECRET_RE.match(key.strip()))

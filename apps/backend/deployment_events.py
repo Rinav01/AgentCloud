@@ -43,11 +43,18 @@ class DeploymentEventBroker:
                         del self._subscribers[deployment_id]
 
     async def publish(self, deployment_id: str, event_type: str, payload: dict) -> None:
+        is_final = bool(payload.get("is_final")) or payload.get("state") in {
+            "RUNNING",
+            "LIVE",
+            "FAILED",
+            "CANCELLED",
+            "ERROR",
+        }
         message = {
             "deployment_id": deployment_id,
             "event": event_type,
             "data": payload,
-            "is_final": payload.get("state") in {"RUNNING", "FAILED", "CANCELLED", "ERROR"},
+            "is_final": is_final,
         }
         async with self._lock:
             queues = list(self._subscribers.get(deployment_id, []))
@@ -63,6 +70,13 @@ class DeploymentEventBroker:
             r.publish(f"deployment_updates:{deployment_id}", json.dumps(message))
         except Exception:
             pass
+
+    async def close_deployment(self, deployment_id: str, reason: str = "Session closed") -> None:
+        await self.publish(
+            deployment_id,
+            "SESSION_CLOSED",
+            {"state": "CANCELLED", "reason": reason, "is_final": True},
+        )
 
 
 event_broker = DeploymentEventBroker()

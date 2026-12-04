@@ -1152,8 +1152,60 @@ async def open_pr(
 
 @router.get("/{deployment_id}/secrets")
 async def list_secret_keys(deployment: Deployment = Depends(get_owned_deployment), secrets=Depends(get_secret_store)):
+    from secret_catalog import describe_secret, filter_user_required_secrets
+
+    analysis = deployment.analysis or {}
+    env_block = analysis.get("environment") or {}
+    raw_missing = list(env_block.get("missing_secrets") or [])
+    _, auto_keys = filter_user_required_secrets(
+        list(env_block.get("auto_generated_secrets") or []) + raw_missing
+    )
+
     keys = secrets.keys(deployment.id)
-    return {"keys": keys, "missing": missing_secret_keys(deployment.analysis or {}, keys)}
+    missing = missing_secret_keys(analysis, keys)
+    masked_entries = (
+        secrets.masked_entries(deployment.id)
+        if hasattr(secrets, "masked_entries")
+        else [{"key": k, "masked_value": "••••••"} for k in keys]
+    )
+    items = []
+    for entry in masked_entries:
+        info = describe_secret(entry["key"])
+        items.append(
+            {
+                "key": entry["key"],
+                "masked_value": entry["masked_value"],
+                "updated_at": entry.get("updated_at"),
+                "description": info["description"],
+                "where_to_get": info["where_to_get"],
+            }
+        )
+    missing_details = [describe_secret(k) for k in missing]
+    return {
+        "keys": keys,
+        "missing": missing,
+        "items": items,
+        "missing_details": missing_details,
+        "auto_generated_keys": sorted(set(auto_keys)),
+    }
+
+
+@router.delete("/{deployment_id}/secrets/{secret_key}", status_code=200)
+async def delete_secret_key(
+    secret_key: str,
+    deployment: Deployment = Depends(get_owned_deployment),
+    secrets=Depends(get_secret_store),
+):
+    if hasattr(secrets, "delete_key"):
+        deleted = secrets.delete_key(deployment.id, secret_key)
+    else:
+        deleted = False
+    keys = secrets.keys(deployment.id)
+    return {
+        "deleted": deleted,
+        "keys": keys,
+        "missing": missing_secret_keys(deployment.analysis or {}, keys),
+    }
 
 
 @router.post(

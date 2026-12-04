@@ -66,11 +66,18 @@ def _resolve_jwt_session(token: str) -> SessionRecord | None:
             except Exception:
                 inst_id = 0
             role = "admin" if user.is_superuser else "user"
+            owner_key = f"user:{user.id}"
+            try:
+                from session_lifecycle import session_lifecycle
+                if not session_lifecycle.is_sid_active(owner_key, payload.get("sid")):
+                    return None
+            except Exception:
+                pass
             return SessionRecord(
-                id=str(user.id),
+                id=str(payload.get("sid") or user.id),
                 installation_id=inst_id,
                 github_login=user.username,
-                owner_key_override=f"user:{user.id}",
+                owner_key_override=owner_key,
                 role=role,
             )
     except Exception:

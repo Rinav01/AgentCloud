@@ -152,6 +152,7 @@ class EnvVariableInfo(BaseModel):
     key: str
     category: str = "config"
     secret: bool = False
+    auto_generatable: bool = False
     provided: bool = False
     default: Optional[str] = None
     sources: list[str] = Field(default_factory=list)
@@ -162,6 +163,7 @@ class EnvironmentOutput(BaseModel):
     has_example: bool = False
     required_variables: list[EnvVariableInfo] = Field(default_factory=list)
     missing_secrets: list[str] = Field(default_factory=list)
+    auto_generated_secrets: list[str] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
