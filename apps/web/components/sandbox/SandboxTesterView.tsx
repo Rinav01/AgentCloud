@@ -55,10 +55,10 @@ export default function SandboxTesterView({
     // Only poll /sandboxes/{sandboxId} for SandboxManager containers (sbx-cnt-*), not ephemeral workspaces
     const isRealSandbox = Boolean(
       sandboxId &&
-        sandboxId.startsWith("sbx-cnt-") &&
-        ["CLONING", "INSTALLING", "SCANNING", "REMEDIATING", "BUILDING", "TESTING"].includes(
-          pipelineState
-        )
+      sandboxId.startsWith("sbx-cnt-") &&
+      ["CLONING", "INSTALLING", "SCANNING", "REMEDIATING", "BUILDING", "TESTING"].includes(
+        pipelineState
+      )
     );
     if (!isRealSandbox || !sandboxId) return;
     let cancelled = false;
@@ -74,7 +74,7 @@ export default function SandboxTesterView({
             setLiveSamples(res);
           }
         })
-        .catch(() => {});
+        .catch(() => { });
 
       servicesApi
         .getSandboxProcesses(targetId)
@@ -85,7 +85,7 @@ export default function SandboxTesterView({
             setLiveProcesses(list);
           }
         })
-        .catch(() => {});
+        .catch(() => { });
 
       servicesApi
         .getSandboxSecurity(targetId)
@@ -95,7 +95,7 @@ export default function SandboxTesterView({
             setLiveSecurity(res.controls);
           }
         })
-        .catch(() => {});
+        .catch(() => { });
 
       servicesApi
         .getSandboxLogs(targetId, 80)
@@ -112,7 +112,7 @@ export default function SandboxTesterView({
             );
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     };
 
     fetchTelemetry();
@@ -130,6 +130,11 @@ export default function SandboxTesterView({
     pipelineState === "LIVE" ||
     pipelineState === "RUNNING" ||
     Boolean(testResult?.passed);
+
+  const isFailedState =
+    pipelineState === "FAILED" ||
+    pipelineState === "ERROR" ||
+    Boolean(testResult && !testResult.passed);
 
   const result: TestResult = testResult || {
     passed: isHealthyState,
@@ -156,15 +161,15 @@ export default function SandboxTesterView({
     (probeHealthy
       ? "HTTP 200 OK"
       : pipelineState === "FAILED"
-      ? "HTTP Probe Failed"
-      : "Awaiting Verification");
+        ? "HTTP Probe Failed"
+        : "Awaiting Verification");
   const probeTargetLabel = result.probe_target || "GET /healthz";
   const probeLatencyLabel =
     result.probe_latency_ms != null
       ? `${result.probe_latency_ms}ms latency`
       : probeHealthy
-      ? "Verified"
-      : "Pending";
+        ? "Verified"
+        : "Pending";
   const bindAddressLabel =
     result.bind_address || `0.0.0.0:${result.port || activePort}`;
 
@@ -178,15 +183,15 @@ export default function SandboxTesterView({
     logs.length > 0
       ? logs
       : liveLogs.length > 0
-      ? liveLogs
-      : stdoutLines.length > 0
-      ? stdoutLines
-      : [
-          "[SANDBOX:INIT] Spawning isolated ephemeral container sandbox...",
-          `[SANDBOX:CONTAINER] ID: ${effectiveSandboxId} bound to network bridge`,
-          `[PIPELINE:STATE] Active state: ${pipelineState}`,
-          "[PROBE:HEALTH] Waiting for container health probe telemetry...",
-        ];
+        ? liveLogs
+        : stdoutLines.length > 0
+          ? stdoutLines
+          : [
+            "[SANDBOX:INIT] Spawning isolated ephemeral container sandbox...",
+            `[SANDBOX:CONTAINER] ID: ${effectiveSandboxId} bound to network bridge`,
+            `[PIPELINE:STATE] Active state: ${pipelineState}`,
+            "[PROBE:HEALTH] Waiting for container health probe telemetry...",
+          ];
 
   return (
     <div className="space-y-4">
@@ -237,16 +242,14 @@ export default function SandboxTesterView({
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>HTTP Health Probe</span>
               <Activity
-                className={`h-3.5 w-3.5 ${
-                  probeHealthy ? "text-emerald-500" : "text-indigo-500"
-                }`}
+                className={`h-3.5 w-3.5 ${probeHealthy ? "text-emerald-500" : "text-indigo-500"
+                  }`}
               />
             </div>
             <div className="mt-1.5 flex items-center gap-2 text-sm font-semibold text-zinc-100">
               <span
-                className={`h-2 w-2 rounded-full ${
-                  probeHealthy ? "bg-emerald-500" : "bg-indigo-500"
-                }`}
+                className={`h-2 w-2 rounded-full ${probeHealthy ? "bg-emerald-500" : "bg-indigo-500"
+                  }`}
               />
               <span>{probeStatusLabel}</span>
             </div>
@@ -270,9 +273,8 @@ export default function SandboxTesterView({
               {bindAddressLabel}
             </div>
             <div
-              className={`mt-1 text-[11px] ${
-                result.passed ? "text-emerald-400" : "text-zinc-400"
-              }`}
+              className={`mt-1 text-[11px] ${result.passed ? "text-emerald-400" : "text-zinc-400"
+                }`}
             >
               {result.passed
                 ? "Bound to all container interfaces"
@@ -286,16 +288,26 @@ export default function SandboxTesterView({
               <span>Smoke Test Result</span>
               {result.passed ? (
                 <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
-              ) : (
+              ) : isFailedState ? (
                 <XCircle className="h-3.5 w-3.5 text-red-500" />
+              ) : (
+                <span className="h-2.5 w-2.5 rounded-full bg-indigo-400 animate-pulse" />
               )}
             </div>
             <div
               className={`mt-1.5 text-sm font-semibold ${
-                result.passed ? "text-emerald-400" : "text-red-400"
+                result.passed
+                  ? "text-emerald-400"
+                  : isFailedState
+                  ? "text-red-400"
+                  : "text-indigo-300"
               }`}
             >
-              {result.passed ? "Passed All Checks" : "Verification Failed"}
+              {result.passed
+                ? "Passed All Checks"
+                : isFailedState
+                ? "Verification Failed"
+                : `Verifying (${pipelineState})`}
             </div>
             <div className="mt-1 font-mono text-[11px] text-zinc-500">
               Execution duration: {(result.duration_ms / 1000).toFixed(1)}s

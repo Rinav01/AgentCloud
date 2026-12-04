@@ -90,7 +90,7 @@ class SandboxTools:
             self._client: httpx.Client | None = client or httpx.Client(
                 base_url=base_url,
                 headers={"Authorization": f"Bearer {token}"} if token else {},
-                timeout=httpx.Timeout(180.0, connect=10.0),
+                timeout=httpx.Timeout(360.0, connect=10.0),
             )
             self.provider = None
         else:

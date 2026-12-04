@@ -302,15 +302,30 @@ class AgentCloudDeploymentServices:
         sandbox_id = self._sandbox(deployment)
         tools = SandboxTools(sandbox_id, base_url=self.client.base_url, token=settings.DOCKER_TESTER_TOKEN)
 
+        async def _emit_log(msg: str, level: str = "INFO") -> None:
+            try:
+                from deployment_events import event_broker
+                await event_broker.publish(deployment.id, "LOG", {"level": level, "message": msg})
+            except Exception:
+                pass
+
+        await _emit_log(f"[SANDBOX] Starting build & smoke verification in {sandbox_id}...")
         run_result = None
         try:
             agent = RunAgent(sandbox_id, health_window=5, tools=tools)
             run_result = await asyncio.to_thread(agent.run)
+            health_ok = bool(getattr(run_result, "health_ok", False))
+            err_sum = getattr(run_result, "error_summary", "") or ""
+            await _emit_log(
+                f"[SANDBOX] RunAgent finished: health_ok={health_ok}" + (f" ({err_sum})" if err_sum else ""),
+                level="INFO" if health_ok else "WARN",
+            )
             logger.info(
                 "RunAgent sandbox check finished",
-                extra={"deployment_id": deployment.id, "health_ok": getattr(run_result, "health_ok", False)},
+                extra={"deployment_id": deployment.id, "health_ok": health_ok},
             )
         except Exception as exc:
+            await _emit_log(f"[SANDBOX] RunAgent warning: {exc}", level="WARN")
             logger.warning("RunAgent sandbox verification encountered non-fatal error: %s", exc)
 
         analysis = deployment.analysis or {}
@@ -383,7 +398,16 @@ class AgentCloudDeploymentServices:
             wrote_any = True
 
         if wrote_any or (run_result is not None and any(tc.tool_name in ("write_file", "modify_file") for tc in getattr(run_result, "tool_calls", []))):
-            return await self.scan(deployment)
+            await _emit_log("[SANDBOX] Refreshing AST scan after Dockerfile / workspace updates...")
+            try:
+                return await self.scan(deployment)
+            except Exception as exc:
+                await _emit_log(
+                    f"[SANDBOX] Post-verify scan skipped ({exc}); proceeding to container build.",
+                    level="WARN",
+                )
+                logger.warning("Post-verify scan failed non-fatally for %s: %s", deployment.id, exc)
+                return None
         return None
 
     async def heal_failure(self, deployment: Deployment, stage: str, failure_summary: str) -> bool:

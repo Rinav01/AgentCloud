@@ -156,7 +156,7 @@ class RunResult:
 
 INSTALL_COMMANDS: dict[str, str] = {
     "pip":      "pip install -r requirements.txt",
-    "npm":      "npm install",
+    "npm":      "npm install --no-audit --no-fund",
     "yarn":     "yarn install",
     "pnpm":     "pnpm install",
     "bun":      "bun install",
@@ -211,13 +211,26 @@ def detect_commands(analysis: dict) -> tuple[list[str], str | None]:
     start_cmd: str | None = None
 
     for comp in analysis.get("components", []):
-        # --- install command ---
+        # --- install & build commands ---
         pm = (comp.get("package_manager") or "").lower()
+        fw = (comp.get("framework") or "").lower()
         if pm in INSTALL_COMMANDS:
             cmd = INSTALL_COMMANDS[pm]
             if cmd not in seen_build:
                 build_cmds.append(cmd)
                 seen_build.add(cmd)
+
+        explicit_build = comp.get("build_command")
+        if explicit_build and isinstance(explicit_build, str):
+            norm_build = explicit_build.strip()
+            if norm_build and norm_build not in seen_build:
+                build_cmds.append(norm_build)
+                seen_build.add(norm_build)
+        elif fw == "nextjs" and pm in ("npm", "yarn", "pnpm", "bun"):
+            build_cmd = f"{pm} run build" if pm != "npm" else "npm run build"
+            if build_cmd not in seen_build:
+                build_cmds.append(build_cmd)
+                seen_build.add(build_cmd)
 
         # --- start command ---
         if not start_cmd:
