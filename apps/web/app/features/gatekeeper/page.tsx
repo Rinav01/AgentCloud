@@ -83,7 +83,7 @@ export default function GatekeeperFeaturePage() {
       badge: "SEALED",
       content: (
         <div className="space-y-1 font-mono text-xs">
-          <p className="text-zinc-500">// AgentCloud Cryptographic Artifact Audit Manifest</p>
+          <p className="text-zinc-500">{"// AgentCloud Cryptographic Artifact Audit Manifest"}</p>
           <p className="text-emerald-400">&#123;</p>
           <p className="pl-4 text-zinc-300">
             &quot;artifact_id&quot;: <span className="text-blue-300">&quot;ac-art-9821bf84&quot;</span>,

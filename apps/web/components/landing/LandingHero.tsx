@@ -38,7 +38,7 @@ const PRESETS: Record<FrameworkKey, FrameworkPreset> = {
     name: "FastAPI",
     lang: "Python",
     file: "main.py",
-    code: `from fastapi import FastAPI\n\napp = FastAPI(title="AgentCloud API")\n\n@app.get("/healthz")\ndef health():\n    return {"status": "healthy", "engine": "autonomous"}\n\n@app.get("/v1/predict")\ndef inference():\n    return {"model": "claude-3-5-sonnet", "latency_ms": 14}`,
+    code: `from fastapi import FastAPI\n\napp = FastAPI(title="AgentCloud API")\n\n@app.get("/healthz")\ndef health():\n    return {"status": "healthy", "engine": "autonomous"}\n\n@app.get("/v1/predict")\ndef inference():\n    return {"model": "agentcloud-demo-v1", "latency_ms": 14}`,
     port: 8000,
     runtime: "Python 3.12 (AST Parsed)",
     cgroupRam: "48.2 MB / 512 MB",
@@ -152,32 +152,59 @@ export default function LandingHero() {
             {/* Solid Static Headline */}
             <div className="space-y-4">
               <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-[#fafafa] leading-[1.1]">
-                Autonomous Cloud Deployment.{" "}
+                Ship Any GitHub Repo{" "}
                 <span className="text-[#818cf8]">
-                  Self-Healing Repositories.
+                  With Self-Healing Deploys.
                 </span>
               </h1>
               <p className="text-base sm:text-lg text-zinc-300 font-normal leading-relaxed max-w-xl mx-auto lg:mx-0">
-                Connect your Git repository. AgentCloud statically analyzes your codebase via AST, builds smoke-tested Docker sandbox containers with 512MB cgroup locks, repairs runtime faults autonomously with AI, and routes live traffic through zero-downtime Traefik ingress.
+                AgentCloud checks your repo readiness, collects only your app secrets, builds in isolated sandboxes, auto-repairs failures, and keeps your service verified live.
               </p>
             </div>
 
             {/* Solid Static Call to Actions */}
             <div className="flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-4 pt-2">
               <Link
-                href="/services"
+                href="/projects/new"
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-[#4f46e5] px-7 py-3.5 text-sm font-semibold text-white transition-colors hover:bg-[#4338ca]"
               >
-                <span>Deploy Repository</span>
+                <span>Deploy your first repo</span>
                 <ArrowRight className="h-4 w-4" />
               </Link>
               <Link
-                href="/features/scanner"
+                href="/services"
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl border border-[#272a3a] bg-[#111216] px-6 py-3.5 text-sm font-semibold text-zinc-200 transition-colors hover:border-[#60a5fa] hover:text-white"
               >
-                <span>Explore Features</span>
+                <span>Interactive Architecture Tour</span>
                 <ExternalLink className="h-3.5 w-3.5 text-[#60a5fa]" />
               </Link>
+            </div>
+
+            {/* 30-second Guided Flow Visual */}
+            <div className="rounded-xl border border-[#22242e] bg-[#111216] p-3 text-left">
+              <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400 mb-2">
+                7-Step Autonomous Deployment Pipeline
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono text-zinc-200">
+                {[
+                  "Connect GitHub",
+                  "Select Repo",
+                  "Readiness Check",
+                  "Configure Secrets",
+                  "Deploy",
+                  "Live (2xx Verified)",
+                  "Monitor & Auto-Heal",
+                ].map((label, idx, arr) => (
+                  <span key={label} className="inline-flex items-center gap-1.5">
+                    <span className="rounded border border-zinc-800 bg-[#09090b] px-2 py-0.5 text-zinc-300">
+                      {label}
+                    </span>
+                    {idx < arr.length - 1 && (
+                      <span className="text-zinc-600">→</span>
+                    )}
+                  </span>
+                ))}
+              </div>
             </div>
 
             {/* Quick Micro-Metrics */}

@@ -108,18 +108,27 @@ describe("Redesign Real-World UI Primitives", () => {
     });
   });
 
-  it("SecretsTable masks values by default and supports bulk .env import", async () => {
+  it("SecretsTable strictly masks values, omits plaintext reveal, and supports bulk .env import", async () => {
     const onSave = vi.fn();
-    render(<SecretsTable onSaveSecrets={onSave} />);
+    render(
+      <SecretsTable
+        initialSecrets={[
+          {
+            key: "DATABASE_URL",
+            value: "••••loud",
+            environments: ["Production", "Preview"],
+            description: "PostgreSQL database connection URI",
+          },
+        ]}
+        onSaveSecrets={onSave}
+      />
+    );
 
     expect(screen.getByText("DATABASE_URL")).toBeInTheDocument();
-    const revealBtn = screen.getByRole("button", {
-      name: /Reveal DATABASE_URL/i,
-    });
-    fireEvent.click(revealBtn);
+    expect(screen.getByText("••••loud")).toBeInTheDocument();
     expect(
-      screen.getByText(/postgresql:\/\/postgres:secret/)
-    ).toBeInTheDocument();
+      screen.queryByRole("button", { name: /Reveal DATABASE_URL/i })
+    ).not.toBeInTheDocument();
 
     // Open Bulk .env paste drawer
     const bulkBtn = screen.getByRole("button", { name: /Paste \.env/i });

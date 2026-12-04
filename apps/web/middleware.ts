@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-const PROTECTED_PREFIXES = ["/projects", "/admin", "/profile"];
+const PROTECTED_PREFIXES = ["/projects", "/admin", "/profile", "/metrics"];
 const AUTH_PAGES = ["/login", "/signup", "/forgot-password", "/reset-password"];
 
 interface ParsedSession {
@@ -11,13 +11,13 @@ interface ParsedSession {
 }
 
 function parseSessionToken(token?: string): ParsedSession {
-  if (!token) {
+  if (!token || token.trim().length < 16) {
     return { valid: false, isJwt: false, role: null };
   }
   const parts = token.split(".");
   if (parts.length !== 3) {
-    // Opaque session token issued by GitHub OAuth session store
-    return { valid: true, isJwt: false, role: null };
+    // Opaque session token issued by GitHub OAuth session store (token_urlsafe(32) >= 32 chars)
+    return { valid: /^[A-Za-z0-9_-]{24,}$/.test(token), isJwt: false, role: null };
   }
   try {
     const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
@@ -67,8 +67,9 @@ export function middleware(request: NextRequest) {
     return response;
   }
 
-  // Enforce admin role claim on /admin routes for JWT sessions
-  if (isAdminRoute && session.isJwt && session.role !== "admin") {
+  // Enforce admin role claim on /admin and /metrics routes
+  const isMetricsRoute = pathname === "/metrics" || pathname.startsWith("/metrics/");
+  if ((isAdminRoute || isMetricsRoute) && (!session.isJwt || session.role !== "admin")) {
     return NextResponse.redirect(new URL("/projects", request.url));
   }
 
@@ -90,6 +91,8 @@ export const config = {
     "/projects/:path*",
     "/admin",
     "/admin/:path*",
+    "/metrics",
+    "/metrics/:path*",
     "/profile",
     "/profile/:path*",
     "/login",

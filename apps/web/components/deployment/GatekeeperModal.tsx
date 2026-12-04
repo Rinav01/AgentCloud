@@ -38,13 +38,13 @@ export default function GatekeeperModal({
 }: GatekeeperModalProps) {
   const [copiedHash, setCopiedHash] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
   const displayHash =
-    artifactHash ||
-    "sha256:7f83b1657ff1fc53b92dc18148a1d65dfc2d4b1fa3d677284addd200126d9069";
-  const displayCommit = commitSha || "e4b819f";
+    artifactHash || "Awaiting verified artifact digest";
+  const displayCommit = commitSha || "pending";
 
   const handleCopyHash = async () => {
     try {
@@ -58,27 +58,35 @@ export default function GatekeeperModal({
 
   const handleApprove = async () => {
     setSubmitting(true);
+    setActionError(null);
     try {
       await deploymentsApi.approve(deploymentId, "Web Operator");
-    } catch {
-      // Proceed optimistically
-    } finally {
-      setSubmitting(false);
       onApproved?.();
       onClose();
+    } catch (err: unknown) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : "Approval failed. Ensure the deployment is waiting at the approval gate."
+      );
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleReject = async () => {
     setSubmitting(true);
+    setActionError(null);
     try {
       await deploymentsApi.reject(deploymentId);
-    } catch {
-      // Proceed optimistically
-    } finally {
-      setSubmitting(false);
       onRejected?.();
       onClose();
+    } catch (err: unknown) {
+      setActionError(
+        err instanceof Error ? err.message : "Failed to reject or cancel pipeline."
+      );
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -120,6 +128,11 @@ export default function GatekeeperModal({
 
         {/* Modal Body */}
         <div className="space-y-4 p-5">
+          {actionError && (
+            <div className="rounded-md border border-rose-500/30 bg-rose-950/30 px-3 py-2 text-xs text-rose-300">
+              {actionError}
+            </div>
+          )}
           {/* Cryptographic Digest Box */}
           <div className="rounded-md border border-zinc-800 bg-[#09090b] p-3.5">
             <div className="flex items-center justify-between">

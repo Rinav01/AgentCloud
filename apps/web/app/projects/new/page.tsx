@@ -309,7 +309,13 @@ function NewProjectContent() {
   const [isExchangingCode, setIsExchangingCode] = useState(false);
   const [connectSuccessNotice, setConnectSuccessNotice] = useState<string | null>(null);
 
-  // Repositories State
+  useEffect(() => {
+    // Never leak/restore a preselected repository or draft across deployments
+    if (typeof window !== "undefined") {
+      localStorage.removeItem("agentcloud_selected_repo");
+      localStorage.removeItem("agentcloud_wizard_draft");
+    }
+  }, []);
   const [repositories, setRepositories] = useState<RepositoryOption[]>([]);
   const [loadingRepos, setLoadingRepos] = useState(true);
   const [search, setSearch] = useState("");
@@ -346,98 +352,20 @@ function NewProjectContent() {
   const [error, setError] = useState("");
   const exchangedCodeRef = useRef<string | null>(null);
 
-  // 1. Check for incoming OAuth / GitHub App callback parameters (?login_code=...)
-  useEffect(() => {
-    const loginCode = searchParams.get("login_code");
-    const reason = searchParams.get("reason");
-    const githubConnected = searchParams.get("github_connected");
+  const applyRepoList = (list: Array<RepositoryOption | DemoRepoItem>) => {
+    const formatted: RepositoryOption[] = list.map((item, idx) => ({
+      id: item.id || idx + 1,
+      full_name: item.full_name,
+      private: Boolean(item.private),
+      default_branch: item.default_branch || "main",
+      description: item.description || "Cloud repository workspace",
+    }));
 
-    if (reason) {
-      setError(`GitHub connection failed: ${reason.replace(/_/g, " ")}`);
-    }
-
-    if (loginCode) {
-      if (exchangedCodeRef.current === loginCode) {
-        return;
-      }
-      exchangedCodeRef.current = loginCode;
-      setError("");
-      setIsExchangingCode(true);
-      servicesApi
-        .exchangeLoginCode(loginCode)
-        .then((res) => {
-          if (res?.session_token) {
-            localStorage.setItem("agentcloud_session_token", res.session_token);
-            document.cookie = `agentcloud_session_token=${res.session_token}; path=/; max-age=86400; SameSite=Lax`;
-            setIsConnectedGithub(true);
-            setGithubLogin(res.github_login || null);
-            setInstallationId(res.installation_id || null);
-            setError("");
-            setConnectSuccessNotice("GitHub App connected successfully! Your repositories are ready.");
-            // Clean query params from URL bar
-            if (typeof window !== "undefined") {
-              window.history.replaceState({}, "", window.location.pathname);
-            }
-            // Load the newly accessible GitHub repositories
-            loadRepositories(true);
-          }
-        })
-        .catch(async () => {
-          // If the single-use code was already consumed or session is already active, verify existing session
-          try {
-            const whoami = await servicesApi.getGithubWhoami();
-            if (whoami && whoami.installation_id) {
-              setIsConnectedGithub(true);
-              setGithubLogin(whoami.github_login || null);
-              setInstallationId(whoami.installation_id);
-              setError("");
-              setConnectSuccessNotice("GitHub App connected successfully! Your repositories are ready.");
-              await loadRepositories(true);
-              return;
-            }
-          } catch {
-            // Ignore whoami failure
-          }
-          // If we already have a valid session in storage, don't show an error
-          const existingToken = typeof window !== "undefined" ? localStorage.getItem("agentcloud_session_token") : null;
-          if (!existingToken) {
-            setConnectSuccessNotice(null);
-            setError("Failed to verify GitHub authorization session. Please try connecting again.");
-          } else {
-            setError("");
-          }
-          loadRepositories(false);
-        })
-        .finally(() => {
-          setIsExchangingCode(false);
-        });
-      return;
-    }
-
-    // Normal initial load: check if already connected
-    checkExistingSession();
-  }, [searchParams]);
-
-  // 2. Check if a valid GitHub session already exists
-  const checkExistingSession = async () => {
-    try {
-      const whoami = await servicesApi.getGithubWhoami();
-      if (whoami && whoami.installation_id) {
-        setIsConnectedGithub(true);
-        setGithubLogin(whoami.github_login || null);
-        setInstallationId(whoami.installation_id);
-        await loadRepositories(true);
-        return;
-      }
-    } catch {
-      // Not authenticated with live GitHub App
-    }
-
-    // Try reading cached projects/repos or start clean
-    await loadRepositories(false);
+    setRepositories(formatted);
+    // Never preselect a repository: force an explicit user choice every deployment
   };
 
-  // 3. Load Repositories from live GitHub App or Database fallback
+  // Load Repositories from live GitHub App or Database fallback
   const loadRepositories = async (isLiveConnected: boolean) => {
     setLoadingRepos(true);
     try {
@@ -467,20 +395,99 @@ function NewProjectContent() {
     }
   };
 
-  const applyRepoList = (list: Array<RepositoryOption | DemoRepoItem>) => {
-    const formatted: RepositoryOption[] = list.map((item, idx) => ({
-      id: item.id || idx + 1,
-      full_name: item.full_name,
-      private: Boolean(item.private),
-      default_branch: item.default_branch || "main",
-      description: item.description || "Cloud repository workspace",
-    }));
-
-    setRepositories(formatted);
-    if (formatted.length > 0) {
-      handleSelectRepo(formatted[0]);
+  // Check if a valid GitHub session already exists
+  const checkExistingSession = async () => {
+    try {
+      const whoami = await servicesApi.getGithubWhoami();
+      if (whoami && whoami.installation_id) {
+        setIsConnectedGithub(true);
+        setGithubLogin(whoami.github_login || null);
+        setInstallationId(whoami.installation_id);
+        await loadRepositories(true);
+        return;
+      }
+    } catch {
+      // Not authenticated with live GitHub App
     }
+
+    // Try reading cached projects/repos or start clean
+    await loadRepositories(false);
   };
+
+  // 1. Check for incoming OAuth / GitHub App callback parameters (?login_code=...)
+  useEffect(() => {
+    const loginCode = searchParams.get("login_code");
+    const reason = searchParams.get("reason");
+
+    const initTimer = setTimeout(() => {
+      if (reason) {
+        setError(`GitHub connection failed: ${reason.replace(/_/g, " ")}`);
+      }
+
+      if (loginCode) {
+        if (exchangedCodeRef.current === loginCode) {
+          return;
+        }
+        exchangedCodeRef.current = loginCode;
+        setError("");
+        setIsExchangingCode(true);
+        servicesApi
+          .exchangeLoginCode(loginCode)
+          .then((res) => {
+            if (res?.session_token) {
+              localStorage.setItem("agentcloud_session_token", res.session_token);
+              document.cookie = `agentcloud_session_token=${res.session_token}; path=/; max-age=86400; SameSite=Lax`;
+              setIsConnectedGithub(true);
+              setGithubLogin(res.github_login || null);
+              setInstallationId(res.installation_id || null);
+              setError("");
+              setConnectSuccessNotice("GitHub App connected successfully! Your repositories are ready.");
+              // Clean query params from URL bar
+              if (typeof window !== "undefined") {
+                window.history.replaceState({}, "", window.location.pathname);
+              }
+              // Load the newly accessible GitHub repositories
+              loadRepositories(true);
+            }
+          })
+          .catch(async () => {
+            // If the single-use code was already consumed or session is already active, verify existing session
+            try {
+              const whoami = await servicesApi.getGithubWhoami();
+              if (whoami && whoami.installation_id) {
+                setIsConnectedGithub(true);
+                setGithubLogin(whoami.github_login || null);
+                setInstallationId(whoami.installation_id);
+                setError("");
+                setConnectSuccessNotice("GitHub App connected successfully! Your repositories are ready.");
+                await loadRepositories(true);
+                return;
+              }
+            } catch {
+              // Ignore whoami failure
+            }
+            // If we already have a valid session in storage, don't show an error
+            const existingToken = typeof window !== "undefined" ? localStorage.getItem("agentcloud_session_token") : null;
+            if (!existingToken) {
+              setConnectSuccessNotice(null);
+              setError("Failed to verify GitHub authorization session. Please try connecting again.");
+            } else {
+              setError("");
+            }
+            loadRepositories(false);
+          })
+          .finally(() => {
+            setIsExchangingCode(false);
+          });
+        return;
+      }
+
+      // Normal initial load: check if already connected
+      void checkExistingSession();
+    }, 0);
+
+    return () => clearTimeout(initTimer);
+  }, [searchParams]);
 
   const handleSelectRepo = (repo: RepositoryOption) => {
     setSelectedRepo(repo);

@@ -42,30 +42,31 @@ export default function ProjectWorkspaceHeader({
   const [showTopologyStrip, setShowTopologyStrip] = useState(false);
 
   const currentState: DeploymentState =
-    overrideState || deployment?.state || project?.state || "RUNNING";
+    overrideState || deployment?.state || project?.state || "QUEUED";
 
   const projectName =
     project?.name ||
     deployment?.repository?.name ||
     deployment?.repository?.full_name?.split("/")[1] ||
     deployment?.slug ||
-    projectId;
+    `Project ${projectId.slice(0, 8)}`;
 
   const appSlug =
     deployment?.slug ||
     project?.name?.toLowerCase().replace(/[^a-z0-9-]/g, "-") ||
     deployment?.repository?.name?.toLowerCase().replace(/_/g, "-") ||
-    "ai-algo-backend";
+    projectId.slice(0, 8);
 
   const appsDomain =
-    process.env.NEXT_PUBLIC_APPS_DOMAIN || "agentcloud.kiitroboticsociety.in";
+    process.env.NEXT_PUBLIC_APPS_DOMAIN || "localhost";
 
   const fallbackUrl =
     appsDomain === "localhost"
       ? `http://${appSlug}.apps.localhost:8080`
       : `https://${appsDomain}/apps/${appSlug}`;
 
-  const appUrl = deployment?.url || project?.url || fallbackUrl;
+  const isDeployed = currentState === "RUNNING" || currentState === "LIVE";
+  const appUrl = isDeployed ? (deployment?.url || project?.url || "") : "";
 
   const commitSha =
     deployment?.initial_commit_sha ||
@@ -75,15 +76,13 @@ export default function ProjectWorkspaceHeader({
   const rawRepo =
     deployment?.repository?.full_name ||
     project?.repo ||
-    (deployment?.slug ? `agentcloud/${deployment.slug}` : "");
+    (deployment?.slug ? deployment.slug : "");
 
   const repoSlug = rawRepo
     ? rawRepo.startsWith("github.com/")
       ? rawRepo
       : `github.com/${rawRepo}`
-    : "github.com/agentcloud/fastapi-service";
-
-  const isDeployed = currentState === "RUNNING" || currentState === "LIVE";
+    : "Repository unlinked";
 
   const tabs = [
     {

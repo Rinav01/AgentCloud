@@ -204,19 +204,17 @@ export function AnalyzerPipelineDAG({
   scanning = false,
   onTriggerRescan,
 }: AnalyzerPipelineDAGProps) {
-  const [wave, setWave] = useState<number>(scanning ? 0 : 99);
+  const [tick, setTick] = useState<number>(0);
 
   useEffect(() => {
-    if (scanning) {
-      setWave(0);
-      const id = setInterval(() => {
-        setWave((w) => (w < 6 ? w + 1 : 0));
-      }, 420);
-      return () => clearInterval(id);
-    } else {
-      setWave(99);
-    }
+    if (!scanning) return;
+    const id = setInterval(() => {
+      setTick((w) => (w < 6 ? w + 1 : 0));
+    }, 420);
+    return () => clearInterval(id);
   }, [scanning]);
+
+  const wave = scanning ? tick : 99;
 
   const byId = useMemo(
     () => Object.fromEntries(DAG_STAGES.map((s) => [s.id, s])),

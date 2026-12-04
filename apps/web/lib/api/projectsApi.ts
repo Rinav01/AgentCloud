@@ -1,5 +1,5 @@
 import { apiRequest, hasAuthToken } from "./client";
-import { Project, RepositoryOption } from "./types";
+import { Project, DeploymentState, RepositoryOption } from "./types";
 
 export interface CreateProjectPayload {
   name: string;
@@ -70,7 +70,7 @@ export const projectsApi = {
                 repo: d.repository?.full_name ? `github.com/${d.repository.full_name}` : "",
                 deployment_id: d.id,
                 url: d.url,
-                state: d.state as any,
+                state: d.state as DeploymentState,
               });
             }
           }
@@ -83,37 +83,25 @@ export const projectsApi = {
     return projectsList;
   },
 
-  // Get project by ID
+  // Get project by ID (throws real errors rather than masking missing records)
   getById: async (id: string): Promise<Project> => {
-    try {
-      const p = await apiRequest<{
-        id: string;
-        name: string;
-        description?: string;
-        status?: string;
-        created_at?: string;
-        repositories?: Array<{ name: string; url: string }>;
-      }>(`/api/projects/${id}`);
+    const p = await apiRequest<{
+      id: string;
+      name: string;
+      description?: string;
+      status?: string;
+      created_at?: string;
+      repositories?: Array<{ name: string; url: string }>;
+    }>(`/api/projects/${id}`);
 
-      return {
-        id: p.id,
-        name: p.name,
-        description: p.description || "",
-        status: (p.status === "ACTIVE" ? "Deployed" : "Processing") as Project["status"],
-        updated: p.created_at ? new Date(p.created_at).toLocaleDateString() : "Recently",
-        repo: p.repositories?.[0]?.url || "",
-      };
-    } catch {
-      // Return project skeleton based on id
-      return {
-        id,
-        name: `Project ${id.slice(0, 8)}`,
-        description: "Cloud-native application managed by AgentCloud",
-        status: "Processing",
-        updated: "Just now",
-        repo: "",
-      };
-    }
+    return {
+      id: p.id,
+      name: p.name,
+      description: p.description || "",
+      status: (p.status === "ACTIVE" ? "Deployed" : "Processing") as Project["status"],
+      updated: p.created_at ? new Date(p.created_at).toLocaleDateString() : "Recently",
+      repo: p.repositories?.[0]?.url || "",
+    };
   },
 
   // Create project

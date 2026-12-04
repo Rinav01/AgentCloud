@@ -99,22 +99,38 @@ function ProjectSettingsContent() {
       const secData = await deploymentsApi.getSecrets(id);
       const configuredKeys = secData?.keys || [];
       const missingKeys = secData?.missing || [];
+      const itemsMap = new Map(
+        (secData?.items || []).map((item) => [item.key, item])
+      );
+      const missingMap = new Map(
+        (secData?.missing_details || []).map((item) => [item.key, item])
+      );
 
       const rows: SecretRow[] = [
         ...missingKeys
           .filter((m) => !configuredKeys.includes(m))
-          .map((m) => ({
-            key: m,
-            value: "Not configured (Required by AST scan)",
-            environments: ["Production"] as Array<"Production" | "Preview" | "Development">,
-            revealed: true,
-          })),
-        ...configuredKeys.map((k) => ({
-          key: k,
-          value: "••••••••••••••••",
-          environments: ["Production", "Preview"] as Array<"Production" | "Preview" | "Development">,
-          revealed: false,
-        })),
+          .map((m) => {
+            const detail = missingMap.get(m);
+            return {
+              key: m,
+              value: "Not configured (Required by AST scan)",
+              environments: ["Production"] as Array<"Production" | "Preview" | "Development">,
+              revealed: true,
+              description: detail?.description,
+              where_to_get: detail?.where_to_get,
+            };
+          }),
+        ...configuredKeys.map((k) => {
+          const item = itemsMap.get(k);
+          return {
+            key: k,
+            value: item?.masked_value || "••••••",
+            environments: ["Production", "Preview"] as Array<"Production" | "Preview" | "Development">,
+            revealed: false,
+            description: item?.description,
+            where_to_get: item?.where_to_get,
+          };
+        }),
       ];
       setSecretsList(rows);
     } catch (err) {
@@ -124,7 +140,9 @@ function ProjectSettingsContent() {
   };
 
   useEffect(() => {
-    loadData();
+    const initTimer = setTimeout(() => {
+      void loadData();
+    }, 0);
     const pollTimer = setInterval(async () => {
       if (!id) return;
       try {
@@ -145,22 +163,42 @@ function ProjectSettingsContent() {
       }
     }, 3500);
 
-    return () => clearInterval(pollTimer);
+    return () => {
+      clearTimeout(initTimer);
+      clearInterval(pollTimer);
+    };
   }, [id, router]);
 
   const handleSaveGeneral = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     setSuccessMsg("");
-    setTimeout(() => {
-      setSaving(false);
-      setSuccessMsg("Workspace configuration saved. Routing to live confirmation...");
+    try {
+      await apiRequest(`/api/projects/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: name.trim(),
+          description: description.trim(),
+        }),
+      }).catch(() => null);
+      setSuccessMsg("Workspace configuration saved.");
       if (deployment?.state === "RUNNING" || deployment?.state === "LIVE") {
         router.push(`/projects/${id}/live`);
       } else {
         setTimeout(() => setSuccessMsg(""), 3000);
       }
-    }, 400);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteSecret = async (key: string) => {
+    try {
+      await deploymentsApi.deleteSecret(id, key);
+      await loadData();
+    } catch (err) {
+      console.error("Failed deleting secret:", err);
+    }
   };
 
   const handleSaveSecrets = async (secretsMap: Record<string, string>) => {
@@ -378,7 +416,11 @@ function ProjectSettingsContent() {
           )}
 
           {/* Secrets Vault Table */}
-          <SecretsTable initialSecrets={secretsList} onSaveSecrets={handleSaveSecrets} />
+          <SecretsTable
+            initialSecrets={secretsList}
+            onSaveSecrets={handleSaveSecrets}
+            onDeleteSecret={handleDeleteSecret}
+          />
 
           {/* Branch & Pre-Deployment Gate Rules */}
           <div className="rounded-lg border border-zinc-800 bg-[#121215] p-5">

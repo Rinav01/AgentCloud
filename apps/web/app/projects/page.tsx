@@ -14,6 +14,8 @@ import {
   Search,
   RefreshCw,
   Trash2,
+  ExternalLink,
+  HeartPulse,
 } from "lucide-react";
 import Navbar from "@/components/layout/Navbar";
 import { Project } from "@/lib/api/types";
@@ -193,6 +195,37 @@ function ProjectCard({
         <p className="mt-1.5 text-xs leading-relaxed text-zinc-400 line-clamp-2">
           {project.description}
         </p>
+
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] font-mono">
+          <span
+            className={`inline-flex items-center gap-1 rounded px-2 py-0.5 border ${
+              project.status === "Deployed"
+                ? "border-emerald-500/25 bg-emerald-950/30 text-emerald-300"
+                : project.status === "Failed"
+                ? "border-rose-500/25 bg-rose-950/30 text-rose-300"
+                : "border-zinc-800 bg-zinc-900 text-zinc-400"
+            }`}
+          >
+            <HeartPulse className="h-3 w-3" />
+            {project.status === "Deployed"
+              ? "Health 2xx Verified"
+              : project.status === "Failed"
+              ? "Auto-Remediation"
+              : project.state || "Provisioning"}
+          </span>
+
+          {project.url && project.status === "Deployed" && (
+            <a
+              href={project.url}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-zinc-200 hover:border-emerald-500/40 hover:text-emerald-300"
+            >
+              <span className="max-w-[140px] truncate">{project.url.replace(/^https?:\/\//, "")}</span>
+              <ExternalLink className="h-3 w-3" />
+            </a>
+          )}
+        </div>
       </div>
 
       <div className="mt-6 flex items-center justify-between gap-2 border-t border-zinc-800/80 pt-4 font-mono text-xs">
@@ -257,7 +290,10 @@ export default function ProjectsPage() {
   };
 
   useEffect(() => {
-    loadProjects();
+    const t = setTimeout(() => {
+      void loadProjects();
+    }, 0);
+    return () => clearTimeout(t);
   }, []);
 
   const stats = useMemo(() => {

@@ -106,7 +106,10 @@ export default function ServerObservabilityDashboard({
   };
 
   useEffect(() => {
-    fetchData(true);
+    const t = setTimeout(() => {
+      void fetchData(true);
+    }, 0);
+    return () => clearTimeout(t);
   }, []);
 
   // Auto-refresh interval

@@ -45,7 +45,7 @@ export function GithubHandshakeWire({
 }: GithubHandshakeWireProps) {
   const [internalConnected, setInternalConnected] = useState(true);
   const [exchanging, setExchanging] = useState(false);
-  const [selectedId, setSelectedId] = useState<number>(DEMO_REPOS[0].id);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
   const [repos, setRepos] = useState<DemoRepoItem[]>(DEMO_REPOS);
   const [tokenExpiry, setTokenExpiry] = useState<string>('TTL 58m');
 

@@ -83,7 +83,7 @@ export default function RemediationFeaturePage() {
       badge: "PATCH",
       content: (
         <div className="space-y-1 font-mono text-xs">
-          <p className="text-zinc-500">// Synthesized Patch: agent_repair.diff (SHA: 8f42e1)</p>
+          <p className="text-zinc-500">{"// Synthesized Patch: agent_repair.diff (SHA: 8f42e1)"}</p>
           <p className="text-zinc-400">diff --git a/Dockerfile b/Dockerfile</p>
           <p className="text-zinc-400">index 4b829ef..9102c4a 100644</p>
           <p className="text-zinc-500">--- a/Dockerfile</p>
@@ -95,7 +95,7 @@ export default function RemediationFeaturePage() {
           <p className="text-blue-400">@@ -18,4 +18,4 @@ USER appdev</p>
           <p className="text-red-400 bg-red-950/30 px-1 rounded">- CMD [&quot;python&quot;, &quot;server.py&quot;]</p>
           <p className="text-emerald-400 bg-emerald-950/30 px-1 rounded">+ CMD [&quot;uvicorn&quot;, &quot;app.main:app&quot;, &quot;--host&quot;, &quot;0.0.0.0&quot;, &quot;--port&quot;, &quot;8000&quot;]</p>
-          <p className="text-zinc-500 pt-2">// Patch Verification Status: PASS (24/24 smoke tests passed)</p>
+          <p className="text-zinc-500 pt-2">{"// Patch Verification Status: PASS (24/24 smoke tests passed)"}</p>
         </div>
       ),
     },
@@ -105,7 +105,7 @@ export default function RemediationFeaturePage() {
       icon: Code2,
       content: (
         <div className="space-y-1 font-mono text-xs">
-          <p className="text-zinc-500">// Root-Cause Error Localization Triangulation</p>
+          <p className="text-zinc-500">{"// Root-Cause Error Localization Triangulation"}</p>
           <p className="text-red-400 font-semibold">
             ERROR: Application exited immediately (exit_code=1)
           </p>

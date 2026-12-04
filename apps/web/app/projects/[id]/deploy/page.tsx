@@ -16,6 +16,7 @@ function DeployPipelineContent() {
   const id = params?.id || "";
 
   const [deployment, setDeployment] = useState<DeploymentRecord | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const {
     connectionStatus,
@@ -30,23 +31,23 @@ function DeployPipelineContent() {
     try {
       const d = await deploymentsApi.getDeployment(id);
       setDeployment(d);
-    } catch {
-      setDeployment({
-        id,
-        repository: { full_name: `project-${id.slice(0, 8)}` },
-        state: streamState || "QUEUED",
-        version: 1,
-        slug: `deployment-${id.slice(0, 8)}`,
-        sandbox_id: `sbx-${id.slice(0, 6)}`,
-        url: "",
-      });
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(
+        err instanceof Error ? err.message : "Deployment status unavailable."
+      );
     }
   };
 
   useEffect(() => {
-    loadDeployment();
+    const initTimer = setTimeout(() => {
+      void loadDeployment();
+    }, 0);
     const interval = setInterval(loadDeployment, 4000);
-    return () => clearInterval(interval);
+    return () => {
+      clearTimeout(initTimer);
+      clearInterval(interval);
+    };
   }, [id]);
 
   const currentState = deployment?.state || streamState;

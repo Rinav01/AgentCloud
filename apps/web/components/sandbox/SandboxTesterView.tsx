@@ -17,12 +17,9 @@ import {
   IsolationShieldCard,
   ProcessBubblesCard,
 } from "@/components/services/SandboxVitalsDashboard";
-import {
-  DEMO_SANDBOX_TIMELINE,
-  DEMO_SANDBOX_PROCESSES,
-  DEMO_SECURITY_CONTROLS,
-  type SandboxMetricSample,
-  type SecurityIsolationControl,
+import type {
+  SandboxMetricSample,
+  SecurityIsolationControl,
 } from "@/lib/services/serviceSimStore";
 import { useEffect, useState } from "react";
 import { servicesApi } from "@/lib/api/servicesApi";
@@ -48,20 +45,24 @@ export default function SandboxTesterView({
   logs = [],
   onRerunTests,
 }: SandboxTesterViewProps) {
-  const effectiveSandboxId =
-    sandboxId || `ctr-${deploymentId ? deploymentId.slice(0, 8) : "live"}`;
-  const [liveSamples, setLiveSamples] =
-    useState<SandboxMetricSample[]>(DEMO_SANDBOX_TIMELINE);
-  const [liveProcesses, setLiveProcesses] =
-    useState<ProcessBubbleInput[]>(DEMO_SANDBOX_PROCESSES);
-  const [liveSecurity, setLiveSecurity] =
-    useState<SecurityIsolationControl[]>(DEMO_SECURITY_CONTROLS);
+  const effectiveSandboxId = sandboxId || "Pending sandbox allocation";
+  const [liveSamples, setLiveSamples] = useState<SandboxMetricSample[]>([]);
+  const [liveProcesses, setLiveProcesses] = useState<ProcessBubbleInput[]>([]);
+  const [liveSecurity, setLiveSecurity] = useState<SecurityIsolationControl[]>([]);
   const [liveLogs, setLiveLogs] = useState<string[]>([]);
 
   useEffect(() => {
-    const targetId = deploymentId || sandboxId;
-    if (!targetId) return;
+    // Only poll /sandboxes/{sandboxId} when a genuine sandbox container exists
+    const isRealSandbox = Boolean(
+      sandboxId &&
+        sandboxId.startsWith("sbx-") &&
+        ["CLONING", "INSTALLING", "SCANNING", "REMEDIATING", "BUILDING", "TESTING"].includes(
+          pipelineState
+        )
+    );
+    if (!isRealSandbox || !sandboxId) return;
     let cancelled = false;
+    const targetId = sandboxId;
 
     const fetchTelemetry = () => {
       if (!hasAuthToken()) return;
@@ -126,6 +127,7 @@ export default function SandboxTesterView({
   const activePort = testResult?.port || detectedPort || 8000;
   const isHealthyState =
     pipelineState === "PASSED" ||
+    pipelineState === "LIVE" ||
     pipelineState === "RUNNING" ||
     Boolean(testResult?.passed);
 
@@ -134,14 +136,14 @@ export default function SandboxTesterView({
     exit_code: pipelineState === "FAILED" ? 1 : 0,
     stdout: isHealthyState
       ? "Container image built and verified in ephemeral sandbox. Health probes succeeded."
-      : `Pipeline state: ${pipelineState}. Ephemeral sandbox verification in progress.`,
+      : `Pipeline state: ${pipelineState}. Verification pending.`,
     stderr: "",
-    duration_ms: isHealthyState ? 450 : 0,
+    duration_ms: 0,
     test_suite: "Automated Container Sandbox Verification",
     port: activePort,
     error_summary:
       pipelineState === "FAILED"
-        ? `Container health check timed out after 30 seconds on port ${activePort}`
+        ? `Container health check failed on port ${activePort}`
         : null,
   };
 
@@ -155,14 +157,14 @@ export default function SandboxTesterView({
       ? "HTTP 200 OK"
       : pipelineState === "FAILED"
       ? "HTTP Probe Failed"
-      : "Probing Endpoint...");
-  const probeTargetLabel = result.probe_target || "GET /health";
+      : "Awaiting Verification");
+  const probeTargetLabel = result.probe_target || "GET /healthz";
   const probeLatencyLabel =
     result.probe_latency_ms != null
       ? `${result.probe_latency_ms}ms latency`
       : probeHealthy
-      ? "12ms latency"
-      : "Awaiting response";
+      ? "Verified"
+      : "Pending";
   const bindAddressLabel =
     result.bind_address || `0.0.0.0:${result.port || activePort}`;
 
@@ -320,56 +322,68 @@ export default function SandboxTesterView({
         )}
       </div>
 
-      {/* Live Area Charts, 8-Stage Lifecycle Ribbon, 6-Point Shield & Process Bubbles */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <LiveMetricChart
-          title="CPU Utilization"
-          unit="%"
-          color="#10b981"
-          samples={liveSamples}
-          accessor={(s) => s.cpu}
-          yMax={100}
-          subtitle="1.0 vCPU quota enforced"
-        />
-        <LiveMetricChart
-          title="Memory RSS"
-          unit=" MB"
-          color="#818cf8"
-          samples={liveSamples}
-          accessor={(s) => s.mem_mb}
-          yMax={512}
-          subtitle="512 MB cgroup hard cap"
-        />
-        <LiveMetricChart
-          title="Active Processes"
-          unit=" pids"
-          color="#60a5fa"
-          samples={liveSamples}
-          accessor={(s) => s.pids}
-          yMax={24}
-          subtitle="64 PID fork-bomb ceiling"
-        />
-      </div>
+      {/* Live Telemetry Charts & Security (rendered only when real sandbox telemetry exists) */}
+      {liveSamples.length > 0 ? (
+        <>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            <LiveMetricChart
+              title="CPU Utilization"
+              unit="%"
+              color="#10b981"
+              samples={liveSamples}
+              accessor={(s) => s.cpu}
+              yMax={100}
+              subtitle="1.0 vCPU quota enforced"
+            />
+            <LiveMetricChart
+              title="Memory RSS"
+              unit=" MB"
+              color="#818cf8"
+              samples={liveSamples}
+              accessor={(s) => s.mem_mb}
+              yMax={512}
+              subtitle="512 MB cgroup hard cap"
+            />
+            <LiveMetricChart
+              title="Active Processes"
+              unit=" pids"
+              color="#60a5fa"
+              samples={liveSamples}
+              accessor={(s) => s.pids}
+              yMax={24}
+              subtitle="64 PID fork-bomb ceiling"
+            />
+          </div>
 
-      <div className="rounded-lg border border-zinc-800 bg-[#121215] p-5">
-        <div className="mb-3 flex items-center justify-between">
-          <span className="text-xs font-mono uppercase tracking-wider text-zinc-400">
-            Sandbox Verification Lifecycle
-          </span>
-          <span className="text-xs font-mono text-emerald-400">
-            State: {result.passed ? "RUNNING" : "HEALTH_CHECK"}
-          </span>
+          <div className="rounded-lg border border-zinc-800 bg-[#121215] p-5">
+            <div className="mb-3 flex items-center justify-between">
+              <span className="text-xs font-mono uppercase tracking-wider text-zinc-400">
+                Sandbox Verification Lifecycle
+              </span>
+              <span className="text-xs font-mono text-emerald-400">
+                State: {pipelineState}
+              </span>
+            </div>
+            <LifecycleRibbon
+              samples={liveSamples}
+              currentState={pipelineState}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <IsolationShieldCard controls={liveSecurity} />
+            <ProcessBubblesCard processes={liveProcesses} />
+          </div>
+        </>
+      ) : (
+        <div className="rounded-lg border border-zinc-800 bg-[#121215] px-5 py-6 text-center text-xs text-zinc-400 font-mono">
+          {["CLONING", "INSTALLING", "SCANNING", "REMEDIATING", "BUILDING", "TESTING"].includes(
+            pipelineState
+          )
+            ? "Collecting live container cgroup telemetry..."
+            : "No active sandbox telemetry stream (sandbox cleans up automatically once verification completes)."}
         </div>
-        <LifecycleRibbon
-          samples={liveSamples}
-          currentState={result.passed ? "RUNNING" : "HEALTH_CHECK"}
-        />
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <IsolationShieldCard controls={liveSecurity} />
-        <ProcessBubblesCard processes={liveProcesses} />
-      </div>
+      )}
 
       {/* Real-time ANSI Terminal */}
       <AnsiTerminal

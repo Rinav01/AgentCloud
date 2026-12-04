@@ -290,25 +290,13 @@ function ServicesWorkbenchInner() {
                   href="/projects/new"
                   className="rounded border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-3 py-1.5 text-xs font-mono text-zinc-200"
                 >
-                  /projects/new (Auth)
+                  /projects/new (Connect &amp; Select Repo)
                 </Link>
                 <Link
-                  href="/projects/1"
+                  href="/projects"
                   className="rounded border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-3 py-1.5 text-xs font-mono text-zinc-200"
                 >
-                  /projects/1 (Scanner &amp; Sandbox)
-                </Link>
-                <Link
-                  href="/projects/1/fixes"
-                  className="rounded border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-3 py-1.5 text-xs font-mono text-zinc-200"
-                >
-                  /projects/1/fixes (Agent Orbit)
-                </Link>
-                <Link
-                  href="/projects/1/deploy"
-                  className="rounded border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-3 py-1.5 text-xs font-mono text-zinc-200"
-                >
-                  /projects/1/deploy (Orchestrator)
+                  /projects (Active Workspaces &amp; Monitor)
                 </Link>
               </div>
             </div>

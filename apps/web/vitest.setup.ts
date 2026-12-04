@@ -43,21 +43,23 @@ window.scrollTo = vi.fn();
 Element.prototype.scrollTo = vi.fn();
 
 // Suppress animation cancel AbortError emitted by happy-dom when motion unmounts
-window.addEventListener("unhandledrejection", (event: any) => {
+window.addEventListener("unhandledrejection", (event: PromiseRejectionEvent) => {
+  const reason = event.reason as { name?: string; message?: string } | undefined;
   if (
-    event.reason &&
-    (event.reason.name === "AbortError" ||
-      event.reason.message?.includes("animation was canceled"))
+    reason &&
+    (reason.name === "AbortError" ||
+      reason.message?.includes("animation was canceled"))
   ) {
     event.preventDefault();
   }
 });
 
-process.on("unhandledRejection", (reason: any) => {
+process.on("unhandledRejection", (reason: unknown) => {
+  const err = reason as { name?: string; message?: string } | undefined;
   if (
-    reason &&
-    (reason.name === "AbortError" ||
-      reason.message?.includes("animation was canceled"))
+    err &&
+    (err.name === "AbortError" ||
+      err.message?.includes("animation was canceled"))
   ) {
     return;
   }

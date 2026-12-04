@@ -11,16 +11,28 @@ import {
   Layers,
   ChevronDown,
   ChevronUp,
+  KeyRound,
+  Rocket,
+  Clock,
+  Terminal,
+  ShieldCheck,
 } from "lucide-react";
 import Navbar from "@/components/layout/Navbar";
 import ProjectWorkspaceHeader from "@/components/deployment/ProjectWorkspaceHeader";
 import RepositoryScannerView from "@/components/scanner/RepositoryScannerView";
+import RemediationAgentView from "@/components/remediation/RemediationAgentView";
 import SandboxTesterView from "@/components/sandbox/SandboxTesterView";
 import FinalDeploymentView from "@/components/deployment/FinalDeploymentView";
 import WorkspaceCockpitSkeleton from "@/components/skeletons/WorkspaceCockpitSkeleton";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
 import { projectsApi } from "@/lib/api/projectsApi";
-import { DeploymentRecord, Project } from "@/lib/api/types";
+import { useDeploymentStream } from "@/lib/hooks/useDeploymentStream";
+import {
+  DeploymentRecord,
+  Project,
+  RemediationJobResult,
+  SecretItemMeta,
+} from "@/lib/api/types";
 
 function ProjectDetailContent() {
   const params = useParams<{ id: string }>();
@@ -31,7 +43,27 @@ function ProjectDetailContent() {
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [showScannerDetails, setShowScannerDetails] = useState(false);
+  const [missingSecretDetails, setMissingSecretDetails] = useState<
+    Array<{ key: string; description: string; where_to_get: string }>
+  >([]);
+  const [savedSecretItems, setSavedSecretItems] = useState<SecretItemMeta[]>([]);
+  const [secretInputs, setSecretInputs] = useState<Record<string, string>>({});
+  const [submittingSecrets, setSubmittingSecrets] = useState(false);
+  const [secretsNotice, setSecretsNotice] = useState<string | null>(null);
+  const [secretsError, setSecretsError] = useState<string | null>(null);
+  const [remediationResult, setRemediationResult] = useState<RemediationJobResult | null>(null);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const isTerminalRef = useRef(false);
+
+  const terminalStates = ["LIVE", "RUNNING", "FAILED", "CANCELLED", "STOPPED", "ERROR"];
+  const isStreamActive = Boolean(
+    deployment && !notFound && !terminalStates.includes(deployment.state)
+  );
+  const {
+    rawLogs: streamLogs,
+    state: streamState,
+    sessionClosed,
+  } = useDeploymentStream(isStreamActive ? id : null, deployment?.state || "QUEUED");
 
   const loadData = async () => {
     if (!id || notFound) return;
@@ -67,7 +99,6 @@ function ProjectDetailContent() {
           });
 
           // Check if deployment reached a terminal state
-          const terminalStates = ["LIVE", "RUNNING", "FAILED", "CANCELLED", "STOPPED"];
           isTerminalRef.current = terminalStates.includes(liveDeployment.state);
         }
       } catch {
@@ -116,8 +147,76 @@ function ProjectDetailContent() {
   };
 
   useEffect(() => {
-    loadData();
+    const initTimer = setTimeout(() => {
+      void loadData();
+    }, 0);
+    return () => clearTimeout(initTimer);
   }, [id]);
+
+  // Immediately refresh when SSE stream reports a new stage
+  useEffect(() => {
+    if (streamState && deployment && streamState !== deployment.state) {
+      const t = setTimeout(() => {
+        void loadData();
+      }, 0);
+      return () => clearTimeout(t);
+    }
+  }, [streamState]);
+
+  // Live elapsed timer during active deployment states
+  useEffect(() => {
+    if (!deployment || terminalStates.includes(deployment.state)) {
+      return;
+    }
+    const startMs = deployment.created_at
+      ? Date.parse(deployment.created_at) || Date.now()
+      : Date.now();
+    const tick = () => {
+      setElapsedSeconds(Math.max(0, Math.floor((Date.now() - startMs) / 1000)));
+    };
+    const initTick = setTimeout(tick, 0);
+    const timer = setInterval(tick, 1000);
+    return () => {
+      clearTimeout(initTick);
+      clearInterval(timer);
+    };
+  }, [deployment?.id, deployment?.state, deployment?.created_at]);
+
+  // Fetch secret requirements & masked saved items whenever deployment enters AWAITING_SECRETS or loads
+  useEffect(() => {
+    if (!id || !deployment) return;
+    deploymentsApi
+      .getSecrets(id)
+      .then((res) => {
+        setSavedSecretItems(res.items || []);
+        const details =
+          res.missing_details && res.missing_details.length > 0
+            ? res.missing_details
+            : (res.missing || []).map((k) => ({
+                key: k,
+                description: `Application environment secret required by this repository (${k}).`,
+                where_to_get: "Copy this value from your third-party provider dashboard.",
+              }));
+        setMissingSecretDetails(details);
+      })
+      .catch(() => {
+        // Non-blocking if auth not ready
+      });
+
+    if (
+      deployment.state === "FAILED" ||
+      deployment.state === "ERROR" ||
+      deployment.state === "REMEDIATING" ||
+      deployment.state === "REMEDIATION_REQUIRED" ||
+      deployment.state === "LIVE" ||
+      deployment.state === "RUNNING"
+    ) {
+      deploymentsApi
+        .getRemediationResult(id)
+        .then((res) => setRemediationResult(res))
+        .catch(() => {});
+    }
+  }, [id, deployment?.state]);
 
   useEffect(() => {
     if (notFound || isTerminalRef.current) return;
@@ -126,6 +225,7 @@ function ProjectDetailContent() {
       "QUEUED",
       "REPOSITORIES_UPLOADED",
       "CLONING",
+      "INSTALLING",
       "SCANNING",
       "SCAN_COMPLETED",
       "CONFIGURATION_READY",
@@ -140,15 +240,47 @@ function ProjectDetailContent() {
       "AWAITING_SECRETS",
       "PASSED",
       "DEPLOYING",
+      "HEALTH_CHECKING",
     ];
     const interval = setInterval(() => {
       if (deployment && inFlightStates.includes(deployment.state) && !isTerminalRef.current) {
         loadData();
       }
-    }, 2500);
+    }, 2000);
 
     return () => clearInterval(interval);
   }, [id, deployment?.state, notFound]);
+
+  const handleSaveGuidedSecrets = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const payload: Record<string, string> = {};
+    for (const [k, v] of Object.entries(secretInputs)) {
+      if (v.trim()) payload[k.trim()] = v.trim();
+    }
+    if (Object.keys(payload).length === 0) {
+      setSecretsError("Please enter a value for at least one required secret.");
+      return;
+    }
+    setSubmittingSecrets(true);
+    setSecretsError(null);
+    setSecretsNotice(null);
+    try {
+      const res = await deploymentsApi.submitSecrets(id, payload);
+      setSecretInputs({});
+      setSecretsNotice(
+        res.missing && res.missing.length === 0
+          ? "Secrets encrypted (AES-256-GCM) and pipeline automatically resumed."
+          : `Saved secrets. Remaining required keys: ${res.missing.join(", ")}`
+      );
+      await loadData();
+    } catch (err: unknown) {
+      setSecretsError(
+        err instanceof Error ? err.message : "Failed to encrypt and save secrets."
+      );
+    } finally {
+      setSubmittingSecrets(false);
+    }
+  };
 
   return (
     <main className="min-h-screen bg-[#09090b] text-zinc-100">
@@ -194,6 +326,187 @@ function ProjectDetailContent() {
             />
 
             <section className="space-y-6 py-6 pb-20">
+              {sessionClosed && (
+                <div
+                  data-testid="session-closed-banner"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-950/20 px-4 py-3 text-xs text-amber-200"
+                >
+                  <span>
+                    This session was closed because a newer session was started. Start a fresh deployment to continue.
+                  </span>
+                  <Link
+                    href="/projects/new"
+                    className="rounded-md bg-amber-400 px-3 py-1 font-semibold text-zinc-950 hover:bg-amber-300"
+                  >
+                    Start New Deployment
+                  </Link>
+                </div>
+              )}
+
+              {/* Live Stage Progress & Streaming Log Strip while pipeline is active */}
+              {deployment && !terminalStates.includes(deployment.state) && (
+                <div
+                  data-testid="live-pipeline-progress"
+                  className="rounded-xl border border-zinc-800 bg-[#121215] p-5 space-y-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <span className="h-2.5 w-2.5 rounded-full bg-indigo-400 animate-pulse" />
+                      <span className="text-sm font-semibold text-zinc-100">
+                        Pipeline Stage: <span className="font-mono text-indigo-300">{deployment.state}</span>
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3 font-mono text-xs text-zinc-400">
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="h-3.5 w-3.5" />
+                        Elapsed {elapsedSeconds}s
+                      </span>
+                    </div>
+                  </div>
+                  {streamLogs.length > 0 && (
+                    <div className="rounded-lg border border-zinc-800 bg-[#09090b] p-3 font-mono text-[11px] text-zinc-300 max-h-40 overflow-y-auto space-y-1">
+                      <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
+                        <Terminal className="h-3 w-3" />
+                        <span>Live Build &amp; Deploy Logs</span>
+                      </div>
+                      {streamLogs.slice(-12).map((line, i) => (
+                        <div key={i} className="truncate">
+                          {line}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Guided Inline Configure Secrets Card when AWAITING_SECRETS */}
+              {deployment?.state === "AWAITING_SECRETS" && (
+                <div
+                  data-testid="guided-secrets-card"
+                  className="rounded-xl border border-indigo-500/30 bg-[#121215] p-6 space-y-4"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <div className="inline-flex items-center gap-2 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 text-[11px] font-mono text-indigo-300 mb-2">
+                        <KeyRound className="h-3 w-3" />
+                        Step 4 of 7 · Configure Your App Secrets
+                      </div>
+                      <h3 className="text-lg font-semibold text-zinc-100">
+                        Enter Required Application Secrets
+                      </h3>
+                      <p className="mt-1 text-xs text-zinc-400 max-w-2xl">
+                        Only application-owned secrets are requested here. Internal platform keys (session secrets, JWT keys, encryption keys) are automatically generated and never asked from you. Values are encrypted at rest with AES-256-GCM and masked after saving.
+                      </p>
+                    </div>
+                  </div>
+
+                  {savedSecretItems.length > 0 && (
+                    <div className="rounded-lg border border-emerald-500/20 bg-emerald-950/15 p-3 space-y-1.5">
+                      <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-300">
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        <span>Already Saved &amp; Prefilled (Encrypted)</span>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {savedSecretItems.map((item) => (
+                          <span
+                            key={item.key}
+                            className="rounded border border-emerald-500/25 bg-[#09090b] px-2.5 py-1 font-mono text-[11px] text-zinc-200"
+                          >
+                            {item.key}: <span className="text-emerald-300">{item.masked_value}</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {secretsError && (
+                    <div className="rounded-md border border-rose-500/30 bg-rose-950/30 px-3 py-2 text-xs text-rose-300">
+                      {secretsError}
+                    </div>
+                  )}
+                  {secretsNotice && (
+                    <div className="rounded-md border border-emerald-500/30 bg-emerald-950/30 px-3 py-2 text-xs text-emerald-300">
+                      {secretsNotice}
+                    </div>
+                  )}
+
+                  <form onSubmit={handleSaveGuidedSecrets} className="space-y-4">
+                    {missingSecretDetails.map((item) => (
+                      <div
+                        key={item.key}
+                        className="rounded-lg border border-zinc-800 bg-[#09090b] p-4 space-y-2"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label
+                            htmlFor={`guided-secret-${item.key}`}
+                            className="font-mono text-xs font-semibold text-zinc-100"
+                          >
+                            {item.key}
+                          </label>
+                          <span className="text-[11px] text-zinc-500">
+                            Encrypted AES-256-GCM
+                          </span>
+                        </div>
+                        <p className="text-xs text-zinc-300">{item.description}</p>
+                        <p className="text-[11px] text-zinc-500">
+                          Where to get it: {item.where_to_get}
+                        </p>
+                        <input
+                          id={`guided-secret-${item.key}`}
+                          data-testid={`guided-secret-input-${item.key}`}
+                          type="password"
+                          autoComplete="new-password"
+                          value={secretInputs[item.key] || ""}
+                          onChange={(e) =>
+                            setSecretInputs((prev) => ({
+                              ...prev,
+                              [item.key]: e.target.value,
+                            }))
+                          }
+                          placeholder={`Paste ${item.key} value...`}
+                          className="mt-1 w-full rounded-md border border-zinc-800 bg-[#121215] px-3 py-2 font-mono text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-indigo-500"
+                        />
+                      </div>
+                    ))}
+
+                    <div className="flex flex-wrap items-center justify-end gap-3">
+                      <Link
+                        href={`/projects/${id}/settings`}
+                        className="rounded-md border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+                      >
+                        Advanced Secrets Editor
+                      </Link>
+                      <button
+                        type="submit"
+                        data-testid="save-secrets-deploy-btn"
+                        disabled={submittingSecrets}
+                        className="inline-flex items-center gap-2 rounded-md bg-emerald-500 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
+                      >
+                        <Rocket className="h-3.5 w-3.5" />
+                        <span>
+                          {submittingSecrets
+                            ? "Encrypting & Resuming..."
+                            : "Save Secrets & Continue to Deploy"}
+                        </span>
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              )}
+
+              {/* Auto-Remediation & Failure Diagnosis inline when FAILED / ERROR / REMEDIATING */}
+              {(deployment?.state === "FAILED" ||
+                deployment?.state === "ERROR" ||
+                deployment?.state === "REMEDIATING" ||
+                deployment?.state === "REMEDIATION_REQUIRED") && (
+                <RemediationAgentView
+                  deploymentId={id}
+                  pipelineState={deployment.state}
+                  remediationResult={remediationResult}
+                  onActionComplete={loadData}
+                />
+              )}
+
               {/* If project is successfully deployed (RUNNING / LIVE): Display Observability & Metrics first */}
               {deployment?.state === "RUNNING" || deployment?.state === "LIVE" ? (
                 <>

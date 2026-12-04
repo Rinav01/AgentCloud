@@ -1,5 +1,6 @@
 import { apiRequest } from "./client";
 import {
+  SecretItemMeta,
   DeploymentRecord,
   RemediationChangesResponse,
   RemediationJobResult,
@@ -102,9 +103,13 @@ export const deploymentsApi = {
 
   // Secrets management
   getSecrets: (id: string) =>
-    apiRequest<{ keys: string[]; missing: string[] }>(
-      `/deployments/${id}/secrets`
-    ),
+    apiRequest<{
+      keys: string[];
+      missing: string[];
+      items?: SecretItemMeta[];
+      missing_details?: Array<{ key: string; description: string; where_to_get: string }>;
+      auto_generated_keys?: string[];
+    }>(`/deployments/${id}/secrets`),
 
   submitSecrets: (id: string, values: Record<string, string>) =>
     apiRequest<{ keys: string[]; missing: string[]; state: string }>(
@@ -114,6 +119,36 @@ export const deploymentsApi = {
         body: JSON.stringify({ values }),
       }
     ),
+
+  deleteSecret: (id: string, key: string) =>
+    apiRequest<{ deleted: boolean; keys: string[]; missing: string[] }>(
+      `/deployments/${id}/secrets/${encodeURIComponent(key)}`,
+      {
+        method: "DELETE",
+      }
+    ),
+
+  startFreshSession: async () => {
+    const res = await apiRequest<{
+      session_id?: string;
+      access_token?: string;
+      closed_deployments?: string[];
+      cancelled_tasks?: number;
+    }>("/api/sessions/new", { method: "POST" });
+    if (typeof window !== "undefined") {
+      if (res?.access_token) {
+        localStorage.setItem("agentcloud_session_token", res.access_token);
+        document.cookie = `agentcloud_session_token=${encodeURIComponent(
+          res.access_token
+        )}; path=/; max-age=${24 * 60 * 60}; SameSite=Lax`;
+      }
+      // Clear transient UI state/keys so no stale state leaks across sessions
+      localStorage.removeItem("agentcloud_selected_repo");
+      localStorage.removeItem("agentcloud_wizard_draft");
+      localStorage.removeItem("agentcloud_active_logs");
+    }
+    return res;
+  },
 
   // Operational Lifecycle Controls
   start: (id: string) =>

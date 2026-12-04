@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import Link from "next/link";
 import { motion } from "motion/react";
 import {
@@ -47,33 +47,34 @@ export default function FinalDeploymentView({
   deployment,
   onRefresh,
 }: FinalDeploymentViewProps) {
+  const isLiveState =
+    deployment?.state === "RUNNING" || deployment?.state === "LIVE";
   const [copiedUrl, setCopiedUrl] = useState(false);
-  const [isRunning, setIsRunning] = useState(true);
+  const [isRunning, setIsRunning] = useState(isLiveState);
   const [isActionPending, setIsActionPending] = useState(false);
+  const [actionFeedback, setActionFeedback] = useState<string | null>(null);
   const [logLevelFilter, setLogLevelFilter] = useState<"ALL" | "INFO" | "WARN" | "ERROR">("ALL");
   const [searchFilter, setSearchFilter] = useState("");
   const [streamActive, setStreamActive] = useState(true);
   const [showPipelineDetails, setShowPipelineDetails] = useState(false);
   const terminalRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    const next = deployment?.state === "RUNNING" || deployment?.state === "LIVE";
+    const t = setTimeout(() => setIsRunning(next), 0);
+    return () => clearTimeout(t);
+  }, [deployment?.state]);
+
   const appSlug =
     deployment?.slug ||
     deployment?.repository?.name?.toLowerCase().replace(/_/g, "-") ||
-    "ai-algo-backend";
+    deploymentId.slice(0, 8);
 
-  const appsDomain =
-    process.env.NEXT_PUBLIC_APPS_DOMAIN || "agentcloud.kiitroboticsociety.in";
-
-  const fallbackUrl =
-    appsDomain === "localhost"
-      ? `http://${appSlug}.apps.localhost:8080`
-      : `https://${appsDomain}/apps/${appSlug}`;
-
-  const appUrl = deployment?.url || fallbackUrl;
+  const appUrl = isLiveState ? deployment?.url || "" : "";
 
   const containerId =
     deployment?.deployment_handle?.container_id ||
-    (deployment?.state === "RUNNING"
+    (isLiveState
       ? `agentcloud-${deployment?.slug || deploymentId.slice(0, 8)}`
       : "Pending allocation");
 
@@ -82,6 +83,7 @@ export default function FinalDeploymentView({
       case "QUEUED":
       case "CLONING":
         return 0;
+      case "INSTALLING":
       case "SCANNING":
       case "SCAN_COMPLETED":
         return 1;
@@ -91,15 +93,17 @@ export default function FinalDeploymentView({
       case "AWAITING_SECRETS":
         return 2;
       case "SANDBOX_PROVISIONING":
+      case "BUILDING":
       case "TESTING":
       case "RE_TESTING":
         return 3;
       case "PASSED":
         return 4;
-      case "BUILDING":
       case "DEPLOYING":
+      case "HEALTH_CHECKING":
         return 5;
       case "RUNNING":
+      case "LIVE":
         return 6;
       default:
         return 0;
@@ -108,35 +112,11 @@ export default function FinalDeploymentView({
 
   const activeStageIdx = getStageIndex(deployment?.state);
 
-  const host = appUrl.replace(/^https?:\/\//, "");
-  const [liveCpu, setLiveCpu] = useState<number>(0.8);
-  const [liveMemMb, setLiveMemMb] = useState<number>(48.2);
-  const [runtimeLogs, setRuntimeLogs] = useState<
-    Array<{ id: number; level: "INFO" | "WARN" | "ERROR"; text: string; time: string }>
-  >([
-    {
-      id: 1,
-      level: "INFO",
-      text: "Application container spawned under Traefik ingress route",
-      time: "00:00:00",
-    },
-    {
-      id: 2,
-      level: "INFO",
-      text: `Traefik router registered rule: Host(\`${host}\`)`,
-      time: "00:00:00",
-    },
-    {
-      id: 3,
-      level: "INFO",
-      text: `Ingress monitoring initialized for ${deployment?.repository?.full_name || deploymentId}`,
-      time: "00:00:00",
-    },
-  ]);
-
-  // Sync real events and live container logs/metrics on the client only
-  useEffect(() => {
-    const nowTime = new Date().toLocaleTimeString();
+  const host = appUrl ? appUrl.replace(/^https?:\/\//, "") : "pending";
+  const [liveCpu, setLiveCpu] = useState<number>(0);
+  const [liveMemMb, setLiveMemMb] = useState<number>(0);
+  const runtimeLogs = useMemo(() => {
+    const fallbackTime = "00:00:00";
     const entries: Array<{
       id: number;
       level: "INFO" | "WARN" | "ERROR";
@@ -156,7 +136,7 @@ export default function FinalDeploymentView({
           text: `[${ev.stage || "PIPELINE"}] ${ev.message || ev.status || "Pipeline event logged"}`,
           time: ev.timestamp
             ? new Date(ev.timestamp as string).toLocaleTimeString()
-            : nowTime,
+            : fallbackTime,
         });
       });
     } else {
@@ -164,7 +144,7 @@ export default function FinalDeploymentView({
         id: entries.length + 1,
         level: "INFO",
         text: "Application container spawned under Traefik ingress route",
-        time: nowTime,
+        time: fallbackTime,
       });
     }
 
@@ -172,7 +152,7 @@ export default function FinalDeploymentView({
       id: entries.length + 1,
       level: "INFO",
       text: `Traefik router registered rule: Host(\`${host}\`)`,
-      time: nowTime,
+      time: fallbackTime,
     });
 
     if (deployment?.last_test_result?.stdout) {
@@ -186,7 +166,7 @@ export default function FinalDeploymentView({
         const tsMatch = ln.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)\s+(.*)$/);
         const parsedTime = tsMatch
           ? new Date(tsMatch[1]).toLocaleTimeString()
-          : nowTime;
+          : fallbackTime;
         const msg = tsMatch ? tsMatch[2] : ln;
         entries.push({
           id: entries.length + 1,
@@ -200,20 +180,22 @@ export default function FinalDeploymentView({
         id: entries.length + 1,
         level: "INFO",
         text: `Ingress monitoring initialized for ${deployment?.repository?.full_name || deploymentId}`,
-        time: nowTime,
+        time: fallbackTime,
       });
     }
 
-    setRuntimeLogs(entries);
+    return entries;
   }, [deployment, deploymentId, host]);
 
   useEffect(() => {
-    if (!deploymentId) return;
+    // Only poll sandbox telemetry if a genuine active sandbox ID exists
+    const sbx = deployment?.sandbox_id;
+    if (!sbx || !sbx.startsWith("sbx-") || isLiveState) return;
     let cancelled = false;
     const fetchMetrics = () => {
       if (!hasAuthToken()) return;
       servicesApi
-        .getSandboxMetrics(deploymentId, true, 5)
+        .getSandboxMetrics(sbx, true, 5)
         .then((res) => {
           if (cancelled) return;
           if (Array.isArray(res) && res.length > 0) {
@@ -230,7 +212,7 @@ export default function FinalDeploymentView({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [deploymentId]);
+  }, [deployment?.sandbox_id, isLiveState]);
 
   useEffect(() => {
     if (terminalRef.current) {
@@ -246,6 +228,7 @@ export default function FinalDeploymentView({
 
   const handleToggleState = async () => {
     setIsActionPending(true);
+    setActionFeedback(null);
     try {
       if (isRunning) {
         await deploymentsApi.stop(deploymentId);
@@ -255,9 +238,10 @@ export default function FinalDeploymentView({
         setIsRunning(true);
       }
       if (onRefresh) onRefresh();
-    } catch {
-      // Toggle locally for demo feedback
-      setIsRunning(!isRunning);
+    } catch (err) {
+      setActionFeedback(
+        err instanceof Error ? err.message : "Failed to update container state"
+      );
     } finally {
       setIsActionPending(false);
     }
@@ -265,12 +249,15 @@ export default function FinalDeploymentView({
 
   const handleRedeploy = async () => {
     setIsActionPending(true);
+    setActionFeedback(null);
     try {
       await deploymentsApi.redeploy(deploymentId);
-      alert("Redeployment requested against the latest git revision.");
+      setActionFeedback("Redeployment queued against the latest git revision.");
       if (onRefresh) onRefresh();
     } catch (err: unknown) {
-      alert(`Redeploy failed: ${err instanceof Error ? err.message : String(err)}`);
+      setActionFeedback(
+        `Redeploy failed: ${err instanceof Error ? err.message : String(err)}`
+      );
     } finally {
       setIsActionPending(false);
     }
@@ -534,19 +521,21 @@ export default function FinalDeploymentView({
         </div>
       )}
 
-      {/* Verified Live Application Browser Mockup Card */}
-      <VerifiedLiveAppCard
-        url={appUrl}
-        displayUrl={`${appUrl} (Ingress Route)`}
-        repoName={deployment?.repository?.full_name || "Repository"}
-        branch={deployment?.repository?.default_branch || "main"}
-        score={readinessScore}
-        port={activePort}
-        probeStatus={probeStatus}
-        probeLatencyMs={probeLatencyMs}
-        stackCards={stackCards}
-        celebrate={deployment?.state === "RUNNING"}
-      />
+      {/* Verified Live Application Card (only when health check passed / LIVE) */}
+      {isLiveState && appUrl && (
+        <VerifiedLiveAppCard
+          url={appUrl}
+          displayUrl={`${appUrl} (Health Verified)`}
+          repoName={deployment?.repository?.full_name || "Repository"}
+          branch={deployment?.repository?.default_branch || "main"}
+          score={readinessScore}
+          port={activePort}
+          probeStatus={probeStatus}
+          probeLatencyMs={probeLatencyMs}
+          stackCards={stackCards}
+          celebrate={deployment?.state === "RUNNING" || deployment?.state === "LIVE"}
+        />
+      )}
 
       {/* Production Live URL Card */}
       <div className="relative overflow-hidden rounded-xl border border-zinc-800 bg-[#121215] p-6">
@@ -560,39 +549,52 @@ export default function FinalDeploymentView({
                 <h2 className="text-xl font-semibold text-zinc-100">Live Production Deployment</h2>
                 <span className="flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-300">
                   <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                  {isRunning ? "RUNNING" : "STOPPED"}
+                  {isRunning ? "RUNNING" : deployment?.state || "PENDING"}
                 </span>
                 <span className="rounded-full border border-zinc-800 bg-[#09090b] px-2.5 py-0.5 font-mono text-xs text-zinc-400">
-                  Traefik Ingress Active
+                  {isLiveState ? "HTTP 2xx Health Verified" : "Awaiting Health Verification"}
                 </span>
               </div>
-              <div className="mt-2 flex flex-wrap items-center gap-3">
-                <span className="font-mono text-sm text-emerald-400 underline underline-offset-4">
-                  {appUrl}
-                </span>
-                <button
-                  onClick={handleCopyUrl}
-                  className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white"
-                >
-                  {copiedUrl ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-                  {copiedUrl ? "Copied" : "Copy"}
-                </button>
-              </div>
+              {isLiveState && appUrl ? (
+                <div className="mt-2 flex flex-wrap items-center gap-3">
+                  <span className="font-mono text-sm text-emerald-400 underline underline-offset-4">
+                    {appUrl}
+                  </span>
+                  <button
+                    onClick={handleCopyUrl}
+                    className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                  >
+                    {copiedUrl ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                    {copiedUrl ? "Copied" : "Copy"}
+                  </button>
+                </div>
+              ) : (
+                <p className="mt-2 text-xs font-mono text-zinc-400">
+                  Live URL is issued only after build, deployment, and HTTP 2xx health checks pass.
+                </p>
+              )}
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <a
-              href={appUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 rounded-md bg-zinc-100 px-5 py-2.5 text-sm font-semibold text-zinc-950 transition-all hover:bg-white"
-            >
-              <span>Open Application</span>
-              <ExternalLink className="h-4 w-4" />
-            </a>
-          </div>
+          {isLiveState && appUrl && (
+            <div className="flex items-center gap-3">
+              <a
+                href={appUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 rounded-md bg-zinc-100 px-5 py-2.5 text-sm font-semibold text-zinc-950 transition-all hover:bg-white"
+              >
+                <span>Open Application</span>
+                <ExternalLink className="h-4 w-4" />
+              </a>
+            </div>
+          )}
         </div>
+        {actionFeedback && (
+          <div className="mt-4 rounded-md border border-zinc-700 bg-zinc-900/70 px-3 py-2 text-xs font-mono text-zinc-200">
+            {actionFeedback}
+          </div>
+        )}
 
         {/* Telemetry Metrics Grid */}
         <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-4">

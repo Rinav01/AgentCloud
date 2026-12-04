@@ -15,15 +15,18 @@ import {
   X,
   ArrowRight,
   Activity,
+  RotateCcw,
 } from "lucide-react";
 import AgentCloudLogo from "@/components/ui/AgentCloudLogo";
+import { API_BASE_URL } from "@/lib/api/client";
+import { deploymentsApi } from "@/lib/api/deploymentsApi";
 
-const navItems = [
-  { label: "Projects", href: "/projects" },
-  { label: "Admin", href: "/admin" },
-  { label: "Docs", href: "/docs" },
-  { label: "Status", href: "/status" },
-  { label: "Profile", href: "/profile" },
+const baseNavItems = [
+  { label: "Projects", href: "/projects", adminOnly: false },
+  { label: "Admin", href: "/admin", adminOnly: true },
+  { label: "Docs", href: "/docs", adminOnly: false },
+  { label: "Status", href: "/status", adminOnly: false },
+  { label: "Profile", href: "/profile", adminOnly: false },
 ];
 
 const quickJumpCommands = [
@@ -44,6 +47,60 @@ function NavbarContent() {
   const router = useRouter();
   const [commandOpen, setCommandOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [apiHealthy, setApiHealthy] = useState<boolean | null>(null);
+  const [startingSession, setStartingSession] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      try {
+        const token =
+          typeof window !== "undefined"
+            ? localStorage.getItem("agentcloud_session_token") || ""
+            : "";
+        const parts = token.split(".");
+        if (parts.length === 3) {
+          const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+          const payload = JSON.parse(atob(b64));
+          setIsAdmin(payload?.role === "admin");
+        }
+      } catch {
+        setIsAdmin(false);
+      }
+    });
+
+    fetch(`${API_BASE_URL}/healthz`)
+      .then((res) => {
+        if (!cancelled) setApiHealthy(res.ok);
+      })
+      .catch(() => {
+        if (!cancelled) setApiHealthy(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pathname]);
+
+  const handleStartNewSession = async () => {
+    setStartingSession(true);
+    try {
+      await deploymentsApi.startFreshSession();
+    } catch {
+      // Clear local draft keys even if unauthenticated
+      if (typeof window !== "undefined") {
+        localStorage.removeItem("agentcloud_selected_repo");
+        localStorage.removeItem("agentcloud_wizard_draft");
+        localStorage.removeItem("agentcloud_active_logs");
+      }
+    } finally {
+      setStartingSession(false);
+      router.push("/projects/new");
+    }
+  };
+
+  const navItems = baseNavItems.filter((item) => !item.adminOnly || isAdmin);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -68,11 +125,13 @@ function NavbarContent() {
       ? segments[1]
       : null;
 
-  const filteredCommands = quickJumpCommands.filter(
-    (cmd) =>
-      cmd.label.toLowerCase().includes(query.toLowerCase()) ||
-      cmd.category.toLowerCase().includes(query.toLowerCase())
-  );
+  const filteredCommands = quickJumpCommands
+    .filter((cmd) => isAdmin || cmd.href !== "/admin")
+    .filter(
+      (cmd) =>
+        cmd.label.toLowerCase().includes(query.toLowerCase()) ||
+        cmd.category.toLowerCase().includes(query.toLowerCase())
+    );
 
   return (
     <>
@@ -153,11 +212,37 @@ function NavbarContent() {
 
             <div
               className="hidden items-center gap-1.5 rounded-full border border-zinc-800 bg-[#121215] px-2.5 py-0.5 text-[11px] text-zinc-400 lg:flex"
-              title="All platform sandboxes and worker queues operational"
+              title="Live backend /healthz status"
             >
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              <span>Systems Normal</span>
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  apiHealthy === true
+                    ? "bg-emerald-500"
+                    : apiHealthy === false
+                    ? "bg-rose-500"
+                    : "bg-zinc-500"
+                }`}
+              />
+              <span>
+                {apiHealthy === true
+                  ? "API Healthy"
+                  : apiHealthy === false
+                  ? "API Offline"
+                  : "Checking API..."}
+              </span>
             </div>
+
+            <button
+              type="button"
+              onClick={handleStartNewSession}
+              disabled={startingSession}
+              data-testid="new-session-btn"
+              title="Close active session, cancel in-flight jobs, and start fresh"
+              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-zinc-800 bg-[#121215] px-2.5 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-white disabled:opacity-50"
+            >
+              <RotateCcw className={`h-3 w-3 ${startingSession ? "animate-spin" : ""}`} />
+              <span className="hidden md:inline">New Session</span>
+            </button>
 
             <Link
               href="/projects/new"

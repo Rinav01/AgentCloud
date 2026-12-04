@@ -103,10 +103,6 @@ export default function AnsiTerminal({
   const matchCount = searchQuery.trim() ? filteredLines.length : 0;
 
   useEffect(() => {
-    setActiveMatchIdx(0);
-  }, [searchQuery]);
-
-  useEffect(() => {
     if (autoScroll && containerRef.current) {
       containerRef.current.scrollTop = containerRef.current.scrollHeight;
     }
@@ -170,7 +166,10 @@ export default function AnsiTerminal({
             <input
               type="text"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setActiveMatchIdx(0);
+              }}
               placeholder="Filter logs..."
               className="w-28 bg-transparent font-mono text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none sm:w-36"
             />

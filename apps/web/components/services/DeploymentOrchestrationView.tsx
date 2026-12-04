@@ -100,14 +100,27 @@ export function DeploymentStageRail({
 
 export function DeploymentWaterfall({ activeIdx }: { activeIdx: number }) {
   const totalSec = DEPLOY_STAGES.reduce((s, x) => s + x.durSec, 0);
-  let cursorSec = 0;
+  const bars = DEPLOY_STAGES.reduce<
+    Array<{ key: string; label: string; durSec: number; startPct: number; widthPct: number }>
+  >((acc, st) => {
+    const prevEnd =
+      acc.length > 0
+        ? acc[acc.length - 1].startPct + acc[acc.length - 1].widthPct
+        : 0;
+    const widthPct = Math.max(4, (st.durSec / totalSec) * 100);
+    acc.push({
+      key: st.key,
+      label: st.label,
+      durSec: st.durSec,
+      startPct: prevEnd,
+      widthPct,
+    });
+    return acc;
+  }, []);
 
   return (
     <div className="space-y-2">
-      {DEPLOY_STAGES.map((st, idx) => {
-        const startPct = (cursorSec / totalSec) * 100;
-        const widthPct = Math.max(4, (st.durSec / totalSec) * 100);
-        cursorSec += st.durSec;
+      {bars.map((st, idx) => {
         const reached = idx <= activeIdx;
 
         return (
@@ -120,8 +133,8 @@ export function DeploymentWaterfall({ activeIdx }: { activeIdx: number }) {
                 <div
                   className="absolute top-0 bottom-0 rounded-full bg-emerald-500/80 transition-all duration-500"
                   style={{
-                    left: `${startPct}%`,
-                    width: `${widthPct}%`,
+                    left: `${st.startPct}%`,
+                    width: `${st.widthPct}%`,
                   }}
                 />
               )}

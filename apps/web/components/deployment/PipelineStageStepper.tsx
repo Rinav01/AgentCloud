@@ -182,11 +182,58 @@ export default function PipelineStageStepper({
     return { status: "pending", subtext: stage.defaultSubtext };
   };
 
+  const GUIDED_FLOW_STEPS = [
+    "Connect GitHub",
+    "Select Repo",
+    "Readiness Check",
+    "Configure Secrets",
+    "Deploy",
+    "Live",
+    "Monitor",
+  ] as const;
+
+  const activeGuidedIndex = (() => {
+    const s = currentState;
+    if (["QUEUED", "CLONING", "INSTALLING", "SCANNING", "SCAN_COMPLETED"].includes(s)) return 2;
+    if (s === "AWAITING_SECRETS") return 3;
+    if (["CONFIGURATION_READY", "SANDBOX_PROVISIONING", "BUILDING", "TESTING", "REMEDIATING", "REMEDIATION_REQUIRED", "RE_TESTING", "AWAITING_APPROVAL", "PASSED", "DEPLOYING", "HEALTH_CHECKING", "FAILED", "ERROR"].includes(s)) return 4;
+    if (["LIVE", "RUNNING"].includes(s)) return 6;
+    return 2;
+  })();
+
   return (
-    <div
-      data-testid="pipeline-stage-stepper"
-      className="grid grid-cols-1 gap-2 rounded-lg border border-zinc-800 bg-[#121215] p-3 sm:grid-cols-2 lg:grid-cols-4"
-    >
+    <div className="space-y-2.5">
+      {/* 7-Step Linear Guided Flow Bar */}
+      <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-zinc-800/80 bg-[#09090b] px-3 py-2 text-[11px] font-mono">
+        {GUIDED_FLOW_STEPS.map((label, idx) => {
+          const done = idx < activeGuidedIndex;
+          const active = idx === activeGuidedIndex;
+          return (
+            <div key={label} className="flex items-center gap-1.5">
+              <span
+                className={`inline-flex items-center gap-1 rounded px-2 py-0.5 ${
+                  active
+                    ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 font-semibold"
+                    : done
+                    ? "text-emerald-400"
+                    : "text-zinc-500"
+                }`}
+              >
+                <span>{done ? "✓" : `${idx + 1}.`}</span>
+                <span>{label}</span>
+              </span>
+              {idx < GUIDED_FLOW_STEPS.length - 1 && (
+                <span className="text-zinc-700">→</span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      <div
+        data-testid="pipeline-stage-stepper"
+        className="grid grid-cols-1 gap-2 rounded-lg border border-zinc-800 bg-[#121215] p-3 sm:grid-cols-2 lg:grid-cols-4"
+      >
       {STAGES.map((stage) => {
         const { status, subtext } = getStageInfo(stage);
 
@@ -262,6 +309,7 @@ export default function PipelineStageStepper({
           </div>
         );
       })}
+      </div>
     </div>
   );
 }

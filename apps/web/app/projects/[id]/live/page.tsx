@@ -50,10 +50,13 @@ function LiveDeploymentConfirmationContent() {
   };
 
   useEffect(() => {
-    loadData();
+    const initTimer = setTimeout(() => {
+      void loadData();
+    }, 0);
     const timer = setInterval(loadData, 4000);
     const confettiTimer = setTimeout(() => setCelebrate(false), 4500);
     return () => {
+      clearTimeout(initTimer);
       clearInterval(timer);
       clearTimeout(confettiTimer);
     };
@@ -122,129 +125,129 @@ function LiveDeploymentConfirmationContent() {
           activeTab="live"
           project={project}
           deployment={deployment}
-          overrideState={deployment?.state || "RUNNING"}
+          overrideState={deployment?.state || "QUEUED"}
           onRefresh={loadData}
         />
 
         <section className="space-y-6 py-6 pb-20">
-          {/* Deployment Confirmation Hero Card */}
-          <div
-            data-testid="deployment-confirmation-card"
-            className="relative overflow-hidden rounded-xl border border-emerald-500/40 bg-[#121215] p-6 sm:p-8 shadow-2xl"
-          >
-            <ConfettiBurst active={celebrate} />
+          {deployment &&
+          (deployment.state === "RUNNING" || deployment.state === "LIVE") ? (
+            <div
+              data-testid="deployment-confirmation-card"
+              className="relative overflow-hidden rounded-xl border border-emerald-500/40 bg-[#121215] p-6 sm:p-8 shadow-2xl"
+            >
+              <ConfettiBurst active={celebrate} />
 
-            <div className="relative z-10 flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
-              <div className="space-y-3">
-                <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-1 text-xs font-mono font-semibold text-emerald-300">
-                  <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                  <span>DEPLOYMENT CONFIRMED · LIVE IN PRODUCTION</span>
-                </div>
+              <div className="relative z-10 flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+                <div className="space-y-3">
+                  <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-1 text-xs font-mono font-semibold text-emerald-300">
+                    <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                    <span>DEPLOYMENT CONFIRMED · HEALTH VERIFIED LIVE</span>
+                  </div>
 
-                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-100">
-                  {repoFullName} is deployed and live!
-                </h2>
+                  <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-100">
+                    {repoFullName} is live!
+                  </h2>
 
-                <p className="max-w-2xl text-xs sm:text-sm text-zinc-400">
-                  Environment variables and secrets have been synced to the vault, container health probes succeeded, and public HTTPS routing via Traefik is active.
-                </p>
+                  <p className="max-w-2xl text-xs sm:text-sm text-zinc-400">
+                    Environment variables are encrypted in the vault and HTTP 2xx health checks succeeded.
+                  </p>
 
-                {/* Live Metadata Pills */}
-                <div className="flex flex-wrap items-center gap-2.5 pt-1 font-mono text-xs">
-                  <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-300">
-                    <Activity className="h-3.5 w-3.5 text-emerald-400" />
-                    {probeStatus} ({probeLatency})
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-[#09090b] px-2.5 py-1 text-zinc-300">
-                    <Server className="h-3.5 w-3.5 text-zinc-400" />
-                    {containerId} · Port {activePort}
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-[#09090b] px-2.5 py-1 text-zinc-300">
-                    <GitBranch className="h-3.5 w-3.5 text-zinc-400" />
-                    {deployment?.repository?.default_branch || "main"}
-                  </span>
-                </div>
-              </div>
-
-              {/* Navigation Actions */}
-              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                <Link
-                  href={`/projects/${id}/settings`}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-zinc-800 bg-[#09090b] px-3.5 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:text-white"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  <Settings className="h-3.5 w-3.5" />
-                  <span>Back to Settings</span>
-                </Link>
-                <Link
-                  href={`/projects/${id}/deploy`}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-zinc-800 bg-[#09090b] px-3.5 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:text-white"
-                >
-                  <Terminal className="h-3.5 w-3.5" />
-                  <span>Sandbox &amp; Logs</span>
-                </Link>
-              </div>
-            </div>
-
-            {/* Highlighted Live Link Box */}
-            <div className="relative z-10 mt-6 rounded-lg border border-emerald-500/30 bg-[#09090b]/95 p-4 sm:p-5">
-              <div className="text-[11px] font-mono uppercase tracking-wider text-emerald-400/90 mb-2">
-                Public Production Endpoint (Traefik Ingress)
-              </div>
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
-                    <Globe className="h-5 w-5" />
-                  </span>
-                  <a
-                    href={liveUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="truncate font-mono text-sm sm:text-base font-semibold text-emerald-400 underline underline-offset-4 hover:text-emerald-300"
-                  >
-                    {liveUrl}
-                  </a>
+                  <div className="flex flex-wrap items-center gap-2.5 pt-1 font-mono text-xs">
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-300">
+                      <Activity className="h-3.5 w-3.5 text-emerald-400" />
+                      {probeStatus} ({probeLatency})
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-[#09090b] px-2.5 py-1 text-zinc-300">
+                      <Server className="h-3.5 w-3.5 text-zinc-400" />
+                      {containerId} · Port {activePort}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-[#09090b] px-2.5 py-1 text-zinc-300">
+                      <GitBranch className="h-3.5 w-3.5 text-zinc-400" />
+                      {deployment?.repository?.default_branch || "main"}
+                    </span>
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleCopy}
-                    className="inline-flex h-10 items-center gap-2 rounded-md border border-zinc-700 bg-zinc-900 px-4 text-xs font-mono font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-800 hover:text-white"
+                  <Link
+                    href={`/projects/${id}/settings`}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-zinc-800 bg-[#09090b] px-3.5 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:text-white"
                   >
-                    {copied ? (
-                      <>
-                        <Check className="h-4 w-4 text-emerald-400" />
-                        <span className="text-emerald-400">Copied Link!</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-4 w-4" />
-                        <span>Copy Live Link</span>
-                      </>
-                    )}
-                  </button>
-
-                  <a
-                    href={liveUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex h-10 items-center gap-2 rounded-md bg-emerald-400 px-5 text-xs sm:text-sm font-semibold text-zinc-950 shadow-lg shadow-emerald-500/20 transition-all hover:bg-emerald-300"
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    <Settings className="h-3.5 w-3.5" />
+                    <span>Secrets &amp; Settings</span>
+                  </Link>
+                  <Link
+                    href={`/projects/${id}/deploy`}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-zinc-800 bg-[#09090b] px-3.5 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:text-white"
                   >
-                    <span>Open Live Application</span>
-                    <ExternalLink className="h-4 w-4" />
-                  </a>
+                    <Terminal className="h-3.5 w-3.5" />
+                    <span>Sandbox &amp; Logs</span>
+                  </Link>
                 </div>
               </div>
-            </div>
-          </div>
 
-          {/* Full Live Production Overview & Repo Scanner Stack Cards */}
-          <FinalDeploymentView
-            deploymentId={id}
-            deployment={deployment}
-            onRefresh={loadData}
-          />
+              {liveUrl && (
+                <div className="relative z-10 mt-6 rounded-lg border border-emerald-500/30 bg-[#09090b]/95 p-4 sm:p-5">
+                  <div className="text-[11px] font-mono uppercase tracking-wider text-emerald-400/90 mb-2">
+                    Verified Live Endpoint
+                  </div>
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
+                        <Globe className="h-5 w-5" />
+                      </span>
+                      <a
+                        href={liveUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="truncate font-mono text-sm sm:text-base font-semibold text-emerald-400 underline underline-offset-4 hover:text-emerald-300"
+                      >
+                        {liveUrl}
+                      </a>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={handleCopy}
+                        className="inline-flex h-10 items-center gap-2 rounded-md border border-zinc-700 bg-zinc-900 px-4 text-xs font-mono font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-800 hover:text-white"
+                      >
+                        {copied ? (
+                          <>
+                            <Check className="h-4 w-4 text-emerald-400" />
+                            <span className="text-emerald-400">Copied Link!</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-4 w-4" />
+                            <span>Copy Live Link</span>
+                          </>
+                        )}
+                      </button>
+
+                      <a
+                        href={liveUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex h-10 items-center gap-2 rounded-md bg-emerald-400 px-5 text-xs sm:text-sm font-semibold text-zinc-950 shadow-lg shadow-emerald-500/20 transition-all hover:bg-emerald-300"
+                      >
+                        <span>Open Live Application</span>
+                        <ExternalLink className="h-4 w-4" />
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <FinalDeploymentView
+              deploymentId={id}
+              deployment={deployment}
+              onRefresh={loadData}
+            />
+          )}
         </section>
       </div>
     </main>

@@ -82,7 +82,7 @@ export default function SandboxFeaturePage() {
       icon: Terminal,
       content: (
         <div className="space-y-1 font-mono text-xs">
-          <p className="text-zinc-500">// Real-Time Container stdout/stderr Stream</p>
+          <p className="text-zinc-500">{"// Real-Time Container stdout/stderr Stream"}</p>
           <p className="text-zinc-400">
             <span className="text-zinc-600">[17:21:04.112]</span> $ pytest -v --maxfail=1
           </p>
@@ -122,7 +122,7 @@ export default function SandboxFeaturePage() {
       icon: HardDrive,
       content: (
         <div className="space-y-3 font-mono text-xs">
-          <p className="text-zinc-500">// Kernel Cgroup Enclave Statistics</p>
+          <p className="text-zinc-500">{"// Kernel Cgroup Enclave Statistics"}</p>
           <div className="rounded-lg border border-zinc-800 bg-[#09090b] p-3 space-y-2">
             <div>
               <div className="flex justify-between text-[11px] mb-1">

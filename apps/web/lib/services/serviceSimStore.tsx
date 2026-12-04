@@ -59,6 +59,18 @@ export interface DemoRepoItem {
 
 export const DEMO_REPOS: DemoRepoItem[] = [
   {
+    id: 100,
+    name: 'demo-fastapi',
+    full_name: 'agentcloud/demo-fastapi',
+    html_url: 'https://github.com/agentcloud/demo-fastapi',
+    default_branch: 'main',
+    private: false,
+    description: 'Prepared YC Demo: FastAPI service with /healthz — builds and deploys reliably in seconds',
+    language: 'Python',
+    stars: 120,
+    updated_at: '2026-12-01T12:00:00Z',
+  },
+  {
     id: 101,
     name: 'tasktrack',
     full_name: 'acme/tasktrack',
@@ -84,15 +96,15 @@ export const DEMO_REPOS: DemoRepoItem[] = [
   },
   {
     id: 103,
-    name: 'shopfront',
-    full_name: 'acme/shopfront',
-    html_url: 'https://github.com/acme/shopfront',
-    default_branch: 'develop',
+    name: 'demo-broken',
+    full_name: 'agentcloud/demo-broken',
+    html_url: 'https://github.com/agentcloud/demo-broken',
+    default_branch: 'main',
     private: false,
-    description: 'Next.js storefront with Stripe checkout',
-    language: 'TypeScript',
+    description: 'Failure & Auto-Remediation Demo: starts with failing /healthz, auto-repairs, and recovers to LIVE',
+    language: 'Python',
     stars: 19,
-    updated_at: '2026-04-08T18:40:00Z',
+    updated_at: '2026-12-01T10:00:00Z',
   },
 ];
 
