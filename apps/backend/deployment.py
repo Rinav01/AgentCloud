@@ -569,6 +569,12 @@ class DeploymentOrchestrator:
 
         _ensure_auto_generated_secrets(analysis, self.secrets, deployment_id)
 
+        configured_keys = sorted(set(self.secrets.keys(deployment_id) or []))
+        if configured_keys:
+            _log_step(
+                f"[SECRETS] Injecting {len(configured_keys)} environment variable(s): {', '.join(configured_keys)}"
+            )
+
         verify_fn = getattr(self.services, "verify_in_sandbox", None)
         if verify_fn is not None and deployment.sandbox_id:
             try:

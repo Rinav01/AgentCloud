@@ -351,10 +351,19 @@ class AgentCloudDeploymentServices:
             issues = readiness.get("issues") or []
             langs = be_analysis.get("languages") or []
             comps = be_analysis.get("components") or []
+            env_info = be_analysis.get("environment") or {}
+            req_vars = env_info.get("required_variables") or []
+            missing_sec = env_info.get("missing_secrets") or []
+            auto_sec = env_info.get("auto_generated_secrets") or []
             self._log(
                 deployment.id,
                 f"[SCAN] Complete: type={be_analysis.get('application_type')} languages={langs} components={len(comps)} blocking_issues={readiness.get('blocking_count', 0)}",
             )
+            if req_vars or missing_sec or auto_sec:
+                self._log(
+                    deployment.id,
+                    f"[SCAN:ENV] detected_vars={req_vars} required_secrets={missing_sec} auto_secrets={auto_sec}",
+                )
             for issue in issues:
                 if isinstance(issue, dict):
                     lvl = "ERROR" if issue.get("deployment_blocking") else ("WARN" if issue.get("severity") == "warning" else "INFO")

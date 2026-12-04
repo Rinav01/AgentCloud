@@ -15,6 +15,8 @@ import {
   Rocket,
   Clock,
   ShieldCheck,
+  Upload,
+  FileText,
 } from "lucide-react";
 import Navbar from "@/components/layout/Navbar";
 import ProjectWorkspaceHeader from "@/components/deployment/ProjectWorkspaceHeader";
@@ -23,6 +25,7 @@ import RemediationAgentView from "@/components/remediation/RemediationAgentView"
 import SandboxTesterView from "@/components/sandbox/SandboxTesterView";
 import AnsiTerminal from "@/components/sandbox/AnsiTerminal";
 import FinalDeploymentView from "@/components/deployment/FinalDeploymentView";
+import { parseDotEnvText } from "@/components/settings/SecretsTable";
 import WorkspaceCockpitSkeleton from "@/components/skeletons/WorkspaceCockpitSkeleton";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
 import { projectsApi } from "@/lib/api/projectsApi";
@@ -51,6 +54,9 @@ function ProjectDetailContent() {
   const [submittingSecrets, setSubmittingSecrets] = useState(false);
   const [secretsNotice, setSecretsNotice] = useState<string | null>(null);
   const [secretsError, setSecretsError] = useState<string | null>(null);
+  const [showEnvPaste, setShowEnvPaste] = useState(false);
+  const [envPasteText, setEnvPasteText] = useState("");
+  const guidedEnvInputRef = useRef<HTMLInputElement>(null);
   const [remediationResult, setRemediationResult] = useState<RemediationJobResult | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const isTerminalRef = useRef(false);
@@ -248,14 +254,9 @@ function ProjectDetailContent() {
     return () => clearInterval(interval);
   }, [id, deployment?.state, notFound]);
 
-  const handleSaveGuidedSecrets = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const payload: Record<string, string> = {};
-    for (const [k, v] of Object.entries(secretInputs)) {
-      if (v.trim()) payload[k.trim()] = v.trim();
-    }
+  const submitSecretMap = async (payload: Record<string, string>) => {
     if (Object.keys(payload).length === 0) {
-      setSecretsError("Please enter a value for at least one required secret.");
+      setSecretsError("Please enter or import a value for at least one secret.");
       return;
     }
     setSubmittingSecrets(true);
@@ -264,10 +265,13 @@ function ProjectDetailContent() {
     try {
       const res = await deploymentsApi.submitSecrets(id, payload);
       setSecretInputs({});
+      if (res.state && res.state !== "AWAITING_SECRETS") {
+        setDeployment((prev) => (prev ? { ...prev, state: res.state as DeploymentRecord["state"] } : prev));
+      }
       setSecretsNotice(
         res.missing && res.missing.length === 0
           ? "Secrets encrypted (AES-256-GCM) and pipeline automatically resumed."
-          : `Saved secrets. Remaining required keys: ${res.missing.join(", ")}`
+          : `Saved ${Object.keys(payload).length} key(s). Still missing: ${res.missing.join(", ")}`
       );
       await loadData();
     } catch (err: unknown) {
@@ -277,6 +281,34 @@ function ProjectDetailContent() {
     } finally {
       setSubmittingSecrets(false);
     }
+  };
+
+  const handleSaveGuidedSecrets = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const payload: Record<string, string> = {};
+    for (const [k, v] of Object.entries(secretInputs)) {
+      if (v.trim()) payload[k.trim()] = v.trim();
+    }
+    await submitSecretMap(payload);
+  };
+
+  const handleGuidedEnvImport = async (rawText: string) => {
+    const parsed = parseDotEnvText(rawText);
+    if (Object.keys(parsed).length === 0) {
+      setSecretsError("No valid KEY=VALUE entries found in .env content.");
+      return;
+    }
+    setShowEnvPaste(false);
+    setEnvPasteText("");
+    await submitSecretMap(parsed);
+  };
+
+  const handleGuidedEnvFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const text = await file.text();
+    await handleGuidedEnvImport(text);
   };
 
   return (
@@ -402,7 +434,66 @@ function ProjectDetailContent() {
                         Only application-owned secrets are requested here. Internal platform keys (session secrets, JWT keys, encryption keys) are automatically generated and never asked from you. Values are encrypted at rest with AES-256-GCM and masked after saving.
                       </p>
                     </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        ref={guidedEnvInputRef}
+                        type="file"
+                        accept=".env,.env.*,text/plain"
+                        onChange={handleGuidedEnvFile}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        disabled={submittingSecrets}
+                        onClick={() => guidedEnvInputRef.current?.click()}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 hover:border-zinc-600 hover:bg-zinc-800 disabled:opacity-50"
+                      >
+                        <Upload className="h-3.5 w-3.5 text-indigo-300" />
+                        <span>Upload .env</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={submittingSecrets}
+                        onClick={() => setShowEnvPaste((v) => !v)}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 hover:border-zinc-600 hover:bg-zinc-800 disabled:opacity-50"
+                      >
+                        <FileText className="h-3.5 w-3.5 text-indigo-300" />
+                        <span>{showEnvPaste ? "Close .env Paste" : "Paste .env"}</span>
+                      </button>
+                    </div>
                   </div>
+
+                  {showEnvPaste && (
+                    <div className="rounded-lg border border-indigo-500/30 bg-[#09090b] p-4 space-y-2">
+                      <label className="block text-xs font-medium text-zinc-300">
+                        Paste your <code className="font-mono text-indigo-300">.env</code> contents below to encrypt all variables and auto-resume deployment:
+                      </label>
+                      <textarea
+                        rows={4}
+                        value={envPasteText}
+                        onChange={(e) => setEnvPasteText(e.target.value)}
+                        placeholder={"PAYPAL_CLIENT_ID=...\nPAYPAL_CLIENT_SECRET=..."}
+                        className="w-full rounded-md border border-zinc-800 bg-[#121215] p-2.5 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-indigo-500 focus:outline-none"
+                      />
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowEnvPaste(false)}
+                          className="h-8 rounded-md border border-zinc-800 px-3 text-xs text-zinc-400 hover:text-zinc-200"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={submittingSecrets}
+                          onClick={() => void handleGuidedEnvImport(envPasteText)}
+                          className="h-8 rounded-md bg-indigo-500 px-3 text-xs font-semibold text-white hover:bg-indigo-400 disabled:opacity-50"
+                        >
+                          Encrypt .env &amp; Resume
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {savedSecretItems.length > 0 && (
                     <div className="rounded-lg border border-emerald-500/20 bg-emerald-950/15 p-3 space-y-1.5">

@@ -258,3 +258,82 @@ def test_clone_auto_reaps_and_retries_on_sandbox_limit_429():
         assert calls["reaped"] == 1
 
     asyncio.run(_run())
+
+
+def test_submit_secrets_emits_logs_and_transitions_from_awaiting_secrets(monkeypatch):
+    import base64
+    import deployment_routes
+    from deployment import Deployment, DeploymentOrchestrator, DeploymentState
+    from deployment_events import event_broker
+    from deployment_routes import SecretsRequest
+    from stores import InMemorySecretStore
+
+    class MemStore:
+        def __init__(self):
+            self._d = {}
+
+        def get(self, dep_id):
+            return self._d.get(dep_id)
+
+        def create(self, dep):
+            self._d[dep.id] = dep
+            return dep
+
+        def update(self, dep_id, **data):
+            d = self._d[dep_id]
+            for k, v in data.items():
+                setattr(d, k, v)
+            return d
+
+        def transition(self, dep_id, target, *, error=None, **data):
+            d = self._d[dep_id]
+            d.state = target
+            for k, v in data.items():
+                setattr(d, k, v)
+            return d
+
+    class DummyQueue:
+        def enqueue_run(self, dep_id):
+            pass
+
+    async def _noop_bg(*_args, **_kwargs):
+        return None
+
+    async def _run():
+        dep_id = "dep-secrets-log-1"
+        event_broker.clear_logs(dep_id)
+        store = MemStore()
+        sec = InMemorySecretStore(encryption_key=base64.urlsafe_b64encode(b"a" * 32).decode())
+        dep = Deployment(
+            id=dep_id,
+            repository={"full_name": "a34656/paypal", "clone_url": "https://github.com/a34656/paypal.git"},
+            state=DeploymentState.AWAITING_SECRETS,
+            analysis={"environment": {"missing_secrets": ["STRIPE_KEY"]}},
+        )
+        store.create(dep)
+
+        class DummyServices:
+            pass
+
+        orch = DeploymentOrchestrator(store=store, services=DummyServices(), secrets=sec)
+        monkeypatch.setattr(deployment_routes, "_run_pipeline_background", _noop_bg)
+        monkeypatch.setattr(deployment_routes.settings, "USE_CELERY", True)
+
+        res = await deployment_routes.submit_secrets(
+            body=SecretsRequest(values={"STRIPE_KEY": "sk_test_123456"}),
+            deployment=dep,
+            secrets=sec,
+            orchestrator=orch,
+            queue=DummyQueue(),
+        )
+
+        assert res["state"] == "CONFIGURATION_READY"
+        assert res["missing"] == []
+        assert "STRIPE_KEY" in res["keys"]
+
+        logs_text = event_broker.get_logs_text(dep_id)
+        assert "[SECRETS] Encrypted & saved 1 environment variable(s): STRIPE_KEY" in logs_text
+        assert "[PIPELINE] All required secrets configured" in logs_text
+        assert "sk_test_123456" not in logs_text
+
+    asyncio.run(_run())

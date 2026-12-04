@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   Key,
   Trash2,
@@ -10,7 +10,40 @@ import {
   Lock,
   Pencil,
   Info,
+  Upload,
 } from "lucide-react";
+
+export function parseDotEnvText(raw: string): Record<string, string> {
+  const parsed: Record<string, string> = {};
+  for (const rawLine of raw.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const cleanedLine = trimmed.replace(/^export\s+/i, "");
+    const eqIdx = cleanedLine.indexOf("=");
+    if (eqIdx === -1) continue;
+    const key = cleanedLine
+      .slice(0, eqIdx)
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_]/g, "_");
+    let val = cleanedLine.slice(eqIdx + 1).trim();
+    if (
+      (val.startsWith('"') && val.endsWith('"') && val.length >= 2) ||
+      (val.startsWith("'") && val.endsWith("'") && val.length >= 2)
+    ) {
+      val = val.slice(1, -1);
+    } else {
+      const commentIdx = val.search(/\s+#/);
+      if (commentIdx !== -1) {
+        val = val.slice(0, commentIdx).trim();
+      }
+    }
+    if (key && val) {
+      parsed[key] = val;
+    }
+  }
+  return parsed;
+}
 
 export interface SecretRow {
   key: string;
@@ -53,6 +86,35 @@ export default function SecretsTable({
   const [bulkText, setBulkText] = useState("");
   const [saving, setSaving] = useState(false);
   const [savedBanner, setSavedBanner] = useState(false);
+  const envFileInputRef = useRef<HTMLInputElement>(null);
+
+  const applyEnvMap = async (parsedMap: Record<string, string>) => {
+    const entries = Object.entries(parsedMap);
+    if (entries.length === 0) return;
+    const nextRows = [...secrets];
+    for (const [k, v] of entries) {
+      const existingIdx = nextRows.findIndex((r) => r.key === k);
+      const rowObj: SecretRow = {
+        key: k,
+        value: maskSecretDisplay(v),
+        environments: ["Production", "Preview"],
+        revealed: false,
+      };
+      if (existingIdx >= 0) nextRows[existingIdx] = rowObj;
+      else nextRows.push(rowObj);
+    }
+    setSecrets(nextRows);
+    if (onSaveSecrets) {
+      setSaving(true);
+      try {
+        await onSaveSecrets(parsedMap);
+        setSavedBanner(true);
+        setTimeout(() => setSavedBanner(false), 2500);
+      } finally {
+        setSaving(false);
+      }
+    }
+  };
 
   useEffect(() => {
     if (!initialSecrets) return;
@@ -102,53 +164,19 @@ export default function SecretsTable({
   };
 
   const handleBulkParse = async () => {
-    const lines = bulkText.split("\n");
-    const parsedMap: Record<string, string> = {};
-    const nextRows = [...secrets];
-
-    for (const rawLine of lines) {
-      const trimmed = rawLine.trim();
-      if (!trimmed || trimmed.startsWith("#")) continue;
-      const cleanedLine = trimmed.replace(/^export\s+/i, "");
-      const eqIdx = cleanedLine.indexOf("=");
-      if (eqIdx === -1) continue;
-      const k = cleanedLine
-        .slice(0, eqIdx)
-        .trim()
-        .toUpperCase()
-        .replace(/[^A-Z0-9_]/g, "_");
-      const v = cleanedLine
-        .slice(eqIdx + 1)
-        .trim()
-        .replace(/^['"]|['"]$/g, "");
-      if (k && v) {
-        parsedMap[k] = v;
-        const existingIdx = nextRows.findIndex((r) => r.key === k);
-        const rowObj: SecretRow = {
-          key: k,
-          value: maskSecretDisplay(v),
-          environments: ["Production", "Preview"],
-          revealed: false,
-        };
-        if (existingIdx >= 0) nextRows[existingIdx] = rowObj;
-        else nextRows.push(rowObj);
-      }
-    }
-
-    setSecrets(nextRows);
+    const parsedMap = parseDotEnvText(bulkText);
     setBulkText("");
     setBulkMode(false);
+    await applyEnvMap(parsedMap);
+  };
 
-    if (onSaveSecrets && Object.keys(parsedMap).length > 0) {
-      setSaving(true);
-      try {
-        await onSaveSecrets(parsedMap);
-        setSavedBanner(true);
-        setTimeout(() => setSavedBanner(false), 2500);
-      } finally {
-        setSaving(false);
-      }
-    }
+  const handleEnvFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const text = await file.text();
+    const parsedMap = parseDotEnvText(text);
+    await applyEnvMap(parsedMap);
   };
 
   const handleReplaceSecret = async (key: string) => {
@@ -210,6 +238,22 @@ export default function SecretsTable({
               <span>Synced to Vault</span>
             </span>
           )}
+          <input
+            ref={envFileInputRef}
+            type="file"
+            accept=".env,.env.*,text/plain"
+            onChange={handleEnvFileChange}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => envFileInputRef.current?.click()}
+            disabled={saving}
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-800 disabled:opacity-50"
+          >
+            <Upload className="h-3.5 w-3.5 text-zinc-400" />
+            <span>Upload .env</span>
+          </button>
           <button
             type="button"
             onClick={() => setBulkMode((b) => !b)}

@@ -1336,6 +1336,12 @@ async def submit_secrets(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
+    provided_key_names = ", ".join(sorted(body.values.keys()))
+    event_broker.record_log(
+        deployment.id,
+        f"[SECRETS] Encrypted & saved {len(body.values)} environment variable(s): {provided_key_names}",
+    )
+
     durable = deployment_store.get(deployment.id)
     app_url = ""
     if durable:
@@ -1350,13 +1356,27 @@ async def submit_secrets(
     else:
         live_info = None
 
+    orchestrator.store = _OrchestratorEventBridgeStore(orchestrator.store, deployment_store, event_broker)
     try:
         updated = orchestrator.secrets_submitted(deployment.id)
     except Exception:
         updated = None
 
+    analysis_for_check = (updated.analysis if updated else None) or getattr(deployment, "analysis", None) or {}
+    remaining_missing = missing_secret_keys(analysis_for_check, keys)
+    if remaining_missing:
+        event_broker.record_log(
+            deployment.id,
+            f"[SECRETS] Still missing required variable(s): {', '.join(remaining_missing)}",
+            level="WARN",
+        )
+
     if updated:
         if updated.state == DeploymentState.CONFIGURATION_READY:
+            event_broker.record_log(
+                deployment.id,
+                f"[PIPELINE] All required secrets configured ({', '.join(sorted(keys))}) — resuming pipeline...",
+            )
             if durable is not None:
                 _sync_deployment_to_durable(deployment_store, updated)
             if settings.USE_CELERY or durable is None:
