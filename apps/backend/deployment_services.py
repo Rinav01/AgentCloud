@@ -24,7 +24,7 @@ if str(repo_scanner_path) not in sys.path:
 
 from config import settings
 from deployment import Deployment, make_slug, select_monorepo_components
-from docker_tester_client import DockerTesterClient
+from docker_tester_client import DockerTesterClient, DockerTesterError
 
 logger = logging.getLogger("agentcloud.backend.deployment_services")
 
@@ -244,8 +244,8 @@ class AgentCloudDeploymentServices:
             deployment.id,
             f"[CLONE] Cloning {repo.get('full_name') or repo.get('clone_url')} (ref={ref or 'default'}) into sandbox...",
         )
-        primary = await asyncio.to_thread(
-            self.client.create_workspace, repo["full_name"], repo["clone_url"], ref, token
+        primary = await self._create_workspace_with_reap(
+            deployment, repo["full_name"], repo["clone_url"], ref, token
         )
         self._log(
             deployment.id,
@@ -257,13 +257,87 @@ class AgentCloudDeploymentServices:
             if fe_ref in ("HEAD", "latest", ""):
                 fe_ref = None
             self._log(deployment.id, f"[CLONE] Cloning frontend repo {fe_repo['full_name']} (ref={fe_ref or 'default'})...")
-            fe_ws = await asyncio.to_thread(
-                self.client.create_workspace, fe_repo["full_name"], fe_repo["clone_url"], fe_ref, token
+            fe_ws = await self._create_workspace_with_reap(
+                deployment, fe_repo["full_name"], fe_repo["clone_url"], fe_ref, token
             )
             if fe_ws.get("sandbox_id"):
                 _FRONTEND_SANDBOX_IDS[deployment.id] = fe_ws["sandbox_id"]
                 self._log(deployment.id, f"[CLONE] Frontend sandbox ready: sandbox_id={fe_ws['sandbox_id']}")
         return primary
+
+    async def _reap_stale_sandboxes(self, current_deployment_id: str) -> int:
+        """Delete stale/orphaned workspace sandboxes when docker-tester hits capacity (429)."""
+        cleaned = 0
+        active_keep_ids: set[str] = set()
+        candidate_delete_ids: set[str] = set()
+        terminal_or_old_states = {
+            "LIVE", "RUNNING", "STOPPED", "FAILED", "ERROR", "CANCELLED",
+        }
+        in_flight_states = {
+            "CLONING", "SCANNING", "INSTALLING", "REMEDIATING", "BUILDING", "TESTING", "DEPLOYING", "HEALTH_CHECKING",
+        }
+        try:
+            from deployment_routes import deployment_store
+            for rec in deployment_store.list_all():
+                sbx = getattr(rec, "sandbox_id", None)
+                if not sbx:
+                    continue
+                state_val = str(rec.state.value if hasattr(rec.state, "value") else rec.state)
+                if rec.id == current_deployment_id or state_val in terminal_or_old_states:
+                    candidate_delete_ids.add(sbx)
+                elif state_val in in_flight_states:
+                    active_keep_ids.add(sbx)
+                else:
+                    candidate_delete_ids.add(sbx)
+        except Exception:
+            pass
+
+        try:
+            remote_ws = await asyncio.to_thread(self.client.list_workspaces)
+            for item in remote_ws:
+                sid = item.get("sandbox_id") if isinstance(item, dict) else None
+                if sid and sid not in active_keep_ids:
+                    candidate_delete_ids.add(sid)
+        except Exception:
+            pass
+
+        for sid in candidate_delete_ids:
+            if sid in active_keep_ids:
+                continue
+            try:
+                await asyncio.to_thread(self.client.delete_workspace, sid)
+                cleaned += 1
+            except Exception:
+                pass
+
+        try:
+            reap_res = await asyncio.to_thread(self.client.reap_workspaces, 120)
+            cleaned += len(reap_res.get("cleaned") or [])
+        except Exception:
+            pass
+        return cleaned
+
+    async def _create_workspace_with_reap(
+        self,
+        deployment: Deployment,
+        full_name: str,
+        clone_url: str,
+        ref: str | None,
+        token: str,
+    ) -> dict[str, Any]:
+        try:
+            return await asyncio.to_thread(self.client.create_workspace, full_name, clone_url, ref, token)
+        except DockerTesterError as exc:
+            if exc.status_code != 429:
+                raise
+            self._log(
+                deployment.id,
+                "[CLONE] Concurrent sandbox limit reached (429) — auto-clearing stale sandboxes and retrying...",
+                level="WARN",
+            )
+            cleaned = await self._reap_stale_sandboxes(deployment.id)
+            self._log(deployment.id, f"[CLONE] Cleared {cleaned} stale sandbox(es); retrying workspace creation...")
+            return await asyncio.to_thread(self.client.create_workspace, full_name, clone_url, ref, token)
 
     async def scan(self, deployment: Deployment) -> dict[str, Any]:
         sandbox_id = self._sandbox(deployment)

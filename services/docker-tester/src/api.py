@@ -197,6 +197,17 @@ def _build_router() -> APIRouter:
 
     # -- Workspaces ---------------------------------------------------------
 
+    @router.get("/workspaces")
+    def list_workspaces(request: Request) -> dict[str, Any]:
+        manager: SandboxManager = request.app.state.manager
+        return {"workspaces": manager.list_sandboxes_info()}
+
+    @router.post("/workspaces/reap")
+    def reap_workspaces(request: Request, idle_seconds: int = Query(default=300, ge=0, le=86400)) -> dict[str, Any]:
+        manager: SandboxManager = request.app.state.manager
+        cleaned = manager.cleanup_stale_sandboxes(idle_ttl_seconds=float(idle_seconds))
+        return {"cleaned": cleaned, "active_sandboxes": manager.active_sandboxes_count}
+
     @router.post("/workspaces", status_code=201)
     def create_workspace(body: WorkspaceCreate, request: Request) -> dict[str, Any]:
         return ws(request).create(body.repo_full_name, body.clone_url, body.ref, body.github_token)

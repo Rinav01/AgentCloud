@@ -83,6 +83,22 @@ class DockerTesterClient:
                 return {"status": "already_deleted"}
             raise
 
+    def list_workspaces(self) -> list[dict[str, Any]]:
+        try:
+            return self._request("GET", "/workspaces").get("workspaces", [])
+        except DockerTesterError as exc:
+            if exc.status_code == 404:
+                return []
+            raise
+
+    def reap_workspaces(self, idle_seconds: int = 300) -> dict[str, Any]:
+        try:
+            return self._request("POST", "/workspaces/reap", params={"idle_seconds": idle_seconds})
+        except DockerTesterError as exc:
+            if exc.status_code == 404:
+                return {"cleaned": [], "active_sandboxes": 0}
+            raise
+
     # -- test / deploy / apps --------------------------------------------------
     def test(self, payload: dict[str, Any]) -> dict[str, Any]:
         return self._request("POST", "/test", json=payload, timeout=600)

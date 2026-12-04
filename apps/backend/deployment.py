@@ -458,6 +458,15 @@ class DeploymentOrchestrator:
                 elif deployment.state != S.CONFIGURATION_READY:
                     raise PipelineInterrupted(f"Pipeline was interrupted during {deployment.state}; redeploy to retry")
                 return await self._from_configuration(deployment_id, require_manual_approval=require_manual_approval)
+            except asyncio.CancelledError:
+                current = self.store.get(deployment_id)
+                if current and current.state not in SETTLED_STATES:
+                    try:
+                        self.store.transition(deployment_id, S.ERROR, error="Pipeline cancelled")
+                    except Exception:
+                        pass
+                await self._cleanup(deployment_id)
+                raise
             except Exception as exc:
                 current = self.store.get(deployment_id)
                 if current and current.state not in SETTLED_STATES:

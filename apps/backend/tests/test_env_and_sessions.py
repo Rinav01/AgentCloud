@@ -211,3 +211,50 @@ def test_event_broker_records_and_replays_threadsafe_logs():
         assert replayed == messages
 
     asyncio.run(_run())
+
+
+def test_clone_auto_reaps_and_retries_on_sandbox_limit_429():
+    from deployment import Deployment, DeploymentState
+    from deployment_services import AgentCloudDeploymentServices
+    from docker_tester_client import DockerTesterError
+
+    calls = {"create": 0, "deleted": [], "reaped": 0}
+
+    class FakeClient:
+        base_url = "http://fake-dt:9999"
+
+        def create_workspace(self, full_name, clone_url, ref, token):
+            calls["create"] += 1
+            if calls["create"] == 1:
+                raise DockerTesterError("concurrent sandbox limit reached (8/8)", status_code=429)
+            return {"sandbox_id": "sbx-fresh-1", "commit_sha": "abc1234"}
+
+        def list_workspaces(self):
+            return [{"sandbox_id": "sbx-orphan-1", "idle_seconds": 600}]
+
+        def delete_workspace(self, sandbox_id):
+            calls["deleted"].append(sandbox_id)
+            return {"status": "deleted"}
+
+        def reap_workspaces(self, idle_seconds=300):
+            calls["reaped"] += 1
+            return {"cleaned": ["sbx-orphan-2"], "active_sandboxes": 0}
+
+    async def _tok(_inst_id: int) -> str:
+        return "ghs_test"
+
+    async def _run():
+        dep = Deployment(
+            id="dep-429-retry",
+            repository={"full_name": "a34656/paypal", "clone_url": "https://github.com/a34656/paypal.git"},
+            state=DeploymentState.CLONING,
+            installation_id=1,
+        )
+        svc = AgentCloudDeploymentServices(FakeClient(), token_provider=_tok, require_llm=False)
+        res = await svc.clone(dep)
+        assert res["sandbox_id"] == "sbx-fresh-1"
+        assert calls["create"] == 2
+        assert "sbx-orphan-1" in calls["deleted"]
+        assert calls["reaped"] == 1
+
+    asyncio.run(_run())
