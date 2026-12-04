@@ -995,7 +995,7 @@ class RunAgent:
                 summary = f"Deleted {args['path']}"
                 result = "true"
             elif name == "run_command":
-                timeout = min(int(args.get("timeout", 60)), 120)
+                timeout = min(int(args.get("timeout", 180)), 300)
                 self._emit(f"[SANDBOX:CMD] $ {args['command']} (timeout={timeout}s)")
                 try:
                     res = self.tools.run_command(args["command"], timeout)

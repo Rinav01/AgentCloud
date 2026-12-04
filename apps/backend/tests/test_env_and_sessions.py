@@ -337,3 +337,63 @@ def test_submit_secrets_emits_logs_and_transitions_from_awaiting_secrets(monkeyp
         assert "sk_test_123456" not in logs_text
 
     asyncio.run(_run())
+
+
+def test_default_dockerfile_handles_prisma_and_nextjs_production_start():
+    from deployment_services import _build_default_dockerfile
+
+    df = _build_default_dockerfile(
+        {"framework": "nextjs", "port": 3000},
+        is_node=True,
+        start_command="next dev",
+        port=3000,
+        extra_env={"NEXT_PUBLIC_PAYPAL_CLIENT_ID": "pub_client_123"},
+        has_nextjs=True,
+        build_env_keys=["DATABASE_URL", "SESSION_SECRET", "PAYPAL_CLIENT_SECRET"],
+    )
+    assert "FROM node:22-alpine" in df
+    assert 'ENV NEXT_PUBLIC_PAYPAL_CLIENT_ID="pub_client_123"' in df
+    assert 'ENV DATABASE_URL=' not in df
+    assert 'DATABASE_URL="postgresql://build:build@localhost:5432/build"' in df
+    assert 'npm run build' in df
+    assert '"npm run start"' in df
+    assert '"next dev"' not in df
+
+
+def test_remediation_orchestrator_preserves_patch_on_build_heal_with_remaining_secret_ast_issues():
+    from agent.remediation_agent import RemediationOrchestrator, RemediationResult, RemediationStatus
+
+    orch = RemediationOrchestrator("sbx-test", tools=object(), require_llm=False)
+
+    attempts_seen = []
+
+    class FakeAgent:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def run(self, issues, analysis, attempt=1, test_failure_summary=None, previous_files_changed=None):
+            attempts_seen.append(attempt)
+            return RemediationResult(
+                sandbox_id="sbx-test",
+                status=RemediationStatus.RUNNING,
+                attempt=attempt,
+                issues_resolved=["DOCKER_BUILD_FAILED"],
+                files_changed=["Dockerfile", "package.json"] if attempt == 1 else [],
+                post_analysis={"readiness": {"blocking_count": 4, "issues": [{"id": "SECRET_MISSING_GEMINI_API_KEY"}]}},
+            )
+
+    import agent.remediation_agent as rem_mod
+    orig_cls = rem_mod.RemediationAgent
+    rem_mod.RemediationAgent = FakeAgent
+    try:
+        res = orch.remediate(
+            issues=[{"id": "DOCKER_BUILD_FAILED", "resolution": {"agent_allowed": True}}],
+            analysis={},
+            test_failure_summary="PrismaConfigEnvError: DATABASE_URL",
+        )
+    finally:
+        rem_mod.RemediationAgent = orig_cls
+
+    assert attempts_seen == [1]
+    assert res.status == RemediationStatus.COMPLETED
+    assert res.files_changed == ["Dockerfile", "package.json"]

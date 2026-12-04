@@ -486,6 +486,9 @@ class RemediationOrchestrator:
                 if f not in previous_files_changed:
                     previous_files_changed.append(f)
 
+            if previous_files_changed:
+                result.files_changed = list(previous_files_changed)
+
             if result.status in (
                 RemediationStatus.COMPLETED,
                 RemediationStatus.BLOCKED_BY_USER,
@@ -494,6 +497,18 @@ class RemediationOrchestrator:
                     "Remediation completed on attempt %d with status: %s",
                     attempt, result.status
                 )
+                return result
+
+            # When self-healing a build/runtime failure (test_failure_summary set),
+            # Vault-managed secret/env/healthcheck AST issues do not block retrying
+            # docker build/test once the agent has patched files in the sandbox.
+            if test_failure_summary and result.files_changed:
+                logger.info(
+                    "Self-healing patched %s on attempt %d; returning COMPLETED to retry build/test.",
+                    result.files_changed,
+                    attempt,
+                )
+                result.status = RemediationStatus.COMPLETED
                 return result
 
             if result.post_analysis:
@@ -506,6 +521,7 @@ class RemediationOrchestrator:
 
         # All attempts exhausted
         if result is not None:
+            result.files_changed = list(previous_files_changed)
             result.status = RemediationStatus.FAILED
             result.error = (
                 f"Remediation failed after {self.max_attempts} attempts. "

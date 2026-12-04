@@ -57,6 +57,31 @@ def _component_id(deployment_id: str, suffix: str) -> str:
     return f"{clean}-{suffix}"
 
 
+def _build_inline_run_env(build_env_keys: list[str] | None = None) -> str:
+    """Build non-secret inline env bindings for Dockerfile RUN steps (never persisted as ENV)."""
+    keys: list[str] = ["DATABASE_URL", "SESSION_SECRET"]
+    for raw_k in build_env_keys or []:
+        k = str(raw_k or "").strip()
+        if (
+            k
+            and k not in keys
+            and k.replace("_", "").isalnum()
+            and (k[0].isalpha() or k[0] == "_")
+            and k not in ("PATH", "HOME", "NODE_ENV", "PORT", "HOSTNAME", "PWD", "TERM", "USER")
+        ):
+            keys.append(k)
+    pairs: list[str] = []
+    for k in keys[:25]:
+        if "DATABASE_URL" in k or (k.endswith("_URL") and "DB" in k):
+            val = "postgresql://build:build@localhost:5432/build"
+        elif k.endswith("_URL") or k.endswith("_ORIGIN"):
+            val = "http://localhost:3000"
+        else:
+            val = "build-placeholder-value"
+        pairs.append(f'{k}="{val}"')
+    return " ".join(pairs)
+
+
 def _build_default_dockerfile(
     comp: dict[str, Any],
     *,
@@ -65,8 +90,13 @@ def _build_default_dockerfile(
     port: int | None = None,
     extra_env: dict[str, str] | None = None,
     has_nextjs: bool = False,
+    build_env_keys: list[str] | None = None,
 ) -> str:
-    env_lines = "\n".join(f'ENV {k}="{v}"' for k, v in (extra_env or {}).items() if v)
+    env_lines = "\n".join(
+        f'ENV {k}="{str(v).replace(chr(34), "").replace(chr(10), "").strip()}"'
+        for k, v in (extra_env or {}).items()
+        if v is not None and str(v).strip()
+    )
     if env_lines:
         env_lines = env_lines + "\n"
 
@@ -74,6 +104,7 @@ def _build_default_dockerfile(
         fw = str(comp.get("framework") or "").lower()
         is_next = has_nextjs or fw == "nextjs" or "next" in (start_command or "").lower()
         is_static_spa = fw in ("react", "vite", "vue", "angular", "svelte") and not is_next
+        run_env_prefix = _build_inline_run_env(build_env_keys)
         if is_static_spa:
             resolved_port = int(port or 80)
             return (
@@ -81,23 +112,27 @@ def _build_default_dockerfile(
                 "WORKDIR /app\n"
                 f"{env_lines}"
                 "COPY . .\n"
-                "RUN npm install --legacy-peer-deps --no-audit --no-fund || npm install --no-audit --no-fund\n"
-                "RUN npm run build\n\n"
+                f"RUN {run_env_prefix} npm install --legacy-peer-deps --no-audit --no-fund || {run_env_prefix} npm install --no-audit --no-fund\n"
+                f"RUN {run_env_prefix} npm run build\n\n"
                 "FROM nginx:alpine\n"
                 "COPY --from=builder /app/dist /usr/share/nginx/html\n"
                 f"EXPOSE {resolved_port}\n"
                 'CMD ["nginx", "-g", "daemon off;"]\n'
             )
         resolved_port = int(port or 3000)
-        cmd = start_command or "npm start"
+        cmd = (start_command or "").strip()
+        if is_next and cmd in ("", "next dev", "npm run dev"):
+            cmd = "npm run start"
+        elif not cmd:
+            cmd = "npm start"
         cmd_json = json.dumps(["sh", "-c", cmd])
         return (
             "FROM node:22-alpine\n"
             "WORKDIR /app\n"
             f"{env_lines}"
             "COPY . .\n"
-            "RUN npm install --legacy-peer-deps --no-audit --no-fund || npm install --no-audit --no-fund\n"
-            'RUN if grep -q \'"build"\' package.json; then npm run build; fi\n'
+            f"RUN {run_env_prefix} npm install --legacy-peer-deps --no-audit --no-fund || {run_env_prefix} npm install --no-audit --no-fund\n"
+            f'RUN if grep -q \'"build"\' package.json; then {run_env_prefix} npm run build; fi\n'
             "ENV NODE_ENV=production\n"
             f"ENV PORT={resolved_port}\n"
             'ENV HOSTNAME="0.0.0.0"\n'
@@ -513,6 +548,7 @@ class AgentCloudDeploymentServices:
                 continue
 
             pkg_rel = "package.json" if context == "." else posixpath.join(context, "package.json")
+            pkg_text = ""
             has_nextjs = False
             try:
                 pkg_text = comp_tools.read_file(pkg_rel, max_lines=120) or ""
@@ -525,8 +561,11 @@ class AgentCloudDeploymentServices:
                 has_nextjs = fw == "nextjs"
 
             extra_env: dict[str, str] = {}
+            for k, v in (env or {}).items():
+                if k.startswith(("NEXT_PUBLIC_", "VITE_", "REACT_APP_")) and isinstance(v, str) and v.strip():
+                    extra_env[k] = v.strip()
             if is_multi and comp.get("component_type") == "frontend":
-                extra_env = {
+                extra_env.update({
                     "NEXT_PUBLIC_API_URL": be_public_url,
                     "NEXT_PUBLIC_GRAPHQL_URL": f"{be_public_url}/graphql",
                     "VITE_API_URL": be_public_url,
@@ -534,9 +573,28 @@ class AgentCloudDeploymentServices:
                     "API_URL": be_public_url,
                     "BACKEND_URL": be_internal_url,
                     "INTERNAL_API_URL": be_internal_url,
-                }
+                })
+
+            env_meta = (analysis.get("environment") or {})
+            declared_vars = [
+                v.get("key") if isinstance(v, dict) else str(v)
+                for v in (env_meta.get("required_variables") or [])
+            ]
+            build_env_keys = list(
+                dict.fromkeys(
+                    declared_vars
+                    + list(env_meta.get("missing_secrets") or [])
+                    + list(env_meta.get("auto_generated_secrets") or [])
+                    + list((env or {}).keys())
+                )
+            )
 
             start_cmd = comp.get("start_command") or (discovered_cmd if not is_multi or comp.get("component_type") == "backend" else None)
+            if has_nextjs and (not start_cmd or start_cmd.strip() in ("next dev", "npm run dev")):
+                if '"start"' in pkg_text:
+                    start_cmd = "npm run start"
+                else:
+                    start_cmd = "npx next start -H 0.0.0.0 -p 3000"
             port = comp.get("port") or (discovered_port if not is_multi else None)
             content = _build_default_dockerfile(
                 comp,
@@ -545,6 +603,7 @@ class AgentCloudDeploymentServices:
                 port=port,
                 extra_env=extra_env,
                 has_nextjs=has_nextjs,
+                build_env_keys=build_env_keys,
             )
             comp_tools.write_file(rel_df, content)
             wrote_any = True
