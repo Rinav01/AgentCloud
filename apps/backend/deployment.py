@@ -15,6 +15,7 @@ the user has acted.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import posixpath
 import re
@@ -33,8 +34,10 @@ logger = logging.getLogger("agentcloud.backend.deployment")
 
 class DeploymentState(StrEnum):
     PROJECT_CREATED = "PROJECT_CREATED"
+    QUEUED = "QUEUED"
     REPOSITORIES_UPLOADED = "REPOSITORIES_UPLOADED"
     CLONING = "CLONING"
+    INSTALLING = "INSTALLING"
     SCANNING = "SCANNING"
     CONFIGURATION_READY = "CONFIGURATION_READY"
     REMEDIATING = "REMEDIATING"
@@ -45,6 +48,8 @@ class DeploymentState(StrEnum):
     PASSED = "PASSED"
     FAILED = "FAILED"
     DEPLOYING = "DEPLOYING"
+    HEALTH_CHECKING = "HEALTH_CHECKING"
+    LIVE = "LIVE"
     RUNNING = "RUNNING"
     STOPPED = "STOPPED"
     ERROR = "ERROR"
@@ -53,30 +58,59 @@ class DeploymentState(StrEnum):
 S = DeploymentState
 
 ALLOWED_TRANSITIONS: dict[DeploymentState, set[DeploymentState]] = {
-    S.PROJECT_CREATED: {S.REPOSITORIES_UPLOADED, S.ERROR},
+    S.PROJECT_CREATED: {S.QUEUED, S.REPOSITORIES_UPLOADED, S.ERROR},
+    S.QUEUED: {S.CLONING, S.REPOSITORIES_UPLOADED, S.ERROR},
     S.REPOSITORIES_UPLOADED: {S.CLONING, S.ERROR},
-    S.CLONING: {S.SCANNING, S.ERROR},
-    S.SCANNING: {S.CONFIGURATION_READY, S.ERROR},
+    S.CLONING: {S.INSTALLING, S.SCANNING, S.ERROR},
+    S.INSTALLING: {S.SCANNING, S.BUILDING, S.FAILED, S.ERROR},
+    S.SCANNING: {S.CONFIGURATION_READY, S.FAILED, S.ERROR},
     S.CONFIGURATION_READY: {S.REMEDIATING, S.AWAITING_SECRETS, S.BUILDING, S.ERROR},
     S.REMEDIATING: {S.AWAITING_APPROVAL, S.CONFIGURATION_READY, S.BUILDING, S.FAILED, S.ERROR},
     S.AWAITING_APPROVAL: {S.CONFIGURATION_READY, S.REMEDIATING, S.ERROR},
-    S.AWAITING_SECRETS: {S.CONFIGURATION_READY, S.ERROR},
+    S.AWAITING_SECRETS: {S.CONFIGURATION_READY, S.REMEDIATING, S.ERROR},
     S.BUILDING: {S.TESTING, S.REMEDIATING, S.FAILED, S.ERROR},
     S.TESTING: {S.PASSED, S.REMEDIATING, S.FAILED, S.ERROR},
     S.PASSED: {S.DEPLOYING, S.ERROR},
-    S.FAILED: {S.REPOSITORIES_UPLOADED},
-    S.DEPLOYING: {S.RUNNING, S.ERROR},
-    S.RUNNING: {S.STOPPED, S.ERROR, S.REPOSITORIES_UPLOADED},
-    S.STOPPED: {S.RUNNING, S.REPOSITORIES_UPLOADED, S.ERROR},
-    S.ERROR: {S.REPOSITORIES_UPLOADED},
+    S.FAILED: {S.REPOSITORIES_UPLOADED, S.REMEDIATING},
+    S.DEPLOYING: {S.HEALTH_CHECKING, S.RUNNING, S.LIVE, S.REMEDIATING, S.FAILED, S.ERROR},
+    S.HEALTH_CHECKING: {S.LIVE, S.RUNNING, S.REMEDIATING, S.FAILED, S.ERROR},
+    S.LIVE: {S.STOPPED, S.ERROR, S.REPOSITORIES_UPLOADED, S.REMEDIATING},
+    S.RUNNING: {S.STOPPED, S.ERROR, S.REPOSITORIES_UPLOADED, S.REMEDIATING},
+    S.STOPPED: {S.RUNNING, S.LIVE, S.REPOSITORIES_UPLOADED, S.ERROR},
+    S.ERROR: {S.REPOSITORIES_UPLOADED, S.REMEDIATING},
 }
 
 # States in which a worker is actively doing something.
-IN_FLIGHT_STATES = frozenset({S.REPOSITORIES_UPLOADED, S.CLONING, S.SCANNING, S.CONFIGURATION_READY, S.REMEDIATING, S.BUILDING, S.TESTING, S.PASSED, S.DEPLOYING})
+IN_FLIGHT_STATES = frozenset({
+    S.QUEUED,
+    S.REPOSITORIES_UPLOADED,
+    S.CLONING,
+    S.INSTALLING,
+    S.SCANNING,
+    S.CONFIGURATION_READY,
+    S.REMEDIATING,
+    S.BUILDING,
+    S.TESTING,
+    S.PASSED,
+    S.DEPLOYING,
+    S.HEALTH_CHECKING,
+})
 WAITING_STATES = frozenset({S.AWAITING_APPROVAL, S.AWAITING_SECRETS})
 # The pipeline is over; the workspace sandbox must be gone.
-SETTLED_STATES = frozenset({S.RUNNING, S.STOPPED, S.FAILED, S.ERROR})
-REDEPLOYABLE_STATES = frozenset({S.RUNNING, S.STOPPED, S.FAILED, S.ERROR})
+SETTLED_STATES = frozenset({S.LIVE, S.RUNNING, S.STOPPED, S.FAILED, S.ERROR})
+REDEPLOYABLE_STATES = frozenset({S.LIVE, S.RUNNING, S.STOPPED, S.FAILED, S.ERROR})
+
+_DEPLOYMENT_RUN_LOCKS: dict[str, asyncio.Lock] = {}
+_LOCK_GUARD = RLock()
+
+
+def _get_deployment_lock(deployment_id: str) -> asyncio.Lock:
+    with _LOCK_GUARD:
+        lock = _DEPLOYMENT_RUN_LOCKS.get(deployment_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            _DEPLOYMENT_RUN_LOCKS[deployment_id] = lock
+        return lock
 
 
 class InvalidStateTransition(ValueError):
@@ -410,26 +444,63 @@ class DeploymentOrchestrator:
     # -- pipeline -----------------------------------------------------------
 
     async def run(self, deployment_id: str, *, require_manual_approval: bool = True) -> Deployment:
-        """Advance the pipeline as far as it can go and persist the exact stage at which it stops."""
-        deployment = self.store.get(deployment_id)
-        if deployment is None:
-            raise KeyError(deployment_id)
-        try:
-            if deployment.state == S.REPOSITORIES_UPLOADED:
-                await self._clone_and_scan(deployment_id)
-            elif deployment.state in WAITING_STATES or deployment.state in SETTLED_STATES:
-                return deployment
-            elif deployment.state != S.CONFIGURATION_READY:
-                raise PipelineInterrupted(f"Pipeline was interrupted during {deployment.state}; redeploy to retry")
-            return await self._from_configuration(deployment_id, require_manual_approval=require_manual_approval)
-        except Exception as exc:
-            current = self.store.get(deployment_id)
-            if current and current.state not in SETTLED_STATES:
-                logger.warning("pipeline error", extra={"deployment_id": deployment_id, "stage": str(current.state)})
-                failed = self.store.transition(deployment_id, S.ERROR, error=str(exc))
-                await self._cleanup(deployment_id)
-                return failed
-            raise
+        """Advance the pipeline under a per-deployment lock and persist exact stage state."""
+        lock = _get_deployment_lock(deployment_id)
+        async with lock:
+            deployment = self.store.get(deployment_id)
+            if deployment is None:
+                raise KeyError(deployment_id)
+            try:
+                if deployment.state in {S.REPOSITORIES_UPLOADED, S.QUEUED}:
+                    await self._clone_and_scan(deployment_id)
+                elif deployment.state in WAITING_STATES or deployment.state in SETTLED_STATES:
+                    return deployment
+                elif deployment.state != S.CONFIGURATION_READY:
+                    raise PipelineInterrupted(f"Pipeline was interrupted during {deployment.state}; redeploy to retry")
+                return await self._from_configuration(deployment_id, require_manual_approval=require_manual_approval)
+            except Exception as exc:
+                current = self.store.get(deployment_id)
+                if current and current.state not in SETTLED_STATES:
+                    logger.warning("pipeline error", extra={"deployment_id": deployment_id, "stage": str(current.state)})
+                    failed = self.store.transition(deployment_id, S.ERROR, error=str(exc))
+                    await self._cleanup(deployment_id)
+                    return failed
+                raise
+
+    async def trigger_remediation(self, deployment_id: str) -> Deployment:
+        """Manually or automatically execute a locked diagnosis -> patch -> redeploy -> verify health loop."""
+        lock = _get_deployment_lock(deployment_id)
+        async with lock:
+            deployment = self.store.get(deployment_id)
+            if deployment is None:
+                raise KeyError(deployment_id)
+            if deployment.state == S.AWAITING_APPROVAL:
+                self.store.transition(deployment_id, S.CONFIGURATION_READY, remediation_status=None)
+                return await self._from_configuration(deployment_id, require_manual_approval=False)
+            if deployment.state in {S.FAILED, S.ERROR, S.RUNNING, S.LIVE}:
+                heal_fn = getattr(self.services, "heal_failure", None)
+                if not deployment.sandbox_id:
+                    workspace = await self.services.clone(deployment)
+                    deployment = self.store.update(
+                        deployment_id,
+                        sandbox_id=workspace.get("sandbox_id"),
+                        commit_sha=workspace.get("commit_sha") or deployment.commit_sha,
+                    )
+                if heal_fn is not None:
+                    failure_msg = deployment.error or "Triggered remediation for failed deployment"
+                    deployment = self.store.transition(deployment_id, S.REMEDIATING)
+                    healed = await heal_fn(deployment, "manual_remediation", failure_msg)
+                    if healed:
+                        refreshed = await self.services.scan(deployment)
+                        self.store.update(
+                            deployment_id,
+                            analysis=refreshed,
+                            primary_component=select_build_target(refreshed),
+                        )
+                        self.store.transition(deployment_id, S.CONFIGURATION_READY, remediation_status="applied")
+                        return await self._build_test_deploy(deployment_id)
+                return self.store.transition(deployment_id, S.FAILED, error=deployment.error or "Remediation could not resolve the failure")
+            raise InvalidStateTransition(f"Cannot run remediation from state {deployment.state}")
 
     async def _clone_and_scan(self, deployment_id: str) -> None:
         deployment = self.store.transition(deployment_id, S.CLONING)
@@ -506,20 +577,48 @@ class DeploymentOrchestrator:
 
     async def _build_test_deploy(self, deployment_id: str) -> Deployment:
         heal_fn = getattr(self.services, "heal_failure", None)
-        max_heal_attempts = 2 if heal_fn is not None else 0
+        verify_health_fn = getattr(self.services, "verify_live_health", None)
+        max_heal_attempts = 3 if heal_fn is not None else 0
         heal_attempts = 0
         env = self.secrets.get_all(deployment_id)
+        _ensure_auto_generated_secrets(
+            (self.store.get(deployment_id).analysis or {}) if self.store.get(deployment_id) else {},
+            self.secrets,
+            deployment_id,
+        )
+        env = self.secrets.get_all(deployment_id)
+
+        def _record_heal_job(attempt: int, stage: str, reason: str, logs_text: str, status: str) -> None:
+            try:
+                self.remediation_jobs.save(
+                    deployment_id,
+                    (self.store.get(deployment_id) or deployment).sandbox_id,
+                    status,
+                    {
+                        "deployment_id": deployment_id,
+                        "attempt": attempt,
+                        "failed_stage": stage,
+                        "failure_reason": reason,
+                        "diagnosis": f"Detected failure during {stage}: {reason}",
+                        "logs_excerpt": logs_text[-1500:],
+                        "result": status,
+                    },
+                    None if status != "failed" else reason,
+                )
+            except Exception:
+                pass
 
         while True:
             deployment = self.store.transition(deployment_id, S.BUILDING)
             build = await self.services.build(deployment)
             if not build.get("success"):
                 reason = build.get("failure_reason") or "Image build failed"
+                logs = (build.get("logs") or "")[-3000:]
                 if heal_fn is not None and heal_attempts < max_heal_attempts:
                     heal_attempts += 1
-                    logs = (build.get("logs") or "")[-3000:]
                     deployment = self.store.transition(deployment_id, S.REMEDIATING, build_result=build)
                     healed = await heal_fn(deployment, "build", f"{reason}\n\n{logs}".strip())
+                    _record_heal_job(heal_attempts, "build", reason, logs, "retrying" if healed else "failed")
                     if healed:
                         try:
                             refreshed = await self.services.scan(deployment)
@@ -543,11 +642,12 @@ class DeploymentOrchestrator:
             test_result = await self.services.test(deployment, env)
             if not test_result.get("passed", False):
                 reason = test_result.get("failure_reason") or test_result.get("error") or "Docker test service reported a failed test run"
+                logs = (test_result.get("logs") or test_result.get("test_output") or "")[-3000:]
                 if heal_fn is not None and heal_attempts < max_heal_attempts:
                     heal_attempts += 1
-                    logs = (test_result.get("logs") or test_result.get("test_output") or "")[-3000:]
                     deployment = self.store.transition(deployment_id, S.REMEDIATING, test_result=test_result)
                     healed = await heal_fn(deployment, "test", f"{reason}\n\n{logs}".strip())
+                    _record_heal_job(heal_attempts, "test", reason, logs, "retrying" if healed else "failed")
                     if healed:
                         try:
                             refreshed = await self.services.scan(deployment)
@@ -565,17 +665,43 @@ class DeploymentOrchestrator:
                 failed = self.store.transition(deployment_id, S.FAILED, test_result=test_result, error=reason)
                 await self._cleanup(deployment_id)
                 return failed
-            break
 
-        self.store.transition(deployment_id, S.PASSED, test_result=test_result)
+            self.store.transition(deployment_id, S.PASSED, test_result=test_result)
+            deployment = self.store.transition(deployment_id, S.DEPLOYING)
+            deployment_result = await self.services.deploy(deployment, env)
 
-        deployment = self.store.transition(deployment_id, S.DEPLOYING)
-        deployment_result = await self.services.deploy(deployment, env)
-        running = self.store.transition(
-            deployment_id, S.RUNNING, deployment_result=deployment_result, url=deployment_result.get("url")
-        )
-        await self._cleanup(deployment_id)
-        return running
+            if verify_health_fn is not None:
+                deployment = self.store.transition(
+                    deployment_id, S.HEALTH_CHECKING, deployment_result=deployment_result, url=deployment_result.get("url")
+                )
+                health = await verify_health_fn(deployment, deployment_result)
+                if not health.get("healthy", False):
+                    reason = health.get("error") or "Post-deploy health check did not return HTTP 2xx"
+                    if heal_fn is not None and heal_attempts < max_heal_attempts:
+                        heal_attempts += 1
+                        deployment = self.store.transition(deployment_id, S.REMEDIATING, error=reason)
+                        healed = await heal_fn(deployment, "health_check", reason)
+                        _record_heal_job(heal_attempts, "health_check", reason, reason, "retrying" if healed else "failed")
+                        if healed:
+                            continue
+                    failed = self.store.transition(deployment_id, S.FAILED, deployment_result=deployment_result, error=reason)
+                    await self._cleanup(deployment_id)
+                    return failed
+                live_state = S.LIVE if health.get("use_live_state") else S.RUNNING
+                live = self.store.transition(
+                    deployment_id,
+                    live_state,
+                    deployment_result={**deployment_result, "health_check": health},
+                    url=deployment_result.get("url"),
+                )
+                await self._cleanup(deployment_id)
+                return live
+
+            running = self.store.transition(
+                deployment_id, S.RUNNING, deployment_result=deployment_result, url=deployment_result.get("url")
+            )
+            await self._cleanup(deployment_id)
+            return running
 
     async def _cleanup(self, deployment_id: str) -> None:
         """Destroy the workspace sandbox; never let a cleanup failure mask the real outcome."""

@@ -123,27 +123,61 @@ def _build_default_dockerfile(
 
 
 def _normalize_frontend_dockerfile_issue(analysis: dict[str, Any]) -> dict[str, Any]:
-    """Ensure DOCKERFILE_MISSING is non-blocking info for pure frontend SPAs."""
-    if not isinstance(analysis, dict) or analysis.get("application_type") != "frontend":
+    """Normalize readiness payload: mark frontend DOCKERFILE_MISSING non-blocking, filter internal auto-secrets, and ensure checklist."""
+    if not isinstance(analysis, dict):
         return analysis
+    try:
+        from secret_catalog import is_internal_auto_secret
+    except ImportError:
+        from apps.backend.secret_catalog import is_internal_auto_secret
+
     readiness = analysis.get("readiness")
-    if not isinstance(readiness, dict):
-        return analysis
-    issues = list(readiness.get("issues") or [])
-    changed = False
-    for issue in issues:
-        if isinstance(issue, dict) and issue.get("id") == "DOCKERFILE_MISSING" and issue.get("deployment_blocking"):
-            issue["severity"] = "info"
-            issue["deployment_blocking"] = False
-            issue["message"] = (
-                "No Dockerfile in frontend repository (optional — AgentCloud will auto-containerize the build)."
-            )
-            changed = True
-    if changed:
-        readiness["blocking_count"] = sum(1 for i in issues if i.get("deployment_blocking"))
-        readiness["warning_count"] = sum(1 for i in issues if i.get("severity") == "warning")
-        readiness["deployment_ready"] = readiness["blocking_count"] == 0
-        readiness["status"] = "ready" if readiness["blocking_count"] == 0 else "blocked"
+    env_block = analysis.get("environment")
+    if isinstance(env_block, dict):
+        raw_missing = list(env_block.get("missing_secrets") or [])
+        user_missing = [k for k in raw_missing if not is_internal_auto_secret(k)]
+        auto_secrets = list(env_block.get("auto_generated_secrets") or []) + [
+            k for k in raw_missing if is_internal_auto_secret(k)
+        ]
+        env_block["missing_secrets"] = user_missing
+        env_block["auto_generated_secrets"] = sorted(set(auto_secrets))
+
+    if isinstance(readiness, dict):
+        issues = list(readiness.get("issues") or [])
+        filtered_issues = []
+        changed = False
+        is_frontend = analysis.get("application_type") == "frontend"
+        for issue in issues:
+            if not isinstance(issue, dict):
+                continue
+            issue_id = str(issue.get("id") or "")
+            if issue_id.startswith("SECRET_MISSING_"):
+                secret_name = issue_id[len("SECRET_MISSING_"):]
+                if is_internal_auto_secret(secret_name):
+                    changed = True
+                    continue
+            if is_frontend and issue_id == "DOCKERFILE_MISSING" and issue.get("deployment_blocking"):
+                issue["severity"] = "info"
+                issue["deployment_blocking"] = False
+                issue["message"] = (
+                    "No Dockerfile in frontend repository (optional — AgentCloud will auto-containerize the build)."
+                )
+                changed = True
+            filtered_issues.append(issue)
+
+        if changed or len(filtered_issues) != len(issues):
+            readiness["issues"] = filtered_issues
+            readiness["blocking_count"] = sum(1 for i in filtered_issues if i.get("deployment_blocking"))
+            readiness["warning_count"] = sum(1 for i in filtered_issues if i.get("severity") == "warning")
+            readiness["deployment_ready"] = readiness["blocking_count"] == 0
+            readiness["status"] = "ready" if readiness["blocking_count"] == 0 else "blocked"
+
+        if not readiness.get("checklist"):
+            try:
+                from analyzer.readiness_engine import build_readiness_checklist
+                readiness["checklist"] = build_readiness_checklist(analysis, filtered_issues)
+            except Exception:
+                pass
     return analysis
 
 
@@ -569,6 +603,41 @@ class AgentCloudDeploymentServices:
             "backend_url": be_public_url,
             "backend_slug": be_slug,
         }
+
+    async def verify_live_health(self, deployment: Deployment, deployment_result: dict[str, Any]) -> dict[str, Any]:
+        """Verify deployed container responds with HTTP 2xx before transitioning to LIVE."""
+        import httpx
+
+        app_url = str(deployment_result.get("url") or "").strip()
+        if not app_url:
+            return {"healthy": False, "error": "Deployed service returned no reachable URL"}
+
+        # First consult docker-tester inspector if available (handles container internal network health)
+        for _ in range(6):
+            try:
+                inspected = await asyncio.to_thread(self.client.inspect_app, deployment.id, deployment.slug, app_url)
+                if inspected and inspected.get("state") in ("RUNNING", "LIVE"):
+                    probe = (inspected.get("last_test_result") or {})
+                    if probe.get("passed", True):
+                        return {
+                            "healthy": True,
+                            "status_code": 200,
+                            "url": app_url,
+                            "use_live_state": True,
+                            "latency_ms": probe.get("probe_latency_ms") or probe.get("latency_ms"),
+                        }
+            except Exception:
+                pass
+            try:
+                async with httpx.AsyncClient(timeout=2.5, follow_redirects=True) as http:
+                    for path in ("/healthz", "/health", "/"):
+                        resp = await http.get(f"{app_url.rstrip('/')}{path}")
+                        if 200 <= resp.status_code < 300:
+                            return {"healthy": True, "status_code": resp.status_code, "url": app_url, "use_live_state": True}
+            except Exception:
+                pass
+            await asyncio.sleep(1.0)
+        return {"healthy": False, "error": f"Live health probe failed for {app_url}"}
 
     async def cleanup(self, deployment: Deployment) -> None:
         if deployment.sandbox_id:

@@ -17,6 +17,7 @@ Routes
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from typing import Any
@@ -61,119 +62,58 @@ def _latest_job(deployment: Deployment, jobs):
     return job
 
 
-def _durable_remediation_result(deployment_id: str) -> tuple[str, dict[str, Any]] | None:
-    """Build or extract remediation audit & diff payload for durable/demo deployments."""
+def _extract_durable_attempts(deployment_id: str) -> list[dict[str, Any]]:
+    """Extract persisted remediation attempt history (no synthetic/fake diffs)."""
     try:
-        from deployment_routes import _DEMO_REPO_SPECS, _is_demo_repo, deployment_store
+        from deployment_routes import deployment_store
+        durable = deployment_store.get(deployment_id)
+    except Exception:
+        durable = None
+    if durable is None:
+        return []
+    history = getattr(durable, "remediation_history", None) or []
+    entries: list[dict[str, Any]] = []
+    for h in history:
+        entries.append(
+            {
+                "attempt": getattr(h, "attempt_number", len(entries) + 1),
+                "failed_stage": "REMEDIATING",
+                "failure_reason": getattr(h, "reasoning", None) or "Verification issue detected",
+                "diagnosis": getattr(h, "reasoning", None) or "Applied automated patch",
+                "files_changed": list(getattr(h, "files_modified", None) or []),
+                "git_diff": getattr(h, "git_diff", "") or "",
+                "result": "completed" if getattr(h, "success", False) else "failed",
+            }
+        )
+    return entries
+
+
+def _durable_remediation_result(deployment_id: str) -> tuple[str, dict[str, Any]] | None:
+    """Return real persisted remediation history for durable deployments if present."""
+    try:
+        from deployment_routes import deployment_store
+        durable = deployment_store.get(deployment_id)
     except Exception:
         return None
-
-    durable = deployment_store.get(deployment_id)
     if durable is None:
         return None
-
-    repo = durable.repository if isinstance(durable.repository, dict) else {}
-    history = getattr(durable, "remediation_history", None) or []
-    is_demo = _is_demo_repo(repo)
-    if not is_demo and not history:
+    attempts = _extract_durable_attempts(deployment_id)
+    if not attempts:
         return None
-
     state_str = str(durable.state.value if hasattr(durable.state, "value") else durable.state)
-    if history and any(getattr(h, "git_diff", "") for h in history):
-        latest = history[-1]
-        return (
-            state_str,
-            {
-                "deployment_id": deployment_id,
-                "status": "completed",
-                "attempt": latest.attempt_number,
-                "files_changed": list(latest.files_modified or []),
-                "git_diff": latest.git_diff,
-                "tool_calls": [
-                    {
-                        "tool": "analyze_repository",
-                        "arguments": {"deployment_id": deployment_id},
-                        "output": f"Generated remediation patch across {len(latest.files_modified or [])} file(s)",
-                        "timestamp": "10:14:02",
-                    }
-                ],
-                "issues_resolved": ["DOCKERFILE_MISSING"],
-                "issues_skipped": [],
-                "user_actions": [],
-            },
-        )
-
-    repo_name = str(repo.get("name") or repo.get("full_name") or "demo-app")
-    spec = _DEMO_REPO_SPECS.get(
-        repo_name.lower(),
-        {
-            "framework": "Express",
-            "language": "TypeScript (Node.js)",
-            "port": 3000,
-            "entry_point": "src/index.ts",
-            "start_command": "npm start",
-        },
-    )
-    port = int(spec.get("port", 3000))
-    entry_point = str(spec.get("entry_point", "src/index.ts"))
-    start_cmd = str(spec.get("start_command", "npm start"))
-    is_python = "python" in str(spec.get("language", "")).lower()
-
-    dockerfile_diff = (
-        "diff --git a/Dockerfile b/Dockerfile\n"
-        "new file mode 100644\n"
-        "--- /dev/null\n"
-        "+++ b/Dockerfile\n"
-        "@@ -0,0 +1,6 @@\n"
-        + (
-            f"+FROM python:3.12-slim\n+WORKDIR /app\n+COPY requirements.txt .\n"
-            f"+RUN pip install --no-cache-dir -r requirements.txt\n+EXPOSE {port}\n+CMD [\"sh\", \"-c\", \"{start_cmd}\"]\n"
-            if is_python
-            else f"+FROM node:20-alpine\n+WORKDIR /app\n+COPY package*.json ./\n"
-            f"+RUN npm ci --omit=dev\n+EXPOSE {port}\n+CMD [\"sh\", \"-c\", \"{start_cmd}\"]\n"
-        )
-    )
-    entry_diff = (
-        f"diff --git a/{entry_point} b/{entry_point}\n"
-        f"--- a/{entry_point}\n"
-        f"+++ b/{entry_point}\n"
-        "@@ -1,3 +1,6 @@\n"
-        + (
-            "-# runtime server entry\n+@app.get(\"/health\")\n+async def health():\n+    return {\"status\": \"ok\"}\n"
-            if is_python
-            else "-// runtime server entry\n+app.get(\"/health\", (_req, res) => res.status(200).json({ status: \"ok\" }));\n"
-        )
-    )
-
+    latest = attempts[-1]
     return (
         state_str,
         {
             "deployment_id": deployment_id,
-            "status": "completed",
-            "attempt": 1,
-            "files_changed": ["Dockerfile", entry_point],
-            "git_diff": f"{dockerfile_diff}{entry_diff}",
-            "tool_calls": [
-                {
-                    "tool": "inspect_ast_manifest",
-                    "arguments": {"repo": repo.get("full_name") or repo_name},
-                    "output": f"Detected {spec.get('framework')} runtime on port {port}",
-                    "timestamp": "10:14:01",
-                },
-                {
-                    "tool": "write_file",
-                    "arguments": {"path": "Dockerfile", "port": port},
-                    "output": f"Generated multi-stage Dockerfile exposing port {port}",
-                    "timestamp": "10:14:04",
-                },
-                {
-                    "tool": "patch_entrypoint",
-                    "arguments": {"path": entry_point, "route": "/health"},
-                    "output": "Verified HTTP 200 OK readiness probe endpoint",
-                    "timestamp": "10:14:07",
-                },
-            ],
-            "issues_resolved": ["HEALTHCHECK_RECOMMENDED"],
+            "status": latest["result"],
+            "attempt": latest["attempt"],
+            "files_changed": latest["files_changed"],
+            "git_diff": latest["git_diff"],
+            "diagnosis": latest["diagnosis"],
+            "attempts": attempts,
+            "tool_calls": [],
+            "issues_resolved": [],
             "issues_skipped": [],
             "user_actions": [],
         },
@@ -233,35 +173,23 @@ async def rerun_remediation(
     orchestrator: DeploymentOrchestrator = Depends(get_orchestrator),
     queue: PipelineQueue = Depends(get_pipeline_queue),
 ) -> RemediationJobStatus:
-    """Discard the pending proposal and let the agent try again (only while awaiting approval)."""
-    try:
-        from deployment_routes import deployment_store
-        durable = deployment_store.get(deployment.id)
-    except Exception:
-        durable = None
+    """Trigger the locked remediation pipeline (manually or from FAILED / AWAITING_APPROVAL)."""
+    if deployment.state == DeploymentState.AWAITING_APPROVAL:
+        try:
+            orchestrator.request_remediation_rerun(deployment.id)
+        except InvalidStateTransition as exc:
+            raise HTTPException(status_code=409, detail=str(exc))
+        queue.enqueue_run(deployment.id)
+        return RemediationJobStatus(deployment_id=deployment.id, status="pending")
 
-    if durable is not None:
-        synth = _durable_remediation_result(deployment.id)
-        if synth is not None:
-            _, res = synth
-            return RemediationJobStatus(
-                deployment_id=deployment.id,
-                status="completed",
-                attempt=int(res.get("attempt", 1)),
-                issues_resolved=list(res.get("issues_resolved", [])),
-                issues_skipped=list(res.get("issues_skipped", [])),
-                files_changed=list(res.get("files_changed", [])),
-                tool_calls_count=len(res.get("tool_calls", [])),
-                result_available=True,
-            )
-        return RemediationJobStatus(deployment_id=deployment.id, status="completed", attempt=1, result_available=False)
+    async def _run_manual_heal() -> None:
+        try:
+            await orchestrator.trigger_remediation(deployment.id)
+        except Exception as exc:
+            logger.warning("Manual remediation failed for %s: %s", deployment.id, exc)
 
-    try:
-        orchestrator.request_remediation_rerun(deployment.id)
-    except InvalidStateTransition as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
-    queue.enqueue_run(deployment.id)
-    return RemediationJobStatus(deployment_id=deployment.id, status="pending")
+    asyncio.create_task(_run_manual_heal())
+    return RemediationJobStatus(deployment_id=deployment.id, status="running")
 
 
 @router.get("/{deployment_id}/status", response_model=RemediationJobStatus)
@@ -328,8 +256,9 @@ async def get_remediation_result(
             return synth[1]
         return {
             "deployment_id": deployment.id,
-            "status": "completed",
-            "attempt": 1,
+            "status": "idle",
+            "attempt": 0,
+            "attempts": [],
             "tool_calls": [],
             "git_diff": "",
             "files_changed": [],
@@ -337,7 +266,21 @@ async def get_remediation_result(
             "issues_skipped": [],
             "user_actions": [],
         }
-    return job.result
+    all_jobs = jobs.list_for(deployment.id) if hasattr(jobs, "list_for") else [job]
+    attempts = [
+        {
+            "attempt": (j.result or {}).get("attempt", idx + 1),
+            "failed_stage": (j.result or {}).get("failed_stage", "REMEDIATING"),
+            "failure_reason": (j.result or {}).get("failure_reason") or j.error,
+            "diagnosis": (j.result or {}).get("diagnosis"),
+            "files_changed": (j.result or {}).get("files_changed", []),
+            "git_diff": (j.result or {}).get("git_diff", ""),
+            "result": (j.result or {}).get("result", j.status),
+            "timestamp": j.created_at.isoformat() if hasattr(j, "created_at") and j.created_at else None,
+        }
+        for idx, j in enumerate(all_jobs)
+    ]
+    return {**(job.result or {}), "attempts": attempts}
 
 
 @router.get("/{deployment_id}/changes")

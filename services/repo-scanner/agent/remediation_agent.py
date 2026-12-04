@@ -70,8 +70,6 @@ class RemediationAgent:
 
         if self._provider is None:
             logger.warning("No LLM provider configured — agent will run in dry-run mode.")
-        else:
-            logger.warning("google-genai not installed — agent will run in dry-run mode.")
 
         gemini_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
         if require_llm and not gemini_key:
@@ -243,7 +241,15 @@ class RemediationAgent:
             function_calls = self._provider.send_tool_results(tool_results)
 
         diff = self._get_final_diff()
-        resolved_ids = [i["id"] for i in agent_issues]
+        if post_analysis and isinstance(post_analysis, dict):
+            remaining_blocking = {
+                i.get("id")
+                for i in (post_analysis.get("readiness") or {}).get("issues", [])
+                if i.get("deployment_blocking")
+            }
+            resolved_ids = [i["id"] for i in agent_issues if i.get("id") not in remaining_blocking]
+        else:
+            resolved_ids = [i["id"] for i in agent_issues] if diff.strip() else []
         return post_analysis, resolved_ids, files_changed, diff
 
     # ------------------------------------------------------------------

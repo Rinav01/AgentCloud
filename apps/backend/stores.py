@@ -291,6 +291,10 @@ class InMemoryRemediationJobStore:
             jobs = self._jobs.get(deployment_id) or []
             return jobs[-1] if jobs else None
 
+    def list_for(self, deployment_id: str) -> list[RemediationJob]:
+        with self._lock:
+            return list(self._jobs.get(deployment_id) or [])
+
     def delete_for(self, deployment_id: str) -> None:
         with self._lock:
             self._jobs.pop(deployment_id, None)
@@ -328,6 +332,18 @@ class SqlRemediationJobStore:
                 .first()
             )
             return self._job(row) if row else None
+
+    def list_for(self, deployment_id: str) -> list[RemediationJob]:
+        from db_models import RemediationJobRow
+
+        with self.db.session() as s:
+            rows = (
+                s.query(RemediationJobRow)
+                .filter(RemediationJobRow.deployment_id == deployment_id)
+                .order_by(RemediationJobRow.created_at.asc())
+                .all()
+            )
+            return [self._job(r) for r in rows]
 
     def delete_for(self, deployment_id: str) -> None:
         from db_models import RemediationJobRow

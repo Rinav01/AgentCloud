@@ -287,6 +287,7 @@ class RepositoryAnalyzer:
                     key=v.key,
                     category=v.category,
                     secret=v.secret,
+                    auto_generatable=getattr(v, "auto_generatable", False),
                     provided=v.provided,
                     default=v.default,
                     sources=v.sources,
@@ -294,6 +295,7 @@ class RepositoryAnalyzer:
                 for v in r.required_variables
             ],
             missing_secrets=r.missing_secrets,
+            auto_generated_secrets=getattr(r, "auto_generated_secrets", []),
         )
 
     def _map_readiness(self, r) -> ReadinessOutput:
@@ -302,6 +304,7 @@ class RepositoryAnalyzer:
             status=r.status,
             blocking_count=r.blocking_count,
             warning_count=r.warning_count,
+            checklist=getattr(r, "checklist", []),
             issues=[
                 ReadinessIssueInfo(
                     id=i.id,

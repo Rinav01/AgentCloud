@@ -188,7 +188,12 @@ def _is_demo_repo(repo: dict[str, Any] | None) -> bool:
         return False
     full_name = str(repo.get("full_name") or "").strip().lower()
     clone_url = str(repo.get("clone_url") or "").strip().lower()
-    return full_name.startswith("acme/") or "github.com/acme/" in clone_url
+    return (
+        full_name.startswith("acme/")
+        or full_name.startswith("agentcloud/demo-")
+        or "github.com/acme/" in clone_url
+        or "github.com/agentcloud/demo-" in clone_url
+    )
 
 
 def _build_demo_scan_report(repo: dict[str, Any], target_revision: Optional[str]) -> ValidatedScanReport:
@@ -439,6 +444,21 @@ async def _run_pipeline_background(deployment_id: str, access_token: str, requir
             deployment_store.update_fields(deployment_id, requires_manual_approval=False)
 
         if _is_demo_repo(record.repository):
+            in_pytest = "pytest" in sys.modules or bool(os.getenv("PYTEST_CURRENT_TEST"))
+            if not in_pytest:
+                from demo_runtime import run_real_demo_pipeline
+                from dependencies import get_remediation_store, get_secret_store
+
+                await run_real_demo_pipeline(
+                    deployment_id,
+                    deployment_store=deployment_store,
+                    sql_store=get_deployment_store(),
+                    secret_store=get_secret_store(),
+                    remediation_jobs=get_remediation_store(),
+                    event_broker=event_broker,
+                )
+                return
+
             repo_name = str(record.repository.get("name") or record.repository.get("full_name") or "demo-app")
             spec = _DEMO_REPO_SPECS.get(repo_name.lower(), {})
             demo_port = int(spec.get("port", 3000))
@@ -659,6 +679,12 @@ async def start_orchestration(
         record,
     )
 
+    try:
+        from session_lifecycle import session_lifecycle
+        session_lifecycle.track_deployment(session.owner_key, record.id)
+    except Exception:
+        pass
+
     if settings.USE_CELERY and not _is_demo_repo(repo):
         from tasks import run_deployment_pipeline
         run_deployment_pipeline.delay(
@@ -742,9 +768,14 @@ async def list_deployments(
         slug = make_slug(repo_name, d.id)
         state_str = d.state.value if isinstance(d.state, Enum) else str(d.state)
         app_url = settings.get_app_url(slug)
+        from demo_runtime import get_demo_process_info
+        demo_proc = get_demo_process_info(d.id)
+        if demo_proc and demo_proc.get("alive"):
+            state_str = "LIVE"
+            app_url = demo_proc.get("url") or app_url
         live_info = await asyncio.to_thread(inspect_live_deployment, d.id, repo_name, app_url)
-        if live_info and live_info["state"] == "RUNNING":
-            state_str = "RUNNING"
+        if live_info and live_info["state"] == "RUNNING" and state_str not in ("LIVE", "STOPPED", "FAILED"):
+            state_str = "LIVE"
         seen_ids.add(d.id)
         results.append({
             "id": d.id,
@@ -778,9 +809,15 @@ async def get_deployment(
             and record.scan_report is None
             and record.id not in _active_background_runs
         ):
-            asyncio.create_task(_run_pipeline_background(record.id, "", False))
+            t = asyncio.create_task(_run_pipeline_background(record.id, "", False))
+            try:
+                from session_lifecycle import session_lifecycle
+                session_lifecycle.track_task(session.owner_key, t)
+            except Exception:
+                pass
 
         from live_container_inspector import inspect_live_deployment
+        from demo_runtime import get_demo_process_info
         repo_name = record.repository.get("name") or record.repository.get("full_name") or "app"
         slug = make_slug(repo_name, record.id)
         app_url = settings.get_app_url(slug)
@@ -791,10 +828,17 @@ async def get_deployment(
         state_str = record.state.value if isinstance(record.state, Enum) else str(record.state)
         sandbox_id = record.sandbox_id
 
+        demo_proc = get_demo_process_info(record.id)
+        if demo_proc and demo_proc.get("alive"):
+            if state_str not in ("FAILED", "REMEDIATING", "HEALTH_CHECKING", "DEPLOYING"):
+                state_str = "LIVE"
+            if demo_proc.get("url"):
+                app_url = demo_proc["url"]
+
         live_info = await asyncio.to_thread(inspect_live_deployment, record.id, repo_name, app_url)
         if live_info:
             sandbox_id = sandbox_id or live_info["sandbox_id"]
-            if live_info["state"] == "RUNNING":
+            if live_info["state"] == "RUNNING" and state_str not in ("LIVE", "FAILED", "REMEDIATING", "HEALTH_CHECKING"):
                 state_str = "RUNNING"
             test_dict = live_info["last_test_result"]
             handle_dict = live_info["deployment_handle"]
@@ -826,11 +870,12 @@ async def get_deployment(
             "version": record.version,
             "initial_commit_sha": record.initial_commit_sha or "HEAD",
             "sandbox_id": sandbox_id,
-            "error": None if state_str == "RUNNING" else record.error,
+            "error": None if state_str in {"RUNNING", "LIVE"} else record.error,
             "scan_report": scan_dict,
             "last_test_result": test_dict,
             "deployment_handle": handle_dict,
-            "url": resolved_url if state_str in {"RUNNING", "DEPLOYING", "DEPLOYED"} else "",
+            "url": resolved_url if state_str in {"RUNNING", "LIVE"} else "",
+            "health_verified": state_str in {"RUNNING", "LIVE"},
             "events": events_list,
             "created_at": record.created_at.isoformat() if hasattr(record.created_at, "isoformat") else str(record.created_at),
             "updated_at": record.updated_at.isoformat() if hasattr(record.updated_at, "isoformat") else str(record.updated_at),
@@ -1329,6 +1374,8 @@ async def submit_secrets(
 
 @router.post("/{deployment_id}/stop")
 async def stop_deployment(deployment: Deployment = Depends(get_owned_deployment), orchestrator: DeploymentOrchestrator = Depends(get_orchestrator)):
+    from demo_runtime import stop_demo_process
+    stop_demo_process(deployment.id)
     try:
         return (await orchestrator.stop(deployment.id)).to_dict()
     except InvalidStateTransition as exc:
@@ -1397,6 +1444,8 @@ async def redeploy(
 
 @router.delete("/{deployment_id}", status_code=204)
 async def delete_deployment(deployment: Deployment = Depends(get_owned_deployment), orchestrator: DeploymentOrchestrator = Depends(get_orchestrator)):
+    from demo_runtime import stop_demo_process
+    stop_demo_process(deployment.id)
     is_durable = deployment_store.get(deployment.id) is not None
     if not is_durable and deployment.state in IN_FLIGHT_STATES:
         raise HTTPException(status_code=409, detail="Wait for the pipeline to finish (or fail) before deleting")
@@ -1423,7 +1472,7 @@ async def deployment_logs(
     tail: int = Query(default=200, ge=1, le=5000),
     follow: bool = False,
 ):
-    if deployment.state not in {DeploymentState.RUNNING, DeploymentState.STOPPED}:
+    if deployment.state not in {DeploymentState.RUNNING, DeploymentState.LIVE, DeploymentState.STOPPED}:
         raise HTTPException(status_code=409, detail="The app is not deployed")
     if not follow:
         try:

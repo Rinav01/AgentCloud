@@ -159,13 +159,16 @@ def get_owned_deployment(
             from deployment import DeploymentState
             repo_name = durable.repository.get("name") or durable.repository.get("full_name") or "app"
             raw_state = str(durable.state.value if hasattr(durable.state, "value") else durable.state)
-            mapped_state = (
-                DeploymentState.RUNNING
-                if raw_state in ("RUNNING", "PASSED", "DEPLOYING")
-                else DeploymentState.FAILED
-                if raw_state in ("FAILED", "ERROR")
-                else DeploymentState.SCANNING
-            )
+            if raw_state in DeploymentState._value2member_map_:
+                mapped_state = DeploymentState(raw_state)
+            else:
+                mapped_state = (
+                    DeploymentState.LIVE
+                    if raw_state in ("PASSED", "DEPLOYING")
+                    else DeploymentState.FAILED
+                    if raw_state == "BLOCKED"
+                    else DeploymentState.SCANNING
+                )
             return Deployment(
                 id=durable.id,
                 repository=durable.repository,

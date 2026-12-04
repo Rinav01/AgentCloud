@@ -193,6 +193,7 @@ class ReadinessOutput(BaseModel):
     blocking_count: int = 0
     warning_count: int = 0
     issues: list[ReadinessIssueInfo] = Field(default_factory=list)
+    checklist: list[dict[str, Any]] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
