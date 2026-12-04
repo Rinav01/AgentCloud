@@ -64,6 +64,7 @@ def _build_default_dockerfile(
     start_command: str | None = None,
     port: int | None = None,
     extra_env: dict[str, str] | None = None,
+    has_nextjs: bool = False,
 ) -> str:
     env_lines = "\n".join(f'ENV {k}="{v}"' for k, v in (extra_env or {}).items() if v)
     if env_lines:
@@ -71,16 +72,16 @@ def _build_default_dockerfile(
 
     if is_node:
         fw = str(comp.get("framework") or "").lower()
-        is_static_spa = fw in ("react", "vite", "vue", "angular", "svelte")
+        is_next = has_nextjs or fw == "nextjs" or "next" in (start_command or "").lower()
+        is_static_spa = fw in ("react", "vite", "vue", "angular", "svelte") and not is_next
         if is_static_spa:
             resolved_port = int(port or 80)
             return (
-                "FROM node:20-alpine AS builder\n"
+                "FROM node:22-alpine AS builder\n"
                 "WORKDIR /app\n"
                 f"{env_lines}"
-                "COPY package*.json ./\n"
-                "RUN npm install --legacy-peer-deps || npm install\n"
                 "COPY . .\n"
+                "RUN npm install --legacy-peer-deps --no-audit --no-fund || npm install --no-audit --no-fund\n"
                 "RUN npm run build\n\n"
                 "FROM nginx:alpine\n"
                 "COPY --from=builder /app/dist /usr/share/nginx/html\n"
@@ -91,16 +92,15 @@ def _build_default_dockerfile(
         cmd = start_command or "npm start"
         cmd_json = json.dumps(["sh", "-c", cmd])
         return (
-            "FROM node:20-alpine\n"
+            "FROM node:22-alpine\n"
             "WORKDIR /app\n"
+            f"{env_lines}"
+            "COPY . .\n"
+            "RUN npm install --legacy-peer-deps --no-audit --no-fund || npm install --no-audit --no-fund\n"
+            'RUN if grep -q \'"build"\' package.json; then npm run build; fi\n'
             "ENV NODE_ENV=production\n"
             f"ENV PORT={resolved_port}\n"
             'ENV HOSTNAME="0.0.0.0"\n'
-            f"{env_lines}"
-            "COPY package*.json ./\n"
-            "RUN npm install --legacy-peer-deps || npm install\n"
-            "COPY . .\n"
-            'RUN if grep -q \'"build"\' package.json; then npm run build; fi\n'
             f"EXPOSE {resolved_port}\n"
             f"CMD {cmd_json}\n"
         )
@@ -365,13 +365,16 @@ class AgentCloudDeploymentServices:
                 continue
 
             pkg_rel = "package.json" if context == "." else posixpath.join(context, "package.json")
+            has_nextjs = False
             try:
-                comp_tools.read_file(pkg_rel, max_lines=5)
+                pkg_text = comp_tools.read_file(pkg_rel, max_lines=120) or ""
                 is_node = True
+                has_nextjs = '"next"' in pkg_text
             except Exception:
                 lang = str(comp.get("language") or "").lower()
                 fw = str(comp.get("framework") or "").lower()
                 is_node = lang in ("javascript", "typescript") or fw in ("nextjs", "react", "vite", "vue", "express")
+                has_nextjs = fw == "nextjs"
 
             extra_env: dict[str, str] = {}
             if is_multi and comp.get("component_type") == "frontend":
@@ -393,6 +396,7 @@ class AgentCloudDeploymentServices:
                 start_command=start_cmd,
                 port=port,
                 extra_env=extra_env,
+                has_nextjs=has_nextjs,
             )
             comp_tools.write_file(rel_df, content)
             wrote_any = True
