@@ -194,6 +194,27 @@ class AgentCloudDeploymentServices:
         self.require_llm = settings.REQUIRE_GEMINI if require_llm is None else require_llm
 
     @staticmethod
+    def _log(deployment_id: str, message: str, level: str = "INFO") -> None:
+        try:
+            from deployment_events import event_broker
+            event_broker.record_log(deployment_id, message, level=level)
+        except Exception:
+            pass
+
+    @classmethod
+    def _log_lines(cls, deployment_id: str, prefix: str, text: str | None, *, tail: int = 200, level: str = "INFO") -> None:
+        if not text:
+            return
+        lines = [ln.rstrip() for ln in str(text).splitlines() if ln.strip()]
+        if not lines:
+            return
+        if tail > 0 and len(lines) > tail:
+            cls._log(deployment_id, f"{prefix} ... ({len(lines) - tail} earlier lines omitted)", level=level)
+            lines = lines[-tail:]
+        for ln in lines:
+            cls._log(deployment_id, f"{prefix} {ln}", level=level)
+
+    @staticmethod
     def _components_for(deployment: Deployment) -> list[dict[str, Any]]:
         repo = deployment.repository or {}
         return select_monorepo_components(
@@ -219,32 +240,57 @@ class AgentCloudDeploymentServices:
             # Only pass short branch/tag names, not 40-char commit SHAs.
             if len(deployment.commit_sha) < 40:
                 ref = deployment.commit_sha
+        self._log(
+            deployment.id,
+            f"[CLONE] Cloning {repo.get('full_name') or repo.get('clone_url')} (ref={ref or 'default'}) into sandbox...",
+        )
         primary = await asyncio.to_thread(
             self.client.create_workspace, repo["full_name"], repo["clone_url"], ref, token
+        )
+        self._log(
+            deployment.id,
+            f"[CLONE] Workspace ready: sandbox_id={primary.get('sandbox_id')} commit={(primary.get('commit_sha') or '')[:12]}",
         )
         fe_repo = repo.get("frontend_repository")
         if isinstance(fe_repo, dict) and fe_repo.get("full_name") and fe_repo.get("clone_url"):
             fe_ref = fe_repo.get("default_branch") or fe_repo.get("branch")
             if fe_ref in ("HEAD", "latest", ""):
                 fe_ref = None
+            self._log(deployment.id, f"[CLONE] Cloning frontend repo {fe_repo['full_name']} (ref={fe_ref or 'default'})...")
             fe_ws = await asyncio.to_thread(
                 self.client.create_workspace, fe_repo["full_name"], fe_repo["clone_url"], fe_ref, token
             )
             if fe_ws.get("sandbox_id"):
                 _FRONTEND_SANDBOX_IDS[deployment.id] = fe_ws["sandbox_id"]
+                self._log(deployment.id, f"[CLONE] Frontend sandbox ready: sandbox_id={fe_ws['sandbox_id']}")
         return primary
 
     async def scan(self, deployment: Deployment) -> dict[str, Any]:
+        sandbox_id = self._sandbox(deployment)
+        self._log(deployment.id, f"[SCAN] Analyzing repository AST & dependencies in {sandbox_id}...")
         be_analysis = _normalize_frontend_dockerfile_issue(
-            await asyncio.to_thread(self.client.analyze, self._sandbox(deployment))
+            await asyncio.to_thread(self.client.analyze, sandbox_id)
         )
         fe_sandbox = _FRONTEND_SANDBOX_IDS.get(deployment.id)
         if not fe_sandbox:
+            readiness = be_analysis.get("readiness") or {}
+            issues = readiness.get("issues") or []
+            langs = be_analysis.get("languages") or []
+            comps = be_analysis.get("components") or []
+            self._log(
+                deployment.id,
+                f"[SCAN] Complete: type={be_analysis.get('application_type')} languages={langs} components={len(comps)} blocking_issues={readiness.get('blocking_count', 0)}",
+            )
+            for issue in issues:
+                if isinstance(issue, dict):
+                    lvl = "ERROR" if issue.get("deployment_blocking") else ("WARN" if issue.get("severity") == "warning" else "INFO")
+                    self._log(deployment.id, f"[SCAN:ISSUE] ({issue.get('id')}) {issue.get('message')}", level=lvl)
             return be_analysis
 
         fe_analysis = _normalize_frontend_dockerfile_issue(
             await asyncio.to_thread(self.client.analyze, fe_sandbox)
         )
+        self._log(deployment.id, f"[SCAN] Dual-repo frontend scan completed on {fe_sandbox}")
         be_comps = [{**c, "_workspace": "backend", "type": "backend"} for c in (be_analysis.get("components") or [])]
         fe_comps = [{**c, "_workspace": "frontend", "type": "frontend"} for c in (fe_analysis.get("components") or [])]
         if not be_comps:
@@ -290,9 +336,27 @@ class AgentCloudDeploymentServices:
 
         sandbox_id = self._sandbox(deployment)
         tools = SandboxTools(sandbox_id, base_url=self.client.base_url, token=settings.DOCKER_TESTER_TOKEN)
-        orchestrator = RemediationOrchestrator(sandbox_id, tools=tools, require_llm=self.require_llm)
+        self._log(
+            deployment.id,
+            f"[REMEDIATE] Starting remediation in {sandbox_id} for {len(issues)} issue(s)"
+            + (f" — failure context: {test_failure_summary[:240]}" if test_failure_summary else ""),
+        )
+        orchestrator = RemediationOrchestrator(
+            sandbox_id,
+            tools=tools,
+            require_llm=self.require_llm,
+            on_log=lambda msg, lvl="INFO": self._log(deployment.id, msg, level=lvl),
+        )
         result = await asyncio.to_thread(orchestrator.remediate, issues, analysis, test_failure_summary)
-        return result.model_dump(mode="json")
+        dumped = result.model_dump(mode="json")
+        self._log(
+            deployment.id,
+            f"[REMEDIATE] Finished with status={dumped.get('status')} files_changed={dumped.get('files_changed') or []}",
+            level="INFO" if dumped.get("status") != "failed" else "ERROR",
+        )
+        if dumped.get("error"):
+            self._log(deployment.id, f"[REMEDIATE:ERROR] {dumped['error']}", level="ERROR")
+        return dumped
 
     async def verify_in_sandbox(self, deployment: Deployment, env: dict[str, str]) -> dict[str, Any] | None:
         """Run RunAgent inside the workspace sandbox and ensure every component has a Dockerfile."""
@@ -303,16 +367,17 @@ class AgentCloudDeploymentServices:
         tools = SandboxTools(sandbox_id, base_url=self.client.base_url, token=settings.DOCKER_TESTER_TOKEN)
 
         async def _emit_log(msg: str, level: str = "INFO") -> None:
-            try:
-                from deployment_events import event_broker
-                await event_broker.publish(deployment.id, "LOG", {"level": level, "message": msg})
-            except Exception:
-                pass
+            self._log(deployment.id, msg, level=level)
 
         await _emit_log(f"[SANDBOX] Starting build & smoke verification in {sandbox_id}...")
         run_result = None
         try:
-            agent = RunAgent(sandbox_id, health_window=5, tools=tools)
+            agent = RunAgent(
+                sandbox_id,
+                health_window=5,
+                tools=tools,
+                on_log=lambda msg, lvl="INFO": self._log(deployment.id, msg, level=lvl),
+            )
             run_result = await asyncio.to_thread(agent.run)
             health_ok = bool(getattr(run_result, "health_ok", False))
             err_sum = getattr(run_result, "error_summary", "") or ""
@@ -400,6 +465,7 @@ class AgentCloudDeploymentServices:
             )
             comp_tools.write_file(rel_df, content)
             wrote_any = True
+            self._log(deployment.id, f"[SANDBOX] Generated production Dockerfile at {rel_df}")
 
         if wrote_any or (run_result is not None and any(tc.tool_name in ("write_file", "modify_file") for tc in getattr(run_result, "tool_calls", []))):
             await _emit_log("[SANDBOX] Refreshing AST scan after Dockerfile / workspace updates...")
@@ -450,14 +516,29 @@ class AgentCloudDeploymentServices:
         sha = (deployment.commit_sha or "latest")[:12]
         if len(components) <= 1:
             target = deployment.primary_component or components[0]
-            return await asyncio.to_thread(
+            context = target.get("context", ".")
+            dockerfile = target.get("dockerfile", "Dockerfile")
+            self._log(deployment.id, f"[BUILD] Building Docker image (context={context}, dockerfile={dockerfile}, sha={sha})...")
+            res = await asyncio.to_thread(
                 self.client.build,
                 self._sandbox(deployment),
                 deployment.id,
                 sha,
-                target.get("context", "."),
-                target.get("dockerfile", "Dockerfile"),
+                context,
+                dockerfile,
             )
+            self._log_lines(
+                deployment.id,
+                "[BUILD]",
+                res.get("logs"),
+                tail=200,
+                level="INFO" if res.get("success") else "ERROR",
+            )
+            if res.get("success"):
+                self._log(deployment.id, f"[BUILD] Image ready: {res.get('image')}")
+            else:
+                self._log(deployment.id, f"[BUILD] Build failed: {res.get('failure_reason') or 'error'}", level="ERROR")
+            return res
 
         # Monorepo / Dual-Repo: build both backend and frontend images
         sandbox_id = self._sandbox(deployment)
@@ -469,6 +550,7 @@ class AgentCloudDeploymentServices:
             ctype = comp.get("component_type") or "app"
             suffix = "be" if ctype == "backend" else "fe"
             comp_sandbox = fe_sandbox if (comp.get("workspace") == "frontend" and fe_sandbox) else sandbox_id
+            self._log(deployment.id, f"[BUILD:{ctype.upper()}] Building {ctype} container image...")
             res = await asyncio.to_thread(
                 self.client.build,
                 comp_sandbox,
@@ -477,14 +559,23 @@ class AgentCloudDeploymentServices:
                 comp.get("context", "."),
                 comp.get("dockerfile", "Dockerfile"),
             )
+            self._log_lines(
+                deployment.id,
+                f"[BUILD:{ctype.upper()}]",
+                res.get("logs"),
+                tail=150,
+                level="INFO" if res.get("success") else "ERROR",
+            )
             results.append({"component": ctype, **res})
             if not res.get("success"):
+                self._log(deployment.id, f"[BUILD:{ctype.upper()}] Failed: {res.get('failure_reason') or 'error'}", level="ERROR")
                 return {
                     "success": False,
                     "failure_reason": f"{ctype} build failed: {res.get('failure_reason') or 'error'}",
                     "logs": res.get("logs", ""),
                     "components": results,
                 }
+            self._log(deployment.id, f"[BUILD:{ctype.upper()}] Image ready: {res.get('image')}")
             if ctype == "backend":
                 be_image = res.get("image")
             else:
@@ -512,7 +603,20 @@ class AgentCloudDeploymentServices:
                 "exposed_ports": target.get("exposed_ports") or [],
                 "test_command": target.get("test_command"),
             }
-            return await asyncio.to_thread(self.client.test, payload)
+            self._log(deployment.id, f"[TEST] Running container smoke test for image={payload['image']} port={payload['port'] or 'auto'}...")
+            res = await asyncio.to_thread(self.client.test, payload)
+            self._log_lines(
+                deployment.id,
+                "[TEST]",
+                res.get("logs") or res.get("stdout") or res.get("test_output"),
+                tail=200,
+                level="INFO" if res.get("passed") else "ERROR",
+            )
+            if res.get("passed"):
+                self._log(deployment.id, f"[TEST] Container smoke verification PASSED (port={res.get('port')})")
+            else:
+                self._log(deployment.id, f"[TEST] Verification failed: {res.get('failure_reason') or res.get('error') or 'error'}", level="ERROR")
+            return res
 
         # Monorepo: smoke-test backend first, then frontend
         be_comp = next((c for c in components if c.get("component_type") == "backend"), components[0])
@@ -583,7 +687,10 @@ class AgentCloudDeploymentServices:
             }
             if deployment.owner_key:
                 payload["tenant_id"] = deployment.owner_key
-            return await asyncio.to_thread(self.client.deploy, payload)
+            self._log(deployment.id, f"[DEPLOY] Deploying container slug={deployment.slug} image={payload['image']} port={port}...")
+            dep = await asyncio.to_thread(self.client.deploy, payload)
+            self._log(deployment.id, f"[DEPLOY] Service provisioned -> {dep.get('url') or 'pending URL'}")
+            return dep
 
         # Monorepo: deploy backend first, then frontend wired to backend
         be_comp = next((c for c in components if c.get("component_type") == "backend"), components[0])
@@ -641,12 +748,14 @@ class AgentCloudDeploymentServices:
             return {"healthy": False, "error": "Deployed service returned no reachable URL"}
 
         # First consult docker-tester inspector if available (handles container internal network health)
-        for _ in range(6):
+        self._log(deployment.id, f"[HEALTH] Probing live endpoint {app_url}...")
+        for attempt in range(6):
             try:
                 inspected = await asyncio.to_thread(self.client.inspect_app, deployment.id, deployment.slug, app_url)
                 if inspected and inspected.get("state") in ("RUNNING", "LIVE"):
                     probe = (inspected.get("last_test_result") or {})
                     if probe.get("passed", True):
+                        self._log(deployment.id, f"[HEALTH] Verified live container state={inspected.get('state')} (200 OK)")
                         return {
                             "healthy": True,
                             "status_code": 200,
@@ -661,10 +770,13 @@ class AgentCloudDeploymentServices:
                     for path in ("/healthz", "/health", "/"):
                         resp = await http.get(f"{app_url.rstrip('/')}{path}")
                         if 200 <= resp.status_code < 300:
+                            self._log(deployment.id, f"[HEALTH] {path} returned HTTP {resp.status_code} (200 OK)")
                             return {"healthy": True, "status_code": resp.status_code, "url": app_url, "use_live_state": True}
             except Exception:
                 pass
+            self._log(deployment.id, f"[HEALTH] Probe attempt {attempt + 1}/6 waiting for startup...", level="WARN")
             await asyncio.sleep(1.0)
+        self._log(deployment.id, f"[HEALTH] Live health probe failed for {app_url}", level="ERROR")
         return {"healthy": False, "error": f"Live health probe failed for {app_url}"}
 
     async def cleanup(self, deployment: Deployment) -> None:

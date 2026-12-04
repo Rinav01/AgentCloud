@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, useCallback } from "react";
-import { API_BASE_URL } from "../api/client";
+import { API_BASE_URL, hasAuthToken } from "../api/client";
+import { deploymentsApi } from "../api/deploymentsApi";
 import { DeploymentState } from "../api/types";
 
 export interface LogLine {
@@ -53,25 +54,93 @@ export function useDeploymentStream(
   }, []);
 
   const addLog = useCallback(
-    (message: string, level: "INFO" | "WARN" | "ERROR" = "INFO") => {
+    (message: string, level: "INFO" | "WARN" | "ERROR" = "INFO", serverTimestamp?: string) => {
+      const displayTime = serverTimestamp || new Date().toLocaleTimeString();
+      const rawEntry = serverTimestamp ? `${serverTimestamp} ${message}` : message;
       const logLine: LogLine = {
         id: Math.random().toString(36).slice(2, 9),
-        timestamp: new Date().toLocaleTimeString(),
+        timestamp: displayTime,
         level,
         message,
       };
       setLogs((prev) =>
-        prev.length >= MAX_LOG_BUFFER
-          ? [...prev.slice(-MAX_LOG_BUFFER + 1), logLine]
-          : [...prev, logLine]
+        prev.some((p) => p.timestamp === displayTime && p.message === message)
+          ? prev
+          : prev.length >= MAX_LOG_BUFFER
+            ? [...prev.slice(-MAX_LOG_BUFFER + 1), logLine]
+            : [...prev, logLine]
       );
       setRawLogs((prev) =>
-        prev.length >= MAX_LOG_BUFFER
-          ? [...prev.slice(-MAX_LOG_BUFFER + 1), message]
-          : [...prev, message]
+        prev.includes(rawEntry)
+          ? prev
+          : prev.length >= MAX_LOG_BUFFER
+            ? [...prev.slice(-MAX_LOG_BUFFER + 1), rawEntry]
+            : [...prev, rawEntry]
       );
     },
     []
+  );
+
+  const handleSseMessage = useCallback(
+    (es: EventSource, rawData: string) => {
+      try {
+        const payload = JSON.parse(rawData);
+
+        if (payload.event === "SNAPSHOT" && payload.data) {
+          if (payload.data.state) setState(payload.data.state);
+          if (payload.data.error) setError(payload.data.error);
+          if (payload.data.artifact_hash) {
+            setArtifactHash(payload.data.artifact_hash);
+          }
+          if (payload.data.remediation_history_count) {
+            setRemediationCount(payload.data.remediation_history_count);
+          }
+        } else if (payload.event === "STATE_CHANGED" && payload.data) {
+          const nextState = payload.data.state as DeploymentState;
+          setState(nextState);
+          addLog(`Pipeline state transitioned -> ${nextState}`, "INFO");
+        } else if (payload.event === "STAGE_UPDATE" && payload.data) {
+          if (payload.data.state) {
+            setState(payload.data.state as DeploymentState);
+          }
+          if (typeof payload.data.attempt === "number") {
+            setRemediationCount(payload.data.attempt);
+          }
+          if (payload.data.message) {
+            addLog(String(payload.data.message), "INFO");
+          }
+        } else if (payload.event === "SESSION_CLOSED") {
+          closedByTerminalRef.current = true;
+          setSessionClosed(true);
+          setConnectionStatus("disconnected");
+          addLog("Previous session closed — stream terminated.", "WARN");
+          es.close();
+        } else if (payload.event === "LOG" && payload.data) {
+          const msg = payload.data.message || JSON.stringify(payload.data);
+          const lvl =
+            (payload.data.level as "INFO" | "WARN" | "ERROR") || "INFO";
+          addLog(msg, lvl, payload.data.timestamp);
+        } else if (payload.event === "COMPLETED" && payload.data) {
+          if (payload.data.state) setState(payload.data.state);
+          if (payload.data.artifact_hash) {
+            setArtifactHash(payload.data.artifact_hash);
+          }
+          closedByTerminalRef.current = true;
+          addLog("Deployment pipeline execution finished.", "INFO");
+        } else if (payload.event === "ERROR" && payload.data) {
+          setState("ERROR");
+          closedByTerminalRef.current = true;
+          const errMsg = payload.data.error || "Execution error encountered";
+          setError(errMsg);
+          addLog(`Error: ${errMsg}`, "ERROR");
+        }
+      } catch {
+        if (rawData) {
+          addLog(rawData, "INFO");
+        }
+      }
+    },
+    [addLog]
   );
 
   const connect = useCallback((updateConnectingState: boolean = true) => {
@@ -108,64 +177,7 @@ export function useDeploymentStream(
         );
       };
 
-      es.onmessage = (event) => {
-        try {
-          const payload = JSON.parse(event.data);
-
-          if (payload.event === "SNAPSHOT" && payload.data) {
-            if (payload.data.state) setState(payload.data.state);
-            if (payload.data.error) setError(payload.data.error);
-            if (payload.data.remediation_history_count) {
-              setRemediationCount(payload.data.remediation_history_count);
-            }
-          } else if (payload.event === "STATE_CHANGED" && payload.data) {
-            const nextState = payload.data.state as DeploymentState;
-            setState(nextState);
-            addLog(`Pipeline state transitioned -> ${nextState}`, "INFO");
-          } else if (payload.event === "STAGE_UPDATE" && payload.data) {
-            if (payload.data.state) {
-              setState(payload.data.state as DeploymentState);
-            }
-            if (typeof payload.data.attempt === "number") {
-              setRemediationCount(payload.data.attempt);
-            }
-            if (payload.data.message) {
-              addLog(String(payload.data.message), "INFO");
-            }
-          } else if (payload.event === "SESSION_CLOSED") {
-            closedByTerminalRef.current = true;
-            setSessionClosed(true);
-            setConnectionStatus("disconnected");
-            addLog("Previous session closed — stream terminated.", "WARN");
-            es.close();
-          } else if (payload.event === "LOG" && payload.data) {
-            const msg = payload.data.message || JSON.stringify(payload.data);
-            const lvl =
-              (payload.data.level as "INFO" | "WARN" | "ERROR") || "INFO";
-            addLog(msg, lvl);
-          } else if (payload.event === "COMPLETED" && payload.data) {
-            if (payload.data.state) setState(payload.data.state);
-            if (payload.data.artifact_hash)
-              setArtifactHash(payload.data.artifact_hash);
-            closedByTerminalRef.current = true;
-            addLog(
-              "Deployment pipeline execution finished.",
-              "INFO"
-            );
-          } else if (payload.event === "ERROR" && payload.data) {
-            setState("ERROR");
-            closedByTerminalRef.current = true;
-            const errMsg =
-              payload.data.error || "Execution error encountered";
-            setError(errMsg);
-            addLog(`Error: ${errMsg}`, "ERROR");
-          }
-        } catch {
-          if (event.data) {
-            addLog(event.data, "INFO");
-          }
-        }
-      };
+      es.onmessage = (event) => handleSseMessage(es, event.data);
 
       es.onerror = () => {
         setConnectionStatus("disconnected");
@@ -174,7 +186,6 @@ export function useDeploymentStream(
           return;
         }
 
-        // Exponential backoff reconnect (1s, 2s, 4s, 8s, max 15s)
         const attempt = retryAttemptRef.current;
         if (attempt < 5) {
           const delayMs = Math.min(1000 * Math.pow(2, attempt), 15000);
@@ -187,7 +198,53 @@ export function useDeploymentStream(
     } catch {
       queueMicrotask(() => setConnectionStatus("error"));
     }
-  }, [deploymentId, addLog]);
+  }, [deploymentId, addLog, handleSseMessage]);
+
+  useEffect(() => {
+    if (!deploymentId || typeof window === "undefined" || !hasAuthToken()) return;
+    let cancelled = false;
+    deploymentsApi
+      .getLogs(deploymentId, 500)
+      .then((text) => {
+        if (cancelled || typeof text !== "string" || !text.trim()) return;
+        const lines = text
+          .split("\n")
+          .map((ln) => ln.trimEnd())
+          .filter(Boolean);
+        if (lines.length === 0) return;
+
+        setRawLogs((prev) => {
+          const merged = [...lines];
+          for (const existing of prev) {
+            if (!merged.includes(existing)) merged.push(existing);
+          }
+          return merged.slice(-MAX_LOG_BUFFER);
+        });
+        setLogs((prev) => {
+          if (prev.length >= lines.length) return prev;
+          return lines.slice(-MAX_LOG_BUFFER).map((raw, idx) => {
+            const upper = raw.toUpperCase();
+            const lvl: "INFO" | "WARN" | "ERROR" =
+              upper.includes("ERROR") || upper.includes("FAIL")
+                ? "ERROR"
+                : upper.includes("WARN")
+                  ? "WARN"
+                  : "INFO";
+            const tsMatch = raw.match(/^(\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?)\s+(.*)$/);
+            return {
+              id: `hist-${idx}`,
+              timestamp: tsMatch ? tsMatch[1] : "",
+              level: lvl,
+              message: tsMatch ? tsMatch[2] : raw,
+            };
+          });
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [deploymentId]);
 
   useEffect(() => {
     connectRef.current = () => connect(true);
@@ -204,47 +261,7 @@ export function useDeploymentStream(
       addLog(`Connected to real-time deployment stream for ${deploymentId}`, "INFO");
     };
 
-    es.onmessage = (event) => {
-      try {
-        const payload = JSON.parse(event.data);
-        if (payload.event === "SNAPSHOT" && payload.data) {
-          if (payload.data.state) setState(payload.data.state);
-          if (payload.data.error) setError(payload.data.error);
-          if (payload.data.artifact_hash) setArtifactHash(payload.data.artifact_hash);
-        } else if (payload.event === "STATE_CHANGED" && payload.data) {
-          const nextState = payload.data.state as DeploymentState;
-          setState(nextState);
-          addLog(`Pipeline state transitioned -> ${nextState}`, "INFO");
-        } else if (payload.event === "STAGE_UPDATE" && payload.data) {
-          if (payload.data.state) setState(payload.data.state as DeploymentState);
-          if (typeof payload.data.attempt === "number") setRemediationCount(payload.data.attempt);
-          if (payload.data.message) addLog(String(payload.data.message), "INFO");
-        } else if (payload.event === "SESSION_CLOSED") {
-          closedByTerminalRef.current = true;
-          setSessionClosed(true);
-          setConnectionStatus("disconnected");
-          addLog("Previous session closed — stream terminated.", "WARN");
-          es.close();
-        } else if (payload.event === "LOG" && payload.data) {
-          const msg = payload.data.message || JSON.stringify(payload.data);
-          const lvl = (payload.data.level as "INFO" | "WARN" | "ERROR") || "INFO";
-          addLog(msg, lvl);
-        } else if (payload.event === "COMPLETED" && payload.data) {
-          if (payload.data.state) setState(payload.data.state);
-          if (payload.data.artifact_hash) setArtifactHash(payload.data.artifact_hash);
-          closedByTerminalRef.current = true;
-          addLog("Deployment pipeline execution finished.", "INFO");
-        } else if (payload.event === "ERROR" && payload.data) {
-          setState("ERROR");
-          closedByTerminalRef.current = true;
-          const errMsg = payload.data.error || "Execution error encountered";
-          setError(errMsg);
-          addLog(`Error: ${errMsg}`, "ERROR");
-        }
-      } catch {
-        if (event.data) addLog(event.data, "INFO");
-      }
-    };
+    es.onmessage = (event) => handleSseMessage(es, event.data);
 
     es.onerror = () => {
       setConnectionStatus("disconnected");
@@ -266,7 +283,7 @@ export function useDeploymentStream(
       }
       es.close();
     };
-  }, [deploymentId, addLog, connect]);
+  }, [deploymentId, addLog, connect, handleSseMessage]);
 
   return {
     connectionStatus,

@@ -171,3 +171,43 @@ def test_single_active_session_closes_prior_and_cancels_tasks():
         assert sess_store.get(tok2) is not None  # new session active
 
     asyncio.run(_run())
+
+
+def test_event_broker_records_and_replays_threadsafe_logs():
+    import threading
+    from deployment_events import DeploymentEventBroker
+
+    broker = DeploymentEventBroker()
+    dep_id = "dep-log-replay-1"
+
+    async def _run():
+        # Capture loop by publishing a harmless initial event
+        await broker.publish(dep_id, "LOG", {"level": "INFO", "message": "[INIT] starting"})
+
+        def _worker():
+            broker.record_log(dep_id, "[SANDBOX] $ npm run build\n[SANDBOX] Compiled successfully")
+            broker.record_log(dep_id, "[BUILD] Step 2/5 failed", level="ERROR")
+
+        t = threading.Thread(target=_worker)
+        t.start()
+        t.join()
+
+        entries = broker.get_logs(dep_id)
+        messages = [e["message"] for e in entries]
+        assert "[INIT] starting" in messages
+        assert "[SANDBOX] $ npm run build" in messages
+        assert "[SANDBOX] Compiled successfully" in messages
+        assert "[BUILD] Step 2/5 failed" in messages
+        assert entries[-1]["level"] == "ERROR"
+
+        text = broker.get_logs_text(dep_id)
+        assert "[SANDBOX] $ npm run build" in text
+
+        replayed = []
+        async for ev in broker.subscribe(dep_id, replay_logs=True, tail=50):
+            replayed.append(ev["data"]["message"])
+            if len(replayed) >= 4:
+                break
+        assert replayed == messages
+
+    asyncio.run(_run())

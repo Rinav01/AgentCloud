@@ -22,6 +22,7 @@ import type {
   SecurityIsolationControl,
 } from "@/lib/services/serviceSimStore";
 import { useEffect, useState } from "react";
+import { deploymentsApi } from "@/lib/api/deploymentsApi";
 import { servicesApi } from "@/lib/api/servicesApi";
 import { hasAuthToken } from "@/lib/api/client";
 import type { ProcessBubbleInput } from "@/lib/services/svgChartUtils";
@@ -50,6 +51,52 @@ export default function SandboxTesterView({
   const [liveProcesses, setLiveProcesses] = useState<ProcessBubbleInput[]>([]);
   const [liveSecurity, setLiveSecurity] = useState<SecurityIsolationControl[]>([]);
   const [liveLogs, setLiveLogs] = useState<string[]>([]);
+  const [fetchedDeploymentLogs, setFetchedDeploymentLogs] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (!deploymentId) return;
+    let cancelled = false;
+
+    const loadDeploymentLogs = () => {
+      if (!hasAuthToken()) return;
+      deploymentsApi
+        .getLogs(deploymentId, 500)
+        .then((text) => {
+          if (cancelled || typeof text !== "string" || !text.trim()) return;
+          const lines = text
+            .split("\n")
+            .map((l) => l.trimEnd())
+            .filter(Boolean);
+          if (lines.length > 0) {
+            setFetchedDeploymentLogs(lines);
+          }
+        })
+        .catch(() => {});
+    };
+
+    loadDeploymentLogs();
+    const isActive = [
+      "QUEUED",
+      "CLONING",
+      "INSTALLING",
+      "SCANNING",
+      "REMEDIATING",
+      "BUILDING",
+      "TESTING",
+      "DEPLOYING",
+      "HEALTH_CHECKING",
+    ].includes(pipelineState);
+    if (!isActive) {
+      return () => {
+        cancelled = true;
+      };
+    }
+    const timer = setInterval(loadDeploymentLogs, 3500);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [deploymentId, pipelineState]);
 
   useEffect(() => {
     // Only poll /sandboxes/{sandboxId} for SandboxManager containers (sbx-cnt-*), not ephemeral workspaces
@@ -179,19 +226,21 @@ export default function SandboxTesterView({
       .map((l) => l.trim())
       .filter(Boolean) || [];
 
+  const combinedLogs = Array.from(
+    new Set([...fetchedDeploymentLogs, ...logs, ...liveLogs].filter(Boolean))
+  );
+
   const terminalLogs =
-    logs.length > 0
-      ? logs
-      : liveLogs.length > 0
-        ? liveLogs
-        : stdoutLines.length > 0
-          ? stdoutLines
-          : [
-            "[SANDBOX:INIT] Spawning isolated ephemeral container sandbox...",
-            `[SANDBOX:CONTAINER] ID: ${effectiveSandboxId} bound to network bridge`,
-            `[PIPELINE:STATE] Active state: ${pipelineState}`,
-            "[PROBE:HEALTH] Waiting for container health probe telemetry...",
-          ];
+    combinedLogs.length > 0
+      ? combinedLogs
+      : stdoutLines.length > 0
+        ? stdoutLines
+        : [
+          "[SANDBOX:INIT] Spawning isolated ephemeral container sandbox...",
+          `[SANDBOX:CONTAINER] ID: ${effectiveSandboxId} bound to network bridge`,
+          `[PIPELINE:STATE] Active state: ${pipelineState}`,
+          "[PROBE:HEALTH] Waiting for container health probe telemetry...",
+        ];
 
   return (
     <div className="space-y-4">

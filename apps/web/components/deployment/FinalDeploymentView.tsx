@@ -57,7 +57,34 @@ export default function FinalDeploymentView({
   const [searchFilter, setSearchFilter] = useState("");
   const [streamActive, setStreamActive] = useState(true);
   const [showPipelineDetails, setShowPipelineDetails] = useState(false);
+  const [fetchedLogsText, setFetchedLogsText] = useState<string>("");
   const terminalRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!deploymentId || typeof window === "undefined" || !hasAuthToken()) return;
+    let cancelled = false;
+    const loadLogs = () => {
+      deploymentsApi
+        .getLogs(deploymentId, 500)
+        .then((text) => {
+          if (!cancelled && typeof text === "string" && text.trim()) {
+            setFetchedLogsText(text);
+          }
+        })
+        .catch(() => {});
+    };
+    loadLogs();
+    if (!streamActive) {
+      return () => {
+        cancelled = true;
+      };
+    }
+    const timer = setInterval(loadLogs, 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [deploymentId, streamActive]);
 
   useEffect(() => {
     const next = deployment?.state === "RUNNING" || deployment?.state === "LIVE";
@@ -156,7 +183,29 @@ export default function FinalDeploymentView({
       time: fallbackTime,
     });
 
-    if (deployment?.last_test_result?.stdout) {
+    if (fetchedLogsText.trim()) {
+      const logLines = fetchedLogsText
+        .split("\n")
+        .map((ln) => ln.replace(/\x1b\[[0-9;]*m/g, "").trim())
+        .filter(Boolean);
+
+      logLines.forEach((ln) => {
+        const tsMatch = ln.match(/^(\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?)\s+(.*)$/);
+        const parsedTime = tsMatch ? tsMatch[1] : fallbackTime;
+        const msg = tsMatch ? tsMatch[2] : ln;
+        const upper = msg.toUpperCase();
+        entries.push({
+          id: entries.length + 1,
+          level: upper.includes("ERROR") || upper.includes("FAIL")
+            ? "ERROR"
+            : upper.includes("WARN")
+              ? "WARN"
+              : "INFO",
+          text: msg,
+          time: parsedTime,
+        });
+      });
+    } else if (deployment?.last_test_result?.stdout) {
       const stdoutLines = deployment.last_test_result.stdout
         .split("\n")
         .map((ln) => ln.replace(/\x1b\[[0-9;]*m/g, "").trim())
@@ -186,7 +235,7 @@ export default function FinalDeploymentView({
     }
 
     return entries;
-  }, [deployment, deploymentId, host]);
+  }, [deployment, deploymentId, host, fetchedLogsText]);
 
   useEffect(() => {
     // Only poll /sandboxes/{sandboxId}/metrics for SandboxManager containers (sbx-cnt-*), never workspace IDs

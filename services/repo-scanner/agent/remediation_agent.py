@@ -59,17 +59,22 @@ class RemediationAgent:
     Uses the new google-genai SDK (not deprecated google-generativeai).
     """
 
-    def __init__(self, sandbox_id: str, tools: SandboxTools | None = None, require_llm: bool = False):
+    def __init__(self, sandbox_id: str, tools: SandboxTools | None = None, require_llm: bool = False, on_log: Any = None):
         self.sandbox_id = sandbox_id
         self.tools = tools or SandboxTools(sandbox_id)
         self.policy_engine = default_policy_engine
         self.secret_redactor = default_redactor
         self._tool_call_log: list[ToolCallLog] = []
         self._call_sequence = 0
+        self._on_log = on_log
         self._provider = get_provider()
 
         if self._provider is None:
             logger.warning("No LLM provider configured — agent will run in dry-run mode.")
+            self._emit("[REMEDIATE] No LLM provider active — running dry-run", "WARN")
+        else:
+            model_info = getattr(self._provider, "model_name", "unknown")
+            self._emit(f"[REMEDIATE] Active AI Provider: {self._provider.__class__.__name__} ({model_info})")
 
         gemini_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
         if require_llm and not gemini_key:
@@ -80,6 +85,14 @@ class RemediationAgent:
             raise RemediationUnavailableError(
                 "AI remediation requires GEMINI_API_KEY and the google-genai package; refusing to dry-run."
             )
+
+    def _emit(self, message: str, level: str = "INFO") -> None:
+        if self._on_log is None or not message:
+            return
+        try:
+            self._on_log(message, level)
+        except Exception:
+            pass
 
     # ------------------------------------------------------------------
     # Public entry point
@@ -343,8 +356,12 @@ class RemediationAgent:
                 summary = f"Deleted {args['path']}"
                 result = str(result)
             elif name == "run_command":
+                self._emit(f"[REMEDIATE:CMD] $ {args['command']}")
                 result = self.tools.run_command(args["command"], args.get("timeout", 60))
                 summary = f"Command exit={result['returncode']}"
+                cmd_lines = ((result.get("stdout") or "") + "\n" + (result.get("stderr") or "")).strip().splitlines()[-15:]
+                for ln in cmd_lines:
+                    self._emit(f"[REMEDIATE:CMD] {ln}", "INFO" if result["returncode"] == 0 else "WARN")
                 result = json.dumps(result)
             elif name == "git_diff":
                 result = self.tools.git_diff()
@@ -360,6 +377,9 @@ class RemediationAgent:
             # Scrub secrets from output
             if self.secret_redactor is not None and isinstance(result, str):
                 result = self.secret_redactor.redact(result)
+
+            if name != "run_command":
+                self._emit(f"[REMEDIATE:TOOL] {name} -> {summary}")
 
             self._tool_call_log.append(ToolCallLog(
                 sequence=self._call_sequence,
@@ -418,11 +438,12 @@ class RemediationOrchestrator:
     shows blocking issues after MAX_ATTEMPTS, the deployment is marked FAILED.
     """
 
-    def __init__(self, sandbox_id: str, tools: SandboxTools | None = None, require_llm: bool = False):
+    def __init__(self, sandbox_id: str, tools: SandboxTools | None = None, require_llm: bool = False, on_log: Any = None):
         self.sandbox_id = sandbox_id
         self.tools = tools
         self.require_llm = require_llm
         self.max_attempts = MAX_ATTEMPTS
+        self._on_log = on_log
 
     def remediate(
         self,
@@ -444,8 +465,16 @@ class RemediationOrchestrator:
         for attempt in range(1, self.max_attempts + 1):
             logger.info("Remediation attempt %d/%d for sandbox %s",
                         attempt, self.max_attempts, self.sandbox_id)
+            if self._on_log is not None:
+                try:
+                    self._on_log(
+                        f"[REMEDIATE] Starting AI remediation attempt {attempt}/{self.max_attempts} ({len(issues)} issue(s))",
+                        "INFO",
+                    )
+                except Exception:
+                    pass
 
-            agent = RemediationAgent(self.sandbox_id, tools=self.tools, require_llm=self.require_llm)
+            agent = RemediationAgent(self.sandbox_id, tools=self.tools, require_llm=self.require_llm, on_log=self._on_log)
             result = agent.run(
                 issues,
                 analysis,

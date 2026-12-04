@@ -14,7 +14,6 @@ import {
   KeyRound,
   Rocket,
   Clock,
-  Terminal,
   ShieldCheck,
 } from "lucide-react";
 import Navbar from "@/components/layout/Navbar";
@@ -22,6 +21,7 @@ import ProjectWorkspaceHeader from "@/components/deployment/ProjectWorkspaceHead
 import RepositoryScannerView from "@/components/scanner/RepositoryScannerView";
 import RemediationAgentView from "@/components/remediation/RemediationAgentView";
 import SandboxTesterView from "@/components/sandbox/SandboxTesterView";
+import AnsiTerminal from "@/components/sandbox/AnsiTerminal";
 import FinalDeploymentView from "@/components/deployment/FinalDeploymentView";
 import WorkspaceCockpitSkeleton from "@/components/skeletons/WorkspaceCockpitSkeleton";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
@@ -56,14 +56,11 @@ function ProjectDetailContent() {
   const isTerminalRef = useRef(false);
 
   const terminalStates = ["LIVE", "RUNNING", "FAILED", "CANCELLED", "STOPPED", "ERROR"];
-  const isStreamActive = Boolean(
-    deployment && !notFound && !terminalStates.includes(deployment.state)
-  );
   const {
     rawLogs: streamLogs,
     state: streamState,
     sessionClosed,
-  } = useDeploymentStream(isStreamActive ? id : null, deployment?.state || "QUEUED");
+  } = useDeploymentStream(deployment && !notFound ? id : null, deployment?.state || "QUEUED");
 
   const loadData = async () => {
     if (!id || notFound) return;
@@ -343,15 +340,23 @@ function ProjectDetailContent() {
                 </div>
               )}
 
-              {/* Live Stage Progress & Streaming Log Strip while pipeline is active */}
-              {deployment && !terminalStates.includes(deployment.state) && (
+              {/* Live Stage Progress & Full Searchable Console while active or on errors/pauses */}
+              {deployment &&
+                (!terminalStates.includes(deployment.state) ||
+                  (["FAILED", "ERROR", "CANCELLED"].includes(deployment.state) && streamLogs.length > 0)) && (
                 <div
                   data-testid="live-pipeline-progress"
-                  className="rounded-xl border border-zinc-800 bg-[#121215] p-5 space-y-3"
+                  className="rounded-xl border border-zinc-800 bg-[#121215] p-5 space-y-4"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5">
-                      <span className="h-2.5 w-2.5 rounded-full bg-indigo-400 animate-pulse" />
+                      <span
+                        className={`h-2.5 w-2.5 rounded-full ${
+                          ["FAILED", "ERROR", "CANCELLED"].includes(deployment.state)
+                            ? "bg-rose-400"
+                            : "bg-indigo-400 animate-pulse"
+                        }`}
+                      />
                       <span className="text-sm font-semibold text-zinc-100">
                         Pipeline Stage: <span className="font-mono text-indigo-300">{deployment.state}</span>
                       </span>
@@ -363,19 +368,18 @@ function ProjectDetailContent() {
                       </span>
                     </div>
                   </div>
-                  {streamLogs.length > 0 && (
-                    <div className="rounded-lg border border-zinc-800 bg-[#09090b] p-3 font-mono text-[11px] text-zinc-300 max-h-40 overflow-y-auto space-y-1">
-                      <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
-                        <Terminal className="h-3 w-3" />
-                        <span>Live Build &amp; Deploy Logs</span>
-                      </div>
-                      {streamLogs.slice(-12).map((line, i) => (
-                        <div key={i} className="truncate">
-                          {line}
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                  <AnsiTerminal
+                    title={`Live Pipeline & Sandbox Console (${deployment.state})`}
+                    logs={
+                      streamLogs.length > 0
+                        ? streamLogs
+                        : [
+                            `[PIPELINE] Active state: ${deployment.state}`,
+                            "[STREAM] Waiting for container and build log output...",
+                          ]
+                    }
+                    maxHeightClass="h-[340px]"
+                  />
                 </div>
               )}
 
@@ -579,6 +583,7 @@ function ProjectDetailContent() {
                     }
                     pipelineState={deployment?.state}
                     testResult={deployment?.last_test_result}
+                    logs={streamLogs}
                     onRerunTests={loadData}
                   />
 

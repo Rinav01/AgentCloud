@@ -421,6 +421,11 @@ class _OrchestratorEventBridgeStore:
         except Exception as exc:
             logger.debug("Failed updating durable store fields: %s", exc)
         try:
+            self._broker.record_log(
+                deployment_id,
+                f"[PIPELINE] State -> {target_str}" + (f" ({error})" if error else ""),
+                level="ERROR" if target_str in {"FAILED", "ERROR"} else "INFO",
+            )
             loop = asyncio.get_running_loop()
             loop.create_task(self._broker.publish(
                 deployment_id,
@@ -496,6 +501,10 @@ async def _run_pipeline_background(deployment_id: str, access_token: str, requir
             from deployment_services import register_transient_clone_token
 
             register_transient_clone_token(deployment_id, access_token)
+            event_broker.record_log(
+                deployment_id,
+                f"[PIPELINE] Execution started for {record.repository.get('full_name') or deployment_id}",
+            )
             orch = dependencies.build_orchestrator()
             orch.store = _OrchestratorEventBridgeStore(orch.store, deployment_store, event_broker)
             sig = inspect.signature(orch.run)
@@ -515,6 +524,7 @@ async def _run_pipeline_background(deployment_id: str, access_token: str, requir
             )
     except Exception as exc:
         logger.error("Pipeline background execution failed for %s: %s", deployment_id, exc)
+        event_broker.record_log(deployment_id, f"[ERROR] Pipeline exception: {exc}", level="ERROR")
         await event_broker.publish(
             deployment_id,
             "ERROR",
@@ -977,7 +987,7 @@ async def stream_deployment_progress(
         }
         yield f"data: {json.dumps(initial_payload, default=str)}\n\n"
 
-        async for event in event_broker.subscribe(deployment_id):
+        async for event in event_broker.subscribe(deployment_id, replay_logs=True, tail=500):
             yield f"data: {json.dumps(event)}\n\n"
 
     return StreamingResponse(
@@ -1478,16 +1488,52 @@ async def delete_deployment(deployment: Deployment = Depends(get_owned_deploymen
 async def deployment_logs(
     deployment: Deployment = Depends(get_owned_deployment),
     client: DockerTesterClient = Depends(get_docker_tester),
-    tail: int = Query(default=200, ge=1, le=5000),
+    tail: int = Query(default=500, ge=1, le=5000),
     follow: bool = False,
 ):
+    if not follow:
+        sections: list[str] = []
+        buffered = event_broker.get_logs_text(deployment.id, tail=tail)
+        if buffered:
+            sections.append(buffered)
+
+        if not buffered:
+            # Reconstruct pipeline history from persisted store metadata when broker buffer is empty
+            record = deployment_store.get(deployment.id)
+            if record:
+                for ev in getattr(record, "events", []) or []:
+                    if isinstance(ev, dict):
+                        stage = ev.get("stage") or ev.get("state") or "PIPELINE"
+                        msg = ev.get("message") or ev.get("status") or stage
+                        ts_val = str(ev.get("timestamp") or ev.get("at") or "")
+                        hhmmss = ts_val[11:19] if len(ts_val) >= 19 else ""
+                        sections.append(f"{hhmmss} [{stage}] {msg}".strip())
+                build_logs = (record.build_result or {}).get("logs") if isinstance(record.build_result, dict) else None
+                if build_logs:
+                    sections.extend(f"[BUILD] {ln}" for ln in str(build_logs).splitlines()[-tail:] if ln.strip())
+                test_logs = (record.test_result or {}).get("logs") if isinstance(record.test_result, dict) else None
+                if test_logs:
+                    sections.extend(f"[TEST] {ln}" for ln in str(test_logs).splitlines()[-tail:] if ln.strip())
+                if record.error:
+                    sections.append(f"[ERROR] {record.error}")
+
+        if deployment.state in {DeploymentState.RUNNING, DeploymentState.LIVE, DeploymentState.STOPPED}:
+            try:
+                runtime_logs = await asyncio.to_thread(client.app_logs, deployment.slug, tail)
+                if runtime_logs and str(runtime_logs).strip():
+                    sections.extend(
+                        f"[RUNTIME] {ln}"
+                        for ln in str(runtime_logs).splitlines()[-tail:]
+                        if ln.strip()
+                    )
+            except DockerTesterError:
+                if not sections:
+                    raise HTTPException(status_code=404, detail="App container not found")
+
+        return PlainTextResponse("\n".join(s for s in sections if s))
+
     if deployment.state not in {DeploymentState.RUNNING, DeploymentState.LIVE, DeploymentState.STOPPED}:
         raise HTTPException(status_code=409, detail="The app is not deployed")
-    if not follow:
-        try:
-            return PlainTextResponse(await asyncio.to_thread(client.app_logs, deployment.slug, tail))
-        except DockerTesterError:
-            raise HTTPException(status_code=404, detail="App container not found")
 
     def relay():
         try:

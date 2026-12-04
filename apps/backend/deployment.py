@@ -517,10 +517,19 @@ class DeploymentOrchestrator:
         deployment = self.store.get(deployment_id)
         analysis = deployment.analysis or {}
 
+        def _log_step(msg: str, level: str = "INFO") -> None:
+            try:
+                from deployment_events import event_broker
+                event_broker.record_log(deployment_id, msg, level=level)
+            except Exception:
+                pass
+
         if deployment.remediation_status is None:
             if agent_fixable_blocking_issues(analysis):
+                _log_step("[PIPELINE] Blocking issues detected; starting AI remediation...")
                 remediated = await self._remediate(deployment_id)
                 if require_manual_approval:
+                    _log_step("[PIPELINE] Remediation ready — awaiting manual approval", level="WARN")
                     return remediated
                 # Auto-approve when manual approval is not requested
                 self.store.transition(deployment_id, S.CONFIGURATION_READY, remediation_status="approved")
@@ -546,6 +555,7 @@ class DeploymentOrchestrator:
 
         missing = missing_secret_keys(analysis, self.secrets.keys(deployment_id))
         if missing:
+            _log_step(f"[PIPELINE] Waiting for required secrets: {', '.join(missing)}", level="WARN")
             return self.store.transition(deployment_id, S.AWAITING_SECRETS)
 
         _ensure_auto_generated_secrets(analysis, self.secrets, deployment_id)
@@ -613,6 +623,13 @@ class DeploymentOrchestrator:
                 pass
 
         while True:
+            def _emit(msg: str, level: str = "INFO") -> None:
+                try:
+                    from deployment_events import event_broker
+                    event_broker.record_log(deployment_id, msg, level=level)
+                except Exception:
+                    pass
+
             deployment = self.store.transition(deployment_id, S.BUILDING)
             build = await self.services.build(deployment)
             if not build.get("success"):
@@ -620,6 +637,7 @@ class DeploymentOrchestrator:
                 logs = (build.get("logs") or "")[-3000:]
                 if heal_fn is not None and heal_attempts < max_heal_attempts:
                     heal_attempts += 1
+                    _emit(f"[PIPELINE] Build failed ({reason}); triggering AI self-healing attempt {heal_attempts}/{max_heal_attempts}...", level="WARN")
                     deployment = self.store.transition(deployment_id, S.REMEDIATING, build_result=build)
                     healed = await heal_fn(deployment, "build", f"{reason}\n\n{logs}".strip())
                     _record_heal_job(heal_attempts, "build", reason, logs, "retrying" if healed else "failed")
@@ -649,6 +667,7 @@ class DeploymentOrchestrator:
                 logs = (test_result.get("logs") or test_result.get("test_output") or "")[-3000:]
                 if heal_fn is not None and heal_attempts < max_heal_attempts:
                     heal_attempts += 1
+                    _emit(f"[PIPELINE] Smoke test failed ({reason}); triggering AI self-healing attempt {heal_attempts}/{max_heal_attempts}...", level="WARN")
                     deployment = self.store.transition(deployment_id, S.REMEDIATING, test_result=test_result)
                     healed = await heal_fn(deployment, "test", f"{reason}\n\n{logs}".strip())
                     _record_heal_job(heal_attempts, "test", reason, logs, "retrying" if healed else "failed")

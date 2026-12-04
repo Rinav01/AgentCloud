@@ -395,10 +395,12 @@ class RunAgent:
 
     def __init__(self, sandbox_id: str,
                  health_window: int = HEALTH_WINDOW_SECONDS,
-                 tools: SandboxTools | None = None) -> None:
+                 tools: SandboxTools | None = None,
+                 on_log: Any = None) -> None:
         self.sandbox_id = sandbox_id
         self.tools = tools or SandboxTools(sandbox_id)
-        self._runner = RepoRunner(self.tools, health_window=health_window)
+        self._on_log = on_log
+        self._runner = RepoRunner(self.tools, health_window=health_window, on_log=on_log)
         self._provider: ProviderAdapter | None = get_provider()
         self._tool_log: list[ToolCallLog] = []
         self._seq = 0
@@ -411,10 +413,22 @@ class RunAgent:
                 "[RunAgent] No LLM provider configured — repair loops will "
                 "be skipped (dry-run mode)."
             )
+            self._emit("[RUN_AGENT] No LLM provider active (heuristic mode)", "WARN")
         else:
             model_info = getattr(self._provider, "model_name", "unknown")
             logger.info("[RunAgent] Active Provider: %s | Model: %s",
                         self._provider.__class__.__name__, model_info)
+            self._emit(
+                f"[RUN_AGENT] LLM ready: {self._provider.__class__.__name__} ({model_info})"
+            )
+
+    def _emit(self, message: str, level: str = "INFO") -> None:
+        if self._on_log is None or not message:
+            return
+        try:
+            self._on_log(message, level)
+        except Exception:
+            pass
 
     # ------------------------------------------------------------------
     # Public API
@@ -434,9 +448,11 @@ class RunAgent:
         """
         # ── 1. Analyze ─────────────────────────────────────────────────
         logger.info("[RunAgent] Analyzing sandbox %s", self.sandbox_id)
+        self._emit(f"[RUN_AGENT] Inspecting repository inside sandbox {self.sandbox_id}...")
         try:
             analysis = self.tools.run_analyzer()
         except SandboxToolError as exc:
+            self._emit(f"[RUN_AGENT] Analyzer failed: {exc}", "ERROR")
             result = RunResult(
                 analysis={}, build_steps=[], start_step=None,
                 error_summary=f"Analyzer failed: {exc}",
@@ -446,6 +462,9 @@ class RunAgent:
 
         build_cmds, start_cmd = detect_commands(analysis)
         logger.info("[RunAgent] build_cmds=%s  start_cmd=%r", build_cmds, start_cmd)
+        self._emit(
+            f"[RUN_AGENT] Detected build_cmds={build_cmds or []} start_cmd={start_cmd!r}"
+        )
 
         if start_cmd:
             missing = [p for p in referenced_paths(start_cmd)
@@ -977,6 +996,7 @@ class RunAgent:
                 result = "true"
             elif name == "run_command":
                 timeout = min(int(args.get("timeout", 60)), 120)
+                self._emit(f"[SANDBOX:CMD] $ {args['command']} (timeout={timeout}s)")
                 try:
                     res = self.tools.run_command(args["command"], timeout)
                 except SandboxToolError as exc:
@@ -985,6 +1005,7 @@ class RunAgent:
                     # A server that is still running when the timeout hits
                     # has started successfully -- tell the model so.
                     summary = f"Still running after {timeout}s"
+                    self._emit(f"[SANDBOX:CMD] {summary} (server alive)")
                     result = (
                         f"The command was still running after {timeout}s and "
                         "was stopped. For a server start command this means "
@@ -992,6 +1013,9 @@ class RunAgent:
                     )
                 else:
                     summary = f"Command exit={res['returncode']}"
+                    out_tail = ((res.get("stdout") or "") + "\n" + (res.get("stderr") or "")).strip().splitlines()[-15:]
+                    for ln in out_tail:
+                        self._emit(f"[SANDBOX:CMD] {ln}", "INFO" if res["returncode"] == 0 else "WARN")
                     result = json.dumps(res)
             elif name == "git_diff":
                 result = self.tools.git_diff()
@@ -1020,6 +1044,9 @@ class RunAgent:
             if default_redactor is not None and isinstance(result, str):
                 result = default_redactor.redact(result)
 
+            if name != "run_command":
+                self._emit(f"[RUN_AGENT:TOOL] {name} -> {summary}")
+
             self._tool_log.append(ToolCallLog(
                 sequence=self._seq, tool_name=name,
                 arguments=args, result_summary=summary, success=True))
@@ -1030,6 +1057,7 @@ class RunAgent:
             if default_redactor is not None:
                 err = default_redactor.redact(err)
             logger.warning("[RunAgent] Tool %r failed: %s", name, err)
+            self._emit(f"[RUN_AGENT:TOOL] {name} FAILED: {err[:200]}", "ERROR")
             self._tool_log.append(ToolCallLog(
                 sequence=self._seq, tool_name=name,
                 arguments=args, result_summary=f"ERROR: {err[:200]}", success=False))
