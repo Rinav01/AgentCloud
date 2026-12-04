@@ -4,6 +4,7 @@ export type DeploymentState =
   | "INSTALLING"
   | "SCANNING"
   | "SCAN_COMPLETED"
+  | "CONFIGURATION_READY"
   | "SANDBOX_PROVISIONING"
   | "TESTING"
   | "REMEDIATION_REQUIRED"

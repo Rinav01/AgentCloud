@@ -52,10 +52,10 @@ export default function SandboxTesterView({
   const [liveLogs, setLiveLogs] = useState<string[]>([]);
 
   useEffect(() => {
-    // Only poll /sandboxes/{sandboxId} when a genuine sandbox container exists
+    // Only poll /sandboxes/{sandboxId} for SandboxManager containers (sbx-cnt-*), not ephemeral workspaces
     const isRealSandbox = Boolean(
       sandboxId &&
-        sandboxId.startsWith("sbx-") &&
+        sandboxId.startsWith("sbx-cnt-") &&
         ["CLONING", "INSTALLING", "SCANNING", "REMEDIATING", "BUILDING", "TESTING"].includes(
           pipelineState
         )

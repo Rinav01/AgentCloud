@@ -85,9 +85,10 @@ class ConnectionTestRequest(BaseModel):
 
 
 def summarize(d: Deployment) -> dict[str, Any]:
+    repo = d.repository if isinstance(d.repository, dict) else {}
     return {
         "id": d.id,
-        "repository": {"full_name": d.repository.get("full_name"), "id": d.repository.get("id")},
+        "repository": {"full_name": repo.get("full_name"), "id": repo.get("id")},
         "slug": d.slug,
         "state": d.state,
         "url": d.url,
@@ -802,11 +803,18 @@ async def get_deployment(
         _require_owned_durable(record, session)
         in_pytest = "pytest" in sys.modules or bool(os.getenv("PYTEST_CURRENT_TEST"))
         cur_state = record.state.value if isinstance(record.state, Enum) else str(record.state)
+        should_resume_queued = (
+            cur_state == DurableDeploymentState.QUEUED.value
+            and record.scan_report is None
+        )
+        should_resume_config = (
+            cur_state == "CONFIGURATION_READY"
+            and not _is_demo_repo(record.repository)
+        )
         if (
             not in_pytest
             and (not settings.USE_CELERY or _is_demo_repo(record.repository))
-            and cur_state == DurableDeploymentState.QUEUED.value
-            and record.scan_report is None
+            and (should_resume_queued or should_resume_config)
             and record.id not in _active_background_runs
         ):
             t = asyncio.create_task(_run_pipeline_background(record.id, "", False))
@@ -818,7 +826,8 @@ async def get_deployment(
 
         from live_container_inspector import inspect_live_deployment
         from demo_runtime import get_demo_process_info
-        repo_name = record.repository.get("name") or record.repository.get("full_name") or "app"
+        repo_dict = record.repository if isinstance(record.repository, dict) else {}
+        repo_name = repo_dict.get("name") or repo_dict.get("full_name") or "app"
         slug = make_slug(repo_name, record.id)
         app_url = settings.get_app_url(slug)
         scan_dict = serialize_obj(record.scan_report)

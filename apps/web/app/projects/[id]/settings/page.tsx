@@ -48,51 +48,56 @@ function ProjectSettingsContent() {
   const prevStateRef = useRef<string | null>(null);
 
   const loadData = async () => {
-    let currentProject: Project | null = null;
+    let resolvedDeployment: DeploymentRecord | null = null;
     try {
-      currentProject = await projectsApi.getById(id);
-      setProject(currentProject);
-      setName(currentProject.name);
-      setDescription(currentProject.description);
-      setRepoUrl(currentProject.repo);
-    } catch (err) {
-      console.error(err);
+      resolvedDeployment = await deploymentsApi.getDeployment(id);
+      setDeployment(resolvedDeployment);
+    } catch {
+      resolvedDeployment = null;
     }
 
-    try {
-      const d = await deploymentsApi.getDeployment(id);
-      setDeployment(d);
-      if ((!currentProject || !currentProject.repo) && d) {
-        const repoName =
-          d.repository?.name ||
-          d.repository?.full_name?.split("/")[1] ||
-          d.slug ||
-          `Project ${d.id.slice(0, 8)}`;
-        const repoSlug = d.repository?.full_name
-          ? `github.com/${d.repository.full_name}`
-          : "";
-        const synProject: Project = {
-          id: d.id,
-          name: repoName,
-          description: `Cloud-native deployment for ${
-            d.repository?.full_name || d.slug || d.id
-          }`,
-          status: (d.state === "RUNNING" || d.state === "LIVE"
-            ? "Deployed"
-            : d.state === "FAILED" || d.state === "BLOCKED"
-            ? "Failed"
-            : "Processing") as Project["status"],
-          updated: "Just now",
-          repo: repoSlug,
-          url: d.url,
-        };
-        setProject(synProject);
-        setName(synProject.name);
-        setDescription(synProject.description);
-        setRepoUrl(synProject.repo);
+    let currentProject: Project | null = null;
+    if (!resolvedDeployment) {
+      try {
+        currentProject = await projectsApi.getById(id);
+        setProject(currentProject);
+        setName(currentProject.name);
+        setDescription(currentProject.description);
+        setRepoUrl(currentProject.repo);
+      } catch {
+        // Ignore 404 when neither deployment nor SQL project row exists
       }
-    } catch {
-      // Standby deployment
+    }
+
+    const d = resolvedDeployment;
+    if (d) {
+      const repoName =
+        d.repository?.name ||
+        d.repository?.full_name?.split("/")[1] ||
+        d.slug ||
+        `Project ${d.id.slice(0, 8)}`;
+      const repoSlug = d.repository?.full_name
+        ? `github.com/${d.repository.full_name}`
+        : "";
+      const synProject: Project = {
+        id: d.id,
+        name: repoName,
+        description: `Cloud-native deployment for ${
+          d.repository?.full_name || d.slug || d.id
+        }`,
+        status: (d.state === "RUNNING" || d.state === "LIVE"
+          ? "Deployed"
+          : d.state === "FAILED" || d.state === "BLOCKED"
+          ? "Failed"
+          : "Processing") as Project["status"],
+        updated: "Just now",
+        repo: repoSlug,
+        url: d.url,
+      };
+      setProject(synProject);
+      setName((prev) => prev || synProject.name);
+      setDescription((prev) => prev || synProject.description);
+      setRepoUrl(synProject.repo);
     }
 
     try {
@@ -218,13 +223,10 @@ function ProjectSettingsContent() {
           msg: "All required secrets configured — pipeline is resuming.",
         });
       }
-      if (
-        res?.state === "RUNNING" ||
-        res?.state === "CONFIGURATION_READY" ||
-        updated?.state === "RUNNING" ||
-        updated?.state === "LIVE"
-      ) {
+      if (res?.state === "RUNNING" || res?.state === "LIVE" || updated?.state === "RUNNING" || updated?.state === "LIVE") {
         router.push(`/projects/${id}/live`);
+      } else if (!res?.missing || res.missing.length === 0) {
+        router.push(`/projects/${id}`);
       }
     } catch (err) {
       console.error("Error submitting secrets:", err);
@@ -238,9 +240,13 @@ function ProjectSettingsContent() {
   const handleDeployAndConfirm = async () => {
     setDeploying(true);
     try {
-      if (deployment?.state !== "RUNNING" && deployment?.state !== "LIVE") {
+      const isAlreadyLive =
+        deployment?.state === "RUNNING" || deployment?.state === "LIVE";
+      if (!isAlreadyLive) {
         await deploymentsApi.approve(id, "operator").catch(() => null);
         await deploymentsApi.start(id).catch(() => null);
+        router.push(`/projects/${id}`);
+        return;
       }
       router.push(`/projects/${id}/live`);
     } finally {
@@ -321,14 +327,14 @@ function ProjectSettingsContent() {
               </span>
               <div>
                 <h3 className="text-sm font-semibold text-zinc-100">
-                  {deployment?.state === "RUNNING"
+                  {deployment?.state === "RUNNING" || deployment?.state === "LIVE"
                     ? "Application Deployed & Running in Production"
-                    : "Ready to Deploy with Configured Secrets"}
+                    : "Ready to Continue Deployment Pipeline"}
                 </h3>
                 <p className="text-xs text-zinc-400">
-                  {deployment?.state === "RUNNING"
+                  {deployment?.state === "RUNNING" || deployment?.state === "LIVE"
                     ? "Secrets are synced. Proceed to the confirmation screen to view and copy your live production link."
-                    : "Save your environment variables below or click Deploy to launch and route to the live confirmation screen."}
+                    : "Save your required app variables below or continue to monitor the live build, health check, and deploy pipeline."}
                 </p>
               </div>
             </div>
@@ -343,9 +349,9 @@ function ProjectSettingsContent() {
               <span>
                 {deploying
                   ? "Routing..."
-                  : deployment?.state === "RUNNING"
+                  : deployment?.state === "RUNNING" || deployment?.state === "LIVE"
                   ? "View Live Link Confirmation"
-                  : "Deploy & View Live Link"}
+                  : "Continue to Deploy Pipeline"}
               </span>
               <ArrowRight className="h-3.5 w-3.5" />
             </button>

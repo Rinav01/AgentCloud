@@ -35,17 +35,20 @@ function LiveDeploymentConfirmationContent() {
 
   const loadData = async () => {
     if (!id) return;
+    let dep: DeploymentRecord | null = null;
     try {
-      const p = await projectsApi.getById(id);
-      setProject(p);
-    } catch {
-      // Optional project metadata
-    }
-    try {
-      const d = await deploymentsApi.getDeployment(id);
-      setDeployment(d);
+      dep = await deploymentsApi.getDeployment(id);
+      setDeployment(dep);
     } catch {
       // Fallback handled below
+    }
+    if (!dep) {
+      try {
+        const p = await projectsApi.getById(id);
+        setProject(p);
+      } catch {
+        // Optional project metadata
+      }
     }
   };
 

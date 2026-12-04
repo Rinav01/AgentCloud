@@ -87,6 +87,7 @@ export default function FinalDeploymentView({
       case "SCANNING":
       case "SCAN_COMPLETED":
         return 1;
+      case "CONFIGURATION_READY":
       case "REMEDIATION_REQUIRED":
       case "REMEDIATING":
       case "AWAITING_APPROVAL":
@@ -188,9 +189,9 @@ export default function FinalDeploymentView({
   }, [deployment, deploymentId, host]);
 
   useEffect(() => {
-    // Only poll sandbox telemetry if a genuine active sandbox ID exists
+    // Only poll /sandboxes/{sandboxId}/metrics for SandboxManager containers (sbx-cnt-*), never workspace IDs
     const sbx = deployment?.sandbox_id;
-    if (!sbx || !sbx.startsWith("sbx-") || isLiveState) return;
+    if (!sbx || !sbx.startsWith("sbx-cnt-") || isLiveState) return;
     let cancelled = false;
     const fetchMetrics = () => {
       if (!hasAuthToken()) return;

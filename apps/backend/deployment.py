@@ -62,9 +62,9 @@ ALLOWED_TRANSITIONS: dict[DeploymentState, set[DeploymentState]] = {
     S.QUEUED: {S.CLONING, S.REPOSITORIES_UPLOADED, S.ERROR},
     S.REPOSITORIES_UPLOADED: {S.CLONING, S.ERROR},
     S.CLONING: {S.INSTALLING, S.SCANNING, S.ERROR},
-    S.INSTALLING: {S.SCANNING, S.BUILDING, S.FAILED, S.ERROR},
+    S.INSTALLING: {S.SCANNING, S.CONFIGURATION_READY, S.BUILDING, S.FAILED, S.ERROR},
     S.SCANNING: {S.CONFIGURATION_READY, S.FAILED, S.ERROR},
-    S.CONFIGURATION_READY: {S.REMEDIATING, S.AWAITING_SECRETS, S.BUILDING, S.ERROR},
+    S.CONFIGURATION_READY: {S.INSTALLING, S.REMEDIATING, S.AWAITING_SECRETS, S.BUILDING, S.ERROR},
     S.REMEDIATING: {S.AWAITING_APPROVAL, S.CONFIGURATION_READY, S.BUILDING, S.FAILED, S.ERROR},
     S.AWAITING_APPROVAL: {S.CONFIGURATION_READY, S.REMEDIATING, S.ERROR},
     S.AWAITING_SECRETS: {S.CONFIGURATION_READY, S.REMEDIATING, S.ERROR},
@@ -552,6 +552,10 @@ class DeploymentOrchestrator:
 
         verify_fn = getattr(self.services, "verify_in_sandbox", None)
         if verify_fn is not None and deployment.sandbox_id:
+            try:
+                deployment = self.store.transition(deployment_id, S.INSTALLING)
+            except Exception:
+                pass
             updated_analysis = await verify_fn(deployment, self.secrets.get_all(deployment_id))
             if updated_analysis:
                 analysis = updated_analysis
