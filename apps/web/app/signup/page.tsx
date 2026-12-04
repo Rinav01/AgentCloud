@@ -33,9 +33,11 @@ export default function SignupPage() {
 
     setLoading(true);
     try {
-      // Build safe username from name or email prefix
+      // Build safe unique username from name or email prefix so duplicate display names succeed
       const cleanName = name.trim().toLowerCase().replace(/[^a-z0-9_]/g, "_") || email.split("@")[0];
-      const username = cleanName.length >= 3 ? cleanName : `${cleanName}_dev`;
+      const baseSlug = cleanName.length >= 3 ? cleanName : `${cleanName}_dev`;
+      const suffix = Math.random().toString(36).slice(2, 6);
+      const username = `${baseSlug.slice(0, 24)}_${suffix}`;
 
       await authApi.register({
         email: email.trim(),

@@ -42,3 +42,4 @@ def downgrade() -> None:
     op.drop_column("sessions", "closed_at")
     op.drop_column("sessions", "status")
     op.drop_column("sessions", "owner_key")
+

@@ -51,7 +51,7 @@ def is_broken_demo_repo(repo: dict[str, Any] | None) -> bool:
     return any(tok in slug for tok in ("broken", "failing", "crashing", "bad-build"))
 
 
-def stop_demo_process(deployment_id: str) -> None:
+def stop_demo_process(deployment_id: str, *, keep_workdir: bool = False) -> None:
     with _PROCESS_LOCK:
         entry = _DEMO_PROCESSES.pop(deployment_id, None)
     if not entry:
@@ -67,7 +67,7 @@ def stop_demo_process(deployment_id: str) -> None:
             except Exception:
                 pass
     workdir = entry.get("workdir")
-    if workdir and os.path.isdir(workdir):
+    if not keep_workdir and workdir and os.path.isdir(workdir):
         shutil.rmtree(workdir, ignore_errors=True)
 
 
@@ -201,9 +201,16 @@ async def run_real_demo_pipeline(
                     from deployment import DeploymentState as SqlS
                     target = SqlS(stage) if stage in SqlS._value2member_map_ else SqlS.CONFIGURATION_READY
                     if sql_dep.state != target:
-                        sql_store.update(deployment_id, state=target, **fields)
-                except Exception:
-                    pass
+                        sql_store.transition(deployment_id, target, **fields)
+                    elif fields:
+                        sql_store.update(deployment_id, **fields)
+                except Exception as exc:
+                    logger.debug("SQL transition sync skipped for %s -> %s: %s", deployment_id, stage, exc)
+                    if fields:
+                        try:
+                            sql_store.update(deployment_id, **fields)
+                        except Exception:
+                            pass
         if hasattr(deployment_store, "update_fields"):
             deployment_store.update_fields(deployment_id, state=stage, **fields)
         rec_cur = deployment_store.get(deployment_id)
@@ -291,12 +298,13 @@ async def run_real_demo_pipeline(
         still_broken = broken and attempt == 1
         await _set_stage("BUILDING", f"Attempt {attempt}: Building container/runtime bundle...")
         script_path = Path(workdir) / "server.py"
+        Path(workdir).mkdir(parents=True, exist_ok=True)
         before_code = script_path.read_text(encoding="utf-8") if script_path.is_file() else ""
         after_code = _render_demo_server_script(repo_name, still_broken)
         script_path.write_text(after_code, encoding="utf-8")
         await asyncio.sleep(0.15)
 
-        stop_demo_process(deployment_id)
+        stop_demo_process(deployment_id, keep_workdir=True)
         port = _free_local_port()
         app_url = f"http://127.0.0.1:{port}"
         proc_env = {**os.environ, "PORT": str(port)}
@@ -343,15 +351,28 @@ async def run_real_demo_pipeline(
                 "metadata": {"port": port, "mode": "demo", "health_verified": True},
             }
             if sql_store is not None and sql_store.get(deployment_id) is not None:
-                from deployment import DeploymentState as SqlS
-                sql_store.update(
-                    deployment_id,
-                    state=SqlS.LIVE,
-                    url=app_url,
-                    error=None,
-                    test_result=test_payload,
-                    deployment_result=handle_payload,
-                )
+                try:
+                    from deployment import DeploymentState as SqlS
+                    sql_store.transition(
+                        deployment_id,
+                        SqlS.LIVE,
+                        url=app_url,
+                        test_result=test_payload,
+                        deployment_result=handle_payload,
+                    )
+                    sql_store.update(deployment_id, error=None)
+                except Exception as exc:
+                    logger.debug("SQL LIVE sync fallback for %s: %s", deployment_id, exc)
+                    try:
+                        sql_store.update(
+                            deployment_id,
+                            url=app_url,
+                            error=None,
+                            test_result=test_payload,
+                            deployment_result=handle_payload,
+                        )
+                    except Exception:
+                        pass
             deployment_store.update_fields(
                 deployment_id,
                 state="LIVE",

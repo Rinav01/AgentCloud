@@ -135,9 +135,9 @@ export default function LandingHero() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-10 items-center">
           {/* Left Column: Headline & Value Proposition */}
           <motion.div
-            initial={{ opacity: 0, y: 24 }}
+            initial={false}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.55, ease: "easeOut" }}
+            transition={{ duration: 0.45, ease: "easeOut" }}
             className="lg:col-span-6 space-y-8 text-center lg:text-left"
           >
             {/* Solid Static Pill */}
@@ -226,9 +226,9 @@ export default function LandingHero() {
 
           {/* Right Column: Solid Architectural Sandbox Console (No Glassmorphism) */}
           <motion.div
-            initial={{ opacity: 0, y: 28 }}
+            initial={false}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, delay: 0.12, ease: "easeOut" }}
+            transition={{ duration: 0.45, ease: "easeOut" }}
             className="lg:col-span-6"
           >
             <div className="relative rounded-2xl border border-[#22242e] bg-[#111216] p-5 sm:p-6 shadow-2xl">

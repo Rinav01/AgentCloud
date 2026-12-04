@@ -116,3 +116,4 @@ def describe_secret(key: str) -> dict[str, Any]:
         "description": f"Environment secret referenced by your repository (`{upper}`).",
         "where_to_get": "Check your project's `.env.example` or service provider dashboard for this credential.",
     }
+

@@ -34,3 +34,4 @@ export function validateFrontendEnv(
 }
 
 export const frontendEnv = validateFrontendEnv();
+

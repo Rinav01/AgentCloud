@@ -1,0 +1,173 @@
+"""Unit and integration tests for env validation, CSPRNG secret bootstrap, AES-256-GCM masking, session lifecycle, and locked remediation."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import os
+import secrets
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from cryptography.fernet import Fernet
+
+from env_validation import ensure_runtime_platform_secrets, validate_runtime_env
+from secret_catalog import (
+    describe_secret,
+    filter_user_required_secrets,
+    generate_internal_secret_values,
+    is_internal_auto_secret,
+)
+from session_lifecycle import SessionLifecycleManager
+from stores import (
+    InMemorySecretStore,
+    InMemorySessionStore,
+    SecretsUnavailableError,
+    _Cipher,
+    mask_secret_value,
+)
+
+
+def test_cipher_aes256_gcm_roundtrip_and_tamper_detection():
+    key = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode("ascii")
+    cipher = _Cipher(key)
+    ciphertext = cipher.encrypt("super-secret-db-password")
+    assert ciphertext.startswith("gcm1:")
+    assert "super-secret-db-password" not in ciphertext
+    assert cipher.decrypt(ciphertext) == "super-secret-db-password"
+
+    # Legacy Fernet ciphertext remains readable cleanly
+    fernet_ct = Fernet(key.encode("ascii")).encrypt(b"legacy-value").decode("utf-8")
+    assert cipher.decrypt(fernet_ct) == "legacy-value"
+
+    # Tampered ciphertext fails integrity check
+    parts = ciphertext.split(":")
+    tampered = f"{parts[0]}:{parts[1]}:{parts[2][:-2]}AA"
+    with pytest.raises(SecretsUnavailableError):
+        cipher.decrypt(tampered)
+
+
+def test_secret_store_masks_values_and_deletes_keys():
+    key = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode("ascii")
+    store = InMemorySecretStore(key)
+    store.set_many(
+        "dep-sec-1",
+        {
+            "DATABASE_URL": "postgresql://prod:secret@db.internal:5432/cloud",
+            "TINY": "abc",
+        },
+    )
+
+    masked = {item["key"]: item for item in store.masked_entries("dep-sec-1")}
+    assert masked["DATABASE_URL"]["masked_value"] == "••••loud"
+    assert masked["TINY"]["masked_value"] == "••••••"
+    assert "secret" not in str(masked)
+    assert mask_secret_value("sk_live_9876543210") == "••••3210"
+
+    assert store.delete_key("dep-sec-1", "TINY") is True
+    assert store.delete_key("dep-sec-1", "NONEXISTENT") is False
+    assert store.keys("dep-sec-1") == ["DATABASE_URL"]
+
+
+def test_internal_secret_classification_and_guides():
+    assert is_internal_auto_secret("SESSION_SECRET")
+    assert is_internal_auto_secret("JWT_SECRET_KEY")
+    assert is_internal_auto_secret("NEXTAUTH_SECRET")
+    assert is_internal_auto_secret("WEBHOOK_SECRET")
+    assert not is_internal_auto_secret("DATABASE_URL")
+    assert not is_internal_auto_secret("OPENAI_API_KEY")
+
+    user_req, auto_gen = filter_user_required_secrets(
+        ["SESSION_SECRET", "DATABASE_URL", "JWT_SECRET_KEY", "STRIPE_SECRET_KEY"]
+    )
+    assert user_req == ["DATABASE_URL", "STRIPE_SECRET_KEY"]
+    assert auto_gen == ["SESSION_SECRET", "JWT_SECRET_KEY"]
+
+    generated = generate_internal_secret_values(auto_gen)
+    assert set(generated.keys()) == {"SESSION_SECRET", "JWT_SECRET_KEY"}
+    assert all(len(v) >= 24 for v in generated.values())
+
+    guide = describe_secret("DATABASE_URL")
+    assert "postgresql://" in guide["where_to_get"]
+    assert len(guide["description"]) > 10
+
+
+def test_env_validation_and_csprng_bootstrap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("JWT_SECRET_KEY", raising=False)
+    monkeypatch.delenv("SESSION_SECRET", raising=False)
+    monkeypatch.delenv("SECRETS_ENCRYPTION_KEY", raising=False)
+
+    dev_secrets = ensure_runtime_platform_secrets("development", secrets_file=tmp_path / "sec.json")
+    assert len(dev_secrets["JWT_SECRET_KEY"]) >= 32
+    assert len(dev_secrets["SESSION_SECRET"]) >= 32
+    assert len(base64.urlsafe_b64decode(dev_secrets["SECRETS_ENCRYPTION_KEY"].encode())) == 32
+
+    # Valid config passes
+    valid_settings = SimpleNamespace(
+        ENVIRONMENT="development",
+        DATABASE_URL="sqlite:///./test.db",
+        BACKEND_URL="http://localhost:8000",
+        FRONTEND_URL="http://localhost:3000",
+        DOCKER_TESTER_URL="http://localhost:8002",
+        **dev_secrets,
+        SESSION_TTL_HOURS=24,
+    )
+    validated = validate_runtime_env(valid_settings)
+    assert validated.ENVIRONMENT == "development"
+
+    # Production without keys fails clearly with human-readable fix instructions
+    prod_bad = SimpleNamespace(
+        ENVIRONMENT="production",
+        DATABASE_URL="postgresql://localhost/db",
+        BACKEND_URL="not-a-url",
+        FRONTEND_URL="https://app.example.com",
+        DOCKER_TESTER_URL="https://tester.example.com",
+        JWT_SECRET_KEY="",
+        SESSION_SECRET="",
+        SECRETS_ENCRYPTION_KEY="",
+        SESSION_TTL_HOURS=24,
+    )
+    with pytest.raises(RuntimeError) as exc_info:
+        validate_runtime_env(prod_bad)
+    assert "BACKEND_URL" in str(exc_info.value)
+
+
+def test_single_active_session_closes_prior_and_cancels_tasks():
+    async def _run():
+        mgr = SessionLifecycleManager()
+        sess_store = InMemorySessionStore()
+
+        code1, rec1 = sess_store.create(installation_id=42, github_user_id=7, github_login="alice")
+        tok1, _ = sess_store.redeem_login_code(code1)
+        mgr.register_new_session(rec1.owner_key, sid=rec1.id, session_store=sess_store)
+
+        cancelled = False
+
+        async def _background_job():
+            nonlocal cancelled
+            try:
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                cancelled = True
+                raise
+
+        task = asyncio.create_task(_background_job())
+        mgr.track_task(rec1.owner_key, task)
+        await asyncio.sleep(0.01)
+
+        code2, rec2 = sess_store.create(installation_id=42, github_user_id=7, github_login="alice")
+        tok2, _ = sess_store.redeem_login_code(code2)
+        summary = mgr.register_new_session(
+            rec2.owner_key, sid=rec2.id, session_store=sess_store
+        )
+        await asyncio.sleep(0.02)
+
+        assert summary["cancelled_tasks"] == 1
+        assert summary["closed_previous_sid"] == rec1.id
+        assert cancelled is True
+        assert mgr.is_sid_active(rec1.owner_key, rec1.id) is False
+        assert mgr.is_sid_active(rec2.owner_key, rec2.id) is True
+        assert sess_store.get(tok2) is not None  # new session active
+
+    asyncio.run(_run())
