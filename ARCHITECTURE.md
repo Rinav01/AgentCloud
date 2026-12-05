@@ -14,6 +14,7 @@ Previously, AgentCloud served deployed user applications under a shared hostname
    - A `Referer`-header fallback router attempted to catch root-relative assets (`/_next/*`, `/api/*`, etc.) that escaped `/apps/<slug>`.
 
 ### Why Path-Prefix Hosting Failed
+
 - **Framework Hydration Breakage**: Next.js (App Router / Turbopack), React Router, and SPAs expect to own `/` (or a compile-time `basePath`). Mutating `href`/`src` in SSR HTML and monkey-patching `history`/`fetch` at runtime causes hydration mismatches, broken chunk/RSC resolution, and stalled client state.
 - **Cross-App & Control-Plane Collisions**: Root-relative paths (`/_next/*`, `/api/*`, `/`) collided across deployed apps and could hijack the control plane itself.
 - **Shared Network Exposure**: Containers were attached to a shared `agentcloud-apps` Docker bridge network.
@@ -36,6 +37,7 @@ Browser
 ```
 
 ### Core Invariants
+
 1. **Zero Response Modification**: The platform never modifies user app response bodies and never injects scripts. Apps are served byte-for-byte unmodified at `/`.
 2. **Host-Based Isolation**: Control plane (`CONTROL_PLANE_HOST=agentcloud.kiitroboticsociety.in`) and app hosts (`*.<APPS_DOMAIN>`, e.g. `*.kiitroboticsociety.in`) are strictly separated.
 3. **Tenant Network Isolation**: Each app container attaches only to its own `agentcloud-tenant-<id>` network (plus its provisioned DB network if any), never a shared app network.

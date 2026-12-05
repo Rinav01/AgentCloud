@@ -220,11 +220,10 @@ export default function ProjectWorkspaceHeader({
             <Link
               key={tab.key}
               href={tab.href}
-              className={`flex items-center gap-2 border-b-2 px-3.5 py-2.5 text-xs font-medium transition-colors ${
-                isActive
+              className={`flex items-center gap-2 border-b-2 px-3.5 py-2.5 text-xs font-medium transition-colors ${isActive
                   ? "border-zinc-100 text-zinc-100"
                   : "border-transparent text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
-              }`}
+                }`}
             >
               <Icon className="h-3.5 w-3.5" />
               <span>{tab.label}</span>

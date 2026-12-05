@@ -167,6 +167,24 @@ services:
     networks: [platform, agentcloud-apps]
     restart: unless-stopped
 
+  app-router:
+    <<: *python-env
+    build:
+      context: .
+      dockerfile: infrastructure/docker/app-router.Dockerfile
+    environment:
+      APPS_DOMAIN: ${APPS_DOMAIN:-kiitroboticsociety.in}
+      CONTROL_PLANE_HOST: ${CONTROL_PLANE_HOST:-agentcloud.kiitroboticsociety.in}
+      APPS_ROUTER_BIND: 0.0.0.0:8081
+      APP_ROUTER_CONTROL_BIND: 0.0.0.0:8082
+      DOCKER_TESTER_URL: http://docker-tester:9999
+    ports:
+      - "${APPS_ROUTER_BIND:-127.0.0.1:8081}:8081"
+    depends_on:
+      docker-tester: {condition: service_started}
+    networks: [platform, agentcloud-apps]
+    restart: unless-stopped
+
   cloudflared:
     image: cloudflare/cloudflared:latest
     container_name: agentcloud-cloudflared

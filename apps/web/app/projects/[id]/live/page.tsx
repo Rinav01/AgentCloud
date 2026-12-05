@@ -96,8 +96,8 @@ function LiveDeploymentConfirmationContent() {
     deployment?.deployment_handle?.port ||
     (
       deployment?.scan_report?.raw_analysis?.components as
-        | Array<{ port?: number }>
-        | undefined
+      | Array<{ port?: number }>
+      | undefined
     )?.[0]?.port ||
     3000;
 
@@ -134,7 +134,7 @@ function LiveDeploymentConfirmationContent() {
 
         <section className="space-y-6 py-6 pb-20">
           {deployment &&
-          (deployment.state === "RUNNING" || deployment.state === "LIVE") ? (
+            (deployment.state === "RUNNING" || deployment.state === "LIVE") ? (
             <div
               data-testid="deployment-confirmation-card"
               className="relative overflow-hidden rounded-xl border border-emerald-500/40 bg-[#121215] p-6 sm:p-8 shadow-2xl"

@@ -922,16 +922,22 @@ class AppDeployer:
         }
         if tenant_id:
             payload["network"] = target_network
+        self._sync_app_router("upsert", slug, upstream_host=name, port=port, network=target_network)
         return payload
 
     def stop(self, slug: str) -> dict[str, Any]:
         container = self._get(slug)
         container.stop(timeout=10)
+        self._sync_app_router("delete", slug)
         return {"slug": slug, "status": "stopped"}
 
     def start(self, slug: str) -> dict[str, Any]:
         container = self._get(slug)
         container.start()
+        labels = container.labels or {}
+        port = int(labels.get(LABEL_PORT) or 0)
+        if port:
+            self._sync_app_router("upsert", slug, upstream_host=f"app-{slug}", port=port)
         return {"slug": slug, "status": "running"}
 
     def remove(self, slug: str, remove_image: bool = True) -> dict[str, Any]:
@@ -945,6 +951,7 @@ class AppDeployer:
         except LookupError:
             container = None
         self._remove_container(f"app-{slug}")
+        self._sync_app_router("delete", slug)
         if dep_id:
             try:
                 DatabaseProvisioner(self._client_provider, self.settings).cleanup(dep_id)
@@ -963,15 +970,50 @@ class AppDeployer:
     def follow_logs(self, slug: str, tail: int = 50) -> Iterator[bytes]:
         return self._get(slug).logs(stream=True, follow=True, tail=max(1, min(tail, 1000)), timestamps=True)
 
+    def _sync_app_router(
+        self,
+        action: str,
+        slug: str,
+        *,
+        upstream_host: str = "",
+        port: int = 0,
+        network: str = "",
+    ) -> None:
+        import os as _os
+        import requests as _requests
+
+        router_url = _os.environ.get("APP_ROUTER_CONTROL_URL", "http://app-router:8082").rstrip("/")
+        token = _os.environ.get("APP_ROUTER_TOKEN") or self.settings.token
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        try:
+            if action == "upsert":
+                _requests.put(
+                    f"{router_url}/_router/routes/{slug}",
+                    json={"upstream_host": upstream_host, "port": port, "network": network},
+                    headers=headers,
+                    timeout=3,
+                )
+            elif action == "delete":
+                _requests.delete(
+                    f"{router_url}/_router/routes/{slug}",
+                    headers=headers,
+                    timeout=3,
+                )
+        except Exception:
+            pass
+
     def list_apps(self) -> list[dict[str, Any]]:
         apps = []
         for c in self.client.containers.list(all=True, filters={"label": [f"{LABEL_KIND}=app"]}):
             labels = c.labels or {}
+            nets = list(((c.attrs or {}).get("NetworkSettings", {}).get("Networks") or {}).keys())
             apps.append({
+                "name": c.name,
                 "slug": labels.get(LABEL_SLUG),
                 "deployment_id": labels.get(LABEL_DEPLOYMENT),
                 "port": int(labels.get(LABEL_PORT) or 0),
                 "container_id": c.id,
+                "network": nets[0] if nets else "",
                 "status": c.status,
                 "url": self.settings.app_url(labels.get(LABEL_SLUG, "")),
             })
