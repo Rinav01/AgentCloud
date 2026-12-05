@@ -1054,6 +1054,18 @@ class AppDeployer:
                 "priority": 90,
             }
 
+            # Route root-relative browser asset/API requests (/_next/*, /vanta/*, /assets/*, /api/*)
+            # initiated from /apps/<slug> or /<slug> back to that same app via Referer matching.
+            routers[f"{name}-referer"] = {
+                "rule": (
+                    f"(Host(`{self.settings.apps_domain}`) || Host(`localhost`) || Host(`127.0.0.1`)) && "
+                    f"(HeaderRegexp(`Referer`, `/apps/{slug}(?:/|\\?|$)`) || HeaderRegexp(`Referer`, `/{slug}(?:/|\\?|$)`))"
+                ),
+                "service": name,
+                "entryPoints": [self.settings.apps_entrypoint],
+                "priority": 80,
+            }
+
             if self.settings.apps_cert_resolver:
                 routers[f"{name}-subdomain"]["tls"] = {"certResolver": self.settings.apps_cert_resolver}
 
@@ -1092,8 +1104,21 @@ class AppDeployer:
             "loadBalancer": {"servers": [{"url": "http://frontend:8501"}]}
         }
 
-        # Fallback router for the root domain and localhost:
+        # Route Next.js static chunks/fonts referenced by CSS files (whose Referer is /_next/static/...)
         frontend_app = next((f"app-{a['slug']}" for a in running_apps if "frontend" in a["slug"]), None)
+        if running_apps:
+            assets_service = frontend_app or f"app-{running_apps[0]['slug']}"
+            routers["apps-next-static-assets"] = {
+                "rule": (
+                    f"(Host(`{self.settings.apps_domain}`) || Host(`localhost`) || Host(`127.0.0.1`)) && "
+                    "PathPrefix(`/_next/`)"
+                ),
+                "service": assets_service,
+                "entryPoints": [self.settings.apps_entrypoint],
+                "priority": 40,
+            }
+
+        # Fallback router for the root domain and localhost:
         fallback_service = frontend_app if frontend_app else (backend_app if backend_app else "platform-frontend")
         routers["root-fallback"] = {
             "rule": (
