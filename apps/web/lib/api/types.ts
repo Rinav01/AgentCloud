@@ -46,11 +46,16 @@ export interface SecretItemMeta {
 export interface RemediationAttemptSummary {
   attempt: number;
   failed_stage: string;
+  failure_class?: string | null;
+  short_root_cause?: string | null;
+  action?: string | null;
   failure_reason?: string | null;
   diagnosis?: string | null;
   files_changed: string[];
   git_diff?: string;
   result: string;
+  outcome?: string | null;
+  duration_sec?: number;
   timestamp?: string | null;
 }
 
@@ -223,6 +228,16 @@ export interface DeploymentRecord {
   }>;
   sandbox_id?: string | null;
   error?: string | null;
+  failure_class?: string | null;
+  has_good_image?: boolean;
+  db_mode?: "provisioned" | "external" | string | null;
+  db_config?: {
+    container_name?: string;
+    network_name?: string;
+    volume_name?: string;
+    masked_url?: string;
+  } | null;
+  remediation_timeline?: RemediationAttemptSummary[];
   url?: string | null;
   requires_manual_approval?: boolean;
   approved_by?: string | null;

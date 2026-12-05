@@ -25,10 +25,10 @@ export interface DeployStageMeta {
 
 export const DEPLOY_STAGES: DeployStageMeta[] = [
   { key: 'REPO_INPUT_RECEIVED', label: 'Repo received', sub: 'URL & branch validated', durSec: 0.4 },
-  { key: 'SCANNING_REPO', label: 'Scanning', sub: '9-stage AST analyzer', durSec: 1.8 },
-  { key: 'CONFIG_GENERATED', label: 'Config ready', sub: 'Agent synthesized Dockerfiles', durSec: 4.2 },
-  { key: 'TESTING_IN_SANDBOX', label: 'Testing', sub: 'Container build + /health probe', durSec: 6.4 },
-  { key: 'VERIFICATION_PASSED', label: 'Passed', sub: '200 OK · readiness 94/100', durSec: 0.9 },
+  { key: 'SCANNING_REPO', label: 'Scanning', sub: 'AST scan · Sandbox install skipped (installed during build)', durSec: 1.8 },
+  { key: 'CONFIG_GENERATED', label: 'Config ready', sub: 'Dockerfile & .dockerignore ready', durSec: 4.2 },
+  { key: 'TESTING_IN_SANDBOX', label: 'Building & Testing', sub: 'Install + build + container /health probe', durSec: 6.4 },
+  { key: 'VERIFICATION_PASSED', label: 'Passed', sub: '200 OK · readiness verified', durSec: 0.9 },
   { key: 'DEPLOYING_APPLICATION', label: 'Deploying', sub: 'Promoting container to :8080', durSec: 1.6 },
   { key: 'LIVE', label: 'Live', sub: 'Public HTTPS ingress active', durSec: 0.5 },
 ];
@@ -53,20 +53,19 @@ export function DeploymentStageRail({
           st.key === 'VERIFICATION_PASSED'
             ? `200 OK · readiness ${readinessScore}/100`
             : st.key === 'DEPLOYING_APPLICATION'
-            ? `Promoting container to :${port}`
-            : st.sub;
+              ? `Promoting container to :${port}`
+              : st.sub;
 
         return (
           <div
             key={st.key}
             onClick={() => onSelectStage?.(idx)}
-            className={`rounded-md border p-3 transition-all cursor-pointer flex flex-col justify-between ${
-              isCurrent
-                ? 'border-emerald-500 bg-emerald-500/15'
-                : isDone
+            className={`rounded-md border p-3 transition-all cursor-pointer flex flex-col justify-between ${isCurrent
+              ? 'border-emerald-500 bg-emerald-500/15'
+              : isDone
                 ? 'border-emerald-500/40 bg-emerald-500/[0.05]'
                 : 'border-zinc-800 bg-[#09090b] opacity-60'
-            }`}
+              }`}
           >
             <div className="flex items-center justify-between mb-2">
               <span className="text-[10px] font-mono text-zinc-400">

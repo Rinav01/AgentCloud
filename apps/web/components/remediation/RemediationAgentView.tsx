@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import {
   Sparkles,
@@ -9,6 +10,10 @@ import {
   GitPullRequest,
   Terminal,
   Check,
+  Database,
+  KeyRound,
+  RefreshCw,
+  FileDiff,
 } from "lucide-react";
 import {
   RemediationChangesResponse,
@@ -22,23 +27,32 @@ import GitDiffStudio from "@/components/remediation/GitDiffStudio";
 interface RemediationAgentViewProps {
   deploymentId: string;
   pipelineState?: DeploymentState;
+  failureClass?: string | null;
+  errorMessage?: string | null;
+  hasGoodImage?: boolean;
   remediationStatus?: RemediationJobStatus | null;
   remediationChanges?: RemediationChangesResponse | null;
   remediationResult?: RemediationJobResult | null;
   onActionComplete?: () => void;
+  onFixDatabase?: () => void;
 }
 
 export default function RemediationAgentView({
   deploymentId,
   pipelineState = "AWAITING_APPROVAL",
+  failureClass,
+  errorMessage,
+  hasGoodImage = false,
   remediationStatus,
   remediationChanges,
   remediationResult,
   onActionComplete,
+  onFixDatabase,
 }: RemediationAgentViewProps) {
   const [isApproving, setIsApproving] = useState(false);
   const [isRejecting, setIsRejecting] = useState(false);
   const [isRerunning, setIsRerunning] = useState(false);
+  const [isRetryingTest, setIsRetryingTest] = useState(false);
   const [isOpeningPr, setIsOpeningPr] = useState(false);
   const [approvedSuccess, setApprovedSuccess] = useState(false);
   const [actionNotice, setActionNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
@@ -58,6 +72,7 @@ export default function RemediationAgentView({
 
   const toolCalls = remediationResult?.tool_calls || [];
   const attempts = remediationResult?.attempts || [];
+  const isFailedState = pipelineState === "FAILED" || pipelineState === "ERROR";
   const canApproveOrReject = pipelineState === "AWAITING_APPROVAL";
   const canRunManualRemediation = [
     "FAILED",
@@ -138,8 +153,96 @@ export default function RemediationAgentView({
     }
   };
 
+  const handleRetryFromLastGoodImage = async () => {
+    setIsRetryingTest(true);
+    setActionNotice(null);
+    try {
+      const res = await deploymentsApi.retryFromLastGoodImage(deploymentId);
+      setActionNotice({
+        kind: "ok",
+        text: `Retrying TESTING stage using last good image (${res.reused_image || "cached"}) — no rebuild needed.`,
+      });
+      if (onActionComplete) onActionComplete();
+    } catch (err: unknown) {
+      setActionNotice({
+        kind: "err",
+        text: `Retry failed: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    } finally {
+      setIsRetryingTest(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
+      {/* What to do next panel when deployment fails */}
+      {isFailedState && (
+        <div
+          data-testid="what-to-do-next-card"
+          className="rounded-lg border border-rose-500/30 bg-rose-950/15 p-5 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="inline-flex items-center gap-1.5 rounded border border-rose-500/40 bg-rose-500/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-rose-300">
+                {failureClass || attempts[attempts.length - 1]?.failure_class || "FAILED"}
+              </span>
+              <h3 className="mt-1.5 text-sm font-semibold text-zinc-100">
+                What to do next
+              </h3>
+              {errorMessage && (
+                <p className="mt-0.5 font-mono text-xs text-rose-200/90">
+                  {errorMessage}
+                </p>
+              )}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            {onFixDatabase && (
+              <button
+                type="button"
+                data-testid="action-fix-database"
+                onClick={onFixDatabase}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-indigo-500/40 bg-indigo-500/15 px-3 text-xs font-medium text-indigo-200 hover:bg-indigo-500/25"
+              >
+                <Database className="h-3.5 w-3.5" />
+                <span>Fix database</span>
+              </button>
+            )}
+            <Link
+              href={`/projects/${deploymentId}/settings`}
+              data-testid="action-edit-secrets"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+            >
+              <KeyRound className="h-3.5 w-3.5 text-amber-300" />
+              <span>Edit secrets</span>
+            </Link>
+            {hasGoodImage && (
+              <button
+                type="button"
+                data-testid="action-retry-last-image"
+                disabled={isRetryingTest}
+                onClick={() => void handleRetryFromLastGoodImage()}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md bg-emerald-500 px-3 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${isRetryingTest ? "animate-spin" : ""}`} />
+                <span>
+                  {isRetryingTest ? "Retrying Testing..." : "Retry from last good image"}
+                </span>
+              </button>
+            )}
+            {changes.changes.length > 0 && (
+              <a
+                href="#git-diff-studio"
+                data-testid="action-view-diff"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+              >
+                <FileDiff className="h-3.5 w-3.5 text-emerald-300" />
+                <span>View diff</span>
+              </a>
+            )}
+          </div>
+        </div>
+      )}
       {/* Header & Action Gatekeeper Bar */}
       <div
         className={`rounded-lg border p-5 ${
@@ -272,49 +375,60 @@ export default function RemediationAgentView({
           </div>
         ) : (
           <div className="mt-4 space-y-3">
-            {attempts.map((att) => (
-              <div
-                key={att.attempt}
-                className="rounded-md border border-zinc-800 bg-[#09090b] p-4 text-xs"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="rounded border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 font-mono text-[11px] text-indigo-300">
-                      Attempt #{att.attempt}
-                    </span>
-                    <span className="font-mono text-zinc-400">
-                      Stage: {att.failed_stage}
+            {attempts.map((att, idx) => {
+              const outcome = att.outcome || (att.result === "completed" ? "succeeded" : att.result);
+              const badgeCls =
+                outcome === "succeeded" || outcome === "fixed"
+                  ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
+                  : outcome === "reverted" || outcome === "skipped-infra"
+                  ? "bg-amber-500/10 text-amber-300 border border-amber-500/30"
+                  : "bg-red-500/10 text-red-300 border border-red-500/30";
+              return (
+                <div
+                  key={`${att.attempt}-${idx}`}
+                  className="rounded-md border border-zinc-800 bg-[#09090b] p-4 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 font-mono text-[11px] text-indigo-300">
+                        Attempt {att.attempt}/3
+                      </span>
+                      {att.failure_class && (
+                        <span className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] text-zinc-200">
+                          {att.failure_class}
+                        </span>
+                      )}
+                      <span className="font-mono text-zinc-400">
+                        Stage: {att.failed_stage}
+                      </span>
+                      {typeof att.duration_sec === "number" && att.duration_sec > 0 && (
+                        <span className="font-mono text-[11px] text-zinc-500">
+                          ({att.duration_sec.toFixed(1)}s)
+                        </span>
+                      )}
+                    </div>
+                    <span className={`rounded px-2 py-0.5 font-mono text-[10px] uppercase ${badgeCls}`}>
+                      {outcome}
                     </span>
                   </div>
-                  <span
-                    className={`rounded px-2 py-0.5 font-mono text-[10px] uppercase ${
-                      att.result === "completed" || att.result === "fixed"
-                        ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
-                        : att.result === "retrying"
-                        ? "bg-amber-500/10 text-amber-300 border border-amber-500/30"
-                        : "bg-red-500/10 text-red-300 border border-red-500/30"
-                    }`}
-                  >
-                    {att.result}
-                  </span>
+                  {(att.short_root_cause || att.failure_reason) && (
+                    <p className="mt-2 text-red-300 font-mono text-[11px]">
+                      Root cause: {att.short_root_cause || att.failure_reason}
+                    </p>
+                  )}
+                  {(att.action || att.diagnosis) && (
+                    <p className="mt-1.5 text-zinc-200 leading-relaxed">
+                      Action: {att.action || att.diagnosis}
+                    </p>
+                  )}
+                  {att.files_changed && att.files_changed.length > 0 && (
+                    <p className="mt-1.5 font-mono text-[11px] text-emerald-400">
+                      Files changed: {att.files_changed.join(", ")}
+                    </p>
+                  )}
                 </div>
-                {att.failure_reason && (
-                  <p className="mt-2 text-red-300 font-mono text-[11px]">
-                    Failure: {att.failure_reason}
-                  </p>
-                )}
-                {att.diagnosis && (
-                  <p className="mt-1.5 text-zinc-200 leading-relaxed">
-                    Diagnosis: {att.diagnosis}
-                  </p>
-                )}
-                {att.files_changed && att.files_changed.length > 0 && (
-                  <p className="mt-1.5 font-mono text-[11px] text-emerald-400">
-                    Patched: {att.files_changed.join(", ")}
-                  </p>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -372,7 +486,7 @@ export default function RemediationAgentView({
         </div>
 
         {/* Git Diff Studio */}
-        <div className="lg:col-span-8">
+        <div id="git-diff-studio" className="lg:col-span-8">
           <GitDiffStudio
             changes={changes.changes}
             onOpenPr={handleOpenPr}

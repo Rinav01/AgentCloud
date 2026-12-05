@@ -24,6 +24,7 @@ export interface OrchestrateOptions {
   frontend_dir?: string;
   frontend_repository?: OrchestrateRepository;
   frontend_revision?: string;
+  db_mode?: "provisioned" | "external";
 }
 
 export interface OrchestrationResponse {
@@ -52,6 +53,7 @@ export const deploymentsApi = {
         ...(options.frontend_revision
           ? { frontend_revision: options.frontend_revision }
           : {}),
+        ...(options.db_mode ? { db_mode: options.db_mode } : {}),
       }),
     }),
 
@@ -109,15 +111,50 @@ export const deploymentsApi = {
       items?: SecretItemMeta[];
       missing_details?: Array<{ key: string; description: string; where_to_get: string }>;
       auto_generated_keys?: string[];
+      warnings?: Array<{ id: string; key: string; message: string; masked_url: string }>;
+      db_mode?: "provisioned" | "external" | string | null;
+      db_config?: Record<string, unknown> | null;
     }>(`/deployments/${id}/secrets`),
 
   submitSecrets: (id: string, values: Record<string, string>) =>
-    apiRequest<{ keys: string[]; missing: string[]; state: string }>(
+    apiRequest<{
+      keys: string[];
+      missing: string[];
+      state: string;
+      blocking_count?: number;
+      scan_report?: ScanReport | null;
+      warnings?: Array<{ id: string; key: string; message: string; masked_url: string }>;
+    }>(
       `/deployments/${id}/secrets`,
       {
         method: "POST",
         body: JSON.stringify({ values }),
       }
+    ),
+
+  configureDatabase: (
+    id: string,
+    mode: "provisioned" | "external",
+    databaseUrl?: string
+  ) =>
+    apiRequest<{
+      deployment_id: string;
+      db_mode: string;
+      state: string;
+      blocking_count?: number;
+      scan_report?: ScanReport | null;
+    }>(`/deployments/${id}/database`, {
+      method: "POST",
+      body: JSON.stringify({
+        mode,
+        ...(databaseUrl ? { database_url: databaseUrl } : {}),
+      }),
+    }),
+
+  retryFromLastGoodImage: (id: string) =>
+    apiRequest<{ deployment_id: string; state: string; reused_image?: string }>(
+      `/deployments/${id}/retry-test`,
+      { method: "POST" }
     ),
 
   deleteSecret: (id: string, key: string) =>

@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   Upload,
   FileText,
+  Database,
 } from "lucide-react";
 import Navbar from "@/components/layout/Navbar";
 import ProjectWorkspaceHeader from "@/components/deployment/ProjectWorkspaceHeader";
@@ -54,11 +55,18 @@ function ProjectDetailContent() {
   const [submittingSecrets, setSubmittingSecrets] = useState(false);
   const [secretsNotice, setSecretsNotice] = useState<string | null>(null);
   const [secretsError, setSecretsError] = useState<string | null>(null);
+  const [localhostWarnings, setLocalhostWarnings] = useState<
+    Array<{ id: string; key: string; message: string; masked_url: string }>
+  >([]);
   const [showEnvPaste, setShowEnvPaste] = useState(false);
   const [envPasteText, setEnvPasteText] = useState("");
   const guidedEnvInputRef = useRef<HTMLInputElement>(null);
   const [remediationResult, setRemediationResult] = useState<RemediationJobResult | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [dbMode, setDbMode] = useState<"provisioned" | "external">("provisioned");
+  const [externalDbUrl, setExternalDbUrl] = useState("");
+  const [showFixDbPanel, setShowFixDbPanel] = useState(false);
+  const [showRawConsole, setShowRawConsole] = useState(false);
   const isTerminalRef = useRef(false);
 
   const terminalStates = ["LIVE", "RUNNING", "FAILED", "CANCELLED", "STOPPED", "ERROR"];
@@ -201,6 +209,10 @@ function ProjectDetailContent() {
                 where_to_get: "Copy this value from your third-party provider dashboard.",
               }));
         setMissingSecretDetails(details);
+        setLocalhostWarnings(res.warnings || []);
+        if (res.db_mode === "external" || res.db_mode === "provisioned") {
+          setDbMode(res.db_mode);
+        }
       })
       .catch(() => {
         // Non-blocking if auth not ready
@@ -265,6 +277,9 @@ function ProjectDetailContent() {
     try {
       const res = await deploymentsApi.submitSecrets(id, payload);
       setSecretInputs({});
+      if (res.warnings) {
+        setLocalhostWarnings(res.warnings);
+      }
       if (res.state && res.state !== "AWAITING_SECRETS") {
         setDeployment((prev) => (prev ? { ...prev, state: res.state as DeploymentRecord["state"] } : prev));
       }
@@ -283,13 +298,92 @@ function ProjectDetailContent() {
     }
   };
 
+  const hasDetectedDatabase = Boolean(
+    deployment?.scan_report?.raw_analysis?.database?.detected ||
+      missingSecretDetails.some((m) => m.key === "DATABASE_URL") ||
+      localhostWarnings.length > 0
+  );
+
+  const visibleMissingSecrets = missingSecretDetails.filter(
+    (item) => !(hasDetectedDatabase && dbMode === "provisioned" && item.key === "DATABASE_URL")
+  );
+
   const handleSaveGuidedSecrets = async (e: React.FormEvent) => {
     e.preventDefault();
     const payload: Record<string, string> = {};
     for (const [k, v] of Object.entries(secretInputs)) {
       if (v.trim()) payload[k.trim()] = v.trim();
     }
-    await submitSecretMap(payload);
+    if (hasDetectedDatabase && dbMode === "external" && externalDbUrl.trim() && !payload.DATABASE_URL) {
+      payload.DATABASE_URL = externalDbUrl.trim();
+    }
+
+    setSubmittingSecrets(true);
+    setSecretsError(null);
+    setSecretsNotice(null);
+    try {
+      if (Object.keys(payload).length > 0) {
+        const secRes = await deploymentsApi.submitSecrets(id, payload);
+        if (secRes.scan_report) {
+          setDeployment((prev) =>
+            prev ? { ...prev, scan_report: secRes.scan_report } : prev
+          );
+        }
+        if (secRes.warnings) setLocalhostWarnings(secRes.warnings);
+      }
+      if (hasDetectedDatabase) {
+        const dbRes = await deploymentsApi.configureDatabase(
+          id,
+          dbMode,
+          dbMode === "external" ? externalDbUrl.trim() || payload.DATABASE_URL : undefined
+        );
+        if (dbRes.state && dbRes.state !== "AWAITING_SECRETS") {
+          setDeployment((prev) =>
+            prev ? { ...prev, state: dbRes.state as DeploymentRecord["state"] } : prev
+          );
+        }
+        setSecretsNotice(
+          dbMode === "provisioned"
+            ? "Database provisioning enabled & pipeline resumed."
+            : "Database configuration saved & pipeline resumed."
+        );
+      } else if (Object.keys(payload).length === 0) {
+        setSecretsError("Please enter or import a value for at least one secret.");
+        setSubmittingSecrets(false);
+        return;
+      }
+      setSecretInputs({});
+      await loadData();
+    } catch (err: unknown) {
+      setSecretsError(
+        err instanceof Error ? err.message : "Failed to save database / secret configuration."
+      );
+    } finally {
+      setSubmittingSecrets(false);
+    }
+  };
+
+  const handleApplyDatabaseFix = async (mode: "provisioned" | "external") => {
+    setSubmittingSecrets(true);
+    setSecretsError(null);
+    try {
+      await deploymentsApi.configureDatabase(
+        id,
+        mode,
+        mode === "external" ? externalDbUrl.trim() : undefined
+      );
+      if (deployment?.has_good_image && ["FAILED", "ERROR"].includes(deployment.state)) {
+        await deploymentsApi.retryFromLastGoodImage(id);
+      }
+      setShowFixDbPanel(false);
+      await loadData();
+    } catch (err: unknown) {
+      setSecretsError(
+        err instanceof Error ? err.message : "Failed to apply database fix."
+      );
+    } finally {
+      setSubmittingSecrets(false);
+    }
   };
 
   const handleGuidedEnvImport = async (rawText: string) => {
@@ -390,28 +484,61 @@ function ProjectDetailContent() {
                         }`}
                       />
                       <span className="text-sm font-semibold text-zinc-100">
-                        Pipeline Stage: <span className="font-mono text-indigo-300">{deployment.state}</span>
+                        Pipeline Stage:{" "}
+                        <span className="font-mono text-indigo-300">
+                          {deployment.state === "INSTALLING"
+                            ? "INSTALLING — Skipped (installed during build)"
+                            : deployment.state === "BUILDING"
+                              ? "BUILDING — Installing packages & building image"
+                              : deployment.state}
+                        </span>
                       </span>
                     </div>
                     <div className="flex items-center gap-3 font-mono text-xs text-zinc-400">
+                      <button
+                        type="button"
+                        onClick={() => setShowRawConsole((v) => !v)}
+                        className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] text-zinc-300 hover:bg-zinc-800"
+                      >
+                        {showRawConsole || !terminalStates.includes(deployment.state)
+                          ? "Hide Raw Console"
+                          : `Show Raw Console (${streamLogs.length})`}
+                      </button>
                       <span className="inline-flex items-center gap-1">
                         <Clock className="h-3.5 w-3.5" />
                         Elapsed {elapsedSeconds}s
                       </span>
                     </div>
                   </div>
-                  <AnsiTerminal
-                    title={`Live Pipeline & Sandbox Console (${deployment.state})`}
-                    logs={
-                      streamLogs.length > 0
-                        ? streamLogs
-                        : [
-                            `[PIPELINE] Active state: ${deployment.state}`,
-                            "[STREAM] Waiting for container and build log output...",
-                          ]
-                    }
-                    maxHeightClass="h-[340px]"
-                  />
+                  {(showRawConsole || !terminalStates.includes(deployment.state)) && (
+                    <AnsiTerminal
+                      title={`Live Pipeline & Sandbox Console (${deployment.state})`}
+                      logs={
+                        streamLogs.length > 0
+                          ? streamLogs
+                          : [
+                              `[PIPELINE] Active state: ${deployment.state}`,
+                              "[STREAM] Waiting for container and build log output...",
+                            ]
+                      }
+                      maxHeightClass="h-[340px]"
+                    />
+                  )}
+                  {localhostWarnings.length > 0 && (
+                    <div
+                      data-testid="localhost-url-warning"
+                      className="rounded-lg border border-amber-500/30 bg-amber-950/20 px-4 py-3 text-xs text-amber-200 space-y-1"
+                    >
+                      <div className="font-semibold text-amber-300">
+                        Container Network Rewrite Active for Localhost URL
+                      </div>
+                      {localhostWarnings.map((w) => (
+                        <p key={w.id} className="text-[11px] leading-relaxed text-amber-100/90">
+                          {w.message}
+                        </p>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -526,7 +653,79 @@ function ProjectDetailContent() {
                   )}
 
                   <form onSubmit={handleSaveGuidedSecrets} className="space-y-4">
-                    {missingSecretDetails.map((item) => (
+                    {hasDetectedDatabase && (
+                      <div
+                        data-testid="database-choice-card"
+                        className="rounded-lg border border-indigo-500/30 bg-[#09090b] p-4 space-y-3"
+                      >
+                        <div className="flex items-center gap-2 text-xs font-semibold text-zinc-100">
+                          <Database className="h-4 w-4 text-indigo-400" />
+                          <span>PostgreSQL Database Configuration</span>
+                        </div>
+                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                          <label
+                            className={`flex cursor-pointer items-start gap-2.5 rounded-md border p-3 text-xs ${
+                              dbMode === "provisioned"
+                                ? "border-emerald-500/50 bg-emerald-950/20 text-zinc-100"
+                                : "border-zinc-800 bg-[#121215] text-zinc-400"
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="db-mode"
+                              value="provisioned"
+                              checked={dbMode === "provisioned"}
+                              onChange={() => setDbMode("provisioned")}
+                              className="mt-0.5"
+                            />
+                            <div>
+                              <div className="font-semibold text-zinc-100">
+                                Provision a database for this deployment
+                              </div>
+                              <div className="mt-0.5 text-[11px] text-zinc-400">
+                                Starts isolated postgres:16-alpine container + runs Prisma migrations &amp; seed automatically.
+                              </div>
+                            </div>
+                          </label>
+                          <label
+                            className={`flex cursor-pointer items-start gap-2.5 rounded-md border p-3 text-xs ${
+                              dbMode === "external"
+                                ? "border-indigo-500/50 bg-indigo-950/20 text-zinc-100"
+                                : "border-zinc-800 bg-[#121215] text-zinc-400"
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="db-mode"
+                              value="external"
+                              checked={dbMode === "external"}
+                              onChange={() => setDbMode("external")}
+                              className="mt-0.5"
+                            />
+                            <div>
+                              <div className="font-semibold text-zinc-100">
+                                Use my own reachable database URL
+                              </div>
+                              <div className="mt-0.5 text-[11px] text-zinc-400">
+                                Connect to an external Postgres/Neon/RDS URL (localhost rewritten via host-gateway).
+                              </div>
+                            </div>
+                          </label>
+                        </div>
+                        {dbMode === "external" && (
+                          <input
+                            type="text"
+                            data-testid="external-db-url-input"
+                            value={externalDbUrl}
+                            onChange={(e) => setExternalDbUrl(e.target.value)}
+                            placeholder="postgresql://user:password@db-host:5432/dbname"
+                            className="w-full rounded-md border border-zinc-800 bg-[#121215] px-3 py-2 font-mono text-xs text-zinc-100 placeholder-zinc-500 focus:border-indigo-500 focus:outline-none"
+                          />
+                        )}
+                      </div>
+                    )}
+
+                    {visibleMissingSecrets.map((item) => (
                       <div
                         key={item.key}
                         className="rounded-lg border border-zinc-800 bg-[#09090b] p-4 space-y-2"
@@ -589,6 +788,57 @@ function ProjectDetailContent() {
                 </div>
               )}
 
+              {/* Fix database modal/inline panel when triggered from What To Do Next */}
+              {showFixDbPanel && (
+                <div
+                  id="database-config"
+                  data-testid="fix-database-panel"
+                  className="rounded-xl border border-indigo-500/40 bg-[#121215] p-5 space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <h4 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
+                      <Database className="h-4 w-4 text-indigo-400" />
+                      <span>Fix Database Reachability</span>
+                    </h4>
+                    <button
+                      type="button"
+                      onClick={() => setShowFixDbPanel(false)}
+                      className="text-xs text-zinc-400 hover:text-zinc-200"
+                    >
+                      Close
+                    </button>
+                  </div>
+                  <p className="text-xs text-zinc-400">
+                    Switch to an isolated platform Postgres container or supply a reachable external DATABASE_URL and re-test without rebuilding your image.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={submittingSecrets}
+                      onClick={() => void handleApplyDatabaseFix("provisioned")}
+                      className="rounded-md bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
+                    >
+                      Provision Postgres &amp; Retry Test
+                    </button>
+                    <input
+                      type="text"
+                      value={externalDbUrl}
+                      onChange={(e) => setExternalDbUrl(e.target.value)}
+                      placeholder="postgresql://user:pass@host:5432/app"
+                      className="min-w-[260px] flex-1 rounded-md border border-zinc-800 bg-[#09090b] px-3 py-1.5 font-mono text-xs text-zinc-100"
+                    />
+                    <button
+                      type="button"
+                      disabled={submittingSecrets || !externalDbUrl.trim()}
+                      onClick={() => void handleApplyDatabaseFix("external")}
+                      className="rounded-md border border-indigo-500/40 bg-indigo-500/15 px-3 py-1.5 text-xs font-medium text-indigo-200 hover:bg-indigo-500/25 disabled:opacity-50"
+                    >
+                      Use External URL &amp; Retry
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Auto-Remediation & Failure Diagnosis inline when FAILED / ERROR / REMEDIATING */}
               {(deployment?.state === "FAILED" ||
                 deployment?.state === "ERROR" ||
@@ -597,8 +847,12 @@ function ProjectDetailContent() {
                 <RemediationAgentView
                   deploymentId={id}
                   pipelineState={deployment.state}
+                  failureClass={deployment.failure_class}
+                  errorMessage={deployment.error}
+                  hasGoodImage={deployment.has_good_image}
                   remediationResult={remediationResult}
                   onActionComplete={loadData}
+                  onFixDatabase={() => setShowFixDbPanel(true)}
                 />
               )}
 
