@@ -23,7 +23,7 @@ def test_app_runtime_config_hardening():
     assert kwargs["privileged"] is False
     assert kwargs["cap_drop"] == ["ALL"]
     assert kwargs["user"] == "10001:10001"
-    assert kwargs["restart_policy"] == {"Name": "unless-stopped"}
+    assert kwargs["restart_policy"] == {"Name": "on-failure"}
     assert kwargs["mem_limit"] == 1024 * 1024 * 1024
     assert kwargs["pids_limit"] == 256
     assert "restart_policy" not in AppRuntimeConfig(restart_policy="no").container_kwargs()
@@ -51,11 +51,16 @@ def test_deploy_runs_hardened_container_with_traefik_labels():
     deployer = AppDeployer(lambda: client, SETTINGS)
 
     result = deployer.deploy(slug="demo-abc123", image="agentcloud/app-d1:abc", port=8000, env={"API_KEY": "v"}, deployment_id="d1")
-    assert result == {"url": "https://demo-abc123.apps.example.com", "container_id": "cid", "container_name": "app-demo-abc123", "port": 8000}
+    assert result["url"] == "https://demo-abc123.apps.example.com"
+    assert result["container_id"] == "cid"
+    assert result["container_name"] == "app-demo-abc123"
+    assert result["port"] == 8000
+    assert result["network"].startswith("agentcloud-tenant-")
+    assert result["resources"] == {"cpu_limit": 1.0, "memory_limit": "1g", "pids_limit": 256}
 
     kwargs = client.containers.run.call_args.kwargs
     assert kwargs["name"] == "app-demo-abc123"
-    assert kwargs["network"] == "agentcloud-apps"
+    assert kwargs["network"].startswith("agentcloud-tenant-")
     assert kwargs["environment"]["API_KEY"] == "v"
     assert "--dns-result-order=ipv4first" in kwargs["environment"]["NODE_OPTIONS"]
     assert kwargs["security_opt"] == ["no-new-privileges:true"]

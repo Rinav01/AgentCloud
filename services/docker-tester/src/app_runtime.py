@@ -218,11 +218,11 @@ class AppRuntimeConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    cpu_limit: float = Field(default=0.5, gt=0.0)
-    memory_limit: str | int = "512m"
+    cpu_limit: float = Field(default=1.0, gt=0.0)
+    memory_limit: str | int = "1g"
     pids_limit: int = Field(default=256, gt=0)
     run_as_user: str | None = "10001:10001"
-    restart_policy: Literal["unless-stopped", "no", "always", "on-failure"] = "unless-stopped"
+    restart_policy: Literal["unless-stopped", "no", "always", "on-failure"] = "on-failure"
 
     @field_validator("memory_limit")
     @classmethod
@@ -797,15 +797,57 @@ class AppDeployer:
             labels[f"traefik.http.routers.{name}.tls.certresolver"] = self.settings.apps_cert_resolver
         return labels
 
-    def tenant_network_name(self, tenant_id: str | None) -> str:
-        if not tenant_id:
-            return self.settings.apps_network
+    def tenant_network_name(self, tenant_id: str | None, slug: str = "") -> str:
+        key = tenant_id or slug or "default"
         import hashlib
-        digest = hashlib.sha256(tenant_id.encode("utf-8")).hexdigest()[:12]
+        digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
         return f"agentcloud-tenant-{digest}"
 
-    def ensure_network(self, network_name: str | None = None, *, tenant_id: str | None = None) -> str:
-        target_net = network_name or self.tenant_network_name(tenant_id)
+    def _attach_router_to_network(self, network_name: str) -> None:
+        """Attach app-router to the isolated tenant network so no shared app network is needed."""
+        try:
+            net = self.client.networks.get(network_name)
+        except Exception:
+            return
+        for router_name in ("agentcloud-app-router-1", "app-router"):
+            try:
+                router = self.client.containers.get(router_name)
+                nets = (router.attrs or {}).get("NetworkSettings", {}).get("Networks") or {}
+                if network_name not in nets:
+                    net.connect(router)
+                return
+            except Exception:
+                continue
+
+    def _apply_tenant_egress_firewall(self, network_name: str) -> None:
+        """Best-effort bridge egress isolation: block RFC1918 and 169.254.0.0/16 from tenant bridges."""
+        try:
+            net = self.client.networks.get(network_name)
+            net_id = getattr(net, "id", "") or ""
+            if not net_id:
+                return
+            bridge = f"br-{net_id[:12]}"
+            cmds = (
+                f"iptables -C DOCKER-USER -i {bridge} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || "
+                f"iptables -I DOCKER-USER -i {bridge} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT; "
+                f"for cidr in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16; do "
+                f"  iptables -C DOCKER-USER -i {bridge} -d $cidr -j DROP 2>/dev/null || "
+                f"  iptables -A DOCKER-USER -i {bridge} -d $cidr -j DROP; "
+                f"done"
+            )
+            self.client.containers.run(
+                "alpine:3.20",
+                command=["sh", "-c", cmds],
+                network_mode="host",
+                cap_add=["NET_ADMIN"],
+                remove=True,
+                detach=False,
+            )
+        except Exception:
+            pass
+
+    def ensure_network(self, network_name: str | None = None, *, tenant_id: str | None = None, slug: str = "") -> str:
+        target_net = network_name or self.tenant_network_name(tenant_id, slug=slug)
         try:
             self.client.networks.get(target_net)
         except Exception:
@@ -815,9 +857,11 @@ class AppDeployer:
             self.client.networks.create(
                 target_net,
                 driver="bridge",
-                options={"com.docker.network.bridge.enable_icc": "true" if tenant_id else "false"},
+                options={"com.docker.network.bridge.enable_icc": "false"},
                 labels=labels,
             )
+        self._attach_router_to_network(target_net)
+        self._apply_tenant_egress_firewall(target_net)
         return target_net
 
     def deploy(
@@ -838,7 +882,7 @@ class AppDeployer:
         )
         runtime_env = _apply_node_network_defaults(runtime_env)
         name = f"app-{slug}"
-        target_network = self.ensure_network(tenant_id=tenant_id)
+        target_network = self.ensure_network(tenant_id=tenant_id or deployment_id, slug=slug)
         existing = None
         try:
             existing = self.client.containers.get(name)
@@ -874,21 +918,9 @@ class AppDeployer:
         if db_network:
             container = self.client.containers.create(image, **deploy_kwargs)
             self.client.networks.get(db_network).connect(container)
-            if target_network != self.settings.apps_network:
-                try:
-                    self.ensure_network(self.settings.apps_network)
-                    self.client.networks.get(self.settings.apps_network).connect(container)
-                except Exception:
-                    pass
             container.start()
         else:
             container = self.client.containers.run(image, **deploy_kwargs)
-            if target_network != self.settings.apps_network:
-                try:
-                    self.ensure_network(self.settings.apps_network)
-                    self.client.networks.get(self.settings.apps_network).connect(container)
-                except Exception:
-                    pass
 
         if existing is not None:
             healthy = False
@@ -931,9 +963,13 @@ class AppDeployer:
             "container_id": container.id,
             "container_name": name,
             "port": port,
+            "network": target_network,
+            "resources": {
+                "cpu_limit": self.settings.app_cpu_limit,
+                "memory_limit": self.settings.app_memory_limit,
+                "pids_limit": self.settings.app_pids_limit,
+            },
         }
-        if tenant_id:
-            payload["network"] = target_network
         self._sync_app_router("upsert", slug, upstream_host=name, port=port, network=target_network)
         return payload
 
