@@ -1310,7 +1310,8 @@ class AgentCloudDeploymentServices:
             port = test_res.get("port") or target.get("port") or 8000
             db_net = _DB_NETWORKS.get(deployment.id) or (getattr(deployment, "db_config", None) or {}).get("network_name")
             live_url = settings.get_app_url(deployment.slug)
-            discovered = list((deployment.scan_report or {}).get("env_vars") or [])
+            report = getattr(deployment, "analysis", None) or getattr(deployment, "scan_report", None) or {}
+            discovered = list(report.get("env_vars") or [])
             final_env, auto_set_keys, env_warnings = apply_live_url_env_vars(env, live_url, discovered_keys=discovered)
             for w in env_warnings:
                 self._log(deployment.id, f"[ENV] Warning: {w}", level="WARNING")
