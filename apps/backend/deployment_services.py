@@ -1304,21 +1304,33 @@ class AgentCloudDeploymentServices:
         test_res = deployment.test_result or {}
 
         if len(components) <= 1 or not build_res.get("backend_image"):
+            from slugs import apply_live_url_env_vars
+
             target = deployment.primary_component or components[0]
             port = test_res.get("port") or target.get("port") or 8000
             db_net = _DB_NETWORKS.get(deployment.id) or (getattr(deployment, "db_config", None) or {}).get("network_name")
+            live_url = settings.get_app_url(deployment.slug)
+            discovered = list((deployment.scan_report or {}).get("env_vars") or [])
+            final_env, auto_set_keys, env_warnings = apply_live_url_env_vars(env, live_url, discovered_keys=discovered)
+            for w in env_warnings:
+                self._log(deployment.id, f"[ENV] Warning: {w}", level="WARNING")
+            if auto_set_keys:
+                self._log(deployment.id, f"[ENV] Auto-set to live URL ({live_url}): {', '.join(auto_set_keys)}")
             payload = {
                 "image": build_res.get("image"),
                 "slug": deployment.slug,
                 "port": int(port),
                 "deployment_id": deployment.id,
-                "env": env,
+                "env": final_env,
                 "db_network": db_net,
             }
             if deployment.owner_key:
                 payload["tenant_id"] = deployment.owner_key
             self._log(deployment.id, f"[DEPLOY] Deploying container slug={deployment.slug} image={payload['image']} port={port}...")
             dep = await asyncio.to_thread(self.client.deploy, payload)
+            dep["auto_set_env"] = {k: "auto-set to your live URL" for k in auto_set_keys}
+            if env_warnings:
+                dep["env_warnings"] = env_warnings
             self._log(deployment.id, f"[DEPLOY] Service provisioned -> {dep.get('url') or 'pending URL'}")
             return dep
 

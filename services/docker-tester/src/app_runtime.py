@@ -23,7 +23,7 @@ from settings import TesterSettings
 
 logger = logging.getLogger("agentcloud.docker_tester.app_runtime")
 
-SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,40}[a-z0-9])?$")
+SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
 LABEL_KIND = "agentcloud.kind"
 LABEL_SLUG = "agentcloud.app.slug"
@@ -287,8 +287,8 @@ def validate_env(env: dict[str, str] | None) -> dict[str, str]:
 
 
 def validate_slug(slug: str) -> str:
-    if not SLUG_RE.match(slug or ""):
-        raise ValueError("slug must be lowercase letters, digits and dashes (max 42 chars)")
+    if not SLUG_RE.match(slug or "") or (slug or "").startswith("xn--"):
+        raise ValueError("slug must be lowercase letters, digits and dashes (max 63 chars, not xn--)")
     return slug
 
 
@@ -891,18 +891,30 @@ class AppDeployer:
                     pass
 
         if existing is not None:
-            healthy = True
+            healthy = False
             if hasattr(container, "reload"):
-                for _ in range(10):
+                import socket as _socket
+
+                for _ in range(20):
                     try:
                         container.reload()
-                        if getattr(container, "status", "running") in {"running", "created"}:
+                        if getattr(container, "status", "running") in {"exited", "dead"}:
+                            healthy = False
+                            break
+                        nets = ((getattr(container, "attrs", None) or {}).get("NetworkSettings", {}).get("Networks") or {})
+                        ip = next((v.get("IPAddress") for v in nets.values() if isinstance(v, dict) and v.get("IPAddress")), "")
+                        if ip:
+                            with _socket.create_connection((ip, int(port)), timeout=1.0):
+                                healthy = True
+                                break
+                        elif getattr(container, "status", "") == "running":
+                            healthy = True
                             break
                     except Exception:
                         pass
-                    time.sleep(0.2)
-                if getattr(container, "status", "running") in {"exited", "dead"}:
-                    healthy = False
+                    time.sleep(0.25)
+            else:
+                healthy = True
             if not healthy:
                 try:
                     container.remove(force=True)

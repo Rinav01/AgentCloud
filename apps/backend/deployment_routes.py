@@ -1644,9 +1644,45 @@ async def redeploy(
     return updated.to_dict()
 
 
+@router.get("/slugs/check")
+async def check_slug_availability(
+    slug: str = Query(..., min_length=1, max_length=63),
+    deployment_id: str | None = Query(default=None),
+    store=Depends(get_store),
+):
+    from slugs import slug_registry
+
+    clean = slug.strip().lower()
+    available, reason = slug_registry.check_availability(clean, store=store, exclude_deployment_id=deployment_id)
+    return {
+        "slug": clean,
+        "available": available,
+        "reason": reason,
+        "url": settings.get_app_url(clean) if available else None,
+    }
+
+
+@router.patch("/{deployment_id}/slug")
+async def update_deployment_slug(
+    body: dict[str, Any],
+    deployment: Deployment = Depends(get_owned_deployment),
+    store=Depends(get_store),
+):
+    from slugs import slug_registry
+
+    new_slug = str(body.get("slug") or "").strip().lower()
+    available, reason = slug_registry.check_availability(new_slug, store=store, exclude_deployment_id=deployment.id)
+    if not available:
+        raise HTTPException(status_code=400, detail=reason or "Slug unavailable")
+    updated = store.update(deployment.id, slug=new_slug)
+    return {"slug": new_slug, "url": settings.get_app_url(new_slug), "deployment": updated.to_dict() if updated else None}
+
+
 @router.delete("/{deployment_id}", status_code=204)
 async def delete_deployment(deployment: Deployment = Depends(get_owned_deployment), orchestrator: DeploymentOrchestrator = Depends(get_orchestrator)):
     from demo_runtime import stop_demo_process
+    from slugs import slug_registry
+
     stop_demo_process(deployment.id)
     is_durable = deployment_store.get(deployment.id) is not None
     if not is_durable and deployment.state in IN_FLIGHT_STATES:
@@ -1671,6 +1707,7 @@ async def delete_deployment(deployment: Deployment = Depends(get_owned_deploymen
     except Exception:
         if not is_durable:
             raise
+    slug_registry.mark_deleted(deployment.slug)
 
 
 @router.get("/{deployment_id}/logs")

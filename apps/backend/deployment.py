@@ -216,8 +216,14 @@ def set_deployment_db_meta(
 
 
 def make_slug(repository_name: str, deployment_id: str) -> str:
-    base = re.sub(r"[^a-z0-9-]+", "-", (repository_name or "app").lower()).strip("-")[:30].strip("-") or "app"
-    return f"{base}-{deployment_id.replace('-', '')[:6]}"
+    from slugs import validate_custom_slug
+    base = re.sub(r"[^a-z0-9-]+", "-", (repository_name or "app").lower()).strip("-")[:56].strip("-") or "app"
+    if base.startswith("xn--"):
+        base = f"app-{base[4:]}"[:56].strip("-") or "app"
+    suffix = deployment_id.replace("-", "")[:6]
+    candidate = f"{base}-{suffix}"[:63].strip("-")
+    ok, _ = validate_custom_slug(candidate)
+    return candidate if ok else f"app-{suffix}"
 
 
 class DeploymentStore:

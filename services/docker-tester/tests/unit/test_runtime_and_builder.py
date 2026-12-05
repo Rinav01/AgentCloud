@@ -31,7 +31,7 @@ def test_app_runtime_config_hardening():
 
 def test_validation_helpers():
     assert validate_slug("demo-abc123") == "demo-abc123"
-    for bad in ("Demo", "-x", "x-", "a" * 43, "a.b", ""):
+    for bad in ("Demo", "-x", "x-", "a" * 64, "xn--abc", "a.b", ""):
         with pytest.raises(ValueError):
             validate_slug(bad)
     with pytest.raises(ValueError):
