@@ -784,44 +784,15 @@ class AppDeployer:
         return self._client_provider()
 
     def router_labels(self, slug: str, port: int) -> dict[str, str]:
-        """Build Traefik routing labels for a deployed app container.
-
-        Supports two routing modes controlled by the ``APPS_ROUTING_MODE``
-        environment variable (read at construction time via settings):
-        - ``subdomain`` (default): ``Host(`<slug>.<apps_domain>`)``
-        - ``pathprefix``:          ``Host(`<apps_domain>`) && PathPrefix(`/<slug>`)``
-
-        The pathprefix mode is useful when Cloudflare Tunnel only has a single
-        hostname (e.g., ``apps.agentcloud.kiitroboticsociety.in``) and wildcard
-        subdomains are not configured.
-        """
-        import os as _os
-        routing_mode = getattr(self.settings, "apps_routing_mode", _os.environ.get("APPS_ROUTING_MODE", "subdomain")).lower()
+        """Build Traefik subdomain routing labels for a deployed app container."""
         name = f"app-{slug}"
-
-        if routing_mode == "pathprefix":
-            rule = f"Host(`{self.settings.apps_domain}`) && PathPrefix(`/apps/{slug}`)"
-            # Strip the slug prefix before forwarding to the container
-            strip_middleware = f"{name}-strip"
-            labels = {
-                "traefik.enable": "true",
-                "traefik.docker.network": self.settings.apps_network,
-                f"traefik.http.routers.{name}.rule": rule,
-                f"traefik.http.routers.{name}.entrypoints": self.settings.apps_entrypoint,
-                f"traefik.http.routers.{name}.middlewares": strip_middleware,
-                f"traefik.http.middlewares.{strip_middleware}.stripprefixregex.regex": f"^/apps/{slug}",
-                f"traefik.http.services.{name}.loadbalancer.server.port": str(port),
-            }
-        else:
-            # subdomain mode (default)
-            labels = {
-                "traefik.enable": "true",
-                "traefik.docker.network": self.settings.apps_network,
-                f"traefik.http.routers.{name}.rule": f"Host(`{slug}.{self.settings.apps_domain}`)",
-                f"traefik.http.routers.{name}.entrypoints": self.settings.apps_entrypoint,
-                f"traefik.http.services.{name}.loadbalancer.server.port": str(port),
-            }
-
+        labels = {
+            "traefik.enable": "true",
+            "traefik.docker.network": self.settings.apps_network,
+            f"traefik.http.routers.{name}.rule": f"Host(`{slug}.{self.settings.apps_domain}`)",
+            f"traefik.http.routers.{name}.entrypoints": self.settings.apps_entrypoint,
+            f"traefik.http.services.{name}.loadbalancer.server.port": str(port),
+        }
         if self.settings.apps_cert_resolver:
             labels[f"traefik.http.routers.{name}.tls.certresolver"] = self.settings.apps_cert_resolver
         return labels
@@ -1007,170 +978,43 @@ class AppDeployer:
         return apps
 
     def traefik_dynamic_config(self) -> dict[str, Any]:
-        """Route table polled by Traefik's HTTP provider, so Traefik needs no Docker socket.
+        """Route table polled by Traefik's HTTP provider on :8080.
 
-        Honours ``APPS_ROUTING_MODE``:
-        - ``subdomain``  → ``Host(`<slug>.<apps_domain>`)``
-        - ``pathprefix`` → ``Host(`<apps_domain>`) && PathPrefix(`/<slug>`)``
-          (adds a StripPrefixRegex middleware so the app never sees the slug prefix)
+        Control-plane host serves the AgentCloud UI and redirects legacy ``/apps/<slug>/<path>``
+        requests with HTTP 301 to ``https://<slug>.<APPS_DOMAIN>/<path>`` (preserving query string).
         """
-        import os as _os
-        routing_mode = getattr(self.settings, "apps_routing_mode", _os.environ.get("APPS_ROUTING_MODE", "subdomain")).lower()
-
         routers: dict[str, Any] = {}
         services: dict[str, Any] = {}
         middlewares: dict[str, Any] = {}
 
         running_apps = [a for a in self.list_apps() if a["status"] == "running" and a["slug"] and a["port"]]
 
-        if routing_mode != "pathprefix":
-            for app in running_apps:
-                slug = app["slug"]
-                name = f"app-{slug}"
-                router: dict[str, Any] = {
-                    "rule": f"Host(`{slug}.{self.settings.apps_domain}`)",
-                    "service": name,
-                    "entryPoints": [self.settings.apps_entrypoint],
-                }
-                if self.settings.apps_cert_resolver:
-                    router["tls"] = {"certResolver": self.settings.apps_cert_resolver}
-                routers[name] = router
-                services[name] = {"loadBalancer": {"servers": [{"url": f"http://{name}:{app['port']}"}]}}
-            return {"http": {"routers": routers, "services": services}}
-
-        services["docker-tester-proxy"] = {
-            "loadBalancer": {"servers": [{"url": "http://docker-tester:9999"}]}
-        }
-
         for app in running_apps:
             slug = app["slug"]
             name = f"app-{slug}"
-
-            # Internal host used by docker-tester's subpath proxy to reach the raw app container
-            routers[f"{name}-internal"] = {
-                "rule": f"Host(`{slug}.internal.agentcloud`)",
+            router: dict[str, Any] = {
+                "rule": f"Host(`{slug}.{self.settings.apps_domain}`)",
                 "service": name,
                 "entryPoints": [self.settings.apps_entrypoint],
-                "priority": 110,
             }
-
-            to_proxy_mw = f"{name}-to-proxy"
-            path_rule = (
-                f"(Host(`{self.settings.apps_domain}`) || Host(`localhost`) || Host(`127.0.0.1`)) && "
-                f"(PathPrefix(`/apps/{slug}`) || PathPrefix(`/{slug}`))"
-            )
-            routers[f"{name}-path"] = {
-                "rule": path_rule,
-                "service": "docker-tester-proxy",
-                "entryPoints": [self.settings.apps_entrypoint],
-                "middlewares": [to_proxy_mw],
-                "priority": 100,
-            }
-            middlewares[to_proxy_mw] = {
-                "replacePathRegex": {
-                    "regex": f"^/(?:apps/)?{slug}(-[a-z0-9]+)?(/.*)?$",
-                    "replacement": f"/proxy/{slug}$2",
-                }
-            }
-
-            subdomain_rule = (
-                f"Host(`{slug}.{self.settings.apps_domain}`) || "
-                f"Host(`{slug}.apps.localhost`) || "
-                f"Host(`{slug}.localhost`) || "
-                f"HostRegexp(`^{slug}.*\\.{self.settings.apps_domain}$`) || "
-                f"HostRegexp(`^{slug}.*\\.apps\\.localhost$`) || "
-                f"HostRegexp(`^{slug}.*\\.localhost$`)"
-            )
-            routers[f"{name}-subdomain"] = {
-                "rule": subdomain_rule,
-                "service": name,
-                "entryPoints": [self.settings.apps_entrypoint],
-                "priority": 90,
-            }
-
-            # Route root-relative subresource/API requests (/_next/*, /vanta/*, /assets/*, /api/*)
-            # initiated from /apps/<slug> back to that same app via Referer matching, while NEVER
-            # hijacking '/' or '/apps/*' or '/agentcloud*'.
-            ref_headers_mw = f"{name}-ref-headers"
-            ref_proxy_mw = f"{name}-ref-proxy"
-            routers[f"{name}-referer"] = {
-                "rule": (
-                    f"(Host(`{self.settings.apps_domain}`) || Host(`localhost`) || Host(`127.0.0.1`)) && "
-                    f"!Path(`/`) && !PathPrefix(`/apps/`) && !PathPrefix(`/agentcloud`) && "
-                    f"(HeaderRegexp(`Referer`, `/apps/{slug}(?:/|\\?|$)`) || HeaderRegexp(`Referer`, `/{slug}(?:/|\\?|$)`))"
-                ),
-                "service": "docker-tester-proxy",
-                "entryPoints": [self.settings.apps_entrypoint],
-                "middlewares": [ref_headers_mw, ref_proxy_mw],
-                "priority": 80,
-            }
-            middlewares[ref_headers_mw] = {
-                "headers": {"customRequestHeaders": {"X-AgentCloud-From-Referer": "1"}}
-            }
-            middlewares[ref_proxy_mw] = {
-                "replacePathRegex": {
-                    "regex": "^(.*)$",
-                    "replacement": f"/proxy/{slug}$1",
-                }
-            }
-
             if self.settings.apps_cert_resolver:
-                routers[f"{name}-subdomain"]["tls"] = {"certResolver": self.settings.apps_cert_resolver}
-
+                router["tls"] = {"certResolver": self.settings.apps_cert_resolver}
+            routers[name] = router
             services[name] = {"loadBalancer": {"servers": [{"url": f"http://{name}:{app['port']}"}]}}
 
-        # Also support alias / generic names like fastapi-service & ai-algo-backend pointing to backend
-        backend_app = next((f"app-{a['slug']}" for a in running_apps if "backend" in a["slug"]), None)
-        if backend_app:
-            routers["fastapi-service-subdomain"] = {
-                "rule": (
-                    "Host(`fastapi-service.apps.localhost`) || "
-                    "Host(`fastapi-service.localhost`) || "
-                    "Host(`fastapi-service.agentcloud.kiitroboticsociety.in`) || "
-                    "Host(`ai-algo-backend.apps.localhost`) || "
-                    "Host(`ai-algo-backend.localhost`) || "
-                    "HostRegexp(`^ai-algo-backend.*\\.apps\\.localhost$`) || "
-                    "HostRegexp(`^ai-algo-backend.*\\.localhost$`)"
-                ),
-                "service": backend_app,
-                "entryPoints": [self.settings.apps_entrypoint],
-                "priority": 85,
-            }
-
-        # Dedicated route for AgentCloud control plane
-        routers["agentcloud-control-plane"] = {
-            "rule": f"(Host(`{self.settings.apps_domain}`) || Host(`localhost`)) && PathPrefix(`/agentcloud`)",
-            "service": "platform-frontend",
-            "entryPoints": [self.settings.apps_entrypoint],
-            "priority": 50,
-            "middlewares": ["agentcloud-strip"],
-        }
-        middlewares["agentcloud-strip"] = {
-            "stripPrefixRegex": {"regex": ["^/agentcloud"]}
-        }
+        cp_host = getattr(self.settings, "control_plane_host", "agentcloud.kiitroboticsociety.in")
         platform_frontend_url = self._resolve_platform_frontend_url()
         services["platform-frontend"] = {
             "loadBalancer": {"servers": [{"url": platform_frontend_url}]}
         }
-
-        # Fallback router for the root domain ALWAYS serves the AgentCloud platform UI (never hijack '/' with a user app)
-        fallback_service = "platform-frontend"
-        routers["root-fallback"] = {
-            "rule": (
-                f"Host(`{self.settings.apps_domain}`) || "
-                f"Host(`localhost`) || "
-                f"Host(`127.0.0.1`) || "
-                f"HostRegexp(`^.+\\.apps\\.localhost$`) || "
-                f"HostRegexp(`^.+\\.localhost$`)"
-            ),
-            "service": fallback_service,
+        routers["control-plane-root"] = {
+            "rule": f"Host(`{cp_host}`) || Host(`localhost`) || Host(`127.0.0.1`)",
+            "service": "platform-frontend",
             "entryPoints": [self.settings.apps_entrypoint],
             "priority": 1,
         }
 
         result: dict[str, Any] = {"http": {"routers": routers, "services": services}}
-        if middlewares:
-            result["http"]["middlewares"] = middlewares
         return result
 
     def _resolve_platform_frontend_url(self) -> str:

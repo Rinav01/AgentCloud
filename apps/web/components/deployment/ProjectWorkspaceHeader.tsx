@@ -62,8 +62,8 @@ export default function ProjectWorkspaceHeader({
 
   const fallbackUrl =
     appsDomain === "localhost"
-      ? `http://${appSlug}.apps.localhost:8080`
-      : `https://${appsDomain}/apps/${appSlug}`;
+      ? `http://${appSlug}.apps.localhost:8081`
+      : `https://${appSlug}.${appsDomain}`;
 
   const isDeployed = currentState === "RUNNING" || currentState === "LIVE";
   const appUrl = isDeployed ? (deployment?.url || project?.url || "") : "";

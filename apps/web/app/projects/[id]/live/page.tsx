@@ -71,12 +71,12 @@ function LiveDeploymentConfirmationContent() {
     `app-${id.slice(0, 6)}`;
 
   const appsDomain =
-    process.env.NEXT_PUBLIC_APPS_DOMAIN || "agentcloud.kiitroboticsociety.in";
+    process.env.NEXT_PUBLIC_APPS_DOMAIN || "kiitroboticsociety.in";
 
   const fallbackUrl =
     appsDomain === "localhost"
-      ? `http://${appSlug}.apps.localhost:8080`
-      : `https://${appsDomain}/apps/${appSlug}`;
+      ? `http://${appSlug}.apps.localhost:8081`
+      : `https://${appSlug}.${appsDomain}`;
 
   const liveUrl = deployment?.url || project?.url || fallbackUrl;
   const repoFullName =

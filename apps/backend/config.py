@@ -79,6 +79,16 @@ class Settings:
     SANDBOX_IMAGE = os.getenv("SANDBOX_IMAGE", "agentcloud-analyzer-sandbox:latest")
     APPS_DOMAIN = os.getenv("APPS_DOMAIN", "localhost")
     APPS_PUBLIC_PORT = os.getenv("APPS_PUBLIC_PORT", "")
+    APPS_ROUTER_BIND = os.getenv("APPS_ROUTER_BIND", "127.0.0.1:8081")
+    CONTROL_PLANE_HOST = os.getenv("CONTROL_PLANE_HOST", "agentcloud.kiitroboticsociety.in")
+    RESERVED_SLUGS = tuple(
+        s.strip().lower()
+        for s in os.getenv(
+            "RESERVED_SLUGS",
+            "www,agentcloud,api,admin,mail,smtp,ftp,dashboard,status,docs,app,apps,static,assets,cdn,login,auth,console",
+        ).split(",")
+        if s.strip()
+    )
     APPS_SCHEME = os.getenv(
         "APPS_SCHEME",
         "https"
@@ -87,24 +97,17 @@ class Settings:
         or os.getenv("APPS_DOMAIN", "").endswith(".com")
         else "http",
     )
-    APPS_ROUTING_MODE = os.getenv(
-        "APPS_ROUTING_MODE",
-        "subdomain" if os.getenv("APPS_DOMAIN", "localhost") == "localhost" else "pathprefix",
-    ).lower()
 
     @classmethod
     def get_app_url(cls, slug: str) -> str:
         domain = cls.APPS_DOMAIN
         port = cls.APPS_PUBLIC_PORT
         scheme = cls.APPS_SCHEME
-        mode = cls.APPS_ROUTING_MODE
         port_suffix = f":{port}" if port and port not in ("80", "443") else ""
 
         if domain == "localhost":
-            dev_port = port_suffix or ":8080"
+            dev_port = port_suffix or ":8081"
             return f"http://{slug}.apps.localhost{dev_port}"
-        if mode == "pathprefix":
-            return f"{scheme}://{domain}{port_suffix}/apps/{slug}"
         return f"{scheme}://{slug}.{domain}{port_suffix}"
     PIPELINE_EXECUTOR = os.getenv("PIPELINE_EXECUTOR", "inline")  # celery | inline
     USE_CELERY = _bool("USE_CELERY", PIPELINE_EXECUTOR == "celery")

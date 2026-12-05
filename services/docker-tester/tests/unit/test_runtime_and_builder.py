@@ -24,7 +24,7 @@ def test_app_runtime_config_hardening():
     assert kwargs["cap_drop"] == ["ALL"]
     assert kwargs["user"] == "10001:10001"
     assert kwargs["restart_policy"] == {"Name": "unless-stopped"}
-    assert kwargs["mem_limit"] == 512 * 1024 * 1024
+    assert kwargs["mem_limit"] == 1024 * 1024 * 1024
     assert kwargs["pids_limit"] == 256
     assert "restart_policy" not in AppRuntimeConfig(restart_policy="no").container_kwargs()
 
@@ -93,7 +93,9 @@ def test_traefik_dynamic_config_lists_running_apps_only():
         fake_container("app-b", {"agentcloud.app.slug": "b", "agentcloud.app.port": "3000"}, status="exited"),
     ]
     config = AppDeployer(lambda: client, SETTINGS).traefik_dynamic_config()
-    assert list(config["http"]["routers"]) == ["app-a"]
+    assert "app-a" in config["http"]["routers"]
+    assert "app-b" not in config["http"]["routers"]
+    assert "control-plane-root" in config["http"]["routers"]
     assert config["http"]["routers"]["app-a"] == {
         "rule": "Host(`a.apps.example.com`)", "service": "app-a", "entryPoints": ["websecure"], "tls": {"certResolver": "le"},
     }

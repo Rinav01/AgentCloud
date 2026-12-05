@@ -18,7 +18,6 @@ from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app_inspector import AppInspector
-from app_proxy import proxy_app_request
 from app_runtime import AppDeployer, AppTester, DatabaseProvisioner, reconcile_orphans
 from auth import require_service_token
 from builder import BuildRequestError, ImageBuilder
@@ -194,11 +193,6 @@ def create_app(
         if not expected or not hmac.compare_digest(token, expected):
             raise HTTPException(status_code=401, detail="Invalid provider token")
         return request.app.state.deployer.traefik_dynamic_config()
-
-    @app.api_route("/proxy/{slug}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"])
-    @app.api_route("/proxy/{slug}/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"])
-    async def proxy_app(slug: str, request: Request, path: str = ""):
-        return await proxy_app_request(slug, path, request)
 
     app.include_router(_build_router())
     app.include_router(observability_router)
