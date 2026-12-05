@@ -8,10 +8,12 @@ only ever sent to docker-tester for the one-shot clone.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
 import posixpath
+import re
 import sys
 from pathlib import Path
 from typing import Any, Awaitable, Callable
@@ -31,6 +33,7 @@ logger = logging.getLogger("agentcloud.backend.deployment_services")
 TokenProvider = Callable[[int], Awaitable[str]]
 _TRANSIENT_CLONE_TOKENS: dict[str, str] = {}
 _FRONTEND_SANDBOX_IDS: dict[str, str] = {}
+_DB_NETWORKS: dict[str, str] = {}
 
 
 def register_transient_clone_token(deployment_id: str, token: str | None) -> None:
@@ -90,6 +93,7 @@ def _build_default_dockerfile(
     port: int | None = None,
     extra_env: dict[str, str] | None = None,
     has_nextjs: bool = False,
+    has_prisma: bool = False,
     build_env_keys: list[str] | None = None,
 ) -> str:
     env_lines = "\n".join(
@@ -105,14 +109,28 @@ def _build_default_dockerfile(
         is_next = has_nextjs or fw == "nextjs" or "next" in (start_command or "").lower()
         is_static_spa = fw in ("react", "vite", "vue", "angular", "svelte") and not is_next
         run_env_prefix = _build_inline_run_env(build_env_keys)
+        ignore_scripts_flag = " --ignore-scripts" if has_prisma else ""
+        prisma_gen_step = (
+            f'RUN if [ -d prisma ] || [ -f prisma/schema.prisma ]; then {run_env_prefix} npx --no-install prisma generate; fi\n'
+            if has_prisma
+            else ""
+        )
+        arg_lines = (
+            "ARG NEXT_BUILD_WORKERS=2\n"
+            "ARG UV_THREADPOOL_SIZE=4\n"
+            'ARG NODE_OPTIONS="--max-old-space-size=2048"\n'
+        )
         if is_static_spa:
             resolved_port = int(port or 80)
             return (
                 "FROM node:22-alpine AS builder\n"
                 "WORKDIR /app\n"
+                f"{arg_lines}"
                 f"{env_lines}"
+                "COPY package.json package-lock.json* yarn.lock* pnpm-lock.yaml* ./\n"
+                f"RUN ([ -f package-lock.json ] && {run_env_prefix} npm ci{ignore_scripts_flag} --no-audit --no-fund) || {run_env_prefix} npm install{ignore_scripts_flag} --no-audit --no-fund || {run_env_prefix} npm install{ignore_scripts_flag} --legacy-peer-deps --no-audit --no-fund\n"
                 "COPY . .\n"
-                f"RUN {run_env_prefix} npm install --legacy-peer-deps --no-audit --no-fund || {run_env_prefix} npm install --no-audit --no-fund\n"
+                f"{prisma_gen_step}"
                 f"RUN {run_env_prefix} npm run build\n\n"
                 "FROM nginx:alpine\n"
                 "COPY --from=builder /app/dist /usr/share/nginx/html\n"
@@ -129,9 +147,12 @@ def _build_default_dockerfile(
         return (
             "FROM node:22-alpine\n"
             "WORKDIR /app\n"
+            f"{arg_lines}"
             f"{env_lines}"
+            "COPY package.json package-lock.json* yarn.lock* pnpm-lock.yaml* ./\n"
+            f"RUN ([ -f package-lock.json ] && {run_env_prefix} npm ci{ignore_scripts_flag} --no-audit --no-fund) || {run_env_prefix} npm install{ignore_scripts_flag} --no-audit --no-fund || {run_env_prefix} npm install{ignore_scripts_flag} --legacy-peer-deps --no-audit --no-fund\n"
             "COPY . .\n"
-            f"RUN {run_env_prefix} npm install --legacy-peer-deps --no-audit --no-fund || {run_env_prefix} npm install --no-audit --no-fund\n"
+            f"{prisma_gen_step}"
             f'RUN if grep -q \'"build"\' package.json; then {run_env_prefix} npm run build; fi\n'
             "ENV NODE_ENV=production\n"
             f"ENV PORT={resolved_port}\n"
@@ -155,6 +176,48 @@ def _build_default_dockerfile(
         f"EXPOSE {resolved_port}\n"
         f"CMD {cmd_json}\n"
     )
+
+
+def _dockerfile_copies_host_dist(dockerfile_content: str) -> bool:
+    """Return True only when Dockerfile explicitly copies host `dist/` without building inside Docker."""
+    if not dockerfile_content:
+        return False
+    copies_dist = bool(re.search(r"^\s*COPY\s+(?!--from=)\S*\bdist\b", dockerfile_content, re.MULTILINE))
+    runs_build = bool(re.search(r"^\s*RUN\s+.*build\b", dockerfile_content, re.MULTILINE))
+    return copies_dist and not runs_build
+
+
+def merge_dockerignore(
+    existing_content: str | None,
+    *,
+    dockerfile_content: str = "",
+) -> str:
+    """Ensure required ignore patterns exist in .dockerignore without clobbering existing entries."""
+    required = ["node_modules", ".next", ".git", ".env", ".env.*", "*.log"]
+    if not _dockerfile_copies_host_dist(dockerfile_content):
+        required.append("dist")
+    required.extend(["__pycache__", ".venv"])
+
+    raw_lines = (existing_content or "").splitlines()
+    existing_normalized: set[str] = set()
+    for ln in raw_lines:
+        stripped = ln.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        existing_normalized.add(stripped.lstrip("./").rstrip("/"))
+
+    missing = [
+        entry
+        for entry in required
+        if entry.lstrip("./").rstrip("/") not in existing_normalized
+    ]
+    out_lines = list(raw_lines)
+    if missing:
+        if out_lines and out_lines[-1].strip():
+            out_lines.append("")
+        out_lines.append("# AgentCloud managed exclusions")
+        out_lines.extend(missing)
+    return "\n".join(out_lines).rstrip() + "\n"
 
 
 def _normalize_frontend_dockerfile_issue(analysis: dict[str, Any]) -> dict[str, Any]:
@@ -214,6 +277,71 @@ def _normalize_frontend_dockerfile_issue(analysis: dict[str, Any]) -> dict[str, 
             except Exception:
                 pass
     return analysis
+
+
+def reconcile_analysis_with_secrets(
+    analysis: dict[str, Any],
+    provided_keys: list[str] | set[str],
+    *,
+    db_mode: str | None = None,
+) -> dict[str, Any]:
+    """Reconcile stored encrypted secrets & DB provisioning choice into AST analysis and readiness counts."""
+    if not isinstance(analysis, dict):
+        return analysis
+    updated = _normalize_frontend_dockerfile_issue(json.loads(json.dumps(analysis, default=str)))
+    provided = set(provided_keys or [])
+    if db_mode == "provisioned":
+        provided.add("DATABASE_URL")
+
+    try:
+        from secret_catalog import is_internal_auto_secret
+    except ImportError:
+        from apps.backend.secret_catalog import is_internal_auto_secret
+
+    env_block = updated.setdefault("environment", {})
+    if isinstance(env_block, dict):
+        req_vars = list(env_block.get("required_variables") or [])
+        for var in req_vars:
+            if isinstance(var, dict) and var.get("key") in provided:
+                var["provided"] = True
+        env_block["required_variables"] = req_vars
+        env_block["missing_secrets"] = [
+            k
+            for k in (env_block.get("missing_secrets") or [])
+            if k not in provided and not is_internal_auto_secret(k)
+        ]
+
+    readiness = updated.setdefault("readiness", {})
+    if isinstance(readiness, dict):
+        filtered_issues: list[dict[str, Any]] = []
+        for issue in (readiness.get("issues") or []):
+            if not isinstance(issue, dict):
+                continue
+            issue_id = str(issue.get("id") or "")
+            if issue_id.startswith("SECRET_MISSING_"):
+                sec_name = issue_id[len("SECRET_MISSING_"):]
+                if sec_name in provided or is_internal_auto_secret(sec_name):
+                    continue
+            if issue_id == "DATABASE_URL_MISSING" and "DATABASE_URL" in provided:
+                continue
+            if issue_id == "LOCALHOST_URL_DATABASE_URL" and db_mode == "provisioned":
+                continue
+            filtered_issues.append(issue)
+
+        readiness["issues"] = filtered_issues
+        blocking_count = sum(1 for i in filtered_issues if i.get("deployment_blocking"))
+        warning_count = sum(1 for i in filtered_issues if i.get("severity") == "warning")
+        readiness["blocking_count"] = blocking_count
+        readiness["warning_count"] = warning_count
+        readiness["deployment_ready"] = blocking_count == 0
+        readiness["status"] = "ready" if blocking_count == 0 else "blocked"
+        try:
+            from analyzer.readiness_engine import build_readiness_checklist
+            readiness["checklist"] = build_readiness_checklist(updated, filtered_issues)
+        except Exception:
+            pass
+
+    return updated
 
 
 class AgentCloudDeploymentServices:
@@ -477,41 +605,130 @@ class AgentCloudDeploymentServices:
         return dumped
 
     async def verify_in_sandbox(self, deployment: Deployment, env: dict[str, str]) -> dict[str, Any] | None:
-        """Run RunAgent inside the workspace sandbox and ensure every component has a Dockerfile."""
+        """Inspect workspace read-only when standard manifest exists, generate Dockerfile/.dockerignore safely."""
         from agent.run_agent import RunAgent
         from agent.sandbox_tools import SandboxTools
 
         sandbox_id = self._sandbox(deployment)
-        tools = SandboxTools(sandbox_id, base_url=self.client.base_url, token=settings.DOCKER_TESTER_TOKEN)
+        read_tools = SandboxTools(sandbox_id, base_url=self.client.base_url, token=settings.DOCKER_TESTER_TOKEN, read_only=True)
+        write_tools = SandboxTools(sandbox_id, base_url=self.client.base_url, token=settings.DOCKER_TESTER_TOKEN)
 
         async def _emit_log(msg: str, level: str = "INFO") -> None:
             self._log(deployment.id, msg, level=level)
 
-        await _emit_log(f"[SANDBOX] Starting build & smoke verification in {sandbox_id}...")
+        async def _emit_stage(stage: str, status: str, message: str) -> None:
+            try:
+                from deployment_events import event_broker
+                await event_broker.publish(
+                    deployment.id,
+                    "STAGE_UPDATE",
+                    {"stage": stage, "state": deployment.state.value if hasattr(deployment.state, "value") else str(deployment.state), "status": status, "message": message},
+                )
+            except Exception:
+                pass
+
+        # 1. Detect standard manifests & snapshot lockfiles/git status before inspection
+        try:
+            top_entries = {str(e).strip("./").lower() for e in read_tools.list_files(".")}
+        except Exception:
+            top_entries = set()
+        standard_manifests = {"package.json", "dockerfile", "requirements.txt", "pyproject.toml", "go.mod", "cargo.toml"}
+        has_standard_manifest = bool(top_entries & standard_manifests) or bool(
+            (deployment.analysis or {}).get("components")
+        )
+
+        # Snapshot pre-inspection status + lockfile hashes to assert immutability
+        pre_status = ""
+        pre_hashes: dict[str, str] = {}
+        try:
+            diff_before = await asyncio.to_thread(self.client.diff, sandbox_id)
+            pre_status = diff_before.get("status", "")
+        except Exception:
+            pass
+        for fname in ("package.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "requirements.txt"):
+            try:
+                txt = read_tools.read_file(fname, max_lines=5000)
+                pre_hashes[fname] = hashlib.sha256(txt.encode("utf-8", errors="replace")).hexdigest()
+            except Exception:
+                pass
+
+        # Log masked localhost DB URL readiness warnings if present
+        try:
+            from secret_catalog import detect_localhost_url_issues
+            localhost_issues = detect_localhost_url_issues(env)
+            for li in localhost_issues:
+                await _emit_log(f"[READINESS:WARN] {li['message']}", level="WARN")
+        except Exception:
+            localhost_issues = []
+
+        if has_standard_manifest:
+            await _emit_stage("INSTALLING", "SKIPPED", "Skipped (installed during build)")
+            await _emit_log("[INSTALLING] Skipped (installed during build) — running read-only inspection only...")
+        else:
+            await _emit_log(f"[SANDBOX] Starting read-only inspection in {sandbox_id}...")
+
         run_result = None
         try:
             agent = RunAgent(
                 sandbox_id,
                 health_window=5,
-                tools=tools,
+                tools=read_tools,
                 on_log=lambda msg, lvl="INFO": self._log(deployment.id, msg, level=lvl),
+                inspection_only=True,
             )
             run_result = await asyncio.to_thread(agent.run)
             health_ok = bool(getattr(run_result, "health_ok", False))
             err_sum = getattr(run_result, "error_summary", "") or ""
+            if not has_standard_manifest and not health_ok and err_sum:
+                await _emit_log(f"[READINESS:WARN] {err_sum}", level="WARN")
             await _emit_log(
-                f"[SANDBOX] RunAgent finished: health_ok={health_ok}" + (f" ({err_sum})" if err_sum else ""),
+                f"[SANDBOX] Inspection finished: ready={health_ok}" + (f" ({err_sum})" if err_sum else ""),
                 level="INFO" if health_ok else "WARN",
             )
             logger.info(
-                "RunAgent sandbox check finished",
+                "RunAgent sandbox inspection finished",
                 extra={"deployment_id": deployment.id, "health_ok": health_ok},
             )
         except Exception as exc:
-            await _emit_log(f"[SANDBOX] RunAgent warning: {exc}", level="WARN")
-            logger.warning("RunAgent sandbox verification encountered non-fatal error: %s", exc)
+            await _emit_log(f"[SANDBOX] Inspection warning: {exc}", level="WARN")
+            logger.warning("RunAgent sandbox inspection encountered non-fatal error: %s", exc)
+
+        # Assert workspace unchanged after inspection; restore if any unexpected diff occurred
+        try:
+            diff_after = await asyncio.to_thread(self.client.diff, sandbox_id)
+            post_status = diff_after.get("status", "")
+            mutated = post_status != pre_status
+            for fname, digest in pre_hashes.items():
+                try:
+                    post_txt = read_tools.read_file(fname, max_lines=5000)
+                    if hashlib.sha256(post_txt.encode("utf-8", errors="replace")).hexdigest() != digest:
+                        mutated = True
+                        break
+                except Exception:
+                    mutated = True
+                    break
+            if mutated:
+                await _emit_log(
+                    "[SANDBOX:WARN] Unexpected workspace modification detected after inspection; restoring clean checkout...",
+                    level="WARN",
+                )
+                restore_tools = SandboxTools(sandbox_id, base_url=self.client.base_url, token=settings.DOCKER_TESTER_TOKEN)
+                restore_tools.run_command("git checkout -- .", timeout=30)
+                restore_tools.run_command("git clean -fd", timeout=30)
+        except Exception:
+            pass
 
         analysis = deployment.analysis or {}
+        if localhost_issues:
+            readiness = analysis.setdefault("readiness", {})
+            existing_issues = list(readiness.get("issues") or [])
+            existing_ids = {i.get("id") for i in existing_issues if isinstance(i, dict)}
+            for li in localhost_issues:
+                if li["id"] not in existing_ids:
+                    existing_issues.append(li)
+            readiness["issues"] = existing_issues
+            readiness["warning_count"] = sum(1 for i in existing_issues if i.get("severity") == "warning")
+
         components = self._components_for(deployment)
         fe_sandbox = _FRONTEND_SANDBOX_IDS.get(deployment.id)
         is_multi = len(components) >= 2
@@ -534,85 +751,113 @@ class AgentCloudDeploymentServices:
         wrote_any = False
         for comp in components:
             comp_sandbox = fe_sandbox if (comp.get("workspace") == "frontend" and fe_sandbox) else sandbox_id
-            comp_tools = tools if comp_sandbox == sandbox_id else SandboxTools(comp_sandbox, base_url=self.client.base_url, token=settings.DOCKER_TESTER_TOKEN)
+            comp_tools = write_tools if comp_sandbox == sandbox_id else SandboxTools(comp_sandbox, base_url=self.client.base_url, token=settings.DOCKER_TESTER_TOKEN)
             context = comp.get("context") or "."
             dockerfile_name = comp.get("dockerfile") or "Dockerfile"
             rel_df = dockerfile_name if context == "." else posixpath.join(context, dockerfile_name)
+            dockerfile_content = ""
             try:
-                comp_tools.read_file(rel_df, max_lines=5)
+                dockerfile_content = comp_tools.read_file(rel_df, max_lines=300)
                 has_df = True
             except Exception:
                 has_df = False
 
-            if has_df:
-                continue
+            if not has_df:
+                pkg_rel = "package.json" if context == "." else posixpath.join(context, "package.json")
+                pkg_text = ""
+                has_nextjs = False
+                try:
+                    pkg_text = comp_tools.read_file(pkg_rel, max_lines=120) or ""
+                    is_node = True
+                    has_nextjs = '"next"' in pkg_text
+                except Exception:
+                    lang = str(comp.get("language") or "").lower()
+                    fw = str(comp.get("framework") or "").lower()
+                    is_node = lang in ("javascript", "typescript") or fw in ("nextjs", "react", "vite", "vue", "express")
+                    has_nextjs = fw == "nextjs"
 
-            pkg_rel = "package.json" if context == "." else posixpath.join(context, "package.json")
-            pkg_text = ""
-            has_nextjs = False
-            try:
-                pkg_text = comp_tools.read_file(pkg_rel, max_lines=120) or ""
-                is_node = True
-                has_nextjs = '"next"' in pkg_text
-            except Exception:
-                lang = str(comp.get("language") or "").lower()
-                fw = str(comp.get("framework") or "").lower()
-                is_node = lang in ("javascript", "typescript") or fw in ("nextjs", "react", "vite", "vue", "express")
-                has_nextjs = fw == "nextjs"
+                extra_env: dict[str, str] = {}
+                for k, v in (env or {}).items():
+                    if k.startswith(("NEXT_PUBLIC_", "VITE_", "REACT_APP_")) and isinstance(v, str) and v.strip():
+                        extra_env[k] = v.strip()
+                if is_multi and comp.get("component_type") == "frontend":
+                    extra_env.update({
+                        "NEXT_PUBLIC_API_URL": be_public_url,
+                        "NEXT_PUBLIC_GRAPHQL_URL": f"{be_public_url}/graphql",
+                        "VITE_API_URL": be_public_url,
+                        "REACT_APP_API_URL": be_public_url,
+                        "API_URL": be_public_url,
+                        "BACKEND_URL": be_internal_url,
+                        "INTERNAL_API_URL": be_internal_url,
+                    })
 
-            extra_env: dict[str, str] = {}
-            for k, v in (env or {}).items():
-                if k.startswith(("NEXT_PUBLIC_", "VITE_", "REACT_APP_")) and isinstance(v, str) and v.strip():
-                    extra_env[k] = v.strip()
-            if is_multi and comp.get("component_type") == "frontend":
-                extra_env.update({
-                    "NEXT_PUBLIC_API_URL": be_public_url,
-                    "NEXT_PUBLIC_GRAPHQL_URL": f"{be_public_url}/graphql",
-                    "VITE_API_URL": be_public_url,
-                    "REACT_APP_API_URL": be_public_url,
-                    "API_URL": be_public_url,
-                    "BACKEND_URL": be_internal_url,
-                    "INTERNAL_API_URL": be_internal_url,
-                })
-
-            env_meta = (analysis.get("environment") or {})
-            declared_vars = [
-                v.get("key") if isinstance(v, dict) else str(v)
-                for v in (env_meta.get("required_variables") or [])
-            ]
-            build_env_keys = list(
-                dict.fromkeys(
-                    declared_vars
-                    + list(env_meta.get("missing_secrets") or [])
-                    + list(env_meta.get("auto_generated_secrets") or [])
-                    + list((env or {}).keys())
+                env_meta = (analysis.get("environment") or {})
+                declared_vars = [
+                    v.get("key") if isinstance(v, dict) else str(v)
+                    for v in (env_meta.get("required_variables") or [])
+                ]
+                build_env_keys = list(
+                    dict.fromkeys(
+                        declared_vars
+                        + list(env_meta.get("missing_secrets") or [])
+                        + list(env_meta.get("auto_generated_secrets") or [])
+                        + list((env or {}).keys())
+                    )
                 )
-            )
 
-            start_cmd = comp.get("start_command") or (discovered_cmd if not is_multi or comp.get("component_type") == "backend" else None)
-            if has_nextjs and (not start_cmd or start_cmd.strip() in ("next dev", "npm run dev")):
-                if '"start"' in pkg_text:
-                    start_cmd = "npm run start"
-                else:
-                    start_cmd = "npx next start -H 0.0.0.0 -p 3000"
-            port = comp.get("port") or (discovered_port if not is_multi else None)
-            content = _build_default_dockerfile(
-                comp,
-                is_node=is_node,
-                start_command=start_cmd,
-                port=port,
-                extra_env=extra_env,
-                has_nextjs=has_nextjs,
-                build_env_keys=build_env_keys,
-            )
-            comp_tools.write_file(rel_df, content)
-            wrote_any = True
-            self._log(deployment.id, f"[SANDBOX] Generated production Dockerfile at {rel_df}")
+                start_cmd = comp.get("start_command") or (discovered_cmd if not is_multi or comp.get("component_type") == "backend" else None)
+                if has_nextjs and (not start_cmd or start_cmd.strip() in ("next dev", "npm run dev")):
+                    if '"start"' in pkg_text:
+                        start_cmd = "npm run start"
+                    else:
+                        start_cmd = "npx next start -H 0.0.0.0 -p 3000"
+                port = comp.get("port") or (discovered_port if not is_multi else None)
+                has_prisma = (
+                    (analysis.get("database") or {}).get("orm") == "prisma"
+                    or '"prisma"' in pkg_text
+                    or '"@prisma/client"' in pkg_text
+                )
+                dockerfile_content = _build_default_dockerfile(
+                    comp,
+                    is_node=is_node,
+                    start_command=start_cmd,
+                    port=port,
+                    extra_env=extra_env,
+                    has_nextjs=has_nextjs,
+                    has_prisma=has_prisma,
+                    build_env_keys=build_env_keys,
+                )
+                comp_tools.write_file(rel_df, dockerfile_content)
+                wrote_any = True
+                self._log(deployment.id, f"[SANDBOX] Generated production Dockerfile at {rel_df}")
 
-        if wrote_any or (run_result is not None and any(tc.tool_name in ("write_file", "modify_file") for tc in getattr(run_result, "tool_calls", []))):
-            await _emit_log("[SANDBOX] Refreshing AST scan after Dockerfile / workspace updates...")
+            # Always ensure/merge a safe .dockerignore before docker build
+            rel_ignore = ".dockerignore" if context == "." else posixpath.join(context, ".dockerignore")
             try:
-                return await self.scan(deployment)
+                existing_ignore = comp_tools.read_file(rel_ignore, max_lines=500)
+            except Exception:
+                existing_ignore = None
+            merged_ignore = merge_dockerignore(existing_ignore, dockerfile_content=dockerfile_content)
+            if existing_ignore is None or merged_ignore.strip() != existing_ignore.strip():
+                comp_tools.write_file(rel_ignore, merged_ignore)
+                self._log(
+                    deployment.id,
+                    f"[SANDBOX] {'Generated' if existing_ignore is None else 'Merged'} .dockerignore at {rel_ignore}",
+                )
+
+        if wrote_any:
+            await _emit_log("[SANDBOX] Refreshing AST scan after Dockerfile generation...")
+            try:
+                refreshed = await self.scan(deployment)
+                if localhost_issues:
+                    readiness = refreshed.setdefault("readiness", {})
+                    existing_issues = list(readiness.get("issues") or [])
+                    existing_ids = {i.get("id") for i in existing_issues if isinstance(i, dict)}
+                    for li in localhost_issues:
+                        if li["id"] not in existing_ids:
+                            existing_issues.append(li)
+                    readiness["issues"] = existing_issues
+                return refreshed
             except Exception as exc:
                 await _emit_log(
                     f"[SANDBOX] Post-verify scan skipped ({exc}); proceeding to container build.",
@@ -620,14 +865,122 @@ class AgentCloudDeploymentServices:
                 )
                 logger.warning("Post-verify scan failed non-fatally for %s: %s", deployment.id, exc)
                 return None
-        return None
+        return analysis if localhost_issues else None
 
-    async def heal_failure(self, deployment: Deployment, stage: str, failure_summary: str) -> bool:
-        """Invoke Gemini RemediationOrchestrator with real build/runtime failure logs."""
-        gemini_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
-        if not gemini_key:
+    async def read_dockerfile_snapshot(self, deployment: Deployment) -> tuple[str, str] | None:
+        """Read current target Dockerfile path and contents for regression revert protection."""
+        if not deployment.sandbox_id:
+            return None
+        from agent.sandbox_tools import SandboxTools
+
+        target = deployment.primary_component or (self._components_for(deployment) or [{}])[0]
+        context = target.get("context") or "."
+        df_name = target.get("dockerfile") or "Dockerfile"
+        rel_df = df_name if context == "." else posixpath.join(context, df_name)
+        tools = SandboxTools(deployment.sandbox_id, base_url=self.client.base_url, token=settings.DOCKER_TESTER_TOKEN, read_only=True)
+        try:
+            content = await asyncio.to_thread(tools.read_file, rel_df, max_lines=500)
+            return rel_df, content
+        except Exception:
+            return None
+
+    async def restore_dockerfile_snapshot(self, deployment: Deployment, rel_path: str, content: str) -> bool:
+        """Revert Dockerfile to last known good snapshot on build regression."""
+        if not deployment.sandbox_id:
+            return False
+        from agent.sandbox_tools import SandboxTools
+
+        tools = SandboxTools(deployment.sandbox_id, base_url=self.client.base_url, token=settings.DOCKER_TESTER_TOKEN)
+        try:
+            await asyncio.to_thread(tools.write_file, rel_path, content)
+            self._log(deployment.id, f"[REMEDIATE] Reverted {rel_path} to last good snapshot after regression", level="WARN")
+            return True
+        except Exception as exc:
+            logger.warning("Failed to revert Dockerfile snapshot: %s", exc)
             return False
 
+    async def compute_context_hash(self, deployment: Deployment) -> str | None:
+        """Compute lightweight hash of workspace diff + Dockerfile to skip redundant image rebuilds."""
+        if not deployment.sandbox_id:
+            return None
+        try:
+            diff_res = await asyncio.to_thread(self.client.diff, deployment.sandbox_id)
+            snap = await self.read_dockerfile_snapshot(deployment)
+            raw = f"{deployment.commit_sha or ''}\n{diff_res.get('status', '')}\n{diff_res.get('diff', '')}\n{snap[1] if snap else ''}"
+            return hashlib.sha256(raw.encode("utf-8", errors="replace")).hexdigest()
+        except Exception:
+            return None
+
+    async def provision_database(self, deployment: Deployment) -> dict[str, Any]:
+        self._log(deployment.id, "[DB] Provisioning dedicated PostgreSQL 16 container on isolated DB bridge network...")
+        info = await asyncio.to_thread(self.client.provision_database, deployment.id, "app")
+        net_name = info.get("network_name")
+        if net_name:
+            _DB_NETWORKS[deployment.id] = net_name
+        self._log(
+            deployment.id,
+            f"[DB] Postgres ready: container={info.get('container_name')} url={info.get('masked_url')}",
+        )
+        return info
+
+    async def migrate_database(
+        self,
+        deployment: Deployment,
+        image: str,
+        database_url: str,
+        db_network: str | None = None,
+    ) -> dict[str, Any]:
+        net = db_network or _DB_NETWORKS.get(deployment.id)
+        self._log(deployment.id, "[DB:MIGRATE] Applying Prisma schema migrations / db push + seed...")
+        res = await asyncio.to_thread(
+            self.client.migrate_database,
+            deployment.id,
+            image,
+            database_url,
+            db_network=net,
+        )
+        self._log_lines(
+            deployment.id,
+            "[DB:MIGRATE]",
+            res.get("output"),
+            tail=60,
+            level="INFO" if res.get("migrated") else "WARN",
+        )
+        return res
+
+    async def cleanup_database(self, deployment: Deployment) -> None:
+        _DB_NETWORKS.pop(deployment.id, None)
+        try:
+            await asyncio.to_thread(self.client.cleanup_database, deployment.id)
+        except Exception:
+            pass
+
+    async def heal_failure_detailed(
+        self,
+        deployment: Deployment,
+        stage: str,
+        failure_summary: str,
+        *,
+        attempt: int = 1,
+        max_attempts: int = 3,
+    ) -> dict[str, Any]:
+        """Run one bounded remediation attempt in offline sandbox with command/file guardrails."""
+        gemini_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+        if not gemini_key:
+            return {"changed": False, "error": "Gemini API key not configured", "files_changed": []}
+
+        from agent.remediation_agent import RemediationOrchestrator
+        from agent.sandbox_tools import SandboxTools
+
+        sandbox_id = self._sandbox(deployment)
+        tools = SandboxTools(
+            sandbox_id,
+            base_url=self.client.base_url,
+            token=settings.DOCKER_TESTER_TOKEN,
+            offline_sandbox=True,
+            max_command_timeout=20,
+            allow_dockerfile_rewrite=False,
+        )
         analysis = deployment.analysis or {}
         target = deployment.primary_component or {}
         issue = {
@@ -635,46 +988,171 @@ class AgentCloudDeploymentServices:
             "severity": "error",
             "deployment_blocking": True,
             "component": target.get("component_type") or "infrastructure",
-            "message": f"{stage.capitalize()} verification failed inside sandbox/container; inspect logs and fix.",
+            "message": f"{stage.capitalize()} verification failed inside sandbox/container; inspect logs and apply a minimal fix.",
             "resolution": {
                 "type": "automated",
                 "agent_allowed": True,
                 "target_path": target.get("dockerfile") or "Dockerfile",
                 "actions": [
                     f"Diagnose the {stage} failure from the failure logs",
-                    "Fix the Dockerfile, dependencies, entry point, host binding (0.0.0.0), or exposed port",
+                    "Make a minimal targeted patch to Dockerfile or entry point (never rewrite package.json or run network installs)",
                 ],
             },
         }
         try:
-            res = await self.remediate(deployment, [issue], analysis, test_failure_summary=failure_summary)
-            return bool(res.get("files_changed")) or res.get("status") == "completed"
+            self._log(
+                deployment.id,
+                f"[REMEDIATE] Attempt {attempt}/{max_attempts} in {sandbox_id} (stage={stage})...",
+            )
+            orchestrator = RemediationOrchestrator(
+                sandbox_id,
+                tools=tools,
+                require_llm=self.require_llm,
+                max_attempts=1,
+                on_log=lambda msg, lvl="INFO": self._log(deployment.id, msg, level=lvl),
+            )
+            result = await asyncio.to_thread(
+                orchestrator.remediate,
+                [issue],
+                analysis,
+                failure_summary,
+                attempt_offset=attempt - 1,
+            )
+            # Post-remediation guardrail: verify no node_modules / .next were created in workspace
+            try:
+                top = {str(e).strip("./") for e in await asyncio.to_thread(tools.list_files, ".")}
+                dirty_dirs = [d for d in ("node_modules", ".next") if d in top]
+                if dirty_dirs:
+                    await asyncio.to_thread(tools.run_command, f"rm -rf {' '.join(dirty_dirs)}", timeout=20)
+                    self._log(
+                        deployment.id,
+                        f"[REMEDIATE:GUARDRAIL] Cleaned forbidden build directories from workspace: {', '.join(dirty_dirs)}",
+                        level="WARN",
+                    )
+            except Exception:
+                pass
+
+            dumped = result.model_dump(mode="json")
+            files_changed = list(dumped.get("files_changed") or [])
+            return {
+                "changed": bool(files_changed) or dumped.get("status") == "completed",
+                "files_changed": files_changed,
+                "git_diff": dumped.get("git_diff", ""),
+                "diagnosis": (dumped.get("user_actions") or [None])[0] or dumped.get("error") or "Applied minimal patch",
+                "tool_calls": dumped.get("tool_calls") or [],
+                "error": dumped.get("error"),
+                "status": dumped.get("status"),
+            }
         except Exception as exc:
             logger.warning("Gemini self-healing attempt failed: %s", exc)
-            return False
+            return {"changed": False, "files_changed": [], "error": str(exc)}
 
-    async def build(self, deployment: Deployment) -> dict[str, Any]:
+    async def heal_failure(
+        self,
+        deployment: Deployment,
+        stage: str,
+        failure_summary: str,
+        *,
+        attempt: int = 1,
+        max_attempts: int = 3,
+    ) -> bool:
+        """Invoke Gemini RemediationOrchestrator with real build/runtime failure logs."""
+        res = await self.heal_failure_detailed(
+            deployment,
+            stage,
+            failure_summary,
+            attempt=attempt,
+            max_attempts=max_attempts,
+        )
+        return bool(res.get("changed"))
+
+    async def _build_with_live_stream(
+        self,
+        deployment_id: str,
+        sandbox_id: str,
+        target_id: str,
+        sha: str,
+        context: str,
+        dockerfile: str,
+        *,
+        prefix: str = "[BUILD]",
+        low_memory_mode: bool = False,
+    ) -> dict[str, Any]:
+        streamed_count = 0
+        stop_event = asyncio.Event()
+
+        async def _poll() -> None:
+            nonlocal streamed_count
+            while not stop_event.is_set():
+                try:
+                    batch = await asyncio.to_thread(self.client.get_build_logs, sandbox_id, streamed_count)
+                    for line in batch.get("lines") or []:
+                        if line.strip():
+                            self._log(deployment_id, f"{prefix} {line}")
+                    streamed_count = int(batch.get("next_offset", streamed_count))
+                except Exception:
+                    pass
+                await asyncio.sleep(0.4)
+
+        poller = asyncio.create_task(_poll())
+        try:
+            res = await asyncio.to_thread(
+                self.client.build,
+                sandbox_id,
+                target_id,
+                sha,
+                context,
+                dockerfile,
+                low_memory_mode=low_memory_mode,
+            )
+        finally:
+            stop_event.set()
+            try:
+                await asyncio.wait_for(poller, timeout=1.5)
+            except Exception:
+                poller.cancel()
+            # Drain any final lines written just before completion
+            try:
+                final_batch = await asyncio.to_thread(self.client.get_build_logs, sandbox_id, streamed_count)
+                for line in final_batch.get("lines") or []:
+                    if line.strip():
+                        self._log(deployment_id, f"{prefix} {line}")
+                streamed_count = int(final_batch.get("next_offset", streamed_count))
+            except Exception:
+                pass
+
+        if streamed_count == 0 and res.get("logs"):
+            self._log_lines(
+                deployment_id,
+                prefix,
+                res.get("logs"),
+                tail=200,
+                level="INFO" if res.get("success") else "ERROR",
+            )
+        return res
+
+    async def build(self, deployment: Deployment, *, low_memory_mode: bool = False) -> dict[str, Any]:
         components = self._components_for(deployment)
         sha = (deployment.commit_sha or "latest")[:12]
         if len(components) <= 1:
             target = deployment.primary_component or components[0]
             context = target.get("context", ".")
             dockerfile = target.get("dockerfile", "Dockerfile")
-            self._log(deployment.id, f"[BUILD] Building Docker image (context={context}, dockerfile={dockerfile}, sha={sha})...")
-            res = await asyncio.to_thread(
-                self.client.build,
+            self._log(
+                deployment.id,
+                f"[BUILD] Building Docker image (context={context}, dockerfile={dockerfile}, sha={sha}"
+                + (", low_memory_mode=true" if low_memory_mode else "")
+                + ")...",
+            )
+            res = await self._build_with_live_stream(
+                deployment.id,
                 self._sandbox(deployment),
                 deployment.id,
                 sha,
                 context,
                 dockerfile,
-            )
-            self._log_lines(
-                deployment.id,
-                "[BUILD]",
-                res.get("logs"),
-                tail=200,
-                level="INFO" if res.get("success") else "ERROR",
+                prefix="[BUILD]",
+                low_memory_mode=low_memory_mode,
             )
             if res.get("success"):
                 self._log(deployment.id, f"[BUILD] Image ready: {res.get('image')}")
@@ -693,20 +1171,15 @@ class AgentCloudDeploymentServices:
             suffix = "be" if ctype == "backend" else "fe"
             comp_sandbox = fe_sandbox if (comp.get("workspace") == "frontend" and fe_sandbox) else sandbox_id
             self._log(deployment.id, f"[BUILD:{ctype.upper()}] Building {ctype} container image...")
-            res = await asyncio.to_thread(
-                self.client.build,
+            res = await self._build_with_live_stream(
+                deployment.id,
                 comp_sandbox,
                 _component_id(deployment.id, suffix),
                 sha,
                 comp.get("context", "."),
                 comp.get("dockerfile", "Dockerfile"),
-            )
-            self._log_lines(
-                deployment.id,
-                f"[BUILD:{ctype.upper()}]",
-                res.get("logs"),
-                tail=150,
-                level="INFO" if res.get("success") else "ERROR",
+                prefix=f"[BUILD:{ctype.upper()}]",
+                low_memory_mode=low_memory_mode,
             )
             results.append({"component": ctype, **res})
             if not res.get("success"):
@@ -715,6 +1188,9 @@ class AgentCloudDeploymentServices:
                     "success": False,
                     "failure_reason": f"{ctype} build failed: {res.get('failure_reason') or 'error'}",
                     "logs": res.get("logs", ""),
+                    "oom_killed": bool(res.get("oom_killed")),
+                    "exit_code": res.get("exit_code"),
+                    "build_step": res.get("build_step"),
                     "components": results,
                 }
             self._log(deployment.id, f"[BUILD:{ctype.upper()}] Image ready: {res.get('image')}")
@@ -737,6 +1213,9 @@ class AgentCloudDeploymentServices:
         build_res = deployment.build_result or {}
         if len(components) <= 1 or not build_res.get("backend_image"):
             target = deployment.primary_component or components[0]
+            analysis = deployment.analysis or {}
+            health_endpoint = analysis.get("health_endpoint") or target.get("health_endpoint")
+            db_net = _DB_NETWORKS.get(deployment.id) or (getattr(deployment, "db_config", None) or {}).get("network_name")
             payload = {
                 "image": build_res.get("image"),
                 "deployment_id": deployment.id,
@@ -744,9 +1223,16 @@ class AgentCloudDeploymentServices:
                 "port": target.get("port"),
                 "exposed_ports": target.get("exposed_ports") or [],
                 "test_command": target.get("test_command"),
+                "health_endpoint": health_endpoint,
+                "db_network": db_net,
             }
             self._log(deployment.id, f"[TEST] Running container smoke test for image={payload['image']} port={payload['port'] or 'auto'}...")
             res = await asyncio.to_thread(self.client.test, payload)
+            for rw in (res.get("rewritten_env") or []):
+                self._log(
+                    deployment.id,
+                    f"[TEST] Container env rewritten (stored secret unchanged): {rw.get('key')} -> {rw.get('rewritten_host')} ({rw.get('masked_url')})",
+                )
             self._log_lines(
                 deployment.id,
                 "[TEST]",
@@ -820,12 +1306,14 @@ class AgentCloudDeploymentServices:
         if len(components) <= 1 or not build_res.get("backend_image"):
             target = deployment.primary_component or components[0]
             port = test_res.get("port") or target.get("port") or 8000
+            db_net = _DB_NETWORKS.get(deployment.id) or (getattr(deployment, "db_config", None) or {}).get("network_name")
             payload = {
                 "image": build_res.get("image"),
                 "slug": deployment.slug,
                 "port": int(port),
                 "deployment_id": deployment.id,
                 "env": env,
+                "db_network": db_net,
             }
             if deployment.owner_key:
                 payload["tenant_id"] = deployment.owner_key
@@ -889,35 +1377,54 @@ class AgentCloudDeploymentServices:
         if not app_url:
             return {"healthy": False, "error": "Deployed service returned no reachable URL"}
 
-        # First consult docker-tester inspector if available (handles container internal network health)
-        self._log(deployment.id, f"[HEALTH] Probing live endpoint {app_url}...")
-        for attempt in range(6):
+        health_endpoint = (deployment.analysis or {}).get("health_endpoint")
+        paths_to_probe: list[str] = []
+        for raw_ep in [health_endpoint, "/api/health", "/healthz", "/health", "/"]:
+            if not raw_ep:
+                continue
+            norm = raw_ep if raw_ep.startswith("/") else f"/{raw_ep}"
+            if norm not in paths_to_probe:
+                paths_to_probe.append(norm)
+
+        self._log(deployment.id, f"[HEALTH] Probing live endpoint {app_url} (candidates={paths_to_probe})...")
+        for attempt in range(8):
             try:
-                inspected = await asyncio.to_thread(self.client.inspect_app, deployment.id, deployment.slug, app_url)
+                inspected = await asyncio.to_thread(
+                    self.client.inspect_app,
+                    deployment.id,
+                    deployment.slug,
+                    app_url,
+                    health_endpoint=health_endpoint,
+                )
                 if inspected and inspected.get("state") in ("RUNNING", "LIVE"):
                     probe = (inspected.get("last_test_result") or {})
                     if probe.get("passed", True):
-                        self._log(deployment.id, f"[HEALTH] Verified live container state={inspected.get('state')} (200 OK)")
+                        self._log(
+                            deployment.id,
+                            f"[HEALTH] Verified live container state={inspected.get('state')} target={probe.get('probe_target', paths_to_probe[0])} (200 OK)",
+                        )
                         return {
                             "healthy": True,
-                            "status_code": 200,
+                            "status_code": probe.get("probe_status_code", 200),
                             "url": app_url,
                             "use_live_state": True,
                             "latency_ms": probe.get("probe_latency_ms") or probe.get("latency_ms"),
+                            "target": probe.get("probe_target"),
                         }
             except Exception:
                 pass
             try:
                 async with httpx.AsyncClient(timeout=2.5, follow_redirects=True) as http:
-                    for path in ("/healthz", "/health", "/"):
+                    for path in paths_to_probe:
                         resp = await http.get(f"{app_url.rstrip('/')}{path}")
-                        if 200 <= resp.status_code < 300:
-                            self._log(deployment.id, f"[HEALTH] {path} returned HTTP {resp.status_code} (200 OK)")
-                            return {"healthy": True, "status_code": resp.status_code, "url": app_url, "use_live_state": True}
+                        limit = 400 if path != "/" else 500
+                        if 200 <= resp.status_code < limit:
+                            self._log(deployment.id, f"[HEALTH] {path} returned HTTP {resp.status_code} (OK)")
+                            return {"healthy": True, "status_code": resp.status_code, "url": app_url, "use_live_state": True, "target": path}
             except Exception:
                 pass
-            self._log(deployment.id, f"[HEALTH] Probe attempt {attempt + 1}/6 waiting for startup...", level="WARN")
-            await asyncio.sleep(1.0)
+            self._log(deployment.id, f"[HEALTH] Probe attempt {attempt + 1}/8 waiting for route/startup...", level="WARN")
+            await asyncio.sleep(1.2)
         self._log(deployment.id, f"[HEALTH] Live health probe failed for {app_url}", level="ERROR")
         return {"healthy": False, "error": f"Live health probe failed for {app_url}"}
 
@@ -948,6 +1455,7 @@ class AgentCloudDeploymentServices:
         return await asyncio.to_thread(self.client.start_app, deployment.slug)
 
     async def remove_app(self, deployment: Deployment) -> dict[str, Any]:
+        await self.cleanup_database(deployment)
         res = await asyncio.to_thread(self.client.remove_app, deployment.slug)
         be_slug = (deployment.deployment_result or {}).get("backend_slug")
         if be_slug:

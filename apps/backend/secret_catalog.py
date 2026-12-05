@@ -117,3 +117,84 @@ def describe_secret(key: str) -> dict[str, Any]:
         "where_to_get": "Check your project's `.env.example` or service provider dashboard for this credential.",
     }
 
+
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "0.0.0.0", "::1"})
+
+
+def mask_connection_url(raw: str) -> str:
+    """Replace password in any URL with '***' so plaintext secrets never leak."""
+    import urllib.parse
+
+    if not raw or "://" not in raw:
+        return raw
+    try:
+        parts = urllib.parse.urlsplit(raw)
+        if parts.password is None:
+            return raw
+        user = urllib.parse.quote(parts.username or "", safe="")
+        host_part = parts.hostname or ""
+        if ":" in host_part:
+            host_part = f"[{host_part}]"
+        port_part = f":{parts.port}" if parts.port else ""
+        netloc = f"{user}:***@{host_part}{port_part}" if user else f"***@{host_part}{port_part}"
+        return urllib.parse.urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+    except Exception:
+        return "[REDACTED_URL]"
+
+
+def detect_localhost_url_issues(env_values: dict[str, str] | None) -> list[dict[str, Any]]:
+    """Detect loopback hosts in DATABASE_URL / *_URL / *_HOST values (with masked passwords)."""
+    import urllib.parse
+
+    issues: list[dict[str, Any]] = []
+    for key, raw_val in sorted((env_values or {}).items()):
+        if not isinstance(raw_val, str) or not raw_val.strip():
+            continue
+        is_target_key = key == "DATABASE_URL" or key.endswith(("_URL", "_HOST"))
+        if not is_target_key:
+            continue
+        val = raw_val.strip()
+        host = ""
+        port: int | None = None
+        if "://" in val:
+            try:
+                parsed = urllib.parse.urlsplit(val)
+                host = (parsed.hostname or "").lower()
+                port = parsed.port
+            except Exception:
+                continue
+        elif key.endswith("_HOST"):
+            host = val.lower()
+
+        if host not in _LOOPBACK_HOSTS:
+            continue
+
+        masked = mask_connection_url(val) if "://" in val else host
+        host_disp = f"{host}:{port}" if port else host
+        issues.append({
+            "id": f"LOCALHOST_URL_{key}",
+            "severity": "warning",
+            "deployment_blocking": False,
+            "component": "database" if "DATABASE" in key else "environment",
+            "key": key,
+            "original_host": host,
+            "port": port,
+            "masked_url": masked,
+            "message": (
+                f"{key} points to loopback address '{host_disp}' ({masked}), which cannot be reached "
+                "from inside a Docker container. Enable automatic rewrite to 'host.docker.internal' "
+                "(or attach the Postgres container on the Docker network)."
+            ),
+            "resolution": {
+                "type": "auto_fix",
+                "agent_allowed": False,
+                "action": "rewrite_to_host_docker_internal",
+                "actions": ["Auto-rewrite host to host.docker.internal in container runtime"],
+                "description": (
+                    "Rewrites host to host.docker.internal (with --add-host=host.docker.internal:host-gateway) "
+                    "only inside the container environment while keeping your stored secret unchanged."
+                ),
+            },
+        })
+    return issues
+

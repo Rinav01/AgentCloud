@@ -149,7 +149,15 @@ def get_owned_deployment(
     session: SessionRecord = Depends(get_current_session),
     store=Depends(get_deployment_store),
 ) -> Deployment:
-    # 1. Check DurableDeploymentStore (used by Member 4 orchestrator)
+    # 1. Check primary Postgres/SQL store first so full analysis/build_result/sandbox metadata are preserved
+    try:
+        deployment = store.get(deployment_id)
+        if deployment is not None and (deployment.owner_key == session.owner_key or session.is_admin):
+            return deployment
+    except SQLAlchemyError:
+        pass
+
+    # 2. Fallback to DurableDeploymentStore (e.g., demo fixture flows without SQL row)
     try:
         from deployment_routes import deployment_store
         durable = deployment_store.get(deployment_id)
@@ -169,6 +177,7 @@ def get_owned_deployment(
                     if raw_state == "BLOCKED"
                     else DeploymentState.SCANNING
                 )
+            scan_raw = (durable.scan_report or {}).get("raw_analysis") if isinstance(durable.scan_report, dict) else None
             return Deployment(
                 id=durable.id,
                 repository=durable.repository,
@@ -180,19 +189,11 @@ def get_owned_deployment(
                 updated_at=durable.updated_at,
                 error=durable.error,
                 url=getattr(durable, "url", ""),
-                analysis=getattr(durable, "analysis", {}) or {},
+                analysis=scan_raw or getattr(durable, "analysis", {}) or {},
             )
     except HTTPException:
         raise
     except Exception:
-        pass
-
-    # 2. Check SQL store
-    try:
-        deployment = store.get(deployment_id)
-        if deployment is not None and (deployment.owner_key == session.owner_key or session.is_admin):
-            return deployment
-    except SQLAlchemyError:
         pass
 
     raise HTTPException(status_code=404, detail="Deployment not found")

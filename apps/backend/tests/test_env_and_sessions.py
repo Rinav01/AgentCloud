@@ -397,3 +397,147 @@ def test_remediation_orchestrator_preserves_patch_on_build_heal_with_remaining_s
     assert attempts_seen == [1]
     assert res.status == RemediationStatus.COMPLETED
     assert res.files_changed == ["Dockerfile", "package.json"]
+
+
+def test_sandbox_agent_blocked_from_deleting_lockfiles_or_writing_node_modules():
+    from unittest.mock import MagicMock
+    from agent.run_agent import RunAgent
+    from agent.sandbox_tools import SandboxToolError, SandboxTools
+
+    fake_http = MagicMock()
+    tools = SandboxTools("sbx-guard", client=fake_http)
+
+    for target in ("package-lock.json", "package.json", "yarn.lock", "pnpm-lock.yaml", "requirements.txt", "node_modules/pkg/index.js"):
+        with pytest.raises(SandboxToolError):
+            tools.delete_file(target)
+        with pytest.raises(SandboxToolError):
+            tools.write_file(target, "corrupt")
+
+    # No DELETE or PUT HTTP calls should ever be sent to docker-tester
+    fake_http.request.assert_not_called()
+
+    # In inspection_only mode, RunAgent disables mutating and shell tools completely
+    ro_tools = SandboxTools("sbx-guard", client=fake_http, read_only=True)
+    agent = RunAgent("sbx-guard", tools=ro_tools, inspection_only=True)
+    msg, ok = agent._dispatch("delete_file", {"path": "package-lock.json"})
+    assert ok is False
+    assert "inspection-only" in msg.lower()
+    msg2, ok2 = agent._dispatch("write_file", {"path": "node_modules/x.js", "content": "x"})
+    assert ok2 is False
+    assert "inspection-only" in msg2.lower()
+
+
+def test_dockerignore_merges_existing_and_handles_dist():
+    from deployment_services import merge_dockerignore
+
+    existing = "# custom keep\n*.tmp\nbuild_artifacts/\n"
+    merged = merge_dockerignore(existing, dockerfile_content="FROM node:22-alpine\nCOPY . .\nRUN npm run build\n")
+    assert "*.tmp" in merged
+    assert "build_artifacts/" in merged
+    for req in ("node_modules", ".next", ".git", ".env", "*.log", "dist", "__pycache__", ".venv"):
+        assert req in merged
+
+    # When Dockerfile explicitly copies prebuilt host dist/ with no internal build step, omit dist from .dockerignore
+    host_dist_merged = merge_dockerignore("", dockerfile_content="FROM nginx:alpine\nCOPY ./dist /usr/share/nginx/html\n")
+    assert "\ndist\n" not in host_dist_merged
+    assert "node_modules" in host_dist_merged
+
+
+def test_localhost_database_url_warning_masks_password_and_verify_skips_offline_install():
+    from deployment import Deployment, DeploymentState
+    from deployment_events import event_broker
+    from deployment_services import AgentCloudDeploymentServices
+    from secret_catalog import detect_localhost_url_issues
+
+    raw_db = "postgres://postgres:super_secret_pw@localhost:5433/appdb"
+    warnings = detect_localhost_url_issues({"DATABASE_URL": raw_db})
+    assert len(warnings) == 1
+    assert warnings[0]["id"] == "LOCALHOST_URL_DATABASE_URL"
+    assert "localhost:5433" in warnings[0]["message"]
+    assert "host.docker.internal" in warnings[0]["message"]
+    assert "super_secret_pw" not in warnings[0]["message"]
+    assert "super_secret_pw" not in warnings[0]["masked_url"]
+    assert "***" in warnings[0]["masked_url"]
+
+    # Verify inspection_only=True skips offline installs & leaves lockfile identical
+    import httpx
+    written_files = {}
+
+    def fake_handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/diff"):
+            return httpx.Response(200, json={"diff": "", "status": "", "files": []})
+        if path.endswith("/analyze"):
+            return httpx.Response(200, json={
+                "application_type": "frontend",
+                "components": [{"type": "frontend", "framework": "nextjs", "package_manager": "npm", "port": 3000}],
+                "readiness": {"blocking_count": 0, "issues": []},
+                "environment": {"required_variables": [{"key": "DATABASE_URL"}], "missing_secrets": []},
+            })
+        if path.endswith("/exec"):
+            return httpx.Response(200, json={"exit_code": 0, "stdout": "package.json\npackage-lock.json\n", "stderr": "", "timed_out": False})
+        if path.endswith("/files") and request.method == "GET":
+            f = request.url.params.get("path")
+            if f == "Dockerfile":
+                return httpx.Response(404, json={"detail": "missing"})
+            if f == ".dockerignore":
+                return httpx.Response(200, json={"path": f, "content": "*.bak\n", "truncated": False})
+            if f == "package.json":
+                return httpx.Response(200, json={"path": f, "content": '{"dependencies":{"next":"16.0.0"},"scripts":{"start":"next start","build":"next build"}}', "truncated": False})
+            if f == "package-lock.json":
+                return httpx.Response(200, json={"path": f, "content": '{"lockfileVersion":3}', "truncated": False})
+            return httpx.Response(404, json={"detail": "not found"})
+        if path.endswith("/files") and request.method == "PUT":
+            payload = __import__("json").loads(request.content.decode())
+            written_files[payload["path"]] = payload["content"]
+            return httpx.Response(200, json={"path": payload["path"], "bytes": len(payload["content"])})
+        raise AssertionError(f"Unexpected call: {request.method} {path}")
+
+    import agent.sandbox_tools as st_mod
+    orig_client_cls = st_mod.httpx.Client
+
+    class PatchedHttpxClient(orig_client_cls):
+        def __init__(self, *args, **kwargs):
+            kwargs["transport"] = httpx.MockTransport(fake_handler)
+            super().__init__(*args, **kwargs)
+
+    class FakeClient:
+        base_url = "http://fake-dt:9999"
+
+        def diff(self, sbx):
+            return {"diff": "", "status": "", "files": []}
+
+        def analyze(self, sbx):
+            return {
+                "application_type": "frontend",
+                "components": [{"type": "frontend", "framework": "nextjs", "package_manager": "npm", "port": 3000}],
+                "readiness": {"blocking_count": 0, "issues": []},
+                "environment": {"required_variables": [{"key": "DATABASE_URL"}], "missing_secrets": []},
+            }
+
+    st_mod.httpx.Client = PatchedHttpxClient
+    try:
+        async def _run():
+            dep = Deployment(
+                id="dep-inspect-1",
+                repository={"full_name": "a34656/paypal", "clone_url": "https://github.com/a34656/paypal.git"},
+                state=DeploymentState.INSTALLING,
+                sandbox_id="sbx-1",
+                analysis={
+                    "application_type": "frontend",
+                    "components": [{"type": "frontend", "framework": "nextjs", "package_manager": "npm", "port": 3000}],
+                },
+            )
+            event_broker.clear_logs("dep-inspect-1")
+            svc = AgentCloudDeploymentServices(FakeClient(), require_llm=False)
+            await svc.verify_in_sandbox(dep, {"DATABASE_URL": raw_db})
+            logs_txt = event_broker.get_logs_text("dep-inspect-1")
+            assert "Skipped (installed during build)" in logs_txt
+            assert "super_secret_pw" not in logs_txt
+            assert "*.bak" in written_files[".dockerignore"]
+            assert "node_modules" in written_files[".dockerignore"]
+            assert "package-lock.json" not in written_files
+
+        asyncio.run(_run())
+    finally:
+        st_mod.httpx.Client = orig_client_cls

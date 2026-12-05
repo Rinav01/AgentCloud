@@ -267,20 +267,34 @@ async def get_remediation_result(
             "user_actions": [],
         }
     all_jobs = jobs.list_for(deployment.id) if hasattr(jobs, "list_for") else [job]
-    attempts = [
-        {
-            "attempt": (j.result or {}).get("attempt", idx + 1),
-            "failed_stage": (j.result or {}).get("failed_stage", "REMEDIATING"),
-            "failure_reason": (j.result or {}).get("failure_reason") or j.error,
-            "diagnosis": (j.result or {}).get("diagnosis"),
-            "files_changed": (j.result or {}).get("files_changed", []),
-            "git_diff": (j.result or {}).get("git_diff", ""),
-            "result": (j.result or {}).get("result", j.status),
+    timeline_meta = list(
+        getattr(deployment, "remediation_timeline", None)
+        or ((deployment.build_result or {}).get("_timeline"))
+        or ((deployment.analysis or {}).get("_remediation_timeline"))
+        or []
+    )
+    attempts = []
+    for idx, j in enumerate(all_jobs):
+        r = j.result or {}
+        t = timeline_meta[idx] if idx < len(timeline_meta) and isinstance(timeline_meta[idx], dict) else {}
+        raw_outcome = t.get("outcome") or r.get("result") or j.status
+        norm_outcome = "succeeded" if raw_outcome in {"completed", "applied"} else raw_outcome
+        attempts.append({
+            "attempt": t.get("attempt", r.get("attempt", idx + 1)),
+            "failed_stage": t.get("stage") or r.get("failed_stage", "REMEDIATING"),
+            "failure_class": t.get("failure_class") or r.get("failure_class") or "UNKNOWN",
+            "short_root_cause": t.get("short_root_cause") or r.get("failure_reason") or j.error,
+            "action": t.get("action") or r.get("diagnosis"),
+            "failure_reason": t.get("short_root_cause") or r.get("failure_reason") or j.error,
+            "diagnosis": t.get("action") or r.get("diagnosis"),
+            "files_changed": t.get("files_changed") or r.get("files_changed", []),
+            "git_diff": t.get("git_diff") or r.get("git_diff", ""),
+            "result": norm_outcome,
+            "outcome": norm_outcome,
+            "duration_sec": t.get("duration_sec") or r.get("duration_sec") or 0.0,
             "timestamp": j.created_at.isoformat() if hasattr(j, "created_at") and j.created_at else None,
-        }
-        for idx, j in enumerate(all_jobs)
-    ]
-    return {**(job.result or {}), "attempts": attempts}
+        })
+    return {**(job.result or {}), "attempts": attempts, "timeline": attempts}
 
 
 @router.get("/{deployment_id}/changes")

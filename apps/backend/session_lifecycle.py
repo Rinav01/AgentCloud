@@ -116,6 +116,21 @@ class SessionLifecycleManager:
                 except RuntimeError:
                     pass
 
+        # Best-effort cleanup of per-deployment provisioned Postgres containers for closed sessions
+        if closed_deployments:
+            try:
+                from config import settings
+                if settings.DOCKER_TESTER_URL:
+                    from docker_tester_client import DockerTesterClient
+                    dt_client = DockerTesterClient(settings.DOCKER_TESTER_URL, settings.DOCKER_TESTER_TOKEN)
+                    for closed_id in set(closed_deployments):
+                        try:
+                            dt_client.cleanup_database(closed_id)
+                        except Exception:
+                            pass
+            except Exception:
+                pass
+
         return {
             "session_id": new_sid,
             "owner_key": owner_key,
@@ -154,10 +169,25 @@ class SessionLifecycleManager:
         task.add_done_callback(_cleanup)
 
     def close_sid(self, sid: str, owner_key: str | None = None) -> None:
+        closed_deployments: list[str] = []
         with self._lock:
             self._closed_sids.add(sid)
+            closed_deployments = sorted(self._session_deployments.pop(sid, set()))
             if owner_key and self._active_sid_by_owner.get(owner_key) == sid:
                 self._active_sid_by_owner.pop(owner_key, None)
+        if closed_deployments:
+            try:
+                from config import settings
+                if settings.DOCKER_TESTER_URL:
+                    from docker_tester_client import DockerTesterClient
+                    dt_client = DockerTesterClient(settings.DOCKER_TESTER_URL, settings.DOCKER_TESTER_TOKEN)
+                    for closed_id in closed_deployments:
+                        try:
+                            dt_client.cleanup_database(closed_id)
+                        except Exception:
+                            pass
+            except Exception:
+                pass
 
 
 session_lifecycle = SessionLifecycleManager()

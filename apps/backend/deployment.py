@@ -19,12 +19,18 @@ import asyncio
 import logging
 import posixpath
 import re
+import time
 from dataclasses import dataclass, field
 from datetime import timezone, datetime
 from enum import StrEnum
 from threading import RLock
 from typing import Any, Protocol
 from uuid import uuid4
+
+try:
+    from failure_classifier import FailureClass, classify_failure
+except ImportError:
+    from apps.backend.failure_classifier import FailureClass, classify_failure
 
 from events import publish_deployment_event
 from stores import InMemoryRemediationJobStore, InMemorySecretStore, RemediationJobStore, SecretStore
@@ -71,13 +77,13 @@ ALLOWED_TRANSITIONS: dict[DeploymentState, set[DeploymentState]] = {
     S.BUILDING: {S.TESTING, S.DEPLOYING, S.REMEDIATING, S.FAILED, S.ERROR},
     S.TESTING: {S.PASSED, S.REMEDIATING, S.FAILED, S.ERROR},
     S.PASSED: {S.DEPLOYING, S.ERROR},
-    S.FAILED: {S.REPOSITORIES_UPLOADED, S.REMEDIATING},
+    S.FAILED: {S.REPOSITORIES_UPLOADED, S.REMEDIATING, S.TESTING},
     S.DEPLOYING: {S.HEALTH_CHECKING, S.RUNNING, S.LIVE, S.REMEDIATING, S.FAILED, S.ERROR},
     S.HEALTH_CHECKING: {S.LIVE, S.RUNNING, S.REMEDIATING, S.FAILED, S.ERROR},
     S.LIVE: {S.STOPPED, S.ERROR, S.REPOSITORIES_UPLOADED, S.REMEDIATING},
     S.RUNNING: {S.STOPPED, S.ERROR, S.REPOSITORIES_UPLOADED, S.REMEDIATING},
     S.STOPPED: {S.RUNNING, S.LIVE, S.REPOSITORIES_UPLOADED, S.ERROR},
-    S.ERROR: {S.REPOSITORIES_UPLOADED, S.REMEDIATING},
+    S.ERROR: {S.REPOSITORIES_UPLOADED, S.REMEDIATING, S.TESTING},
 }
 
 # States in which a worker is actively doing something.
@@ -143,6 +149,26 @@ class Deployment:
     commit_sha: str | None = None
     url: str | None = None
 
+    @property
+    def db_mode(self) -> str | None:
+        return ((self.deployment_result or {}).get("_db") or {}).get("mode") or (
+            (self.analysis or {}).get("_db_mode") if isinstance(self.analysis, dict) else None
+        )
+
+    @property
+    def db_config(self) -> dict[str, Any] | None:
+        return ((self.deployment_result or {}).get("_db") or {}).get("config") or (
+            (self.analysis or {}).get("_db_config") if isinstance(self.analysis, dict) else None
+        )
+
+    @property
+    def remediation_timeline(self) -> list[dict[str, Any]]:
+        br_tl = (self.build_result or {}).get("_timeline") if isinstance(self.build_result, dict) else None
+        if br_tl:
+            return list(br_tl)
+        an_tl = (self.analysis or {}).get("_remediation_timeline") if isinstance(self.analysis, dict) else None
+        return list(an_tl or [])
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "id": self.id,
@@ -162,7 +188,31 @@ class Deployment:
             "sandbox_id": self.sandbox_id,
             "commit_sha": self.commit_sha,
             "url": self.url,
+            "db_mode": self.db_mode,
+            "db_config": self.db_config,
+            "remediation_timeline": self.remediation_timeline,
         }
+
+
+def set_deployment_db_meta(
+    store: Any,
+    deployment_id: str,
+    *,
+    mode: str | None = None,
+    config: dict[str, Any] | None = None,
+) -> Deployment | None:
+    """Persist db_mode / db_config safely inside deployment_result._db (works on both SQL & memory stores)."""
+    dep = store.get(deployment_id)
+    if dep is None:
+        return None
+    cur_res = dict(dep.deployment_result or {})
+    cur_db = dict(cur_res.get("_db") or {})
+    if mode is not None:
+        cur_db["mode"] = mode
+    if config is not None:
+        cur_db["config"] = config
+    cur_res["_db"] = cur_db
+    return store.update(deployment_id, deployment_result=cur_res)
 
 
 def make_slug(repository_name: str, deployment_id: str) -> str:
@@ -513,11 +563,21 @@ class DeploymentOrchestrator:
 
     async def _clone_and_scan(self, deployment_id: str) -> None:
         deployment = self.store.transition(deployment_id, S.CLONING)
+        prev_db_mode = deployment.db_mode or ((deployment.analysis or {}).get("_db_mode"))
         workspace = await self.services.clone(deployment)
         deployment = self.store.transition(
             deployment_id, S.SCANNING, sandbox_id=workspace.get("sandbox_id"), commit_sha=workspace.get("commit_sha")
         )
         analysis = await self.services.scan(deployment)
+        if prev_db_mode and isinstance(analysis, dict):
+            analysis["_db_mode"] = prev_db_mode
+        try:
+            from deployment_services import reconcile_analysis_with_secrets
+            analysis = reconcile_analysis_with_secrets(analysis, self.secrets.keys(deployment_id), db_mode=prev_db_mode)
+            if prev_db_mode:
+                analysis["_db_mode"] = prev_db_mode
+        except Exception:
+            pass
         self.store.transition(
             deployment_id, S.CONFIGURATION_READY, analysis=analysis, primary_component=select_build_target(analysis)
         )
@@ -542,8 +602,11 @@ class DeploymentOrchestrator:
                     return remediated
                 # Auto-approve when manual approval is not requested
                 self.store.transition(deployment_id, S.CONFIGURATION_READY, remediation_status="approved")
+                prev_mode = (deployment.analysis or {}).get("_db_mode") or deployment.db_mode
                 deployment = self.store.get(deployment_id)
                 analysis = await self.services.scan(deployment)
+                if prev_mode and isinstance(analysis, dict):
+                    analysis["_db_mode"] = prev_mode
                 deployment = self.store.update(
                     deployment_id,
                     analysis=analysis,
@@ -554,7 +617,10 @@ class DeploymentOrchestrator:
                 deployment = self.store.update(deployment_id, remediation_status="not_needed")
         elif deployment.remediation_status == "approved":
             # The agent changed files: re-analyse so build target and secrets reflect them.
+            prev_mode = (deployment.analysis or {}).get("_db_mode") or deployment.db_mode
             analysis = await self.services.scan(deployment)
+            if prev_mode and isinstance(analysis, dict):
+                analysis["_db_mode"] = prev_mode
             deployment = self.store.update(
                 deployment_id,
                 analysis=analysis,
@@ -563,6 +629,11 @@ class DeploymentOrchestrator:
             )
 
         missing = missing_secret_keys(analysis, self.secrets.keys(deployment_id))
+        eff_db_mode = deployment.db_mode or (analysis.get("_db_mode") if isinstance(analysis, dict) else None)
+        if eff_db_mode == "provisioned":
+            missing = [k for k in missing if k != "DATABASE_URL"]
+        if eff_db_mode == "external" and "DATABASE_URL" in (self.secrets.keys(deployment_id) or []):
+            missing = [k for k in missing if k != "DATABASE_URL"]
         if missing:
             _log_step(f"[PIPELINE] Waiting for required secrets: {', '.join(missing)}", level="WARN")
             return self.store.transition(deployment_id, S.AWAITING_SECRETS)
@@ -604,88 +675,489 @@ class DeploymentOrchestrator:
         self.remediation_jobs.save(deployment_id, deployment.sandbox_id, result.get("status", "completed"), result, result.get("error"))
         return self.store.transition(deployment_id, S.AWAITING_APPROVAL, remediation_status="pending_approval")
 
-    async def _build_test_deploy(self, deployment_id: str) -> Deployment:
+    async def _build_test_deploy(self, deployment_id: str, *, skip_initial_build: bool = False) -> Deployment:
+        heal_detailed_fn = getattr(self.services, "heal_failure_detailed", None)
         heal_fn = getattr(self.services, "heal_failure", None)
         verify_health_fn = getattr(self.services, "verify_live_health", None)
-        max_heal_attempts = 3 if heal_fn is not None else 0
+        snapshot_df_fn = getattr(self.services, "read_dockerfile_snapshot", None)
+        restore_df_fn = getattr(self.services, "restore_dockerfile_snapshot", None)
+        ctx_hash_fn = getattr(self.services, "compute_context_hash", None)
+        provision_db_fn = getattr(self.services, "provision_database", None)
+        migrate_db_fn = getattr(self.services, "migrate_database", None)
+
+        max_heal_attempts = 3 if (heal_detailed_fn is not None or heal_fn is not None) else 0
         heal_attempts = 0
-        env = self.secrets.get_all(deployment_id)
+        build_oom_retried = False
+        low_memory_mode = False
+        seen_signatures: set[str] = set()
+
+        cur_dep = self.store.get(deployment_id)
+        existing_build = (cur_dep.build_result or {}) if cur_dep else {}
+        last_good_build: dict[str, Any] | None = existing_build if existing_build.get("success") and existing_build.get("image") else None
+        last_context_hash: str | None = None
+        if skip_initial_build and last_good_build and ctx_hash_fn is not None and cur_dep and cur_dep.sandbox_id:
+            try:
+                last_context_hash = await ctx_hash_fn(cur_dep)
+            except Exception:
+                last_context_hash = "skip"
+        last_good_dockerfile: tuple[str, str] | None = None
+        last_attempt_pre_df: tuple[str, str] | None = None
+        last_attempt_step: str | None = None
+        timeline: list[dict[str, Any]] = list(cur_dep.remediation_timeline if cur_dep else [])
+
+        def _merge_build(res: dict[str, Any] | None) -> dict[str, Any]:
+            merged = dict(res or {})
+            if timeline:
+                merged["_timeline"] = list(timeline)
+            return merged
+
+        def _merge_deploy(res: dict[str, Any] | None, *, mode: str | None = None, config: dict[str, Any] | None = None) -> dict[str, Any]:
+            dep_obj = self.store.get(deployment_id)
+            cur_dep_res = dict((dep_obj.deployment_result if dep_obj else None) or {})
+            cur_db = dict(cur_dep_res.get("_db") or {})
+            if mode is not None:
+                cur_db["mode"] = mode
+            if config is not None:
+                cur_db["config"] = config
+            merged = {**cur_dep_res, **(res or {})}
+            if cur_db:
+                merged["_db"] = cur_db
+            return merged
+
         _ensure_auto_generated_secrets(
-            (self.store.get(deployment_id).analysis or {}) if self.store.get(deployment_id) else {},
+            (cur_dep.analysis or {}) if cur_dep else {},
             self.secrets,
             deployment_id,
         )
-        env = self.secrets.get_all(deployment_id)
 
-        def _record_heal_job(attempt: int, stage: str, reason: str, logs_text: str, status: str) -> None:
+        def _emit(msg: str, level: str = "INFO") -> None:
             try:
+                from deployment_events import event_broker
+                event_broker.record_log(deployment_id, msg, level=level)
+            except Exception:
+                pass
+
+        def _record_heal_job(entry: dict[str, Any]) -> None:
+            try:
+                dep_now = self.store.get(deployment_id)
                 self.remediation_jobs.save(
                     deployment_id,
-                    (self.store.get(deployment_id) or deployment).sandbox_id,
-                    status,
+                    dep_now.sandbox_id if dep_now else None,
+                    entry["outcome"],
                     {
                         "deployment_id": deployment_id,
-                        "attempt": attempt,
-                        "failed_stage": stage,
-                        "failure_reason": reason,
-                        "diagnosis": f"Detected failure during {stage}: {reason}",
-                        "logs_excerpt": logs_text[-1500:],
-                        "result": status,
+                        "attempt": entry["attempt"],
+                        "failed_stage": entry["stage"],
+                        "failure_class": entry["failure_class"],
+                        "failure_reason": entry["short_root_cause"],
+                        "diagnosis": entry["action"],
+                        "files_changed": entry.get("files_changed") or [],
+                        "git_diff": entry.get("git_diff") or "",
+                        "result": entry["outcome"],
+                        "duration_sec": entry.get("duration_sec", 0.0),
                     },
-                    None if status != "failed" else reason,
+                    None if entry["outcome"] != "failed" else entry["short_root_cause"],
                 )
             except Exception:
                 pass
 
-        while True:
-            def _emit(msg: str, level: str = "INFO") -> None:
-                try:
-                    from deployment_events import event_broker
-                    event_broker.record_log(deployment_id, msg, level=level)
-                except Exception:
-                    pass
+        def _persist_timeline() -> None:
+            dep_obj = self.store.get(deployment_id)
+            cur_br = dict((dep_obj.build_result if dep_obj else None) or {})
+            cur_br["_timeline"] = list(timeline)
+            self.store.update(deployment_id, build_result=cur_br)
 
-            deployment = self.store.transition(deployment_id, S.BUILDING)
-            build = await self.services.build(deployment)
-            if not build.get("success"):
-                reason = build.get("failure_reason") or "Image build failed"
-                logs = (build.get("logs") or "")[-3000:]
-                if heal_fn is not None and heal_attempts < max_heal_attempts:
-                    heal_attempts += 1
-                    _emit(f"[PIPELINE] Build failed ({reason}); triggering AI self-healing attempt {heal_attempts}/{max_heal_attempts}...", level="WARN")
-                    deployment = self.store.transition(deployment_id, S.REMEDIATING, build_result=build)
-                    healed = await heal_fn(deployment, "build", f"{reason}\n\n{logs}".strip())
-                    _record_heal_job(heal_attempts, "build", reason, logs, "retrying" if healed else "failed")
-                    if healed:
-                        try:
-                            refreshed = await self.services.scan(deployment)
-                            self.store.update(
-                                deployment_id,
-                                analysis=refreshed,
-                                primary_component=select_build_target(refreshed),
+        def _save_timeline(entry: dict[str, Any]) -> None:
+            timeline.append(entry)
+            _persist_timeline()
+            _record_heal_job(entry)
+
+        def _should_provision_db(dep_obj: Deployment | None) -> bool:
+            if not dep_obj:
+                return False
+            mode = (
+                dep_obj.db_mode
+                or ((dep_obj.analysis or {}).get("_db_mode"))
+                or (((dep_obj.deployment_result or {}).get("_db") or {}).get("mode"))
+            )
+            if mode != "provisioned":
+                return False
+            db_info = ((dep_obj.analysis or {}).get("database") or {})
+            return bool(db_info.get("detected"))
+
+        migrated_image: str | None = None
+
+        while True:
+            dep_now = self.store.get(deployment_id)
+            cur_ctx_hash: str | None = None
+            if ctx_hash_fn is not None and dep_now and dep_now.sandbox_id:
+                try:
+                    cur_ctx_hash = await ctx_hash_fn(dep_now)
+                except Exception:
+                    cur_ctx_hash = None
+
+            if (
+                skip_initial_build
+                and last_good_build is not None
+                and last_good_build.get("image")
+            ) or (
+                last_good_build is not None
+                and last_good_build.get("image")
+                and cur_ctx_hash is not None
+                and cur_ctx_hash == last_context_hash
+            ):
+                skip_initial_build = False
+                build = last_good_build
+                _emit(f"[BUILD] Reusing last good image {build.get('image')} (build context unchanged)")
+            else:
+                skip_initial_build = False
+                if dep_now and dep_now.state != S.BUILDING:
+                    deployment = self.store.transition(deployment_id, S.BUILDING)
+                else:
+                    deployment = dep_now or self.store.get(deployment_id)
+                try:
+                    build = await self.services.build(deployment, low_memory_mode=low_memory_mode)
+                except TypeError:
+                    build = await self.services.build(deployment)
+
+                if not build.get("success"):
+                    reason = build.get("failure_reason") or "Image build failed"
+                    logs = (build.get("logs") or "")[-4000:]
+                    classified = classify_failure(
+                        "build",
+                        reason,
+                        logs,
+                        exit_code=build.get("exit_code"),
+                        oom_killed=bool(build.get("oom_killed")),
+                        build_step=build.get("build_step"),
+                    )
+
+                    # Fix 4: Detect regression right after an automated patch and auto-revert
+                    if last_attempt_pre_df is not None and timeline and timeline[-1].get("outcome") in {"succeeded", "applied"}:
+                        prev_step = last_attempt_step or ""
+                        cur_step = build.get("build_step") or ""
+                        regressed = bool(last_good_dockerfile) or (
+                            prev_step and cur_step and cur_step < prev_step
+                        )
+                        if regressed and restore_df_fn is not None:
+                            snap_to_restore = last_good_dockerfile or last_attempt_pre_df
+                            await restore_df_fn(deployment, snap_to_restore[0], snap_to_restore[1])
+                            timeline[-1]["outcome"] = "reverted"
+                            timeline[-1]["action"] = (
+                                f"{timeline[-1].get('action', '')} — reverted after build regression ({classified.short_root_cause})"
+                            ).strip()
+                            _persist_timeline()
+                            _record_heal_job(timeline[-1])
+                            last_attempt_pre_df = None
+                            low_memory_mode = False
+                            if last_good_build is None:
+                                failed = self.store.transition(
+                                    deployment_id,
+                                    S.FAILED,
+                                    build_result=_merge_build({**build, "failure_class": classified.failure_class.value}),
+                                    error=f"Reverted patch after regression: {classified.short_root_cause}",
+                                )
+                                await self._cleanup(deployment_id)
+                                return failed
+
+                    # Fix 5: BUILD_OOM — zero LLM calls, serialize + lower parallelism retry once
+                    if classified.failure_class == FailureClass.BUILD_OOM:
+                        if not build_oom_retried:
+                            build_oom_retried = True
+                            low_memory_mode = True
+                            _emit("[PIPELINE] Build killed by OOM (exit 137); retrying once with reduced build parallelism (no LLM)...", level="WARN")
+                            _save_timeline({
+                                "attempt": heal_attempts,
+                                "stage": "build",
+                                "failure_class": FailureClass.BUILD_OOM.value,
+                                "short_root_cause": classified.short_root_cause,
+                                "action": "Retry build with NEXT_BUILD_WORKERS=1 and bumped memory cap",
+                                "files_changed": [],
+                                "git_diff": "",
+                                "outcome": "succeeded",
+                                "duration_sec": float(build.get("duration") or 0.0),
+                            })
+                            continue
+                        oom_msg = "Build ran out of memory. Increase Docker memory to 6 GB."
+                        _emit(f"[PIPELINE] {oom_msg}", level="ERROR")
+                        _save_timeline({
+                            "attempt": heal_attempts,
+                            "stage": "build",
+                            "failure_class": FailureClass.BUILD_OOM.value,
+                            "short_root_cause": oom_msg,
+                            "action": "Stopped after OOM retry exhaustion (Docker memory limit too low)",
+                            "files_changed": [],
+                            "git_diff": "",
+                            "outcome": "failed",
+                            "duration_sec": float(build.get("duration") or 0.0),
+                        })
+                        failed = self.store.transition(
+                            deployment_id,
+                            S.FAILED,
+                            build_result=_merge_build({**build, "failure_class": FailureClass.BUILD_OOM.value}),
+                            error=oom_msg,
+                        )
+                        await self._cleanup(deployment_id)
+                        return failed
+
+                    # Fix 1: Non-code failures do NOT invoke LLM
+                    if not classified.is_code_fixable:
+                        _save_timeline({
+                            "attempt": heal_attempts,
+                            "stage": "build",
+                            "failure_class": classified.failure_class.value,
+                            "short_root_cause": classified.short_root_cause,
+                            "action": "Skipped AI code remediation (config/infrastructure failure)",
+                            "files_changed": [],
+                            "git_diff": "",
+                            "outcome": "skipped-infra",
+                            "duration_sec": float(build.get("duration") or 0.0),
+                        })
+                        failed = self.store.transition(
+                            deployment_id,
+                            S.FAILED,
+                            build_result=_merge_build({**build, "failure_class": classified.failure_class.value}),
+                            error=classified.short_root_cause,
+                        )
+                        await self._cleanup(deployment_id)
+                        return failed
+
+                    # Fix 1: Duplicate failure signature -> stop on no progress
+                    if classified.signature in seen_signatures:
+                        stop_msg = f"Stopped remediation: identical failure recurred ({classified.short_root_cause})"
+                        _emit(f"[PIPELINE] {stop_msg}", level="ERROR")
+                        _save_timeline({
+                            "attempt": heal_attempts,
+                            "stage": "build",
+                            "failure_class": classified.failure_class.value,
+                            "short_root_cause": classified.short_root_cause,
+                            "action": "Stopped on duplicate failure signature (no progress)",
+                            "files_changed": [],
+                            "git_diff": "",
+                            "outcome": "failed",
+                            "duration_sec": 0.0,
+                        })
+                        failed = self.store.transition(
+                            deployment_id,
+                            S.FAILED,
+                            build_result=_merge_build({**build, "failure_class": classified.failure_class.value}),
+                            error=stop_msg,
+                        )
+                        await self._cleanup(deployment_id)
+                        return failed
+                    seen_signatures.add(classified.signature)
+
+                    if max_heal_attempts > 0 and heal_attempts < max_heal_attempts:
+                        heal_attempts += 1
+                        if snapshot_df_fn is not None:
+                            last_attempt_pre_df = await snapshot_df_fn(deployment)
+                        last_attempt_step = build.get("build_step")
+                        _emit(
+                            f"[PIPELINE] Build failed ({classified.failure_class.value}: {classified.short_root_cause}); "
+                            f"starting AI remediation attempt {heal_attempts}/{max_heal_attempts}...",
+                            level="WARN",
+                        )
+                        deployment = self.store.transition(
+                            deployment_id,
+                            S.REMEDIATING,
+                            build_result={**build, "failure_class": classified.failure_class.value},
+                        )
+                        t_heal = time.monotonic()
+                        if heal_detailed_fn is not None:
+                            heal_res = await heal_detailed_fn(
+                                deployment,
+                                "build",
+                                f"{reason}\n\n{logs}".strip(),
+                                attempt=heal_attempts,
+                                max_attempts=max_heal_attempts,
                             )
-                        except Exception:
-                            pass
-                        continue
-                    failed = self.store.transition(deployment_id, S.FAILED, build_result=build, error=reason)
+                            healed = bool(heal_res.get("changed"))
+                        else:
+                            healed = await heal_fn(deployment, "build", f"{reason}\n\n{logs}".strip())
+                            heal_res = {"changed": healed, "files_changed": [], "git_diff": "", "diagnosis": reason}
+                        dur = round(time.monotonic() - t_heal, 2)
+                        _save_timeline({
+                            "attempt": heal_attempts,
+                            "stage": "build",
+                            "failure_class": classified.failure_class.value,
+                            "short_root_cause": classified.short_root_cause,
+                            "action": heal_res.get("diagnosis") or "Edited Dockerfile / app config",
+                            "files_changed": heal_res.get("files_changed") or [],
+                            "git_diff": heal_res.get("git_diff") or "",
+                            "outcome": "succeeded" if healed else "failed",
+                            "duration_sec": dur,
+                        })
+                        if healed:
+                            try:
+                                prev_mode = (deployment.analysis or {}).get("_db_mode") or deployment.db_mode
+                                refreshed = await self.services.scan(deployment)
+                                if prev_mode and isinstance(refreshed, dict):
+                                    refreshed["_db_mode"] = prev_mode
+                                self.store.update(
+                                    deployment_id,
+                                    analysis=refreshed,
+                                    primary_component=select_build_target(refreshed),
+                                )
+                            except Exception:
+                                pass
+                            last_context_hash = None
+                            continue
+                        failed = self.store.transition(
+                            deployment_id,
+                            S.FAILED,
+                            build_result=_merge_build({**build, "failure_class": classified.failure_class.value}),
+                            error=reason or classified.short_root_cause,
+                        )
+                        await self._cleanup(deployment_id)
+                        return failed
+
+                    failed = self.store.transition(
+                        deployment_id,
+                        S.FAILED,
+                        build_result=_merge_build({**build, "failure_class": classified.failure_class.value}),
+                        error=reason or classified.short_root_cause,
+                    )
                     await self._cleanup(deployment_id)
                     return failed
-                failed = self.store.transition(deployment_id, S.FAILED, build_result=build, error=reason)
-                await self._cleanup(deployment_id)
-                return failed
 
-            deployment = self.store.transition(deployment_id, S.TESTING, build_result=build)
+                # Build succeeded — snapshot last good image, context hash & Dockerfile
+                low_memory_mode = False
+                last_good_build = build
+                last_attempt_pre_df = None
+                if snapshot_df_fn is not None and deployment.sandbox_id:
+                    last_good_dockerfile = await snapshot_df_fn(deployment)
+                if ctx_hash_fn is not None and deployment.sandbox_id:
+                    last_context_hash = await ctx_hash_fn(deployment)
+
+            # Fix 2a: Provision Postgres container & run Prisma migrations/seed if selected
+            dep_for_db = self.store.get(deployment_id)
+            if _should_provision_db(dep_for_db) and provision_db_fn is not None:
+                if not getattr(dep_for_db, "db_config", None):
+                    db_info = await provision_db_fn(dep_for_db)
+                    self.secrets.set_many(deployment_id, {"DATABASE_URL": db_info["database_url"]})
+                    dep_for_db = self.store.update(
+                        deployment_id,
+                        deployment_result=_merge_deploy(
+                            None,
+                            mode="provisioned",
+                            config={
+                                "container_name": db_info["container_name"],
+                                "network_name": db_info["network_name"],
+                                "volume_name": db_info["volume_name"],
+                                "masked_url": db_info["masked_url"],
+                            },
+                        ),
+                    )
+                if migrate_db_fn is not None and build.get("image") and migrated_image != build.get("image"):
+                    db_url = self.secrets.get_all(deployment_id).get("DATABASE_URL", "")
+                    if db_url:
+                        await migrate_db_fn(
+                            dep_for_db,
+                            build["image"],
+                            db_url,
+                            (dep_for_db.db_config or {}).get("network_name"),
+                        )
+                        migrated_image = build.get("image")
+
+            dep_testing = self.store.get(deployment_id)
+            if dep_testing and dep_testing.state != S.TESTING:
+                deployment = self.store.transition(deployment_id, S.TESTING, build_result=_merge_build(build))
+            else:
+                deployment = self.store.update(deployment_id, build_result=_merge_build(build))
             env = self.secrets.get_all(deployment_id)
             test_result = await self.services.test(deployment, env)
             if not test_result.get("passed", False):
                 reason = test_result.get("failure_reason") or test_result.get("error") or "Docker test service reported a failed test run"
-                logs = (test_result.get("logs") or test_result.get("test_output") or "")[-3000:]
-                if heal_fn is not None and heal_attempts < max_heal_attempts:
+                logs = (test_result.get("logs") or test_result.get("test_output") or "")[-4000:]
+                classified = classify_failure("test", reason, logs)
+
+                # Fix 1 & 2: Infrastructure/config failure NEVER calls LLM and preserves last good image!
+                if not classified.is_code_fixable:
+                    _emit(
+                        f"[PIPELINE] Test stopped with {classified.failure_class.value}: {classified.short_root_cause} (skipping LLM & preserving built image)",
+                        level="ERROR",
+                    )
+                    _save_timeline({
+                        "attempt": heal_attempts,
+                        "stage": "test",
+                        "failure_class": classified.failure_class.value,
+                        "short_root_cause": classified.short_root_cause,
+                        "action": "Skipped AI code remediation (fix DB/secret config and Retry from last good image)",
+                        "files_changed": [],
+                        "git_diff": "",
+                        "outcome": "skipped-infra",
+                        "duration_sec": float(test_result.get("duration") or 0.0),
+                    })
+                    failed = self.store.transition(
+                        deployment_id,
+                        S.FAILED,
+                        test_result={**test_result, "failure_class": classified.failure_class.value},
+                        error=classified.short_root_cause,
+                    )
+                    await self._cleanup(deployment_id)
+                    return failed
+
+                if classified.signature in seen_signatures:
+                    stop_msg = f"Stopped remediation: identical runtime failure recurred ({classified.short_root_cause})"
+                    _emit(f"[PIPELINE] {stop_msg}", level="ERROR")
+                    _save_timeline({
+                        "attempt": heal_attempts,
+                        "stage": "test",
+                        "failure_class": classified.failure_class.value,
+                        "short_root_cause": classified.short_root_cause,
+                        "action": "Stopped on duplicate failure signature (no progress)",
+                        "files_changed": [],
+                        "git_diff": "",
+                        "outcome": "failed",
+                        "duration_sec": 0.0,
+                    })
+                    failed = self.store.transition(
+                        deployment_id,
+                        S.FAILED,
+                        test_result={**test_result, "failure_class": classified.failure_class.value},
+                        error=stop_msg,
+                    )
+                    await self._cleanup(deployment_id)
+                    return failed
+                seen_signatures.add(classified.signature)
+
+                if max_heal_attempts > 0 and heal_attempts < max_heal_attempts:
                     heal_attempts += 1
-                    _emit(f"[PIPELINE] Smoke test failed ({reason}); triggering AI self-healing attempt {heal_attempts}/{max_heal_attempts}...", level="WARN")
-                    deployment = self.store.transition(deployment_id, S.REMEDIATING, test_result=test_result)
-                    healed = await heal_fn(deployment, "test", f"{reason}\n\n{logs}".strip())
-                    _record_heal_job(heal_attempts, "test", reason, logs, "retrying" if healed else "failed")
+                    _emit(
+                        f"[PIPELINE] Smoke test failed ({classified.failure_class.value}: {classified.short_root_cause}); "
+                        f"triggering AI remediation attempt {heal_attempts}/{max_heal_attempts}...",
+                        level="WARN",
+                    )
+                    deployment = self.store.transition(
+                        deployment_id,
+                        S.REMEDIATING,
+                        test_result={**test_result, "failure_class": classified.failure_class.value},
+                    )
+                    t_heal = time.monotonic()
+                    if heal_detailed_fn is not None:
+                        heal_res = await heal_detailed_fn(
+                            deployment,
+                            "test",
+                            f"{reason}\n\n{logs}".strip(),
+                            attempt=heal_attempts,
+                            max_attempts=max_heal_attempts,
+                        )
+                        healed = bool(heal_res.get("changed"))
+                    else:
+                        healed = await heal_fn(deployment, "test", f"{reason}\n\n{logs}".strip())
+                        heal_res = {"changed": healed, "files_changed": [], "git_diff": "", "diagnosis": reason}
+                    dur = round(time.monotonic() - t_heal, 2)
+                    _save_timeline({
+                        "attempt": heal_attempts,
+                        "stage": "test",
+                        "failure_class": classified.failure_class.value,
+                        "short_root_cause": classified.short_root_cause,
+                        "action": heal_res.get("diagnosis") or "Patched startup / runtime configuration",
+                        "files_changed": heal_res.get("files_changed") or [],
+                        "git_diff": heal_res.get("git_diff") or "",
+                        "outcome": "succeeded" if healed else "failed",
+                        "duration_sec": dur,
+                    })
                     if healed:
                         try:
                             refreshed = await self.services.scan(deployment)
@@ -696,17 +1168,29 @@ class DeploymentOrchestrator:
                             )
                         except Exception:
                             pass
+                        last_context_hash = None
                         continue
-                    failed = self.store.transition(deployment_id, S.FAILED, test_result=test_result, error=reason)
+                    failed = self.store.transition(
+                        deployment_id,
+                        S.FAILED,
+                        test_result={**test_result, "failure_class": classified.failure_class.value},
+                        error=reason or classified.short_root_cause,
+                    )
                     await self._cleanup(deployment_id)
                     return failed
-                failed = self.store.transition(deployment_id, S.FAILED, test_result=test_result, error=reason)
+
+                failed = self.store.transition(
+                    deployment_id,
+                    S.FAILED,
+                    test_result={**test_result, "failure_class": classified.failure_class.value},
+                    error=reason or classified.short_root_cause,
+                )
                 await self._cleanup(deployment_id)
                 return failed
 
             self.store.transition(deployment_id, S.PASSED, test_result=test_result)
             deployment = self.store.transition(deployment_id, S.DEPLOYING)
-            deployment_result = await self.services.deploy(deployment, env)
+            deployment_result = _merge_deploy(await self.services.deploy(deployment, env))
 
             if verify_health_fn is not None:
                 deployment = self.store.transition(
@@ -715,21 +1199,31 @@ class DeploymentOrchestrator:
                 health = await verify_health_fn(deployment, deployment_result)
                 if not health.get("healthy", False):
                     reason = health.get("error") or "Post-deploy health check did not return HTTP 2xx"
-                    if heal_fn is not None and heal_attempts < max_heal_attempts:
-                        heal_attempts += 1
-                        deployment = self.store.transition(deployment_id, S.REMEDIATING, error=reason)
-                        healed = await heal_fn(deployment, "health_check", reason)
-                        _record_heal_job(heal_attempts, "health_check", reason, reason, "retrying" if healed else "failed")
-                        if healed:
-                            continue
-                    failed = self.store.transition(deployment_id, S.FAILED, deployment_result=deployment_result, error=reason)
+                    classified = classify_failure("health_check", reason, reason)
+                    _save_timeline({
+                        "attempt": heal_attempts,
+                        "stage": "health_check",
+                        "failure_class": classified.failure_class.value,
+                        "short_root_cause": classified.short_root_cause,
+                        "action": "Verify app /api/health route, port binding (0.0.0.0), or Traefik route",
+                        "files_changed": [],
+                        "git_diff": "",
+                        "outcome": "failed",
+                        "duration_sec": 0.0,
+                    })
+                    failed = self.store.transition(
+                        deployment_id,
+                        S.FAILED,
+                        deployment_result=_merge_deploy({**deployment_result, "health_check": health, "failure_class": classified.failure_class.value}),
+                        error=classified.short_root_cause,
+                    )
                     await self._cleanup(deployment_id)
                     return failed
                 live_state = S.LIVE if health.get("use_live_state") else S.RUNNING
                 live = self.store.transition(
                     deployment_id,
                     live_state,
-                    deployment_result={**deployment_result, "health_check": health},
+                    deployment_result=_merge_deploy({**deployment_result, "health_check": health}),
                     url=deployment_result.get("url"),
                 )
                 await self._cleanup(deployment_id)
@@ -740,6 +1234,20 @@ class DeploymentOrchestrator:
             )
             await self._cleanup(deployment_id)
             return running
+
+    async def retry_from_last_good_image(self, deployment_id: str) -> Deployment:
+        """Re-run TESTING -> DEPLOYING -> HEALTH_CHECKING using the last built image without rebuilding."""
+        lock = _get_deployment_lock(deployment_id)
+        async with lock:
+            deployment = self.store.get(deployment_id)
+            if deployment is None:
+                raise KeyError(deployment_id)
+            build_res = deployment.build_result or {}
+            if not build_res.get("success") or not build_res.get("image"):
+                raise InvalidStateTransition("No successful built image available; run full redeploy instead.")
+            if deployment.state not in {S.FAILED, S.ERROR, S.TESTING}:
+                raise InvalidStateTransition(f"Cannot retry test from state {deployment.state}")
+            return await self._build_test_deploy(deployment_id, skip_initial_build=True)
 
     async def _cleanup(self, deployment_id: str) -> None:
         """Destroy the workspace sandbox; never let a cleanup failure mask the real outcome."""
@@ -778,10 +1286,26 @@ class DeploymentOrchestrator:
         return self.store.transition(deployment_id, S.CONFIGURATION_READY, remediation_status=None)
 
     def secrets_submitted(self, deployment_id: str) -> Deployment:
-        """Resume the pipeline once every missing secret has a value."""
+        """Reconcile stored secrets into analysis and resume the pipeline once missing secrets are satisfied."""
         deployment = self.store.get(deployment_id)
-        if deployment and deployment.state == S.AWAITING_SECRETS:
-            if not missing_secret_keys(deployment.analysis or {}, self.secrets.keys(deployment_id)):
+        if not deployment:
+            return deployment
+        keys = self.secrets.keys(deployment_id)
+        analysis = deployment.analysis or {}
+        if analysis:
+            try:
+                from deployment_services import reconcile_analysis_with_secrets
+                analysis = reconcile_analysis_with_secrets(analysis, keys, db_mode=deployment.db_mode)
+                deployment = self.store.update(deployment_id, analysis=analysis)
+            except Exception:
+                pass
+        if deployment.state == S.AWAITING_SECRETS:
+            missing = missing_secret_keys(analysis, keys)
+            if deployment.db_mode == "provisioned":
+                missing = [k for k in missing if k != "DATABASE_URL"]
+            if deployment.db_mode == "external" and "DATABASE_URL" in (keys or []):
+                missing = [k for k in missing if k != "DATABASE_URL"]
+            if not missing:
                 return self.store.transition(deployment_id, S.CONFIGURATION_READY)
         return deployment
 
@@ -816,6 +1340,12 @@ class DeploymentOrchestrator:
         if deployment is None:
             return
         await self._cleanup(deployment_id)
+        cleanup_db_fn = getattr(self.services, "cleanup_database", None)
+        if cleanup_db_fn is not None:
+            try:
+                await cleanup_db_fn(deployment)
+            except Exception:
+                pass
         await self.services.remove_app(deployment)
         self.secrets.delete_all(deployment_id)
         delete_jobs = getattr(self.remediation_jobs, "delete_for", None)

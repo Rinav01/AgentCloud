@@ -35,6 +35,7 @@ from deployment import (
     InvalidStateTransition,
     make_slug,
     missing_secret_keys,
+    set_deployment_db_meta,
 )
 from docker_tester_client import DockerTesterClient, DockerTesterError
 from github_auth import GitHubError, format_repository, get_installation_repository, get_installation_token, open_pull_request
@@ -108,6 +109,12 @@ class OrchestrationRequest(BaseModel):
     frontend_dir: Optional[str] = None
     frontend_repository: Optional[dict[str, Any]] = None
     frontend_revision: Optional[str] = None
+    db_mode: Optional[str] = None
+
+
+class DatabaseChoiceRequest(BaseModel):
+    mode: str = Field(..., pattern=r"^(provisioned|external)$")
+    database_url: Optional[str] = Field(default=None, repr=False)
 
 
 class ApprovalRequest(BaseModel):
@@ -659,7 +666,11 @@ async def start_orchestration(
         owner_key=session.owner_key,
         installation_id=int(inst_id) if inst_id else None,
     )
-    active_sql_store.update(sql_dep.id, commit_sha=request.target_revision or "HEAD")
+    init_analysis = {"_db_mode": request.db_mode} if request.db_mode in ("provisioned", "external") else None
+    update_kwargs: dict[str, Any] = {"commit_sha": request.target_revision or "HEAD"}
+    if init_analysis is not None:
+        update_kwargs["analysis"] = init_analysis
+    active_sql_store.update(sql_dep.id, **update_kwargs)
 
     existing_durable = deployment_store.get(sql_dep.id)
     if existing_durable is not None:
@@ -871,6 +882,7 @@ async def get_deployment(
 
         handle_url = (handle_dict or {}).get("url") if isinstance(handle_dict, dict) else getattr(record.deployment_handle, "url", None)
         resolved_url = handle_url or app_url
+        extra_meta: dict[str, Any] = {}
         try:
             sql_dep = store.get(deployment_id)
             if sql_dep is not None:
@@ -878,6 +890,17 @@ async def get_deployment(
                     resolved_url = sql_dep.url
                 if sql_dep.test_result and isinstance(test_dict, dict) and not test_dict.get("port") and sql_dep.test_result.get("port"):
                     test_dict["port"] = sql_dep.test_result.get("port")
+                br = sql_dep.build_result or {}
+                tr = sql_dep.test_result or {}
+                dr = sql_dep.deployment_result or {}
+                fc = tr.get("failure_class") or br.get("failure_class") or dr.get("failure_class")
+                extra_meta = {
+                    "failure_class": fc,
+                    "has_good_image": bool(br.get("success") and br.get("image")),
+                    "db_mode": sql_dep.db_mode,
+                    "db_config": sql_dep.db_config,
+                    "remediation_timeline": sql_dep.remediation_timeline,
+                }
         except SQLAlchemyError:
             pass
 
@@ -898,6 +921,7 @@ async def get_deployment(
             "events": events_list,
             "created_at": record.created_at.isoformat() if hasattr(record.created_at, "isoformat") else str(record.created_at),
             "updated_at": record.updated_at.isoformat() if hasattr(record.updated_at, "isoformat") else str(record.updated_at),
+            **extra_meta,
         }
 
     # 2. Check Postgres / SQL store with ownership check
@@ -1216,7 +1240,7 @@ async def open_pr(
 
 @router.get("/{deployment_id}/secrets")
 async def list_secret_keys(deployment: Deployment = Depends(get_owned_deployment), secrets=Depends(get_secret_store)):
-    from secret_catalog import describe_secret, filter_user_required_secrets
+    from secret_catalog import describe_secret, detect_localhost_url_issues, filter_user_required_secrets
 
     analysis = deployment.analysis or {}
     env_block = analysis.get("environment") or {}
@@ -1226,7 +1250,18 @@ async def list_secret_keys(deployment: Deployment = Depends(get_owned_deployment
     )
 
     keys = secrets.keys(deployment.id)
+    eff_db_mode = deployment.db_mode or (analysis.get("_db_mode") if isinstance(analysis, dict) else None)
+    if analysis:
+        try:
+            from deployment_services import reconcile_analysis_with_secrets
+            analysis = reconcile_analysis_with_secrets(analysis, keys, db_mode=eff_db_mode)
+        except Exception:
+            pass
     missing = missing_secret_keys(analysis, keys)
+    if eff_db_mode == "provisioned":
+        missing = [k for k in missing if k != "DATABASE_URL"]
+    elif eff_db_mode == "external" and "DATABASE_URL" in (keys or []):
+        missing = [k for k in missing if k != "DATABASE_URL"]
     masked_entries = (
         secrets.masked_entries(deployment.id)
         if hasattr(secrets, "masked_entries")
@@ -1245,12 +1280,20 @@ async def list_secret_keys(deployment: Deployment = Depends(get_owned_deployment
             }
         )
     missing_details = [describe_secret(k) for k in missing]
+    try:
+        saved_map = secrets.get_all(deployment.id) if hasattr(secrets, "get_all") else {}
+    except Exception:
+        saved_map = {}
+    warnings = detect_localhost_url_issues(saved_map)
     return {
         "keys": keys,
         "missing": missing,
         "items": items,
         "missing_details": missing_details,
         "auto_generated_keys": sorted(set(auto_keys)),
+        "warnings": warnings,
+        "db_mode": eff_db_mode,
+        "db_config": deployment.db_config or (analysis.get("_db_config") if isinstance(analysis, dict) else None),
     }
 
 
@@ -1259,16 +1302,35 @@ async def delete_secret_key(
     secret_key: str,
     deployment: Deployment = Depends(get_owned_deployment),
     secrets=Depends(get_secret_store),
+    orchestrator: DeploymentOrchestrator = Depends(get_orchestrator),
 ):
     if hasattr(secrets, "delete_key"):
         deleted = secrets.delete_key(deployment.id, secret_key)
     else:
         deleted = False
     keys = secrets.keys(deployment.id)
+    analysis = deployment.analysis or {}
+    eff_db_mode = deployment.db_mode or (analysis.get("_db_mode") if isinstance(analysis, dict) else None)
+    if analysis:
+        try:
+            from deployment_services import reconcile_analysis_with_secrets
+            reconciled = reconcile_analysis_with_secrets(analysis, keys, db_mode=eff_db_mode)
+            if "_db_mode" in analysis:
+                reconciled["_db_mode"] = analysis["_db_mode"]
+            if "_db_config" in analysis:
+                reconciled["_db_config"] = analysis["_db_config"]
+            analysis = reconciled
+            updated = orchestrator.store.update(deployment.id, analysis=analysis)
+            durable = deployment_store.get(deployment.id)
+            if durable is not None:
+                _sync_deployment_to_durable(deployment_store, updated)
+        except Exception:
+            pass
     return {
         "deleted": deleted,
         "keys": keys,
-        "missing": missing_secret_keys(deployment.analysis or {}, keys),
+        "missing": missing_secret_keys(analysis, keys),
+        "blocking_count": int(((analysis.get("readiness") or {}).get("blocking_count")) or 0),
     }
 
 
@@ -1336,11 +1398,16 @@ async def submit_secrets(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
+    from secret_catalog import detect_localhost_url_issues
+
     provided_key_names = ", ".join(sorted(body.values.keys()))
     event_broker.record_log(
         deployment.id,
         f"[SECRETS] Encrypted & saved {len(body.values)} environment variable(s): {provided_key_names}",
     )
+    localhost_warnings = detect_localhost_url_issues(body.values)
+    for lw in localhost_warnings:
+        event_broker.record_log(deployment.id, f"[SECRETS:WARN] {lw['message']}", level="WARN")
 
     durable = deployment_store.get(deployment.id)
     app_url = ""
@@ -1398,15 +1465,111 @@ async def submit_secrets(
     if live_info and live_info.get("state") == "RUNNING":
         current_state = "RUNNING"
 
-    # Only key names ever leave the server.
-    payload = {
+    # Only key names ever leave the server (plus masked localhost warnings when present).
+    payload: dict[str, Any] = {
         "keys": keys,
         "missing": missing_secret_keys(analysis_data, keys),
         "state": current_state,
     }
-    if app_url:
-        payload["url"] = app_url
+    if localhost_warnings:
+        payload["warnings"] = localhost_warnings
     return payload
+
+
+@router.post("/{deployment_id}/database")
+async def configure_database_mode(
+    body: DatabaseChoiceRequest,
+    deployment: Deployment = Depends(get_owned_deployment),
+    secrets=Depends(get_secret_store),
+    orchestrator: DeploymentOrchestrator = Depends(get_orchestrator),
+    queue: PipelineQueue = Depends(get_pipeline_queue),
+):
+    """Select (a) platform-provisioned Postgres or (b) user-supplied DATABASE_URL and optionally resume."""
+    analysis = dict(deployment.analysis or {})
+    analysis["_db_mode"] = body.mode
+    if body.mode == "external" and body.database_url:
+        from secret_catalog import mask_connection_url, detect_localhost_url_issues
+        secrets.set_many(deployment.id, {"DATABASE_URL": body.database_url.strip()})
+        event_broker.record_log(
+            deployment.id,
+            f"[DB] Saved external DATABASE_URL ({mask_connection_url(body.database_url.strip())})",
+        )
+        for lw in detect_localhost_url_issues({"DATABASE_URL": body.database_url}):
+            event_broker.record_log(deployment.id, f"[DB:WARN] {lw['message']}", level="WARN")
+    else:
+        event_broker.record_log(deployment.id, f"[DB] Selected database mode: {body.mode}")
+
+    try:
+        from deployment_services import reconcile_analysis_with_secrets
+        keys = secrets.keys(deployment.id)
+        reconciled = reconcile_analysis_with_secrets(analysis, keys, db_mode=body.mode)
+        reconciled["_db_mode"] = body.mode
+        if "_db_config" in analysis:
+            reconciled["_db_config"] = analysis["_db_config"]
+        if "_remediation_timeline" in analysis:
+            reconciled["_remediation_timeline"] = analysis["_remediation_timeline"]
+        analysis = reconciled
+    except Exception:
+        pass
+
+    orchestrator.store = _OrchestratorEventBridgeStore(orchestrator.store, deployment_store, event_broker)
+    updated = orchestrator.store.update(deployment.id, analysis=analysis)
+    updated = set_deployment_db_meta(orchestrator.store, deployment.id, mode=body.mode) or updated
+    durable = deployment_store.get(deployment.id)
+    if durable is not None:
+        _sync_deployment_to_durable(deployment_store, updated)
+
+    if updated.state == DeploymentState.AWAITING_SECRETS:
+        updated = orchestrator.secrets_submitted(deployment.id)
+        if updated.state == DeploymentState.CONFIGURATION_READY:
+            if durable is not None:
+                _sync_deployment_to_durable(deployment_store, updated)
+            if settings.USE_CELERY or durable is None:
+                queue.enqueue_run(deployment.id)
+            else:
+                asyncio.create_task(
+                    _run_pipeline_background(
+                        deployment.id,
+                        "",
+                        bool(getattr(durable, "requires_manual_approval", False)),
+                    )
+                )
+
+    state_str = updated.state.value if hasattr(updated.state, "value") else str(updated.state)
+    return {
+        "deployment_id": updated.id,
+        "db_mode": body.mode,
+        "state": state_str,
+        "blocking_count": int(((analysis.get("readiness") or {}).get("blocking_count")) or 0),
+        "scan_report": getattr(durable, "scan_report", None) if durable else None,
+    }
+
+
+@router.post("/{deployment_id}/retry-test")
+async def retry_from_last_good_image(
+    deployment: Deployment = Depends(get_owned_deployment),
+    orchestrator: DeploymentOrchestrator = Depends(get_orchestrator),
+):
+    """Re-run DB migration + TESTING -> DEPLOYING -> HEALTH_CHECKING without rebuilding existing image."""
+    orchestrator.store = _OrchestratorEventBridgeStore(orchestrator.store, deployment_store, event_broker)
+    build_res = deployment.build_result or {}
+    if not build_res.get("success") or not build_res.get("image"):
+        raise HTTPException(status_code=409, detail="No built image available to retry; run a full redeploy.")
+    if deployment.state not in {DeploymentState.FAILED, DeploymentState.ERROR}:
+        raise _conflict(InvalidStateTransition(f"Cannot retry test from state {deployment.state}"))
+
+    # Transition synchronously before returning so immediate status polls never see the stale FAILED state
+    orchestrator.store.transition(deployment.id, DeploymentState.TESTING)
+    event_broker.record_log(deployment.id, f"[PIPELINE] Retrying TESTING stage from last good image {build_res.get('image')}...")
+
+    async def _run_retry() -> None:
+        try:
+            await orchestrator.retry_from_last_good_image(deployment.id)
+        except Exception as exc:
+            logger.warning("retry-test failed for %s: %s", deployment.id, exc)
+
+    asyncio.create_task(_run_retry())
+    return {"deployment_id": deployment.id, "state": "TESTING", "reused_image": build_res.get("image")}
 
 
 # -- runtime control -------------------------------------------------------------------
@@ -1494,6 +1657,12 @@ async def delete_deployment(deployment: Deployment = Depends(get_owned_deploymen
             await orchestrator.services.remove_app(deployment)
         except Exception:
             pass
+    try:
+        cleanup_db_fn = getattr(orchestrator.services, "cleanup_database", None)
+        if cleanup_db_fn is not None:
+            await cleanup_db_fn(deployment)
+    except Exception:
+        pass
     try:
         await orchestrator.destroy(deployment.id)
     except DockerTesterError:
