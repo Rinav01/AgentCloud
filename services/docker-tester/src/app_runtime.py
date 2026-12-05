@@ -1105,21 +1105,23 @@ class AppDeployer:
         }
 
         # Route Next.js static chunks/fonts referenced by CSS files (whose Referer is /_next/static/...)
-        frontend_app = next((f"app-{a['slug']}" for a in running_apps if "frontend" in a["slug"]), None)
-        if running_apps:
-            assets_service = frontend_app or f"app-{running_apps[0]['slug']}"
+        primary_app = (
+            next((f"app-{a['slug']}" for a in running_apps if "backend" not in a["slug"]), None)
+            or (f"app-{running_apps[0]['slug']}" if running_apps else None)
+        )
+        if primary_app:
             routers["apps-next-static-assets"] = {
                 "rule": (
                     f"(Host(`{self.settings.apps_domain}`) || Host(`localhost`) || Host(`127.0.0.1`)) && "
                     "PathPrefix(`/_next/`)"
                 ),
-                "service": assets_service,
+                "service": primary_app,
                 "entryPoints": [self.settings.apps_entrypoint],
                 "priority": 40,
             }
 
-        # Fallback router for the root domain and localhost:
-        fallback_service = frontend_app if frontend_app else (backend_app if backend_app else "platform-frontend")
+        # Fallback router for the root domain and localhost (supports Next.js client routes like /command-center):
+        fallback_service = primary_app or backend_app or "platform-frontend"
         routers["root-fallback"] = {
             "rule": (
                 f"Host(`{self.settings.apps_domain}`) || "
