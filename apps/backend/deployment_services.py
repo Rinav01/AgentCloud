@@ -1411,6 +1411,35 @@ class AgentCloudDeploymentServices:
                 if inspected and inspected.get("state") in ("RUNNING", "LIVE"):
                     probe = (inspected.get("last_test_result") or {})
                     if probe.get("passed", True):
+                        if app_url.startswith("https://"):
+                            from live_verifier import run_browser_smoke_check, verify_public_reachability
+
+                            pub = await verify_public_reachability(app_url, paths_to_probe, router_bind=settings.APPS_ROUTER_BIND)
+                            if not pub.get("ok"):
+                                self._log(
+                                    deployment.id,
+                                    f"[HEALTH] Public reachability check failed ({pub.get('cause')}): {pub.get('detail')} -> {pub.get('next_action')}",
+                                    level="ERROR",
+                                )
+                                return {
+                                    "healthy": False,
+                                    "error": pub.get("detail") or f"Public reachability failed for {app_url}",
+                                    "cause": pub.get("cause"),
+                                    "next_action": pub.get("next_action"),
+                                }
+                            smoke = await run_browser_smoke_check(app_url)
+                            if not smoke.get("ok"):
+                                self._log(
+                                    deployment.id,
+                                    f"[HEALTH] Browser smoke check failed ({smoke.get('cause')}): {smoke.get('detail')}",
+                                    level="ERROR",
+                                )
+                                return {
+                                    "healthy": False,
+                                    "error": smoke.get("detail") or "Browser smoke check failed",
+                                    "cause": smoke.get("cause"),
+                                    "next_action": smoke.get("next_action"),
+                                }
                         self._log(
                             deployment.id,
                             f"[HEALTH] Verified live container state={inspected.get('state')} target={probe.get('probe_target', paths_to_probe[0])} (200 OK)",
