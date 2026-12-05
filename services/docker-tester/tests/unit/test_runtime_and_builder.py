@@ -199,7 +199,7 @@ def test_build_streams_logs_into_observability_store(tmp_path):
     assert result["success"] and result["image_id"] == "sha256:abc"
     kwargs = client.api.build.call_args.kwargs
     assert kwargs["dockerfile"] == "Dockerfile" and kwargs["path"].endswith("api")
-    assert kwargs["container_limits"]["memory"] == 2 * 1024 ** 3
+    assert kwargs["container_limits"]["memory"] == 4 * 1024 ** 3
     assert [e.service for e in store.get_logs("sbx-1")] == ["build", "build"]
 
 
@@ -282,3 +282,63 @@ def test_deploy_blue_green_rolls_back_on_unhealthy_next():
         )
     failed_next.remove.assert_called_once_with(force=True)
     old_container.remove.assert_not_called()
+
+
+def test_prebuild_check_rejects_unignored_node_modules_and_allows_ignored(tmp_path):
+    from builder import ImageBuilder
+
+    (tmp_path / "Dockerfile").write_text("FROM node:22-alpine\nCOPY . .\n")
+    (tmp_path / "node_modules").mkdir()
+    (tmp_path / "node_modules" / "x.js").write_text("module.exports = 1;")
+
+    client = MagicMock()
+    res_fail = ImageBuilder(lambda: client, SETTINGS).build(
+        repo_root=tmp_path, context=".", dockerfile="Dockerfile", tag="agentcloud/app-d1:v1", log_key="sbx-1"
+    )
+    assert res_fail["success"] is False
+    assert "node_modules" in res_fail["failure_reason"]
+    assert ".dockerignore" in res_fail["failure_reason"]
+    client.api.build.assert_not_called()
+
+    # Now add valid .dockerignore excluding node_modules -> prebuild check passes and calls docker build
+    (tmp_path / ".dockerignore").write_text("node_modules\n.env\n")
+    client.api.build.return_value = iter([{"stream": "Successfully built abc\n"}, {"aux": {"ID": "img-1"}}])
+    res_ok = ImageBuilder(lambda: client, SETTINGS).build(
+        repo_root=tmp_path, context=".", dockerfile="Dockerfile", tag="agentcloud/app-d1:v1", log_key="sbx-1"
+    )
+    assert res_ok["success"] is True
+    assert client.api.build.called
+
+
+def test_app_tester_rewrites_localhost_db_url_adds_host_gateway_and_reports_unreachable_db():
+    from app_runtime import AppTester, mask_url_password, rewrite_container_urls
+
+    raw_env = {"DATABASE_URL": "postgres://postgres:mysecret99@localhost:5433/appdb"}
+    rewritten, metadata, needs_gw = rewrite_container_urls(raw_env)
+    assert needs_gw is True
+    assert raw_env["DATABASE_URL"] == "postgres://postgres:mysecret99@localhost:5433/appdb"
+    assert rewritten["DATABASE_URL"] == "postgres://postgres:mysecret99@host.docker.internal:5433/appdb"
+    assert metadata[0]["rewritten_host"] == "host.docker.internal"
+    assert "mysecret99" not in metadata[0]["masked_url"]
+    assert "***" in metadata[0]["masked_url"]
+    assert mask_url_password(raw_env["DATABASE_URL"]) == "postgres://postgres:***@localhost:5433/appdb"
+
+    # Simulate DB TCP probe failing cleanly before HTTP probe
+    db_probe_cnt = MagicMock()
+    db_probe_cnt.status = "exited"
+    db_probe_cnt.attrs = {"State": {"ExitCode": 1}}
+    db_probe_cnt.logs.return_value = b'{"ok": false, "key": "DATABASE_URL", "host": "host.docker.internal", "port": 5433, "errno": 111}\n'
+
+    client = MagicMock()
+    client.containers.list.return_value = []
+    net = MagicMock()
+    net.name = "agc-test-x"
+    client.networks.create.return_value = net
+    client.containers.run.return_value = db_probe_cnt
+
+    res = AppTester(lambda: client, SETTINGS).run(image="agentcloud/app-d1:v1", env=raw_env, port=3000, deployment_id="d1")
+    assert res["passed"] is False
+    assert res["failure_reason"] == "Cannot reach Postgres at host.docker.internal:5433"
+    assert "mysecret99" not in res["logs"]
+    assert client.networks.create.call_args.kwargs["internal"] is False
+    assert client.containers.run.call_args.kwargs["extra_hosts"] == {"host.docker.internal": "host-gateway"}

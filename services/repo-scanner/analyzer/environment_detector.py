@@ -61,6 +61,31 @@ _SOURCE_SCAN_EXCLUDES = frozenset({
     "node_modules", ".venv", "venv", "env", ".git",
     "dist", "build", ".next", ".nuxt", "__pycache__",
     "coverage", ".pytest_cache", "target", "vendor",
+    "tests", "test", "__tests__", "e2e", "scripts",
+    "playwright-report", "test-results", ".playwright",
+})
+
+_TEST_FILE_RE = re.compile(
+    r"(?:\.(?:test|spec)\.[a-z0-9]+$|"
+    r"^(?:playwright|vitest|jest|cypress)\.config\.|"
+    r"^global[-_]setup\.)",
+    re.IGNORECASE,
+)
+
+# Standard runtime/platform-injected environment keys that should never be flagged as missing user secrets
+_IGNORED_RUNTIME_ENV_KEYS = frozenset({
+    "NODE_ENV",
+    "NEXT_RUNTIME",
+    "PORT",
+    "HOST",
+    "HOSTNAME",
+    "PWD",
+    "HOME",
+    "PATH",
+    "CI",
+    "TZ",
+    "TERM",
+    "npm_package_version",
 })
 
 _SOURCE_EXTENSIONS = frozenset({".py", ".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs"})
@@ -162,6 +187,8 @@ class EnvironmentDetector:
 
         for match in _ENV_LINE_RE.finditer(text):
             key = match.group(1)
+            if key in _IGNORED_RUNTIME_ENV_KEYS:
+                continue
             value = (match.group(2) or "").strip().strip('"').strip("'")
 
             var = all_vars.setdefault(key, EnvVariable(key=key))
@@ -196,12 +223,16 @@ class EnvironmentDetector:
 
         for entry in entries:
             if entry.is_dir():
-                if entry.name not in _SOURCE_SCAN_EXCLUDES:
+                if entry.name.lower() not in _SOURCE_SCAN_EXCLUDES:
                     self._walk_source(entry, depth + 1, all_vars)
             elif entry.is_file() and entry.suffix.lower() in _SOURCE_EXTENSIONS:
+                if _TEST_FILE_RE.search(entry.name):
+                    continue
                 self._parse_source_file(entry, all_vars)
 
     def _parse_source_file(self, path: Path, all_vars: dict[str, EnvVariable]) -> None:
+        if _TEST_FILE_RE.search(path.name):
+            return
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
@@ -212,6 +243,8 @@ class EnvironmentDetector:
         for pattern in (_PYTHON_GETENV_RE, _NODE_PROCESSENV_RE, _NODE_PROCESSENV_BRACKET_RE):
             for match in pattern.finditer(text):
                 key = match.group(1)
+                if key in _IGNORED_RUNTIME_ENV_KEYS:
+                    continue
                 var = all_vars.setdefault(key, EnvVariable(key=key))
                 if source_name not in var.sources:
                     var.sources.append(source_name)
@@ -241,8 +274,8 @@ class EnvironmentDetector:
         for match in _COMPOSE_ENV_RE.finditer(text):
             key = match.group(1)
             value = (match.group(2) or "").strip()
-            # Skip keys that look like YAML structure words
-            if key.lower() in ("environment", "volumes", "services", "networks", "ports"):
+            # Skip keys that look like YAML structure words or platform runtime vars
+            if key in _IGNORED_RUNTIME_ENV_KEYS or key.lower() in ("environment", "volumes", "services", "networks", "ports"):
                 continue
             var = all_vars.setdefault(key, EnvVariable(key=key))
             if source_name not in var.sources:

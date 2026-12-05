@@ -8,8 +8,10 @@ import concurrent.futures
 import json
 import logging
 import re
+import secrets
 import shutil
 import time
+import urllib.parse
 import uuid
 from pathlib import Path
 from typing import Any, Callable, Iterator, Literal
@@ -28,25 +30,187 @@ LABEL_SLUG = "agentcloud.app.slug"
 LABEL_DEPLOYMENT = "agentcloud.deployment.id"
 LABEL_PORT = "agentcloud.app.port"
 
-# Runs inside the analyzer sandbox image (it has python). Exits 0 with {"port", "status"} as
-# soon as any candidate port answers HTTP with a status below 500.
+# Runs inside the analyzer sandbox image (it has python). Exits 0 with {"port", "status", "path"} as
+# soon as any candidate port answers HTTP (< 400 on explicit health paths, < 500 on fallback '/').
 PROBE_SCRIPT = r"""
 import json, sys, time, urllib.error, urllib.request
 host, ports, deadline = sys.argv[1], json.loads(sys.argv[2]), time.time() + float(sys.argv[3])
+paths = json.loads(sys.argv[4]) if len(sys.argv) > 4 else ["/api/health", "/healthz", "/health", "/"]
+if "/" not in paths:
+    paths.append("/")
 while time.time() < deadline:
     for port in ports:
-        try:
-            code = urllib.request.urlopen(f"http://{host}:{port}/", timeout=2).status
-        except urllib.error.HTTPError as exc:
-            code = exc.code
-        except Exception:
-            continue
-        if code < 500:
-            print(json.dumps({"port": port, "status": code}))
-            sys.exit(0)
+        for path in paths:
+            p = path if str(path).startswith("/") else "/" + str(path)
+            try:
+                code = urllib.request.urlopen(f"http://{host}:{port}{p}", timeout=2).status
+            except urllib.error.HTTPError as exc:
+                code = exc.code
+            except Exception:
+                continue
+            limit = 500 if p == "/" else 400
+            if code < limit:
+                print(json.dumps({"port": port, "status": code, "path": p}))
+                sys.exit(0)
     time.sleep(1)
 sys.exit(1)
 """
+
+DB_TCP_PROBE_SCRIPT = r"""
+import json, socket, sys
+targets = json.loads(sys.argv[1])
+for item in targets:
+    key, host, port = item["key"], item["host"], int(item["port"])
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.settimeout(3.0)
+    try:
+        err = sock.connect_ex((host, port))
+        if err != 0:
+            print(json.dumps({"ok": False, "key": key, "host": host, "port": port, "errno": err}))
+            sys.exit(1)
+    except Exception as exc:
+        print(json.dumps({"ok": False, "key": key, "host": host, "port": port, "error": str(exc)}))
+        sys.exit(1)
+    finally:
+        sock.close()
+print(json.dumps({"ok": True}))
+sys.exit(0)
+"""
+
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "0.0.0.0", "::1"})
+_DEFAULT_DB_PORTS = {"postgres": 5432, "postgresql": 5432, "mysql": 3306, "redis": 6379, "mongodb": 27017}
+
+
+def mask_url_password(raw: str) -> str:
+    """Return URL with password replaced by '***' so secrets never enter logs."""
+    if not raw or "://" not in raw:
+        return raw
+    try:
+        parts = urllib.parse.urlsplit(raw)
+        if parts.password is None:
+            return raw
+        user = urllib.parse.quote(parts.username or "", safe="")
+        host_part = parts.hostname or ""
+        if ":" in host_part:
+            host_part = f"[{host_part}]"
+        port_part = f":{parts.port}" if parts.port else ""
+        netloc = f"{user}:***@{host_part}{port_part}" if user else f"***@{host_part}{port_part}"
+        return urllib.parse.urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+    except Exception:
+        return "[REDACTED_URL]"
+
+
+def _find_apps_network_postgres_host(client: Any, apps_network: str, target_port: int) -> str | None:
+    """Return running Postgres container name if attached on apps_network exposing target_port."""
+    if client is None:
+        return None
+    try:
+        for cnt in client.containers.list():
+            nets = (cnt.attrs.get("NetworkSettings", {}).get("Networks") or {})
+            if apps_network not in nets:
+                continue
+            name_low = (cnt.name or "").lower()
+            img_tags = " ".join(getattr(cnt.image, "tags", []) or []).lower()
+            if "postgres" not in name_low and "postgres" not in img_tags:
+                continue
+            ports_cfg = cnt.attrs.get("NetworkSettings", {}).get("Ports") or {}
+            # Match internal 5432/tcp or mapped host port matching target_port
+            for container_port, bindings in ports_cfg.items():
+                if str(target_port) in str(container_port):
+                    return cnt.name
+                for b in (bindings or []):
+                    if str((b or {}).get("HostPort") or "") == str(target_port):
+                        return cnt.name
+    except Exception:
+        return None
+    return None
+
+
+def rewrite_container_urls(
+    env: dict[str, str],
+    *,
+    client: Any = None,
+    apps_network: str = "agentcloud-apps",
+) -> tuple[dict[str, str], list[dict[str, Any]], bool]:
+    """Rewrite loopback hosts in *_URL / *_HOST for container reachability without altering stored secrets."""
+    out = dict(env or {})
+    rewrites: list[dict[str, Any]] = []
+    needs_host_gateway = False
+
+    for key, raw_val in list(out.items()):
+        if not isinstance(raw_val, str) or not raw_val.strip():
+            continue
+        is_url_key = key == "DATABASE_URL" or key.endswith(("_URL", "_HOST"))
+        if not is_url_key:
+            continue
+
+        stripped = raw_val.strip()
+        if "://" in stripped:
+            try:
+                parts = urllib.parse.urlsplit(stripped)
+            except Exception:
+                continue
+            host = (parts.hostname or "").lower()
+            if host not in _LOOPBACK_HOSTS:
+                continue
+            port = parts.port or _DEFAULT_DB_PORTS.get(parts.scheme.split("+")[0].lower())
+            pg_container = (
+                _find_apps_network_postgres_host(client, apps_network, port)
+                if port and "postgres" in parts.scheme.lower()
+                else None
+            )
+            new_host = pg_container or "host.docker.internal"
+            if new_host == "host.docker.internal":
+                needs_host_gateway = True
+
+            auth = ""
+            if parts.username is not None:
+                user = urllib.parse.quote(parts.username, safe="")
+                if parts.password is not None:
+                    pwd = urllib.parse.quote(parts.password, safe="")
+                    auth = f"{user}:{pwd}@"
+                else:
+                    auth = f"{user}@"
+            port_suffix = f":{parts.port}" if parts.port else ""
+            new_netloc = f"{auth}{new_host}{port_suffix}"
+            new_val = urllib.parse.urlunsplit((parts.scheme, new_netloc, parts.path, parts.query, parts.fragment))
+            out[key] = new_val
+            rewrites.append({
+                "key": key,
+                "original_host": host,
+                "rewritten_host": new_host,
+                "port": port,
+                "masked_url": mask_url_password(new_val),
+            })
+        elif key.endswith("_HOST") and stripped.lower() in _LOOPBACK_HOSTS:
+            out[key] = "host.docker.internal"
+            needs_host_gateway = True
+            rewrites.append({
+                "key": key,
+                "original_host": stripped.lower(),
+                "rewritten_host": "host.docker.internal",
+                "port": None,
+                "masked_url": "host.docker.internal",
+            })
+
+    return out, rewrites, needs_host_gateway
+
+
+def extract_db_targets(env: dict[str, str]) -> list[dict[str, Any]]:
+    """Return reachable host:port pairs for database URLs (currently DATABASE_URL) requiring connectivity."""
+    targets: list[dict[str, Any]] = []
+    val = (env or {}).get("DATABASE_URL")
+    if isinstance(val, str) and "://" in val:
+        try:
+            parts = urllib.parse.urlsplit(val.strip())
+            host = parts.hostname
+            scheme = parts.scheme.split("+")[0].lower()
+            port = parts.port or _DEFAULT_DB_PORTS.get(scheme)
+            if host and port:
+                targets.append({"key": "DATABASE_URL", "host": host, "port": int(port), "masked_url": mask_url_password(val.strip())})
+        except Exception:
+            pass
+    return targets
 
 
 class AppRuntimeConfig(BaseModel):
@@ -116,6 +280,231 @@ def _remove_quietly(obj: Any) -> None:
         pass
 
 
+def _db_short_id(deployment_id: str) -> str:
+    cleaned = re.sub(r"[^a-z0-9]", "", (deployment_id or "").lower())
+    return cleaned[:16] or uuid.uuid4().hex[:12]
+
+
+class DatabaseProvisioner:
+    """Manages per-deployment ephemeral Postgres containers on a dedicated ICC bridge network."""
+
+    IMAGE = "postgres:16-alpine"
+
+    def __init__(self, client_provider: Callable[[], Any], settings: TesterSettings) -> None:
+        self._client_provider = client_provider
+        self.settings = settings
+
+    @property
+    def client(self) -> Any:
+        return self._client_provider()
+
+    def resource_names(self, deployment_id: str) -> tuple[str, str, str]:
+        short = _db_short_id(deployment_id)
+        return (
+            f"agentcloud-db-{short}",
+            f"agc-db-{short}",
+            f"agc-pgdata-{short}",
+        )
+
+    def provision(self, deployment_id: str, db_name: str = "app") -> dict[str, Any]:
+        safe_db = re.sub(r"[^a-zA-Z0-9_]", "_", db_name or "app")[:32] or "app"
+        container_name, network_name, volume_name = self.resource_names(deployment_id)
+        password = secrets.token_hex(16)
+        user = "agentcloud"
+        labels = {
+            "agentcloud.managed": "true",
+            LABEL_KIND: "db",
+            LABEL_DEPLOYMENT: deployment_id,
+        }
+
+        try:
+            net = self.client.networks.get(network_name)
+        except Exception:
+            net = self.client.networks.create(
+                network_name,
+                driver="bridge",
+                options={"com.docker.network.bridge.enable_icc": "true"},
+                labels={**labels, LABEL_KIND: "db-net"},
+            )
+
+        # Clean any stale DB container from an earlier aborted run with same deployment_id
+        try:
+            self.client.containers.get(container_name).remove(force=True)
+        except Exception:
+            pass
+
+        try:
+            self.client.volumes.get(volume_name)
+        except Exception:
+            self.client.volumes.create(name=volume_name, labels=labels)
+
+        container = self.client.containers.run(
+            self.IMAGE,
+            name=container_name,
+            detach=True,
+            network=net.name,
+            environment={
+                "POSTGRES_USER": user,
+                "POSTGRES_PASSWORD": password,
+                "POSTGRES_DB": safe_db,
+                "PGDATA": "/var/lib/postgresql/data/pgdata",
+            },
+            volumes={volume_name: {"bind": "/var/lib/postgresql/data", "mode": "rw"}},
+            mem_limit=parse_memory_to_bytes("512m"),
+            pids_limit=128,
+            restart_policy={"Name": "unless-stopped"},
+            labels=labels,
+        )
+
+        deadline = time.monotonic() + 35.0
+        ready = False
+        last_err = ""
+        while time.monotonic() < deadline:
+            try:
+                res = container.exec_run(["pg_isready", "-U", user, "-d", safe_db])
+                if res.exit_code == 0:
+                    ready = True
+                    break
+                last_err = (res.output or b"").decode("utf-8", errors="replace").strip()
+            except Exception as exc:
+                last_err = str(exc)
+            time.sleep(0.5)
+
+        if not ready:
+            self.cleanup(deployment_id)
+            raise RuntimeError(f"Provisioned Postgres failed pg_isready check: {last_err or 'timeout'}")
+
+        database_url = f"postgresql://{user}:{password}@{container_name}:5432/{safe_db}"
+        masked_url = mask_url_password(database_url)
+        logger.info("provisioned postgres container", extra={"deployment_id": deployment_id, "db_url": masked_url})
+        return {
+            "container_name": container_name,
+            "network_name": net.name,
+            "volume_name": volume_name,
+            "database_url": database_url,
+            "masked_url": masked_url,
+        }
+
+    def migrate(
+        self,
+        *,
+        deployment_id: str,
+        image: str,
+        database_url: str,
+        db_network: str | None = None,
+        seed_command: str | None = None,
+    ) -> dict[str, Any]:
+        started = time.monotonic()
+        runtime_env, _, needs_host_gateway = rewrite_container_urls(
+            {"DATABASE_URL": database_url},
+            client=self.client,
+            apps_network=self.settings.apps_network,
+        )
+        run_net = db_network or self.settings.apps_network
+        script = (
+            "if [ -d prisma ] || [ -f prisma/schema.prisma ]; then "
+            "  if npx --no-install prisma migrate deploy; then :; "
+            "  else npx --no-install prisma db push --accept-data-loss; fi; "
+            "fi"
+        )
+        if seed_command:
+            script += f" && ({seed_command} || true)"
+        else:
+            script += (
+                " && if [ -f prisma/seed.ts ] || [ -f prisma/seed.js ] || [ -f prisma/seed.mjs ]; then "
+                "  (npx --no-install prisma db seed || node prisma/seed.js || true); "
+                "fi"
+            )
+
+        run_kwargs: dict[str, Any] = {
+            "command": ["sh", "-c", script],
+            "entrypoint": "",
+            "network": run_net,
+            "environment": runtime_env,
+            "labels": {
+                "agentcloud.managed": "true",
+                LABEL_KIND: "db-migrate",
+                LABEL_DEPLOYMENT: deployment_id,
+            },
+            "mem_limit": parse_memory_to_bytes("512m"),
+            "pids_limit": 256,
+            "remove": False,
+        }
+        if needs_host_gateway or not db_network:
+            run_kwargs["extra_hosts"] = {"host.docker.internal": "host-gateway"}
+
+        cnt = None
+        output = ""
+        exit_code = 1
+        try:
+            cnt = self.client.containers.run(image, detach=True, **run_kwargs)
+            result = cnt.wait(timeout=180)
+            exit_code = int((result or {}).get("StatusCode", 1))
+            output = cnt.logs(stdout=True, stderr=True).decode("utf-8", errors="replace")[-10_000:]
+        except Exception as exc:
+            output = f"{output}\nMigration failed: {exc}".strip()
+        finally:
+            _remove_quietly(cnt)
+
+        # Mask raw URL password if echoed by Prisma / seed logs
+        if database_url:
+            try:
+                pwd = urllib.parse.urlsplit(database_url).password
+                if pwd:
+                    output = output.replace(pwd, "***")
+            except Exception:
+                pass
+        return {
+            "migrated": exit_code == 0,
+            "exit_code": exit_code,
+            "output": output,
+            "duration": round(time.monotonic() - started, 2),
+        }
+
+    def cleanup(self, deployment_id: str) -> dict[str, Any]:
+        container_name, network_name, volume_name = self.resource_names(deployment_id)
+        removed_container = removed_volume = removed_network = False
+        try:
+            self.client.containers.get(container_name).remove(force=True)
+            removed_container = True
+        except Exception:
+            pass
+        try:
+            self.client.networks.get(network_name).remove()
+            removed_network = True
+        except Exception:
+            pass
+        try:
+            self.client.volumes.get(volume_name).remove(force=True)
+            removed_volume = True
+        except Exception:
+            pass
+        return {
+            "removed_container": removed_container,
+            "removed_network": removed_network,
+            "removed_volume": removed_volume,
+        }
+
+
+def _db_probe_failure_detail(host: str, port: int, masked_url: str, err_detail: str) -> tuple[str, str]:
+    reason = f"Cannot reach Postgres at {host}:{port}"
+    causes = [
+        f"1. Postgres is listening only on 127.0.0.1 instead of all/bridge interfaces (listen_addresses = '*')",
+        f"2. pg_hba.conf rejects Docker bridge subnet (add: host all all 172.16.0.0/12 scram-sha-256)",
+        f"3. Host firewall blocks TCP port {port} from Docker containers (sudo ufw allow from 172.16.0.0/12 to any port {port})",
+        f"4. Wrong port or database service not started (verify Postgres is listening on port {port})",
+    ]
+    fix_cmds = (
+        f"# Verify listening socket:\n"
+        f"ss -ltnp | grep {port}\n"
+        f"# Allow Docker bridge in UFW if active:\n"
+        f"sudo ufw allow from 172.16.0.0/12 to any port {port}\n"
+        f"# Or switch this deployment to 'Provision a database for this deployment' in AgentCloud."
+    )
+    log_msg = f"[DB_PROBE] {reason} ({err_detail}) target={masked_url}\nPossible causes:\n" + "\n".join(causes) + "\nCopy-paste checks:\n" + fix_cmds
+    return reason, log_msg
+
+
 class AppTester:
     """Starts the image on an isolated internal network and checks it actually serves."""
 
@@ -132,14 +521,28 @@ class AppTester:
         exposed_ports: list[int] | None = None,
         test_command: str | None = None,
         deployment_id: str = "",
+        health_endpoint: str | None = None,
+        db_network: str | None = None,
     ) -> dict[str, Any]:
         env = validate_env(env)
         candidates: list[int] = []
         for p in [port, *(exposed_ports or []), *self.settings.probe_ports]:
             if p and int(p) not in candidates:
                 candidates.append(int(p))
+        health_paths: list[str] = []
+        for raw_ep in [health_endpoint, "/api/health", "/healthz", "/health", "/"]:
+            if not raw_ep:
+                continue
+            norm = raw_ep if raw_ep.startswith("/") else f"/{raw_ep}"
+            if norm not in health_paths:
+                health_paths.append(norm)
 
         client = self._client_provider()
+        runtime_env, rewrites, needs_host_gateway = rewrite_container_urls(
+            env, client=client, apps_network=self.settings.apps_network
+        )
+        db_targets = extract_db_targets(runtime_env)
+        allow_external_net = needs_host_gateway or bool(db_targets)
         run_id = uuid.uuid4().hex[:10]
         labels = {"agentcloud.managed": "true", LABEL_KIND: "test", LABEL_DEPLOYMENT: deployment_id}
         started = time.monotonic()
@@ -147,21 +550,49 @@ class AppTester:
         logs = ""
         try:
             network = client.networks.create(
-                f"agc-test-{run_id}", driver="bridge", internal=True, labels=labels
+                f"agc-test-{run_id}", driver="bridge", internal=not allow_external_net, labels=labels
             )
+            extra_hosts = {"host.docker.internal": "host-gateway"} if (needs_host_gateway or db_targets) else None
+
+            if db_targets:
+                db_err = self._check_db_reachability(
+                    client, network.name, db_targets, extra_hosts=extra_hosts, labels=labels, db_network=db_network
+                )
+                if db_err is not None:
+                    return {
+                        **db_err,
+                        "rewritten_env": rewrites,
+                        "duration": round(time.monotonic() - started, 2),
+                    }
+
             runtime = AppRuntimeConfig.from_settings(self.settings, restart_policy="no")
-            app = client.containers.run(
-                image,
-                name=f"agc-test-{run_id}",
-                detach=True,
-                network=network.name,
-                environment=env,
-                labels=labels,
+            run_kwargs: dict[str, Any] = {
+                "name": f"agc-test-{run_id}",
+                "detach": True,
+                "network": network.name,
+                "environment": runtime_env,
+                "labels": labels,
                 **runtime.container_kwargs(),
-            )
+            }
+            if extra_hosts:
+                run_kwargs["extra_hosts"] = extra_hosts
+            if db_network:
+                app = client.containers.create(image, **run_kwargs)
+                client.networks.get(db_network).connect(app)
+                app.start()
+            else:
+                app = client.containers.run(image, **run_kwargs)
             probe = client.containers.run(
                 self.settings.sandbox_image,
-                command=["python", "-c", PROBE_SCRIPT, app.name, json.dumps(candidates), str(self.settings.test_timeout_seconds)],
+                command=[
+                    "python",
+                    "-c",
+                    PROBE_SCRIPT,
+                    app.name,
+                    json.dumps(candidates),
+                    str(self.settings.test_timeout_seconds),
+                    json.dumps(health_paths),
+                ],
                 name=f"agc-probe-{run_id}",
                 detach=True,
                 network=network.name,
@@ -175,7 +606,11 @@ class AppTester:
             if outcome["passed"] and test_command:
                 outcome = self._run_test_command(app, test_command, outcome)
             logs = self._logs(app)
-            outcome.update({"logs": logs, "duration": round(time.monotonic() - started, 2)})
+            outcome.update({
+                "logs": logs,
+                "duration": round(time.monotonic() - started, 2),
+                "rewritten_env": rewrites,
+            })
             return outcome
         except Exception as exc:
             logger.warning("app test errored", extra={"deployment_id": deployment_id, "error": str(exc)})
@@ -189,6 +624,77 @@ class AppTester:
             _remove_quietly(probe)
             _remove_quietly(app)
             _remove_quietly(network)
+
+    def _check_db_reachability(
+        self,
+        client: Any,
+        network_name: str,
+        db_targets: list[dict[str, Any]],
+        *,
+        extra_hosts: dict[str, str] | None,
+        labels: dict[str, str],
+        db_network: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Verify database host:port is reachable from inside the test container network."""
+        probe_args: dict[str, Any] = {
+            "command": ["python", "-c", DB_TCP_PROBE_SCRIPT, json.dumps(db_targets)],
+            "network": network_name,
+            "labels": {**labels, LABEL_KIND: "db-probe"},
+            "mem_limit": parse_memory_to_bytes("128m"),
+            "user": "65534:65534",
+            "security_opt": ["no-new-privileges:true"],
+            "cap_drop": ["ALL"],
+            "remove": False,
+        }
+        if extra_hosts:
+            probe_args["extra_hosts"] = extra_hosts
+        cnt = None
+        try:
+            if db_network:
+                create_args = {k: v for k, v in probe_args.items() if k != "remove"}
+                cnt = client.containers.create(self.settings.sandbox_image, **create_args)
+                client.networks.get(db_network).connect(cnt)
+                cnt.start()
+            else:
+                cnt = client.containers.run(self.settings.sandbox_image, detach=True, **probe_args)
+            deadline = time.monotonic() + 8.0
+            while time.monotonic() < deadline:
+                cnt.reload()
+                if cnt.status == "exited":
+                    exit_code = cnt.attrs.get("State", {}).get("ExitCode", 1)
+                    raw_out = cnt.logs(stdout=True, stderr=True).decode("utf-8", errors="replace").strip()
+                    if exit_code == 0:
+                        return None
+                    host = db_targets[0]["host"]
+                    port = db_targets[0]["port"]
+                    err_detail = f"exit={exit_code}"
+                    try:
+                        parsed = json.loads(raw_out.splitlines()[-1])
+                        host = parsed.get("host") or host
+                        port = parsed.get("port") or port
+                        err_detail = parsed.get("error") or f"errno={parsed.get('errno', exit_code)}"
+                    except Exception:
+                        pass
+                    reason, log_msg = _db_probe_failure_detail(host, int(port), db_targets[0]["masked_url"], err_detail)
+                    return {
+                        "passed": False,
+                        "failure_reason": reason,
+                        "logs": log_msg,
+                    }
+                time.sleep(0.25)
+            target = db_targets[0]
+            reason, log_msg = _db_probe_failure_detail(
+                target["host"], int(target["port"]), target["masked_url"], "timeout after 8s"
+            )
+            return {"passed": False, "failure_reason": reason, "logs": log_msg}
+        except Exception as exc:
+            target = db_targets[0]
+            reason, log_msg = _db_probe_failure_detail(
+                target["host"], int(target["port"]), target["masked_url"], str(exc)
+            )
+            return {"passed": False, "failure_reason": reason, "logs": log_msg}
+        finally:
+            _remove_quietly(cnt)
 
     def _await_ready(self, app: Any, probe: Any) -> dict[str, Any]:
         deadline = time.monotonic() + self.settings.test_timeout_seconds + 5
@@ -207,7 +713,13 @@ class AppTester:
                 code = probe.attrs.get("State", {}).get("ExitCode")
                 if code == 0:
                     found = json.loads(probe.logs(stdout=True, stderr=False).decode().strip().splitlines()[-1])
-                    return {"passed": True, "port": found["port"], "http_status": found["status"], "check": "http"}
+                    return {
+                        "passed": True,
+                        "port": found["port"],
+                        "http_status": found["status"],
+                        "health_path": found.get("path", "/"),
+                        "check": "http",
+                    }
                 return {"passed": False, "failure_reason": "The app never answered HTTP (<500) on any candidate port"}
             time.sleep(1)
         return {"passed": False, "failure_reason": f"No healthy response within {self.settings.test_timeout_seconds}s"}
@@ -323,9 +835,13 @@ class AppDeployer:
         env: dict[str, str] | None,
         deployment_id: str,
         tenant_id: str | None = None,
+        db_network: str | None = None,
     ) -> dict[str, Any]:
         validate_slug(slug)
         env = validate_env(env)
+        runtime_env, rewrites, needs_host_gateway = rewrite_container_urls(
+            env, client=self.client, apps_network=self.settings.apps_network
+        )
         name = f"app-{slug}"
         target_network = self.ensure_network(tenant_id=tenant_id)
         existing = None
@@ -350,15 +866,34 @@ class AppDeployer:
         if existing is not None:
             self._remove_container(launch_name)
 
-        container = self.client.containers.run(
-            image,
-            name=launch_name,
-            detach=True,
-            network=target_network,
-            environment=env,
-            labels=labels,
+        deploy_kwargs: dict[str, Any] = {
+            "name": launch_name,
+            "detach": True,
+            "network": target_network,
+            "environment": runtime_env,
+            "labels": labels,
             **AppRuntimeConfig.from_settings(self.settings).container_kwargs(),
-        )
+        }
+        if needs_host_gateway or rewrites or extract_db_targets(runtime_env):
+            deploy_kwargs["extra_hosts"] = {"host.docker.internal": "host-gateway"}
+        if db_network:
+            container = self.client.containers.create(image, **deploy_kwargs)
+            self.client.networks.get(db_network).connect(container)
+            if target_network != self.settings.apps_network:
+                try:
+                    self.ensure_network(self.settings.apps_network)
+                    self.client.networks.get(self.settings.apps_network).connect(container)
+                except Exception:
+                    pass
+            container.start()
+        else:
+            container = self.client.containers.run(image, **deploy_kwargs)
+            if target_network != self.settings.apps_network:
+                try:
+                    self.ensure_network(self.settings.apps_network)
+                    self.client.networks.get(self.settings.apps_network).connect(container)
+                except Exception:
+                    pass
 
         if existing is not None:
             healthy = True
@@ -407,12 +942,19 @@ class AppDeployer:
     def remove(self, slug: str, remove_image: bool = True) -> dict[str, Any]:
         validate_slug(slug)
         image = None
+        dep_id = ""
         try:
             container = self._get(slug)
             image = container.attrs.get("Config", {}).get("Image")
+            dep_id = (container.labels or {}).get(LABEL_DEPLOYMENT, "")
         except LookupError:
             container = None
         self._remove_container(f"app-{slug}")
+        if dep_id:
+            try:
+                DatabaseProvisioner(self._client_provider, self.settings).cleanup(dep_id)
+            except Exception:
+                pass
         if remove_image and image and image.startswith("agentcloud/app-"):
             try:
                 self.client.images.remove(image, force=True)

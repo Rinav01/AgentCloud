@@ -45,7 +45,7 @@ class TesterSettings:
     git_host: str = "github.com"
 
     build_timeout_seconds: int = 900
-    build_memory_limit: str = "2g"
+    build_memory_limit: str = "4g"
     test_timeout_seconds: int = 90
 
     apps_domain: str = "localhost"
@@ -79,7 +79,7 @@ class TesterSettings:
             clone_timeout_seconds=int(env.get("CLONE_TIMEOUT_SECONDS", "180")),
             git_host=env.get("GIT_HOST", "github.com"),
             build_timeout_seconds=int(env.get("BUILD_TIMEOUT_SECONDS", "900")),
-            build_memory_limit=env.get("BUILD_MEMORY_LIMIT", "2g"),
+            build_memory_limit=env.get("BUILD_MEMORY_LIMIT", "4g"),
             test_timeout_seconds=int(env.get("TEST_TIMEOUT_SECONDS", "90")),
             apps_domain=env.get("APPS_DOMAIN", "localhost"),
             apps_routing_mode=env.get("APPS_ROUTING_MODE", "subdomain").lower(),

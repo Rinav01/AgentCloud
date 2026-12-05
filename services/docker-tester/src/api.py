@@ -18,7 +18,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app_inspector import AppInspector
-from app_runtime import AppDeployer, AppTester, reconcile_orphans
+from app_runtime import AppDeployer, AppTester, DatabaseProvisioner, reconcile_orphans
 from auth import require_service_token
 from builder import BuildRequestError, ImageBuilder
 from observability_routes import router as observability_router
@@ -59,6 +59,7 @@ class BuildRequest(BaseModel):
     commit_sha: str = Field(default="latest", pattern=r"^[A-Za-z0-9._-]{1,64}$")
     context: str = "."
     dockerfile: str = "Dockerfile"
+    low_memory_mode: bool = False
 
 
 class AppTestRequest(BaseModel):
@@ -68,6 +69,8 @@ class AppTestRequest(BaseModel):
     port: int | None = Field(default=None, ge=1, le=65535)
     exposed_ports: list[int] = Field(default_factory=list)
     test_command: str | None = None
+    health_endpoint: str | None = None
+    db_network: str | None = None
 
 
 class DeployRequest(BaseModel):
@@ -77,6 +80,20 @@ class DeployRequest(BaseModel):
     deployment_id: str = ""
     env: dict[str, str] = Field(default_factory=dict, repr=False)
     tenant_id: str | None = None
+    db_network: str | None = None
+
+
+class ProvisionDatabaseRequest(BaseModel):
+    deployment_id: str = Field(..., pattern=r"^[a-z0-9-]{1,64}$")
+    db_name: str = "app"
+
+
+class MigrateDatabaseRequest(BaseModel):
+    deployment_id: str = Field(..., pattern=r"^[a-z0-9-]{1,64}$")
+    image: str = Field(..., pattern=r"^agentcloud/app-[a-z0-9-]{1,64}:[A-Za-z0-9._-]{1,64}$")
+    database_url: str = Field(..., repr=False)
+    db_network: str | None = None
+    seed_command: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -141,6 +158,7 @@ def create_app(
     app.state.builder = ImageBuilder(client_provider, settings, manager.get_observability_store())
     app.state.tester = AppTester(client_provider, settings)
     app.state.deployer = AppDeployer(client_provider, settings)
+    app.state.databases = DatabaseProvisioner(client_provider, settings)
     app.state.inspector = AppInspector(client_provider)
     app.state.server_observability = server_obs
     app.state.client_provider = client_provider
@@ -253,7 +271,15 @@ def _build_router() -> APIRouter:
             tag=tag,
             log_key=sandbox_id,
             labels={"agentcloud.deployment.id": body.deployment_id},
+            low_memory_mode=body.low_memory_mode,
         )
+
+    @router.get("/workspaces/{sandbox_id}/build/logs")
+    def build_logs(sandbox_id: str, request: Request, offset: int = Query(default=0, ge=0)) -> dict[str, Any]:
+        manager: SandboxManager = request.app.state.manager
+        if not manager.owns(sandbox_id):
+            raise SandboxNotFoundError(f"Workspace '{sandbox_id}' not found.")
+        return request.app.state.builder.get_build_logs(sandbox_id, offset=offset)
 
     @router.delete("/workspaces/{sandbox_id}")
     def delete_workspace(sandbox_id: str, request: Request) -> dict[str, str]:
@@ -280,6 +306,8 @@ def _build_router() -> APIRouter:
                 exposed_ports=body.exposed_ports,
                 test_command=body.test_command,
                 deployment_id=body.deployment_id,
+                health_endpoint=body.health_endpoint,
+                db_network=body.db_network,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
@@ -294,9 +322,34 @@ def _build_router() -> APIRouter:
                 env=body.env,
                 deployment_id=body.deployment_id,
                 tenant_id=body.tenant_id,
+                db_network=body.db_network,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
+
+    @router.post("/databases/provision")
+    def provision_database(body: ProvisionDatabaseRequest, request: Request) -> dict[str, Any]:
+        try:
+            return request.app.state.databases.provision(body.deployment_id, db_name=body.db_name)
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=str(exc))
+
+    @router.post("/databases/migrate")
+    def migrate_database(body: MigrateDatabaseRequest, request: Request) -> dict[str, Any]:
+        try:
+            return request.app.state.databases.migrate(
+                deployment_id=body.deployment_id,
+                image=body.image,
+                database_url=body.database_url,
+                db_network=body.db_network,
+                seed_command=body.seed_command,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=str(exc))
+
+    @router.delete("/databases/{deployment_id}")
+    def delete_database(deployment_id: str, request: Request) -> dict[str, Any]:
+        return request.app.state.databases.cleanup(deployment_id)
 
     @router.get("/apps")
     def list_apps(request: Request) -> dict[str, Any]:
@@ -337,8 +390,11 @@ def _build_router() -> APIRouter:
         request: Request,
         repo_name: str | None = Query(default=None),
         public_url: str = Query(default=""),
+        health_endpoint: str | None = Query(default=None),
     ) -> dict[str, Any]:
-        result = request.app.state.inspector.inspect(target_id, repo_name=repo_name, public_url=public_url)
+        result = request.app.state.inspector.inspect(
+            target_id, repo_name=repo_name, public_url=public_url, health_endpoint=health_endpoint
+        )
         if result is None:
             raise HTTPException(status_code=404, detail=f"App container for '{target_id}' not found")
         return result

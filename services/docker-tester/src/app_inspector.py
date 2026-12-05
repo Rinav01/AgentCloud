@@ -79,31 +79,69 @@ class AppInspector:
         return None
 
     @staticmethod
-    def probe_health(container: Any, base_slug: str, port: int) -> tuple[bool, int, float, str]:
+    def probe_health(
+        container: Any,
+        base_slug: str,
+        port: int,
+        *,
+        health_endpoint: str | None = None,
+        apps_domain: str = "apps.localhost",
+    ) -> tuple[bool, int, float, str]:
         container_name = getattr(container, "name", f"app-{base_slug}")
-        urls_to_try = [
-            (f"http://{container_name}:{port}/health", None),
-            (f"http://127.0.0.1:8080/apps/{base_slug}/health", "localhost"),
-            (f"http://127.0.0.1:8080/health", f"{base_slug}.apps.localhost"),
-        ]
-        for url, host_header in urls_to_try:
-            t0 = time.perf_counter()
-            headers = {"Host": host_header} if host_header else {}
-            req = urllib.request.Request(url, headers=headers)
-            try:
-                with urllib.request.urlopen(req, timeout=1.0) as resp:
-                    latency_ms = round((time.perf_counter() - t0) * 1000, 1)
-                    code = resp.getcode() or 200
-                    return (200 <= code < 400, code, latency_ms, "GET /health")
-            except urllib.error.HTTPError as he:
-                latency_ms = round((time.perf_counter() - t0) * 1000, 1)
-                if he.code < 500:
-                    return (True, he.code, latency_ms, "GET /health")
-            except Exception:
+        paths: list[str] = []
+        for raw_ep in [health_endpoint, "/api/health", "/healthz", "/health", "/"]:
+            if not raw_ep:
                 continue
-        return (False, 503, 0.0, "GET /health")
+            norm = raw_ep if raw_ep.startswith("/") else f"/{raw_ep}"
+            if norm not in paths:
+                paths.append(norm)
 
-    def inspect(self, target_id: str, repo_name: str | None = None, public_url: str = "") -> dict[str, Any] | None:
+        container_ips: list[str] = []
+        try:
+            networks = (getattr(container, "attrs", {}) or {}).get("NetworkSettings", {}).get("Networks") or {}
+            for net_info in networks.values():
+                ip = (net_info or {}).get("IPAddress")
+                if ip and ip not in container_ips:
+                    container_ips.append(ip)
+        except Exception:
+            pass
+
+        for ep in paths:
+            is_fallback_root = ep == "/"
+            urls_to_try: list[tuple[str, str | None]] = [
+                (f"http://{container_name}:{port}{ep}", None),
+                *[(f"http://{ip}:{port}{ep}", None) for ip in container_ips],
+                (f"http://traefik:80/apps/{base_slug}{ep}", "localhost"),
+                (f"http://traefik:80{ep}", f"{base_slug}.{apps_domain}"),
+                (f"http://traefik:80{ep}", f"{base_slug}.apps.localhost"),
+                (f"http://127.0.0.1:8080/apps/{base_slug}{ep}", "localhost"),
+                (f"http://127.0.0.1:8080{ep}", f"{base_slug}.apps.localhost"),
+            ]
+            for url, host_header in urls_to_try:
+                t0 = time.perf_counter()
+                headers = {"Host": host_header} if host_header else {}
+                req = urllib.request.Request(url, headers=headers)
+                try:
+                    with urllib.request.urlopen(req, timeout=1.2) as resp:
+                        latency_ms = round((time.perf_counter() - t0) * 1000, 1)
+                        code = resp.getcode() or 200
+                        if 200 <= code < 400:
+                            return (True, code, latency_ms, f"GET {ep}")
+                except urllib.error.HTTPError as he:
+                    latency_ms = round((time.perf_counter() - t0) * 1000, 1)
+                    if is_fallback_root and he.code != 404 and he.code < 500:
+                        return (True, he.code, latency_ms, f"GET {ep}")
+                except Exception:
+                    continue
+        return (False, 503, 0.0, f"GET {paths[0]}")
+
+    def inspect(
+        self,
+        target_id: str,
+        repo_name: str | None = None,
+        public_url: str = "",
+        health_endpoint: str | None = None,
+    ) -> dict[str, Any] | None:
         now = time.monotonic()
         cached = self._inspect_cache.get(target_id)
         if cached and (now - cached[0]) < CACHE_TTL_SECONDS:
@@ -122,9 +160,11 @@ class AppInspector:
         is_running = c.status == "running"
 
         if is_running:
-            probe_ok, status_code, latency_ms, target_path = self.probe_health(c, base_slug, port)
+            probe_ok, status_code, latency_ms, target_path = self.probe_health(
+                c, base_slug, port, health_endpoint=health_endpoint
+            )
         else:
-            probe_ok, status_code, latency_ms, target_path = (False, 503, 0.0, "GET /health")
+            probe_ok, status_code, latency_ms, target_path = (False, 503, 0.0, f"GET {health_endpoint or '/api/health'}")
 
         try:
             raw_logs = c.logs(tail=40, timestamps=True).decode("utf-8", errors="replace").strip()

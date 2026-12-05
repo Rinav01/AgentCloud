@@ -396,9 +396,13 @@ class RunAgent:
     def __init__(self, sandbox_id: str,
                  health_window: int = HEALTH_WINDOW_SECONDS,
                  tools: SandboxTools | None = None,
-                 on_log: Any = None) -> None:
+                 on_log: Any = None,
+                 inspection_only: bool = False) -> None:
         self.sandbox_id = sandbox_id
         self.tools = tools or SandboxTools(sandbox_id)
+        if inspection_only and hasattr(self.tools, "read_only"):
+            self.tools.read_only = True
+        self.inspection_only = inspection_only
         self._on_log = on_log
         self._runner = RepoRunner(self.tools, health_window=health_window, on_log=on_log)
         self._provider: ProviderAdapter | None = get_provider()
@@ -476,6 +480,29 @@ class RunAgent:
 
         if not start_cmd:
             return self._run_with_discovery(analysis, build_cmds)
+
+        if self.inspection_only:
+            comp0 = (analysis.get("components") or [{}])[0]
+            fw = comp0.get("framework") or analysis.get("application_type") or "unknown"
+            port = comp0.get("port")
+            health_ep = comp0.get("health_endpoint") or "/healthz"
+            env_vars = [
+                v.get("key") if isinstance(v, dict) else str(v)
+                for v in ((analysis.get("environment") or {}).get("required_variables") or [])
+            ]
+            self._emit(
+                f"[SANDBOX:INSPECT] Skipped (installed during build) | framework={fw} port={port} health={health_ep} build_cmds={build_cmds} start_cmd={start_cmd!r} env_vars={env_vars}"
+            )
+            result = RunResult(
+                analysis=analysis,
+                build_steps=[],
+                start_step=None,
+                health_ok=True,
+                error_summary="",
+                verification="inspection-only (Skipped (installed during build))",
+            )
+            self._record_trace(result)
+            return result
 
         # ── 2. Build steps (with per-step repair) ──────────────────────
         build_steps, build_failure = self._run_build_steps(analysis, build_cmds)
@@ -596,6 +623,21 @@ class RunAgent:
 
         logger.info("[RunAgent] Discovered %s workload: %r (port=%s)",
                     plan.workload_type, plan.start_command, plan.port)
+
+        if self.inspection_only:
+            self._emit(
+                f"[SANDBOX:INSPECT] Read-only discovery complete: type={plan.workload_type} start_cmd={plan.start_command!r} port={plan.port} (Skipped (installed during build))"
+            )
+            result = RunResult(
+                analysis=analysis,
+                build_steps=[],
+                start_step=None,
+                health_ok=bool(plan.runnable),
+                discovery=record,
+                verification="inspection-only discovery (Skipped (installed during build))",
+            )
+            self._record_trace(result)
+            return result
 
         # The model may leave out install steps the detector already knows
         build_cmds = plan.build_commands or detected_build
@@ -966,6 +1008,9 @@ class RunAgent:
                 )
                 if not decision.allowed:
                     raise PolicyViolationError(decision)
+
+            if self.inspection_only and name in ("write_file", "modify_file", "delete_file", "run_command"):
+                return f"Blocked in inspection-only mode: tool '{name}' is disabled.", False
 
             if name == "list_files":
                 res = self.tools.list_files(args.get("path", "."))

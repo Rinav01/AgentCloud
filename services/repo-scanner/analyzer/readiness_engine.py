@@ -341,12 +341,43 @@ class ReadinessEngine:
         if not database.get("detected", False):
             return
 
-        engine = database.get("engine_display") or database.get("engine", "database")
+        engine = database.get("engine_display") or database.get("engine") or "database"
         orm = database.get("orm_display") or database.get("orm", "")
 
         # ── RULE: DATABASE_URL missing ────────────────────────────────
         db_url_key = "DATABASE_URL"
-        db_url_provided = env_vars.get(db_url_key, {}).get("provided", False)
+        db_url_entry = env_vars.get(db_url_key, {})
+        db_url_provided = db_url_entry.get("provided", False)
+        db_default_val = str(db_url_entry.get("default") or "")
+        if db_default_val and "://" in db_default_val:
+            import urllib.parse as _up
+            try:
+                _parsed_db = _up.urlsplit(db_default_val.strip())
+                _db_host = (_parsed_db.hostname or "").lower()
+                if _db_host in ("localhost", "127.0.0.1", "0.0.0.0", "::1"):
+                    _user = _up.quote(_parsed_db.username or "", safe="")
+                    _hp = f"{_db_host}:{_parsed_db.port}" if _parsed_db.port else _db_host
+                    _net = f"{_user}:***@{_hp}" if _user else _hp
+                    _masked = _up.urlunsplit((_parsed_db.scheme, _net, _parsed_db.path, _parsed_db.query, _parsed_db.fragment))
+                    issues.append(ReadinessIssue(
+                        id="LOCALHOST_URL_DATABASE_URL",
+                        severity="warning",
+                        deployment_blocking=False,
+                        component="database",
+                        message=(
+                            f"DATABASE_URL default ({_masked}) points to loopback host '{_hp}', "
+                            "which is unreachable inside a Docker container. AgentCloud will auto-rewrite "
+                            "this to 'host.docker.internal' (or your container Postgres host) during container testing and deploy."
+                        ),
+                        resolution=Resolution(
+                            type="auto_fix",
+                            agent_allowed=False,
+                            actions=["rewrite_to_host_docker_internal"],
+                            description="Automatically rewrites loopback host to host.docker.internal with --add-host=host.docker.internal:host-gateway inside container runtime.",
+                        ),
+                    ))
+            except Exception:
+                pass
         if not db_url_provided:
             orm_str = f" via {orm}" if orm else ""
             issues.append(ReadinessIssue(

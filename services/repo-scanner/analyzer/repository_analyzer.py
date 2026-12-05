@@ -150,6 +150,17 @@ class RepositoryAnalyzer:
         environment = self._map_environment(env_result)
 
         # ── 7. Assemble intermediate result for readiness engine ────────
+        exposed_port = next(
+            (int(p) for df in infrastructure.dockerfiles for p in (df.exposed_ports or []) if p),
+            None,
+        )
+        health_endpoint = self._detect_health_endpoint(raw_docker.get("dockerfiles", []))
+        for comp in components:
+            if exposed_port and (comp.port is None or len(components) == 1):
+                comp.port = exposed_port
+            if not comp.health_endpoint:
+                comp.health_endpoint = health_endpoint
+
         analysis = DeploymentReadinessAnalysis(
             repository_name=repository_name,
             repository_type=repository_type,
@@ -159,6 +170,7 @@ class RepositoryAnalyzer:
             database=database,
             infrastructure=infrastructure,
             environment=environment,
+            health_endpoint=health_endpoint,
         )
 
         # ── 8. Readiness engine ────────────────────────────────────────
@@ -166,6 +178,61 @@ class RepositoryAnalyzer:
         analysis.readiness = self._map_readiness(readiness_report)
 
         return analysis
+
+    def _detect_health_endpoint(self, dockerfile_paths: list[str]) -> str:
+        """Detect actual health route from framework routes/code or Dockerfile HEALTHCHECK, fallback to '/'."""
+        # 1. Explicit file-based API routes (Next.js App/Pages router, SvelteKit, etc.)
+        route_candidates = [
+            ("src/app/api/health/route", "/api/health"),
+            ("app/api/health/route", "/api/health"),
+            ("src/pages/api/health", "/api/health"),
+            ("pages/api/health", "/api/health"),
+            ("src/app/api/healthz/route", "/api/healthz"),
+            ("app/api/healthz/route", "/api/healthz"),
+            ("src/app/healthz/route", "/healthz"),
+            ("app/healthz/route", "/healthz"),
+            ("src/app/health/route", "/health"),
+            ("app/health/route", "/health"),
+        ]
+        for rel_stem, endpoint in route_candidates:
+            for ext in (".ts", ".tsx", ".js", ".jsx", ".mjs"):
+                if (self.repository_root / f"{rel_stem}{ext}").is_file():
+                    return endpoint
+
+        # 2. Explicit route strings inside source files (FastAPI/Flask/Express)
+        import re as _re
+        route_re = _re.compile(r"""['"](/api/health|/healthz|/health)['"]""")
+        for path in self.repository_root.rglob("*"):
+            try:
+                rel = path.relative_to(self.repository_root)
+            except ValueError:
+                continue
+            if any(part in _SCAN_EXCLUDES or part in {"tests", "test", "e2e", "scripts"} for part in rel.parts):
+                continue
+            if not path.is_file() or path.suffix.lower() not in {".py", ".ts", ".js", ".go"}:
+                continue
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace")[:32_000]
+            except OSError:
+                continue
+            match = route_re.search(text)
+            if match:
+                return match.group(1)
+
+        # 3. Dockerfile HEALTHCHECK path
+        for rel_df in dockerfile_paths:
+            df_path = self.repository_root / rel_df
+            if df_path.is_file():
+                try:
+                    df_text = df_path.read_text(encoding="utf-8", errors="replace")
+                    if "HEALTHCHECK" in df_text:
+                        hc_match = _re.search(r"HEALTHCHECK[^\n]*?https?://[^/\s]+(/[^\s'\"]*)", df_text)
+                        if hc_match:
+                            return hc_match.group(1)
+                except OSError:
+                    pass
+
+        return "/"
 
     # ------------------------------------------------------------------
     # Language inference (unchanged from v1, extended)

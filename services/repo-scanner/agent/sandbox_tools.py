@@ -48,6 +48,21 @@ WORKSPACE_PATH = "/workspace/repository"
 ALLOWED_BINARIES = frozenset({"ls", "cat", "grep", "find", "python", "python3", "node", "npm", "pip", "git", "pwd"})
 _SHELL_METACHARS = set(";|&<>`$\n\\")
 MAX_COMMAND_TIMEOUT = 120
+MAX_REMEDIATION_COMMAND_TIMEOUT = 20
+PROTECTED_DEPENDENCY_FILES = frozenset({
+    "package.json",
+    "package-lock.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    "requirements.txt",
+})
+_NETWORK_INSTALL_SUBCOMMANDS: dict[str, tuple[str, ...]] = {
+    "npm": ("install", "i", "ci", "add", "update", "up", "audit"),
+    "yarn": ("", "install", "add", "upgrade"),
+    "pnpm": ("install", "i", "add", "up", "update"),
+    "pip": ("install", "download", "wheel"),
+    "pip3": ("install", "download", "wheel"),
+}
 
 docker_tester_src = Path(__file__).resolve().parents[2] / "docker-tester" / "src"
 if str(docker_tester_src) not in sys.path:
@@ -82,8 +97,18 @@ class SandboxTools:
         base_url: str | None = None,
         token: str | None = None,
         client: httpx.Client | None = None,
+        read_only: bool = False,
+        allow_protected_writes: bool = False,
+        offline_sandbox: bool = False,
+        max_command_timeout: int = MAX_COMMAND_TIMEOUT,
+        allow_dockerfile_rewrite: bool = True,
     ):
         self.sandbox_id = sandbox_id
+        self.read_only = read_only
+        self.allow_protected_writes = allow_protected_writes
+        self.offline_sandbox = offline_sandbox
+        self.max_command_timeout = max_command_timeout
+        self.allow_dockerfile_rewrite = allow_dockerfile_rewrite
         if client is not None or base_url is not None:
             base_url = (base_url or os.environ.get("DOCKER_TESTER_URL") or "http://localhost:9999").rstrip("/")
             token = token if token is not None else os.environ.get("DOCKER_TESTER_TOKEN", "")
@@ -120,6 +145,25 @@ class SandboxTools:
         if filename.startswith(".env") or filename.endswith((".pem", ".key", ".pfx", ".der")) or filename in ("credentials.json", "secrets.json", "id_rsa"):
             raise SandboxToolError(f"Access to sensitive file '{path}' is strictly blocked by security policy")
         return cleaned or "."
+
+    @staticmethod
+    def _normalize_agent_write_path(path: str) -> str:
+        """Ensure env example files are always written to `.env.example` (never `env.example`)."""
+        raw = (path or "").replace("\\", "/")
+        parts = raw.split("/")
+        if parts and parts[-1].lower() == "env.example":
+            parts[-1] = ".env.example"
+            return "/".join(parts)
+        return path
+
+    @staticmethod
+    def _is_protected_dependency_path(rel: str) -> bool:
+        parts = [p.lower() for p in rel.split("/") if p and p != "."]
+        if not parts:
+            return False
+        if "node_modules" in parts:
+            return True
+        return parts[-1] in PROTECTED_DEPENDENCY_FILES
 
     def _request(self, method: str, path: str, **kwargs: Any) -> Any:
         if self._client is None:
@@ -269,7 +313,23 @@ class SandboxTools:
 
     def write_file(self, path: str, content: str) -> bool:
         """Create or overwrite a file inside the sandbox workspace."""
+        if getattr(self, "read_only", False):
+            raise SandboxToolError(f"write_file refused: workspace is read-only during inspection ('{path}')")
+        path = self._normalize_agent_write_path(path)
         rel = self._safe_rel(path)
+        if not getattr(self, "allow_protected_writes", False) and self._is_protected_dependency_path(rel):
+            raise SandboxToolError(
+                f"Modifying protected dependency file or directory '{path}' is blocked; edit manifests only via explicit remediation."
+            )
+        if not getattr(self, "allow_dockerfile_rewrite", True) and rel.split("/")[-1] == "Dockerfile":
+            try:
+                self.read_file(rel, max_lines=5)
+                raise SandboxToolError(
+                    "Wholesale write_file overwrite of an existing Dockerfile is disabled; use modify_file for a minimal patch."
+                )
+            except SandboxToolError as exc:
+                if "Wholesale write_file" in str(exc):
+                    raise
         if getattr(self, "_client", None) is not None:
             self._request("PUT", "/files", json={"path": rel, "content": content})
             logger.info("SandboxTools.write_file: wrote '%s'", path)
@@ -293,7 +353,13 @@ class SandboxTools:
 
     def modify_file(self, path: str, target: str, replacement: str) -> bool:
         """Replace the first occurrence of `target` string with `replacement` in a file."""
+        if getattr(self, "read_only", False):
+            raise SandboxToolError(f"modify_file refused: workspace is read-only during inspection ('{path}')")
         rel = self._safe_rel(path)
+        if not getattr(self, "allow_protected_writes", False) and self._is_protected_dependency_path(rel):
+            raise SandboxToolError(
+                f"Modifying protected dependency file or directory '{path}' is blocked by workspace protection policy."
+            )
         if getattr(self, "_client", None) is not None:
             current = self._request("GET", "/files", params={"path": rel})
             if current.get("truncated"):
@@ -323,9 +389,13 @@ class SandboxTools:
 
     def delete_file(self, path: str) -> bool:
         """Delete a file from the sandbox workspace."""
+        if getattr(self, "read_only", False):
+            raise SandboxToolError(f"delete_file refused: workspace is read-only during inspection ('{path}')")
         rel = self._safe_rel(path)
         filename = rel.split("/")[-1].lower()
-        if filename in ("package.json", "requirements.txt", "pyproject.toml", "pom.xml", "go.mod", "cargo.toml", ".git", "id_rsa") or filename.startswith(".env") or filename.endswith((".key", ".pem")):
+        if self._is_protected_dependency_path(rel):
+            raise SandboxToolError(f"Deleting critical project file '{path}' is blocked by workspace protection policy")
+        if filename in ("pyproject.toml", "pom.xml", "go.mod", "cargo.toml", ".git", "id_rsa") or filename.startswith(".env") or filename.endswith((".key", ".pem")):
             raise SandboxToolError(f"Deleting critical project file '{path}' is blocked by security policy")
 
         if getattr(self, "_client", None) is not None:
@@ -344,6 +414,8 @@ class SandboxTools:
 
     def run_command(self, command: str, timeout: int = 60) -> dict[str, Any]:
         """Execute command in sandbox."""
+        if getattr(self, "read_only", False):
+            raise SandboxToolError(f"run_command refused: workspace is read-only during inspection ('{command}')")
         if any(ch in _SHELL_METACHARS for ch in command):
             raise SandboxToolError("Shell operators (; | & < > ` $ \\) are not allowed; run one command at a time")
         try:
@@ -353,6 +425,17 @@ class SandboxTools:
         if not argv:
             raise SandboxToolError("Empty command")
         binary = argv[0].rsplit("/", 1)[-1]
+        if getattr(self, "offline_sandbox", False) and binary in _NETWORK_INSTALL_SUBCOMMANDS:
+            sub = argv[1].lower() if len(argv) > 1 and not argv[1].startswith("-") else ""
+            blocked_subs = _NETWORK_INSTALL_SUBCOMMANDS[binary]
+            if binary == "yarn" and sub in blocked_subs:
+                raise SandboxToolError(
+                    "Network is disabled. Dependencies are installed during docker build. Edit the Dockerfile instead."
+                )
+            if sub in blocked_subs:
+                raise SandboxToolError(
+                    "Network is disabled. Dependencies are installed during docker build. Edit the Dockerfile instead."
+                )
         if binary not in ALLOWED_BINARIES:
             raise SandboxToolError(f"'{binary}' is not allowed. Allowed: {', '.join(sorted(ALLOWED_BINARIES))}")
 
@@ -365,7 +448,8 @@ class SandboxTools:
         if binary == "node" and any(a == "-e" for a in argv):
             raise SandboxToolError("Inline Node script execution is forbidden by security policy")
 
-        timeout_val = max(1, min(int(timeout), MAX_COMMAND_TIMEOUT))
+        cap = int(getattr(self, "max_command_timeout", MAX_COMMAND_TIMEOUT))
+        timeout_val = max(1, min(int(timeout), cap))
 
         if getattr(self, "_client", None) is not None:
             result = self._exec(argv, timeout=timeout_val, workdir=WORKSPACE_PATH)

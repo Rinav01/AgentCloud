@@ -61,6 +61,7 @@ class ComponentInfo(BaseModel):
     build_command: Optional[str] = None
     start_command: Optional[str] = None
     port: Optional[int] = None
+    health_endpoint: Optional[str] = None
     confidence: float = 0.0
     score: float = 0.0
     evidence: list[dict] = Field(default_factory=list)
@@ -225,6 +226,8 @@ class DeploymentReadinessAnalysis(BaseModel):
     infrastructure: InfrastructureOutput = Field(default_factory=InfrastructureOutput)
 
     environment: EnvironmentOutput = Field(default_factory=EnvironmentOutput)
+
+    health_endpoint: Optional[str] = None
 
     readiness: ReadinessOutput = Field(default_factory=ReadinessOutput)
 

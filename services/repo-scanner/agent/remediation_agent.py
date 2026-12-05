@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +45,9 @@ logger = logging.getLogger("agentcloud.agent.remediation")
 MAX_TOOL_CALLS_PER_ATTEMPT = 40
 # Circuit breaker: max remediation attempts
 MAX_ATTEMPTS = 3
+# Per-command timeout (seconds) & total remediation wall-clock budget (3 minutes)
+MAX_COMMAND_TIMEOUT_SECONDS = 20
+REMEDIATION_BUDGET_SECONDS = 180
 
 
 class RemediationUnavailableError(RuntimeError):
@@ -213,15 +217,19 @@ class RemediationAgent:
         files_changed: list[str] = []
         tool_call_count = 0
         post_analysis: dict | None = None
+        deadline = time.monotonic() + REMEDIATION_BUDGET_SECONDS
 
         function_calls = self._provider.send_message(user_prompt, system_prompt=SYSTEM_PROMPT)
 
-        while tool_call_count < MAX_TOOL_CALLS_PER_ATTEMPT:
+        while tool_call_count < MAX_TOOL_CALLS_PER_ATTEMPT and time.monotonic() < deadline:
             if not function_calls:
                 break
 
             tool_results = []
             for fc in function_calls:
+                if time.monotonic() >= deadline:
+                    self._emit("[REMEDIATE:WARN] 3-minute remediation budget reached; stopping tool loop.", "WARN")
+                    break
                 tool_call_count += 1
                 self._call_sequence += 1
                 name = fc.name
@@ -229,9 +237,9 @@ class RemediationAgent:
 
                 result, success = self._dispatch_tool(name, args)
 
-                # Track file changes
+                # Track file changes (normalize env.example -> .env.example)
                 if name in ("write_file", "modify_file") and success:
-                    path = args.get("path", "")
+                    path = SandboxTools._normalize_agent_write_path(args.get("path", ""))
                     if path and path not in files_changed:
                         files_changed.append(path)
                 elif name == "delete_file" and success:
@@ -344,12 +352,14 @@ class RemediationAgent:
                 summary = f"Found {len(result)} matches"
                 result = json.dumps(result)
             elif name == "write_file":
-                result = self.tools.write_file(args["path"], args["content"])
-                summary = f"Wrote {args['path']}"
+                norm_path = SandboxTools._normalize_agent_write_path(args["path"])
+                result = self.tools.write_file(norm_path, args["content"])
+                summary = f"Wrote {norm_path}"
                 result = str(result)
             elif name == "modify_file":
-                result = self.tools.modify_file(args["path"], args["target"], args["replacement"])
-                summary = f"Modified {args['path']}"
+                norm_path = SandboxTools._normalize_agent_write_path(args["path"])
+                result = self.tools.modify_file(norm_path, args["target"], args["replacement"])
+                summary = f"Modified {norm_path}"
                 result = str(result)
             elif name == "delete_file":
                 result = self.tools.delete_file(args["path"])
@@ -357,7 +367,8 @@ class RemediationAgent:
                 result = str(result)
             elif name == "run_command":
                 self._emit(f"[REMEDIATE:CMD] $ {args['command']}")
-                result = self.tools.run_command(args["command"], args.get("timeout", 60))
+                bounded_timeout = min(int(args.get("timeout", MAX_COMMAND_TIMEOUT_SECONDS)), MAX_COMMAND_TIMEOUT_SECONDS)
+                result = self.tools.run_command(args["command"], bounded_timeout)
                 summary = f"Command exit={result['returncode']}"
                 cmd_lines = ((result.get("stdout") or "") + "\n" + (result.get("stderr") or "")).strip().splitlines()[-15:]
                 for ln in cmd_lines:
@@ -438,11 +449,11 @@ class RemediationOrchestrator:
     shows blocking issues after MAX_ATTEMPTS, the deployment is marked FAILED.
     """
 
-    def __init__(self, sandbox_id: str, tools: SandboxTools | None = None, require_llm: bool = False, on_log: Any = None):
+    def __init__(self, sandbox_id: str, tools: SandboxTools | None = None, require_llm: bool = False, on_log: Any = None, max_attempts: int | None = None):
         self.sandbox_id = sandbox_id
         self.tools = tools
         self.require_llm = require_llm
-        self.max_attempts = MAX_ATTEMPTS
+        self.max_attempts = MAX_ATTEMPTS if max_attempts is None else max(1, int(max_attempts))
         self._on_log = on_log
 
     def remediate(
@@ -450,25 +461,26 @@ class RemediationOrchestrator:
         issues: list[dict[str, Any]],
         analysis: dict[str, Any],
         test_failure_summary: str | None = None,
+        attempt_offset: int = 0,
     ) -> RemediationResult:
         """
-        Run the full remediation loop with circuit-breaker protection.
-
-        Parameters
-        ----------
-        issues      All issues from Phase 2 readiness report.
-        analysis    Full DeploymentReadinessAnalysis.model_dump() output.
+        Run the full remediation loop with circuit-breaker protection and 3-minute total budget.
         """
         result = None
         previous_files_changed: list[str] = []
+        deadline = time.monotonic() + REMEDIATION_BUDGET_SECONDS
 
         for attempt in range(1, self.max_attempts + 1):
+            if time.monotonic() >= deadline:
+                break
+            display_attempt = attempt_offset + attempt
+            display_total = max(MAX_ATTEMPTS, display_attempt) if self.max_attempts == 1 else self.max_attempts
             logger.info("Remediation attempt %d/%d for sandbox %s",
-                        attempt, self.max_attempts, self.sandbox_id)
+                        display_attempt, display_total, self.sandbox_id)
             if self._on_log is not None:
                 try:
                     self._on_log(
-                        f"[REMEDIATE] Starting AI remediation attempt {attempt}/{self.max_attempts} ({len(issues)} issue(s))",
+                        f"[REMEDIATE] Starting AI remediation attempt {display_attempt}/{display_total} ({len(issues)} issue(s))",
                         "INFO",
                     )
                 except Exception:
@@ -478,7 +490,7 @@ class RemediationOrchestrator:
             result = agent.run(
                 issues,
                 analysis,
-                attempt=attempt,
+                attempt=display_attempt,
                 test_failure_summary=test_failure_summary,
                 previous_files_changed=previous_files_changed or None,
             )
