@@ -185,3 +185,81 @@ async def list_recent_alerts(
     ]
     return {"alerts": alerts}
 
+
+def _router_control_cfg() -> tuple[str, dict[str, str]]:
+    import os
+    from config import settings
+
+    url = os.getenv("APP_ROUTER_CONTROL_URL", "http://127.0.0.1:8082").rstrip("/")
+    token = os.getenv("APP_ROUTER_TOKEN") or settings.DOCKER_TESTER_TOKEN
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    return url, headers
+
+
+@router.get("/diagnostics/routing")
+async def get_routing_diagnostics(
+    _admin: Annotated[User, Depends(require_admin_user)],
+    refresh: bool = False,
+) -> dict[str, Any]:
+    """Return latest wildcard DNS/TLS/tunnel/router self-check and edge HTML comparison."""
+    from routing_diagnostics import get_latest_self_check, run_routing_self_check
+
+    snap = None if refresh else get_latest_self_check()
+    if snap is None:
+        snap = await run_routing_self_check()
+    return snap
+
+
+@router.get("/routes")
+async def list_app_routes(
+    _admin: Annotated[User, Depends(require_admin_user)],
+) -> dict[str, Any]:
+    """List all active subdomain routes and audit log from app-router."""
+    import httpx
+
+    url, headers = _router_control_cfg()
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as http:
+            r_routes = await http.get(f"{url}/_router/routes", headers=headers)
+            r_audit = await http.get(f"{url}/_router/audit", headers=headers)
+            routes = r_routes.json().get("routes", []) if r_routes.status_code == 200 else []
+            audit = r_audit.json().get("audit", []) if r_audit.status_code == 200 else []
+            return {"routes": routes, "audit": audit}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"App router unreachable: {exc}")
+
+
+@router.post("/routes/{slug}/suspend")
+async def admin_suspend_route(
+    slug: str,
+    body: dict[str, Any],
+    _admin: Annotated[User, Depends(require_admin_user)],
+) -> dict[str, Any]:
+    import httpx
+
+    url, headers = _router_control_cfg()
+    async with httpx.AsyncClient(timeout=5.0) as http:
+        resp = await http.post(f"{url}/_router/routes/{slug}/suspend", json={"suspended": bool(body.get("suspended", True))}, headers=headers)
+        if resp.status_code >= 400:
+            raise HTTPException(status_code=resp.status_code, detail="Failed to update route")
+        return resp.json()
+
+
+@router.delete("/routes/{slug}")
+async def admin_delete_route(
+    slug: str,
+    _admin: Annotated[User, Depends(require_admin_user)],
+    tester: DockerTesterClient = Depends(get_docker_tester),
+) -> dict[str, Any]:
+    import httpx
+
+    url, headers = _router_control_cfg()
+    try:
+        await asyncio.to_thread(tester.remove_app, slug)
+    except DockerTesterError:
+        pass
+    async with httpx.AsyncClient(timeout=5.0) as http:
+        resp = await http.delete(f"{url}/_router/routes/{slug}", headers=headers)
+        return resp.json() if resp.status_code == 200 else {"deleted": True, "slug": slug}
+
+

@@ -156,8 +156,12 @@ app.include_router(webhook_router)
 
 
 @app.on_event("startup")
-def _validate_startup_config():
+async def _validate_startup_config():
     settings.validate_production_secrets()
+    import asyncio
+    from routing_diagnostics import periodic_self_check_loop
+
+    asyncio.create_task(periodic_self_check_loop(300))
 
 
 @app.exception_handler(Exception)
