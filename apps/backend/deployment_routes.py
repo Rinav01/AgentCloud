@@ -1697,10 +1697,12 @@ async def deployment_logs(
                         ts_val = str(ev.get("timestamp") or ev.get("at") or "")
                         hhmmss = ts_val[11:19] if len(ts_val) >= 19 else ""
                         sections.append(f"{hhmmss} [{stage}] {msg}".strip())
-                build_logs = (record.build_result or {}).get("logs") if isinstance(record.build_result, dict) else None
+                build_res = getattr(record, "build_result", None)
+                build_logs = build_res.get("logs") if isinstance(build_res, dict) else None
                 if build_logs:
                     sections.extend(f"[BUILD] {ln}" for ln in str(build_logs).splitlines()[-tail:] if ln.strip())
-                test_logs = (record.test_result or {}).get("logs") if isinstance(record.test_result, dict) else None
+                test_res = getattr(record, "test_result", None)
+                test_logs = test_res.get("logs") if isinstance(test_res, dict) else None
                 if test_logs:
                     sections.extend(f"[TEST] {ln}" for ln in str(test_logs).splitlines()[-tail:] if ln.strip())
                 if record.error:

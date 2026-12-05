@@ -202,11 +202,10 @@ export default function AnsiTerminal({
           <button
             type="button"
             onClick={() => setAutoScroll((prev) => !prev)}
-            className={`h-7 rounded-md border px-2.5 font-mono text-[11px] font-medium transition-colors ${
-              autoScroll
-                ? "border-blue-500/30 bg-blue-500/10 text-blue-400"
-                : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200"
-            }`}
+            className={`h-7 rounded-md border px-2.5 font-mono text-[11px] font-medium transition-colors ${autoScroll
+              ? "border-blue-500/30 bg-blue-500/10 text-blue-400"
+              : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200"
+              }`}
           >
             Auto-Scroll: {autoScroll ? "ON" : "OFF"}
           </button>
@@ -270,11 +269,10 @@ export default function AnsiTerminal({
             return (
               <div
                 key={line.index}
-                className={`flex items-start gap-2.5 rounded px-1.5 py-0.5 transition-colors ${
-                  isHighlightedMatch
-                    ? "bg-indigo-500/20 ring-1 ring-indigo-500/40"
-                    : "hover:bg-zinc-900/60"
-                }`}
+                className={`flex items-start gap-2.5 rounded px-1.5 py-0.5 transition-colors ${isHighlightedMatch
+                  ? "bg-indigo-500/20 ring-1 ring-indigo-500/40"
+                  : "hover:bg-zinc-900/60"
+                  }`}
               >
                 <span className="w-6 shrink-0 select-none text-right text-[11px] text-zinc-600">
                   {line.index + 1}

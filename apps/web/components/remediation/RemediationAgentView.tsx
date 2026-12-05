@@ -245,11 +245,10 @@ export default function RemediationAgentView({
       )}
       {/* Header & Action Gatekeeper Bar */}
       <div
-        className={`rounded-lg border p-5 ${
-          pipelineState === "AWAITING_APPROVAL"
+        className={`rounded-lg border p-5 ${pipelineState === "AWAITING_APPROVAL"
             ? "border-indigo-500/40 bg-[#121215]"
             : "border-zinc-800 bg-[#121215]"
-        }`}
+          }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -338,11 +337,10 @@ export default function RemediationAgentView({
 
         {actionNotice && (
           <div
-            className={`mt-3 rounded-md border px-3 py-2 text-xs font-mono ${
-              actionNotice.kind === "err"
+            className={`mt-3 rounded-md border px-3 py-2 text-xs font-mono ${actionNotice.kind === "err"
                 ? "border-red-500/40 bg-red-500/10 text-red-200"
                 : "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
-            }`}
+              }`}
           >
             {actionNotice.text}
           </div>
@@ -370,8 +368,8 @@ export default function RemediationAgentView({
             {pipelineState === "REMEDIATING"
               ? "Analyzing failure logs and synthesizing patch..."
               : pipelineState === "AWAITING_SECRETS"
-              ? "Remediation paused: configure missing application secrets in Settings & Secrets."
-              : "No remediation runs recorded yet for this deployment."}
+                ? "Remediation paused: configure missing application secrets in Settings & Secrets."
+                : "No remediation runs recorded yet for this deployment."}
           </div>
         ) : (
           <div className="mt-4 space-y-3">
@@ -381,8 +379,8 @@ export default function RemediationAgentView({
                 outcome === "succeeded" || outcome === "fixed"
                   ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
                   : outcome === "reverted" || outcome === "skipped-infra"
-                  ? "bg-amber-500/10 text-amber-300 border border-amber-500/30"
-                  : "bg-red-500/10 text-red-300 border border-red-500/30";
+                    ? "bg-amber-500/10 text-amber-300 border border-amber-500/30"
+                    : "bg-red-500/10 text-red-300 border border-red-500/30";
               return (
                 <div
                   key={`${att.attempt}-${idx}`}

@@ -257,12 +257,33 @@ class AppRuntimeConfig(BaseModel):
         return kwargs
 
 
+def _strip_surrounding_quotes(value: str) -> str:
+    """Strip matching surrounding single/double quotes (common when pasting .env lines)."""
+    v = value.strip()
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in {'"', "'"}:
+        return v[1:-1]
+    return value
+
+
+def _apply_node_network_defaults(env: dict[str, str]) -> dict[str, str]:
+    """Prevent Node.js 20/22 Happy Eyeballs 250ms timeouts on Docker bridge networks without IPv6."""
+    out = dict(env)
+    existing = out.get("NODE_OPTIONS", "").strip()
+    flags = ["--dns-result-order=ipv4first", "--no-network-family-autoselection"]
+    missing = [f for f in flags if f not in existing]
+    if missing:
+        out["NODE_OPTIONS"] = f"{existing} {' '.join(missing)}".strip()
+    return out
+
+
 def validate_env(env: dict[str, str] | None) -> dict[str, str]:
     env = env or {}
+    cleaned: dict[str, str] = {}
     for key, value in env.items():
         if not ENV_KEY_RE.match(key) or not isinstance(value, str):
             raise ValueError(f"Invalid environment variable name: {key!r}")
-    return env
+        cleaned[key] = _strip_surrounding_quotes(value)
+    return cleaned
 
 
 def validate_slug(slug: str) -> str:
@@ -395,11 +416,13 @@ class DatabaseProvisioner:
         seed_command: str | None = None,
     ) -> dict[str, Any]:
         started = time.monotonic()
+        clean_db_url = _strip_surrounding_quotes(database_url)
         runtime_env, _, needs_host_gateway = rewrite_container_urls(
-            {"DATABASE_URL": database_url},
+            {"DATABASE_URL": clean_db_url},
             client=self.client,
             apps_network=self.settings.apps_network,
         )
+        runtime_env = _apply_node_network_defaults(runtime_env)
         run_net = db_network or self.settings.apps_network
         script = (
             "if [ -d prisma ] || [ -f prisma/schema.prisma ]; then "
@@ -842,6 +865,7 @@ class AppDeployer:
         runtime_env, rewrites, needs_host_gateway = rewrite_container_urls(
             env, client=self.client, apps_network=self.settings.apps_network
         )
+        runtime_env = _apply_node_network_defaults(runtime_env)
         name = f"app-{slug}"
         target_network = self.ensure_network(tenant_id=tenant_id)
         existing = None
@@ -1014,28 +1038,38 @@ class AppDeployer:
                 services[name] = {"loadBalancer": {"servers": [{"url": f"http://{name}:{app['port']}"}]}}
             return {"http": {"routers": routers, "services": services}}
 
+        services["docker-tester-proxy"] = {
+            "loadBalancer": {"servers": [{"url": "http://docker-tester:9999"}]}
+        }
+
         for app in running_apps:
             slug = app["slug"]
             name = f"app-{slug}"
 
-            strip_mw = f"{name}-strip"
+            # Internal host used by docker-tester's subpath proxy to reach the raw app container
+            routers[f"{name}-internal"] = {
+                "rule": f"Host(`{slug}.internal.agentcloud`)",
+                "service": name,
+                "entryPoints": [self.settings.apps_entrypoint],
+                "priority": 110,
+            }
+
+            to_proxy_mw = f"{name}-to-proxy"
             path_rule = (
                 f"(Host(`{self.settings.apps_domain}`) || Host(`localhost`) || Host(`127.0.0.1`)) && "
                 f"(PathPrefix(`/apps/{slug}`) || PathPrefix(`/{slug}`))"
             )
             routers[f"{name}-path"] = {
                 "rule": path_rule,
-                "service": name,
+                "service": "docker-tester-proxy",
                 "entryPoints": [self.settings.apps_entrypoint],
-                "middlewares": [strip_mw],
+                "middlewares": [to_proxy_mw],
                 "priority": 100,
             }
-            middlewares[strip_mw] = {
-                "stripPrefixRegex": {
-                    "regex": [
-                        f"^/apps/{slug}(-[a-z0-9]+)?",
-                        f"^/{slug}(-[a-z0-9]+)?",
-                    ]
+            middlewares[to_proxy_mw] = {
+                "replacePathRegex": {
+                    "regex": f"^/(?:apps/)?{slug}(-[a-z0-9]+)?(/.*)?$",
+                    "replacement": f"/proxy/{slug}$2",
                 }
             }
 
@@ -1054,16 +1088,30 @@ class AppDeployer:
                 "priority": 90,
             }
 
-            # Route root-relative browser asset/API requests (/_next/*, /vanta/*, /assets/*, /api/*)
-            # initiated from /apps/<slug> or /<slug> back to that same app via Referer matching.
+            # Route root-relative subresource/API requests (/_next/*, /vanta/*, /assets/*, /api/*)
+            # initiated from /apps/<slug> back to that same app via Referer matching, while NEVER
+            # hijacking '/' or '/apps/*' or '/agentcloud*'.
+            ref_headers_mw = f"{name}-ref-headers"
+            ref_proxy_mw = f"{name}-ref-proxy"
             routers[f"{name}-referer"] = {
                 "rule": (
                     f"(Host(`{self.settings.apps_domain}`) || Host(`localhost`) || Host(`127.0.0.1`)) && "
+                    f"!Path(`/`) && !PathPrefix(`/apps/`) && !PathPrefix(`/agentcloud`) && "
                     f"(HeaderRegexp(`Referer`, `/apps/{slug}(?:/|\\?|$)`) || HeaderRegexp(`Referer`, `/{slug}(?:/|\\?|$)`))"
                 ),
-                "service": name,
+                "service": "docker-tester-proxy",
                 "entryPoints": [self.settings.apps_entrypoint],
+                "middlewares": [ref_headers_mw, ref_proxy_mw],
                 "priority": 80,
+            }
+            middlewares[ref_headers_mw] = {
+                "headers": {"customRequestHeaders": {"X-AgentCloud-From-Referer": "1"}}
+            }
+            middlewares[ref_proxy_mw] = {
+                "replacePathRegex": {
+                    "regex": "^(.*)$",
+                    "replacement": f"/proxy/{slug}$1",
+                }
             }
 
             if self.settings.apps_cert_resolver:
@@ -1100,28 +1148,13 @@ class AppDeployer:
         middlewares["agentcloud-strip"] = {
             "stripPrefixRegex": {"regex": ["^/agentcloud"]}
         }
+        platform_frontend_url = self._resolve_platform_frontend_url()
         services["platform-frontend"] = {
-            "loadBalancer": {"servers": [{"url": "http://frontend:8501"}]}
+            "loadBalancer": {"servers": [{"url": platform_frontend_url}]}
         }
 
-        # Route Next.js static chunks/fonts referenced by CSS files (whose Referer is /_next/static/...)
-        primary_app = (
-            next((f"app-{a['slug']}" for a in running_apps if "backend" not in a["slug"]), None)
-            or (f"app-{running_apps[0]['slug']}" if running_apps else None)
-        )
-        if primary_app:
-            routers["apps-next-static-assets"] = {
-                "rule": (
-                    f"(Host(`{self.settings.apps_domain}`) || Host(`localhost`) || Host(`127.0.0.1`)) && "
-                    "PathPrefix(`/_next/`)"
-                ),
-                "service": primary_app,
-                "entryPoints": [self.settings.apps_entrypoint],
-                "priority": 40,
-            }
-
-        # Fallback router for the root domain and localhost (supports Next.js client routes like /command-center):
-        fallback_service = primary_app or backend_app or "platform-frontend"
+        # Fallback router for the root domain ALWAYS serves the AgentCloud platform UI (never hijack '/' with a user app)
+        fallback_service = "platform-frontend"
         routers["root-fallback"] = {
             "rule": (
                 f"Host(`{self.settings.apps_domain}`) || "
@@ -1139,6 +1172,26 @@ class AppDeployer:
         if middlewares:
             result["http"]["middlewares"] = middlewares
         return result
+
+    def _resolve_platform_frontend_url(self) -> str:
+        """Return ``http://frontend:8501`` when containerized, else host dev server ``http://<gateway>:3000``."""
+        try:
+            for c in self.client.containers.list(filters={"status": "running"}):
+                if c.name in {"frontend", "agentcloud-frontend-1"}:
+                    return "http://frontend:8501"
+            for net_name in ("agentcloud_platform", "platform"):
+                try:
+                    net = self.client.networks.get(net_name)
+                    configs = (net.attrs or {}).get("IPAM", {}).get("Config") or []
+                    for cfg in configs:
+                        gw = cfg.get("Gateway")
+                        if gw:
+                            return f"http://{gw}:3000"
+                except Exception:
+                    continue
+        except Exception:
+            pass
+        return "http://frontend:8501"
 
     def _get(self, slug: str) -> Any:
         validate_slug(slug)

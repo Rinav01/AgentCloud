@@ -264,15 +264,15 @@ export const DEMO_ANALYSIS_AFTER: ScannerAnalysisResult = {
 export interface RemediationToolCallStep {
   step: number;
   tool:
-    | 'list_files'
-    | 'read_file'
-    | 'search_files'
-    | 'write_file'
-    | 'modify_file'
-    | 'delete_file'
-    | 'run_command'
-    | 'git_diff'
-    | 'run_analyzer';
+  | 'list_files'
+  | 'read_file'
+  | 'search_files'
+  | 'write_file'
+  | 'modify_file'
+  | 'delete_file'
+  | 'run_command'
+  | 'git_diff'
+  | 'run_analyzer';
   args: Record<string, unknown>;
   result_summary: string;
 }
@@ -636,52 +636,52 @@ export const GUIDED_TOUR_STEPS: {
   packetPhase: PacketPhase;
   packetLabel: string;
 }[] = [
-  {
-    tab: 'github',
-    title: 'Step 1 of 5 · GitHub App Handshake',
-    caption:
-      'AgentCloud exchanges a short-lived RS256 JWT for a repository-scoped Installation Token and lists your repositories.',
-    packetRoute: ['web', 'api', 'github', 'api', 'web'],
-    packetPhase: 'github',
-    packetLabel: 'GitHub token + repos',
-  },
-  {
-    tab: 'scanner',
-    title: 'Step 2 of 5 · Repository Scanner DAG',
-    caption:
-      'Inside an ephemeral sandbox, the 9-stage AST & heuristic scanner detects React + FastAPI, scores readiness at 58/100, and flags missing Dockerfiles.',
-    packetRoute: ['web', 'api', 'sandbox', 'github', 'sandbox', 'analyzer', 'api', 'web'],
-    packetPhase: 'analyzer',
-    packetLabel: 'Analyze repo (score 58)',
-  },
-  {
-    tab: 'remediation',
-    title: 'Step 3 of 5 · Autonomous Remediation Agent',
-    caption:
-      'Gemini 2.5 Pro executes a 15-step tool loop inside the sandbox—synthesizing Dockerfiles, nginx.conf, and docker-compose.yml to lift readiness from 58 to 94.',
-    packetRoute: ['web', 'api', 'agent', 'llm', 'agent', 'sandbox', 'analyzer', 'agent', 'api', 'web'],
-    packetPhase: 'agent',
-    packetLabel: '15 tool calls · 58 -> 94',
-  },
-  {
-    tab: 'sandbox',
-    title: 'Step 4 of 5 · Isolated Sandbox Tester',
-    caption:
-      'The patched container is built and booted under 6-point kernel isolation while live CPU, memory, PID bubbles, and HTTP /health probes are verified.',
-    packetRoute: ['web', 'api', 'tester', 'runtime', 'tester', 'api', 'web'],
-    packetPhase: 'sandbox',
-    packetLabel: 'Build + health probe 200 OK',
-  },
-  {
-    tab: 'deployment',
-    title: 'Step 5 of 5 · Orchestration & Final Deployment',
-    caption:
-      'All 7 state-machine gates pass verification and the container is promoted to a live HTTPS endpoint.',
-    packetRoute: ['web', 'api', 'sandbox', 'analyzer', 'agent', 'llm', 'tester', 'runtime', 'api', 'web'],
-    packetPhase: 'deploy',
-    packetLabel: 'LIVE -> :8080',
-  },
-];
+    {
+      tab: 'github',
+      title: 'Step 1 of 5 · GitHub App Handshake',
+      caption:
+        'AgentCloud exchanges a short-lived RS256 JWT for a repository-scoped Installation Token and lists your repositories.',
+      packetRoute: ['web', 'api', 'github', 'api', 'web'],
+      packetPhase: 'github',
+      packetLabel: 'GitHub token + repos',
+    },
+    {
+      tab: 'scanner',
+      title: 'Step 2 of 5 · Repository Scanner DAG',
+      caption:
+        'Inside an ephemeral sandbox, the 9-stage AST & heuristic scanner detects React + FastAPI, scores readiness at 58/100, and flags missing Dockerfiles.',
+      packetRoute: ['web', 'api', 'sandbox', 'github', 'sandbox', 'analyzer', 'api', 'web'],
+      packetPhase: 'analyzer',
+      packetLabel: 'Analyze repo (score 58)',
+    },
+    {
+      tab: 'remediation',
+      title: 'Step 3 of 5 · Autonomous Remediation Agent',
+      caption:
+        'Gemini 2.5 Pro executes a 15-step tool loop inside the sandbox—synthesizing Dockerfiles, nginx.conf, and docker-compose.yml to lift readiness from 58 to 94.',
+      packetRoute: ['web', 'api', 'agent', 'llm', 'agent', 'sandbox', 'analyzer', 'agent', 'api', 'web'],
+      packetPhase: 'agent',
+      packetLabel: '15 tool calls · 58 -> 94',
+    },
+    {
+      tab: 'sandbox',
+      title: 'Step 4 of 5 · Isolated Sandbox Tester',
+      caption:
+        'The patched container is built and booted under 6-point kernel isolation while live CPU, memory, PID bubbles, and HTTP /health probes are verified.',
+      packetRoute: ['web', 'api', 'tester', 'runtime', 'tester', 'api', 'web'],
+      packetPhase: 'sandbox',
+      packetLabel: 'Build + health probe 200 OK',
+    },
+    {
+      tab: 'deployment',
+      title: 'Step 5 of 5 · Orchestration & Final Deployment',
+      caption:
+        'All 7 state-machine gates pass verification and the container is promoted to a live HTTPS endpoint.',
+      packetRoute: ['web', 'api', 'sandbox', 'analyzer', 'agent', 'llm', 'tester', 'runtime', 'api', 'web'],
+      packetPhase: 'deploy',
+      packetLabel: 'LIVE -> :8080',
+    },
+  ];
 
 export function ServiceSimProvider({ children }: { children: React.ReactNode }) {
   const [mode, setMode] = useState<'demo' | 'live'>('demo');
@@ -766,19 +766,19 @@ export function useServiceSim() {
     // Provide a safe fallback when components are embedded outside /services
     return {
       mode: 'demo' as const,
-      setMode: () => {},
+      setMode: () => { },
       activeTab: 'overview' as ServiceTabId,
-      setActiveTab: () => {},
+      setActiveTab: () => { },
       githubConnected: true,
-      setGithubConnected: () => {},
+      setGithubConnected: () => { },
       selectedRepo: DEMO_REPOS[0],
-      setSelectedRepo: () => {},
+      setSelectedRepo: () => { },
       remediated: true,
-      setRemediated: () => {},
+      setRemediated: () => { },
       guidedStep: -1,
-      startGuidedTour: () => {},
-      stopGuidedTour: () => {},
-      nextGuidedStep: () => {},
+      startGuidedTour: () => { },
+      stopGuidedTour: () => { },
+      nextGuidedStep: () => { },
     };
   }
   return ctx;

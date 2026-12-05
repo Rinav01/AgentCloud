@@ -56,7 +56,8 @@ def test_deploy_runs_hardened_container_with_traefik_labels():
     kwargs = client.containers.run.call_args.kwargs
     assert kwargs["name"] == "app-demo-abc123"
     assert kwargs["network"] == "agentcloud-apps"
-    assert kwargs["environment"] == {"API_KEY": "v"}
+    assert kwargs["environment"]["API_KEY"] == "v"
+    assert "--dns-result-order=ipv4first" in kwargs["environment"]["NODE_OPTIONS"]
     assert kwargs["security_opt"] == ["no-new-privileges:true"]
     labels = kwargs["labels"]
     assert labels["traefik.http.routers.app-demo-abc123.rule"] == "Host(`demo-abc123.apps.example.com`)"

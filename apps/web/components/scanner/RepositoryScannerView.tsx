@@ -78,10 +78,10 @@ export default function RepositoryScannerView({
 
   const canContinueToDeployment = Boolean(
     deployment &&
-      deployment.state !== "RUNNING" &&
-      deployment.state !== "LIVE" &&
-      !isPipelineBusy &&
-      (!isPendingScan || curState === "BLOCKED")
+    deployment.state !== "RUNNING" &&
+    deployment.state !== "LIVE" &&
+    !isPipelineBusy &&
+    (!isPendingScan || curState === "BLOCKED")
   );
 
   const repoName =
@@ -112,8 +112,8 @@ export default function RepositoryScannerView({
   const readinessScore = isPendingScan
     ? 0
     : report.blocking_count === 0 && report.warning_count === 0
-    ? 100
-    : Math.max(
+      ? 100
+      : Math.max(
         10,
         Math.min(99, 100 - report.blocking_count * 25 - report.warning_count * 10)
       );
@@ -134,18 +134,18 @@ export default function RepositoryScannerView({
       | undefined;
     const dbRaw = report.raw_analysis?.database as
       | (NonNullable<NonNullable<ScanReport["raw_analysis"]>["database"]> & {
-          engine_display?: string;
-          engine?: string;
-          orm_display?: string;
-          orm?: string;
-        })
+        engine_display?: string;
+        engine?: string;
+        orm_display?: string;
+        orm?: string;
+      })
       | undefined;
     const reqVarsRaw =
       report.raw_analysis?.environment?.required_variables || [];
     const reqVarKeys: string[] = Array.isArray(reqVarsRaw)
       ? reqVarsRaw.map((v: string | { key?: string }) =>
-          typeof v === "string" ? v : v?.key || "ENV_VAR"
-        )
+        typeof v === "string" ? v : v?.key || "ENV_VAR"
+      )
       : ["PORT"];
 
     const isJsOrTs =
@@ -162,8 +162,8 @@ export default function RepositoryScannerView({
       classification: primaryComp?.framework
         ? `${primaryComp.framework} Service`
         : isPendingScan
-        ? "AST Analysis Pending"
-        : "Web Application",
+          ? "AST Analysis Pending"
+          : "Web Application",
       readiness_score: readinessScore,
       components: {
         backend: {
@@ -177,22 +177,22 @@ export default function RepositoryScannerView({
             (primaryComp?.dockerfile_present
               ? "docker build -t app ."
               : isJsOrTs
-              ? "npm install --omit=dev"
-              : "pip install -r requirements.txt"),
+                ? "npm install --omit=dev"
+                : "pip install -r requirements.txt"),
           start_cmd:
             primaryComp?.start_command ||
             (primaryComp?.entry_point
               ? `${isJsOrTs ? "node" : "python"} ${primaryComp.entry_point}`
               : isJsOrTs
-              ? "node server.js"
-              : "uvicorn main:app"),
+                ? "node server.js"
+                : "uvicorn main:app"),
           evidence: {
             dependencies:
               depSignals.length > 0
                 ? depSignals
                 : reqVarKeys.length > 0
-                ? reqVarKeys.slice(0, 6)
-                : ["express", "mongoose"],
+                  ? reqVarKeys.slice(0, 6)
+                  : ["express", "mongoose"],
             config_files: ["package.json", primaryComp?.root ? `${primaryComp.root}/package.json` : "server.js"],
             folder_names: [primaryComp?.root || "functions", "src/routes", "src/controllers"],
             source_files: [primaryComp?.entry_point || "server.js", "src/app.js"],
@@ -219,9 +219,9 @@ export default function RepositoryScannerView({
         has_nginx_config: false,
         database: dbRaw?.detected
           ? dbRaw.type ||
-            (dbRaw.engine === "mongodb"
-              ? `MongoDB (${dbRaw.orm_display || "Mongoose"})`
-              : dbRaw.engine_display || dbRaw.engine || "MongoDB")
+          (dbRaw.engine === "mongodb"
+            ? `MongoDB (${dbRaw.orm_display || "Mongoose"})`
+            : dbRaw.engine_display || dbRaw.engine || "MongoDB")
           : "None",
         migration_tool: dbRaw?.detected
           ? dbRaw.orm_display || dbRaw.orm || "Mongoose ODM"
@@ -281,12 +281,12 @@ export default function RepositoryScannerView({
             : {}),
           ...(repoMeta.frontend_repository && typeof repoMeta.frontend_repository === "object"
             ? {
-                frontend_repository: repoMeta.frontend_repository as {
-                  full_name: string;
-                  id?: number;
-                  name?: string;
-                },
-              }
+              frontend_repository: repoMeta.frontend_repository as {
+                full_name: string;
+                id?: number;
+                name?: string;
+              },
+            }
             : {}),
         });
         if (
@@ -412,12 +412,12 @@ export default function RepositoryScannerView({
                 {isPromoting
                   ? "Processing..."
                   : curState === "AWAITING_SECRETS"
-                  ? "Provide Required Secrets"
-                  : curState === "AWAITING_APPROVAL" || curState === "BLOCKED"
-                  ? "Approve Repairs & Deploy"
-                  : curState === "FAILED" || curState === "ERROR"
-                  ? "Repair & Retry Pipeline"
-                  : "Continue to Deployment"}
+                    ? "Provide Required Secrets"
+                    : curState === "AWAITING_APPROVAL" || curState === "BLOCKED"
+                      ? "Approve Repairs & Deploy"
+                      : curState === "FAILED" || curState === "ERROR"
+                        ? "Repair & Retry Pipeline"
+                        : "Continue to Deployment"}
               </button>
             )}
           </div>
@@ -464,12 +464,12 @@ export default function RepositoryScannerView({
           {(() => {
             const dbMeta = report.raw_analysis?.database as
               | {
-                  detected?: boolean;
-                  engine_display?: string;
-                  engine?: string;
-                  type?: string;
-                  orm_display?: string;
-                }
+                detected?: boolean;
+                engine_display?: string;
+                engine?: string;
+                type?: string;
+                orm_display?: string;
+              }
               | undefined;
             const envMeta = report.raw_analysis?.environment;
             const missingKeys =
@@ -485,22 +485,21 @@ export default function RepositoryScannerView({
                   </div>
                   <div className="mt-2 text-base font-semibold text-zinc-100">
                     {dbMeta?.detected
-                      ? `${
-                          dbMeta.engine_display ||
-                          dbMeta.engine ||
-                          dbMeta.type ||
-                          "Database"
-                        }${dbMeta.orm_display ? ` (${dbMeta.orm_display})` : ""}`
+                      ? `${dbMeta.engine_display ||
+                      dbMeta.engine ||
+                      dbMeta.type ||
+                      "Database"
+                      }${dbMeta.orm_display ? ` (${dbMeta.orm_display})` : ""}`
                       : isPendingScan
-                      ? "Checking bindings..."
-                      : "No Database"}
+                        ? "Checking bindings..."
+                        : "No Database"}
                   </div>
                   <div className="mt-1 text-xs text-zinc-400">
                     {dbMeta?.detected
                       ? "Requires DB connection URI"
                       : isPendingScan
-                      ? "Analyzing connection strings"
-                      : "Stateless service"}
+                        ? "Analyzing connection strings"
+                        : "Stateless service"}
                   </div>
                 </div>
 
@@ -514,8 +513,8 @@ export default function RepositoryScannerView({
                     {missingKeys.length > 0
                       ? `${missingKeys.length} Missing`
                       : isPendingScan
-                      ? "Inspecting variables..."
-                      : "All Secrets Ready"}
+                        ? "Inspecting variables..."
+                        : "All Secrets Ready"}
                   </div>
                   <div className="mt-1 text-xs text-indigo-300/80 truncate">
                     {missingKeys.join(", ") ||
@@ -537,15 +536,14 @@ export default function RepositoryScannerView({
               )}
             </div>
             <div
-              className={`mt-2 text-base font-semibold ${
-                report.blocking_count === 0 ? "text-emerald-400" : "text-rose-400"
-              }`}
+              className={`mt-2 text-base font-semibold ${report.blocking_count === 0 ? "text-emerald-400" : "text-rose-400"
+                }`}
             >
               {isPendingScan
                 ? "Scan Queued"
                 : report.blocking_count === 0
-                ? "Ready to Deploy"
-                : `${report.blocking_count} Blockers`}
+                  ? "Ready to Deploy"
+                  : `${report.blocking_count} Blockers`}
             </div>
             <div className="mt-1 text-xs text-zinc-400">
               {isPendingScan
@@ -646,13 +644,12 @@ export default function RepositoryScannerView({
                               {item.label}
                             </span>
                             <span
-                              className={`rounded px-1.5 py-0.5 font-mono text-[10px] uppercase ${
-                                item.status === "pass"
-                                  ? "bg-emerald-500/15 text-emerald-300"
-                                  : item.status === "warn"
+                              className={`rounded px-1.5 py-0.5 font-mono text-[10px] uppercase ${item.status === "pass"
+                                ? "bg-emerald-500/15 text-emerald-300"
+                                : item.status === "warn"
                                   ? "bg-amber-500/15 text-amber-300"
                                   : "bg-rose-500/15 text-rose-300"
-                              }`}
+                                }`}
                             >
                               {item.status}
                             </span>
@@ -741,11 +738,10 @@ export default function RepositoryScannerView({
               <button
                 key={tab}
                 onClick={() => setFilter(tab)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-all ${
-                  filter === tab
-                    ? "bg-white/10 text-white shadow-sm"
-                    : "text-gray-400 hover:bg-white/[0.04] hover:text-gray-200"
-                }`}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-all ${filter === tab
+                  ? "bg-white/10 text-white shadow-sm"
+                  : "text-gray-400 hover:bg-white/[0.04] hover:text-gray-200"
+                  }`}
               >
                 {tab}
                 {tab === "BLOCKER" && report.blocking_count > 0 && (
@@ -784,13 +780,12 @@ export default function RepositoryScannerView({
               initial={{ opacity: 0, y: 4 }}
               animate={{ opacity: 1, y: 0 }}
               onClick={() => setSelectedIssue(selectedIssue?.id === issue.id ? null : issue)}
-              className={`cursor-pointer rounded-xl border p-4 transition-all ${
-                issue.deployment_blocking
-                  ? "border-rose-500/30 bg-rose-950/[0.08] hover:border-rose-500/50"
-                  : issue.severity === "warning"
+              className={`cursor-pointer rounded-xl border p-4 transition-all ${issue.deployment_blocking
+                ? "border-rose-500/30 bg-rose-950/[0.08] hover:border-rose-500/50"
+                : issue.severity === "warning"
                   ? "border-indigo-500/20 bg-indigo-950/[0.08] hover:border-indigo-500/40"
                   : "border-white/[0.08] bg-[#0c0e14] hover:border-white/[0.15]"
-              }`}
+                }`}
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="flex items-start gap-3">
@@ -841,9 +836,8 @@ export default function RepositoryScannerView({
                 <div className="flex items-center gap-2 text-xs text-gray-400">
                   <span>{selectedIssue?.id === issue.id ? "Hide Details" : "Details"}</span>
                   <ChevronRight
-                    className={`h-4 w-4 transition-transform ${
-                      selectedIssue?.id === issue.id ? "rotate-90" : ""
-                    }`}
+                    className={`h-4 w-4 transition-transform ${selectedIssue?.id === issue.id ? "rotate-90" : ""
+                      }`}
                   />
                 </div>
               </div>

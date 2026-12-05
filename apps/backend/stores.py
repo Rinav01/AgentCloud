@@ -451,6 +451,13 @@ class SecretStore(Protocol):
     def delete_all(self, deployment_id: str) -> None: ...
 
 
+def _strip_surrounding_quotes(value: str) -> str:
+    v = value.strip()
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in {'"', "'"}:
+        return v[1:-1]
+    return v
+
+
 class InMemorySecretStore:
     def __init__(self, encryption_key: str | None = None) -> None:
         self._cipher = _Cipher(encryption_key)
@@ -458,8 +465,9 @@ class InMemorySecretStore:
         self._data: dict[str, dict[str, str]] = {}
 
     def set_many(self, deployment_id, values):
-        validate_secret_values(values)
-        encrypted = {k: self._cipher.encrypt(v) for k, v in values.items()}
+        cleaned = {k: _strip_surrounding_quotes(v) if isinstance(v, str) else v for k, v in values.items()}
+        validate_secret_values(cleaned)
+        encrypted = {k: self._cipher.encrypt(v) for k, v in cleaned.items()}
         with self._lock:
             self._data.setdefault(deployment_id, {}).update(encrypted)
             return sorted(self._data[deployment_id])
@@ -501,11 +509,12 @@ class SqlSecretStore:
     def set_many(self, deployment_id, values):
         from db_models import AppSecretRow
 
-        validate_secret_values(values)
+        cleaned = {k: _strip_surrounding_quotes(v) if isinstance(v, str) else v for k, v in values.items()}
+        validate_secret_values(cleaned)
         now = utcnow()
         with self.db.session() as s:
             existing = {r.key: r for r in s.query(AppSecretRow).filter(AppSecretRow.deployment_id == deployment_id)}
-            for key, value in values.items():
+            for key, value in cleaned.items():
                 token = self._cipher.encrypt(value)
                 if key in existing:
                     existing[key].value_encrypted = token
