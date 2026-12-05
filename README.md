@@ -339,3 +339,39 @@ Run this from the project root to bake your new code into the image:
 cd C:\Users\KIIT0001\AgentCloud
 docker build -f Dockerfile.sandbox -t agentcloud-analyzer-sandbox .
 ```
+
+---
+
+## Subdomain App Routing & Ingress
+
+Every deployed application is served byte-for-byte unmodified at its own single-level subdomain (`https://<slug>.<APPS_DOMAIN>`), completely isolated from the control plane and other tenants:
+
+```mermaid
+flowchart LR
+    B[Browser] -->|https://agentcloud.kiitroboticsociety.in| CF1[Cloudflare Tunnel]
+    CF1 -->|http://localhost:8080| CP[Control Plane / Traefik :8080]
+    CP -->|/apps/slug/* 301| B
+
+    B -->|https://slug.kiitroboticsociety.in| CF2[Cloudflare Tunnel *.APPS_DOMAIN]
+    CF2 -->|http://127.0.0.1:8081| AR[Dedicated App Router :8081]
+    AR -->|agentcloud-tenant-id| C[App Container :port]
+```
+
+### Configuration Values
+- `APPS_DOMAIN`: Base domain for deployed apps (e.g. `kiitroboticsociety.in`, or `localhost` for local dev).
+- `APPS_ROUTER_BIND`: Bind address for the dedicated app router (`127.0.0.1:8081`).
+- `CONTROL_PLANE_HOST`: Control-plane hostname (`agentcloud.kiitroboticsociety.in`).
+- `RESERVED_SLUGS`: Comma-separated list of non-assignable slugs (defaults to `www,agentcloud,api,admin,mail,smtp,ftp,dashboard,status,docs,app,apps,static,assets,cdn,login,auth,console`; extend via `RESERVED_SLUGS` in `.env` for any hostname with an existing DNS record).
+
+### Cloudflare Zone Checklist (Must Stay OFF)
+To prevent Cloudflare from mutating user app HTML or breaking React/Next.js hydration:
+- **Rocket Loader**: OFF
+- **Auto Minify (HTML/JS/CSS)**: OFF
+- **Email Address Obfuscation**: OFF
+- **Cloudflare Web Analytics auto-injection**: OFF
+
+### Production Domain Separation & Public Suffix List (PSL)
+For real multi-tenant customer deployments, **do not** share the same registrable domain between the control plane and user apps:
+1. Point `CONTROL_PLANE_HOST` to your platform domain (e.g. `app.agentcloud.io`).
+2. Set `APPS_DOMAIN` to a separate registered domain (e.g. `agentcloudapps.dev`) — no code changes required, just update `.env` and restart.
+3. Submit the user-app domain to the **Public Suffix List (PSL)** so browsers treat each `<slug>.agentcloudapps.dev` as its own site, preventing cross-subdomain cookie/storage/origin leakage.

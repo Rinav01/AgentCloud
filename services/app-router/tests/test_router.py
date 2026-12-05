@@ -195,3 +195,25 @@ async def test_control_api_crud_and_suspend():
         dele = await client.delete("/_router/routes/demo-1", headers=hdrs)
         assert dele.status == 200
         assert table.get("demo-1") is None
+
+
+@pytest.mark.asyncio
+async def test_100mb_upload_limit_configured_and_large_payload_streamed():
+    async def upload_handler(request: web.Request) -> web.Response:
+        total = 0
+        async for chunk in request.content.iter_chunked(65536):
+            total += len(chunk)
+        return web.json_response({"bytes": total})
+
+    upstream = web.Application(client_max_size=105 * 1024 * 1024)
+    upstream.router.add_post("/upload", upload_handler)
+    async with TestServer(upstream) as up_srv:
+        table = RouteTable()
+        table.upsert("upload-app", up_srv.host, up_srv.port)
+        app = create_public_app(SETTINGS, table)
+        assert SETTINGS.max_request_body_bytes == 100 * 1024 * 1024
+        async with TestClient(TestServer(app)) as client:
+            payload = b"x" * (5 * 1024 * 1024)  # 5 MB streaming upload check
+            r = await client.post("/upload", data=payload, headers={"Host": "upload-app.kiitroboticsociety.in"})
+            assert r.status == 200
+            assert (await r.json())["bytes"] == len(payload)
