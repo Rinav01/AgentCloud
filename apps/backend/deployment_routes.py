@@ -1648,7 +1648,7 @@ async def redeploy(
 async def check_slug_availability(
     slug: str = Query(..., min_length=1, max_length=63),
     deployment_id: str | None = Query(default=None),
-    store=Depends(get_store),
+    store=Depends(get_deployment_store),
 ):
     from slugs import slug_registry
 
@@ -1666,7 +1666,7 @@ async def check_slug_availability(
 async def update_deployment_slug(
     body: dict[str, Any],
     deployment: Deployment = Depends(get_owned_deployment),
-    store=Depends(get_store),
+    store=Depends(get_deployment_store),
 ):
     from slugs import slug_registry
 
@@ -1676,6 +1676,34 @@ async def update_deployment_slug(
         raise HTTPException(status_code=400, detail=reason or "Slug unavailable")
     updated = store.update(deployment.id, slug=new_slug)
     return {"slug": new_slug, "url": settings.get_app_url(new_slug), "deployment": updated.to_dict() if updated else None}
+
+
+@router.post("/{deployment_id}/suspend")
+async def suspend_deployment_route(
+    body: dict[str, Any],
+    deployment: Deployment = Depends(get_owned_deployment),
+):
+    import os as _os
+    import httpx as _httpx
+
+    suspended = bool(body.get("suspended", True))
+    router_url = _os.getenv("APP_ROUTER_CONTROL_URL", "http://127.0.0.1:8082").rstrip("/")
+    token = _os.getenv("APP_ROUTER_TOKEN") or settings.DOCKER_TESTER_TOKEN
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    try:
+        async with _httpx.AsyncClient(timeout=5.0) as http:
+            resp = await http.post(
+                f"{router_url}/_router/routes/{deployment.slug}/suspend",
+                json={"suspended": suspended},
+                headers=headers,
+            )
+            if resp.status_code >= 400:
+                raise HTTPException(status_code=502, detail=f"App router returned HTTP {resp.status_code}")
+            return resp.json()
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Could not reach app router: {exc}")
 
 
 @router.delete("/{deployment_id}", status_code=204)

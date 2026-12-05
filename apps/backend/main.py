@@ -64,25 +64,86 @@ if settings.is_production:
     if len(settings.JWT_SECRET_KEY) < 32:
         raise RuntimeError("FATAL: JWT_SECRET_KEY must be at least 32 characters long in production.")
 
-STATE_COOKIE = "agentcloud_oauth_state"
+STATE_COOKIE = "__Host-agentcloud_oauth_state" if settings.COOKIE_SECURE else "agentcloud_oauth_state"
+CSRF_COOKIE = "__Host-agentcloud_csrf" if settings.COOKIE_SECURE else "agentcloud_csrf"
+
+_CONTROL_PLANE_ORIGINS = {
+    f"https://{settings.CONTROL_PLANE_HOST}",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "http://localhost:8000",
+    "http://127.0.0.1:8000",
+    "http://localhost:8501",
+    "http://127.0.0.1:8501",
+    *settings.CORS_ALLOWED_ORIGINS,
+}
 
 app = FastAPI(title="AgentCloud Backend")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "http://localhost:8501",
-        "http://127.0.0.1:8501",
-        "https://agentcloud.kiitroboticsociety.in",
-        *settings.CORS_ALLOWED_ORIGINS,
-    ],
-    allow_origin_regex=r"https://.*\.vercel\.app|https?://(localhost|127\.0\.0\.1)(:[0-9]+)?",
+    allow_origins=sorted(_CONTROL_PLANE_ORIGINS),
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-CSRF-Token", "X-Requested-With"],
 )
+
+
+def _is_app_host(hostname: str) -> bool:
+    h = (hostname or "").split(":")[0].strip().lower().rstrip(".")
+    if not h or h == settings.CONTROL_PLANE_HOST.lower():
+        return False
+    return h.endswith(f".{settings.APPS_DOMAIN.lower()}")
+
+
+@app.middleware("http")
+async def control_plane_origin_and_csrf_guard(request: Request, call_next):
+    """Reject state-changing requests from app origins and enforce CSRF on cookie-auth requests."""
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"} and not request.url.path.startswith("/webhooks"):
+        from urllib.parse import urlsplit
+        import hmac as _hmac
+
+        origin = (request.headers.get("origin") or "").strip()
+        referer = (request.headers.get("referer") or "").strip()
+
+        if origin:
+            orig_host = urlsplit(origin).hostname or ""
+            if _is_app_host(orig_host) or origin.rstrip("/") not in _CONTROL_PLANE_ORIGINS:
+                return JSONResponse(status_code=403, content={"detail": "Forbidden origin for control-plane endpoint"})
+
+        if referer:
+            ref_host = urlsplit(referer).hostname or ""
+            if _is_app_host(ref_host):
+                return JSONResponse(status_code=403, content={"detail": "Requests from deployed app origins are forbidden"})
+
+        has_bearer = request.headers.get("authorization", "").lower().startswith("bearer ")
+        has_session_cookie = bool(
+            request.cookies.get("__Host-agentcloud_session_token")
+            or request.cookies.get("agentcloud_session_token")
+        )
+        if has_session_cookie and not has_bearer:
+            cookie_csrf = request.cookies.get(CSRF_COOKIE) or ""
+            header_csrf = request.headers.get("x-csrf-token") or ""
+            if not cookie_csrf or not header_csrf or not _hmac.compare_digest(cookie_csrf, header_csrf):
+                return JSONResponse(status_code=403, content={"detail": "Missing or invalid CSRF token"})
+
+    return await call_next(request)
+
+
+@app.get("/auth/csrf")
+def issue_csrf_token(request: Request):
+    token = request.cookies.get(CSRF_COOKIE) or secrets.token_urlsafe(32)
+    resp = JSONResponse({"csrf_token": token})
+    resp.set_cookie(
+        CSRF_COOKIE,
+        token,
+        max_age=86400,
+        httponly=False,
+        samesite="lax",
+        path="/",
+        secure=settings.COOKIE_SECURE,
+    )
+    return resp
 app.include_router(deployment_router)
 app.include_router(sandbox_router)
 app.include_router(auth_router)
@@ -165,7 +226,7 @@ def _frontend_redirect(**params: str) -> RedirectResponse:
 def _with_state_cookie(url: str, state: str) -> RedirectResponse:
     response = RedirectResponse(url=url, status_code=302)
     response.set_cookie(
-        STATE_COOKIE, state, max_age=600, httponly=True, samesite="lax", secure=settings.COOKIE_SECURE
+        STATE_COOKIE, state, max_age=600, httponly=True, samesite="lax", path="/", secure=settings.COOKIE_SECURE
     )
     return response
 

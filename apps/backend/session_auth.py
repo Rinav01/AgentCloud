@@ -10,7 +10,10 @@ from dependencies import get_database, get_deployment_store, get_session_store
 from deployment import Deployment
 from stores import SessionRecord
 
-COOKIE_NAME = "agentcloud_session_token"
+from config import settings as _settings
+
+COOKIE_NAME = "__Host-agentcloud_session_token" if _settings.COOKIE_SECURE else "agentcloud_session_token"
+LEGACY_COOKIE_NAME = "agentcloud_session_token"
 
 
 def bearer_token(authorization: str = Header(default="")) -> str:
@@ -117,7 +120,7 @@ def get_stream_session(
         if scheme.lower() == "bearer" and raw.strip():
             token = raw.strip()
     if not token:
-        token = (request.cookies.get(COOKIE_NAME) or "").strip()
+        token = (request.cookies.get(COOKIE_NAME) or request.cookies.get(LEGACY_COOKIE_NAME) or "").strip()
 
     if not token:
         raise HTTPException(
