@@ -772,9 +772,14 @@ async def list_deployments(
     results = []
     seen_ids = set()
 
-    # 1. User-owned SQL deployments
+    # 1. User-owned SQL deployments (including linked GitHub installation_id deployments)
+    from session_auth import owns_deployment
+
     try:
-        for d in store.list_for_owner(session.owner_key):
+        sql_items = store.list_all() if (session.is_admin or getattr(session, "installation_id", None)) else store.list_for_owner(session.owner_key)
+        for d in sql_items:
+            if not owns_deployment(session, d):
+                continue
             seen_ids.add(d.id)
             results.append(summarize(d))
     except SQLAlchemyError:
@@ -782,9 +787,9 @@ async def list_deployments(
 
     # 2. User-owned durable orchestrated deployments (admins see all durable deployments)
     from live_container_inspector import inspect_live_deployment
-    durable_items = deployment_store.list_all() if session.is_admin else deployment_store.list_for_owner(session.owner_key)
+    durable_items = deployment_store.list_all() if (session.is_admin or getattr(session, "installation_id", None)) else deployment_store.list_for_owner(session.owner_key)
     for d in durable_items:
-        if d.id in seen_ids:
+        if d.id in seen_ids or not owns_deployment(session, d):
             continue
         repo_name = d.repository.get("name") or d.repository.get("full_name") or "app"
         slug = make_slug(repo_name, d.id)

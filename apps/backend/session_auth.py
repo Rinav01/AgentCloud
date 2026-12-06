@@ -147,6 +147,22 @@ def require_admin(
     return session
 
 
+def owns_deployment(session: SessionRecord, deployment: Any) -> bool:
+    """Return True if session owns deployment via owner_key, linked GitHub installation_id, or admin role."""
+    if session.is_admin:
+        return True
+    dep_owner = getattr(deployment, "owner_key", None)
+    if dep_owner and dep_owner == session.owner_key:
+        return True
+    inst_id = getattr(session, "installation_id", None)
+    if inst_id:
+        if dep_owner == f"installation:{inst_id}":
+            return True
+        if getattr(deployment, "installation_id", None) == inst_id:
+            return True
+    return False
+
+
 def get_owned_deployment(
     deployment_id: str,
     session: SessionRecord = Depends(get_current_session),
@@ -155,7 +171,7 @@ def get_owned_deployment(
     # 1. Check primary Postgres/SQL store first so full analysis/build_result/sandbox metadata are preserved
     try:
         deployment = store.get(deployment_id)
-        if deployment is not None and (deployment.owner_key == session.owner_key or session.is_admin):
+        if deployment is not None and owns_deployment(session, deployment):
             return deployment
     except SQLAlchemyError:
         pass
@@ -165,7 +181,7 @@ def get_owned_deployment(
         from deployment_routes import deployment_store
         durable = deployment_store.get(deployment_id)
         if durable is not None:
-            if durable.owner_key != session.owner_key and not session.is_admin:
+            if not owns_deployment(session, durable):
                 raise HTTPException(status_code=404, detail="Deployment not found")
             from deployment import DeploymentState
             repo_name = durable.repository.get("name") or durable.repository.get("full_name") or "app"
