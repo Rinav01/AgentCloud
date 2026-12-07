@@ -64,8 +64,8 @@ if settings.is_production:
     if len(settings.JWT_SECRET_KEY) < 32:
         raise RuntimeError("FATAL: JWT_SECRET_KEY must be at least 32 characters long in production.")
 
-STATE_COOKIE = "__Host-agentcloud_oauth_state" if settings.COOKIE_SECURE else "agentcloud_oauth_state"
-CSRF_COOKIE = "__Host-agentcloud_csrf" if settings.COOKIE_SECURE else "agentcloud_csrf"
+STATE_COOKIE = "__Host-agentcloud_oauth_state" if settings.is_production else "agentcloud_oauth_state"
+CSRF_COOKIE = "__Host-agentcloud_csrf" if settings.is_production else "agentcloud_csrf"
 
 _CONTROL_PLANE_ORIGINS = {
     f"https://{settings.CONTROL_PLANE_HOST}",
@@ -141,7 +141,7 @@ def issue_csrf_token(request: Request):
         httponly=False,
         samesite="lax",
         path="/",
-        secure=settings.COOKIE_SECURE,
+        secure=settings.is_production,
     )
     return resp
 app.include_router(deployment_router)
@@ -230,39 +230,55 @@ def _frontend_redirect(**params: str) -> RedirectResponse:
 def _with_state_cookie(url: str, state: str) -> RedirectResponse:
     response = RedirectResponse(url=url, status_code=302)
     response.set_cookie(
-        STATE_COOKIE, state, max_age=600, httponly=True, samesite="lax", path="/", secure=settings.COOKIE_SECURE
+        STATE_COOKIE, state, max_age=600, httponly=True, samesite="lax", path="/", secure=settings.is_production
     )
     return response
 
 
+def _bound_user_id_from_request(request: Request) -> str | None:
+    """If the caller is already signed into a local User session, return their user UUID string."""
+    try:
+        from session_auth import COOKIE_NAME, LEGACY_COOKIE_NAME, _resolve_session_from_token
+
+        auth = request.headers.get("authorization", "")
+        token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+        if not token:
+            token = (request.cookies.get(COOKIE_NAME) or request.cookies.get(LEGACY_COOKIE_NAME) or "").strip()
+        if not token:
+            return None
+        sess = _resolve_session_from_token(token, get_session_store())
+        if sess and getattr(sess, "owner_key", "").startswith("user:"):
+            return sess.owner_key.split(":", 1)[1]
+    except Exception:
+        pass
+    return None
+
+
 @app.get("/github/install")
-def github_install():
-    """Start the install flow with a CSRF state the callback must echo back."""
+def github_install(request: Request):
+    """Start the install flow with a signed, single-use CSRF state persisted in Postgres."""
     if not settings.GITHUB_APP_INSTALL_URL:
         raise HTTPException(status_code=503, detail="GITHUB_APP_INSTALL_URL / GITHUB_APP_NAME not configured")
-    state = secrets.token_urlsafe(24)
+    from github_linking import create_oauth_state
+
+    state = create_oauth_state(get_database(), user_id=_bound_user_id_from_request(request))
     return _with_state_cookie(f"{settings.GITHUB_APP_INSTALL_URL}?{urlencode({'state': state})}", state)
 
 
 @app.get("/github/login")
-def github_login():
+def github_login(request: Request):
     """For users whose account already has the app installed: plain OAuth sign-in."""
     if not settings.oauth_enabled:
         raise HTTPException(status_code=503, detail="GitHub OAuth is not configured")
-    state = secrets.token_urlsafe(24)
+    from github_linking import create_oauth_state
+
+    state = create_oauth_state(get_database(), user_id=_bound_user_id_from_request(request))
     query = urlencode({
         "client_id": settings.GITHUB_CLIENT_ID,
         "redirect_uri": f"{settings.BACKEND_URL}/github/callback",
         "state": state,
     })
     return _with_state_cookie(f"{settings.GITHUB_WEB_URL}/login/oauth/authorize?{query}", state)
-
-
-def _state_ok(request: Request, state: str | None, required: bool) -> bool:
-    expected = request.cookies.get(STATE_COOKIE)
-    if not state or not expected:
-        return not required
-    return hmac.compare_digest(state, expected)
 
 
 @app.get("/github/setup")
@@ -277,41 +293,76 @@ async def github_setup(
 ):
     """GitHub redirects here after installing the app (setup URL) or authorizing it (callback URL).
 
-    With OAuth configured we exchange ``code`` for a user token and only create a session if
-    that user can access the installation (``GET /user/installations``). Without OAuth (local
-    development only) we fall back to checking that the installation belongs to this app.
+    Requires OAuth user authorization (``code`` -> ``GET /user/installations``) and a valid
+    single-use ``state`` nonce; never trusts query-string ``installation_id``.
     """
+    from github_auth import get_authenticated_user_installations, get_verified_primary_email
+    from github_linking import consume_oauth_state, resolve_or_link_github_user, upsert_github_connections
+
     try:
-        if settings.oauth_enabled:
-            if not _state_ok(request, state, required=True):
-                logger.warning("github setup rejected: bad state")
-                return _frontend_redirect(github_connected="false", reason="state_mismatch")
-            if not code:
-                return _frontend_redirect(github_connected="false", reason="missing_code")
-            user_token = await exchange_oauth_code(code)
-            user = await get_authenticated_user(user_token)
-            accessible = await get_user_installation_ids(user_token)
-            if installation_id is None:
-                if not accessible:
-                    return _frontend_redirect(github_connected="false", reason="app_not_installed")
-                installation_id = min(accessible)
-            elif installation_id not in accessible:
-                logger.warning("github setup rejected: installation not accessible", extra={"github_user_id": user.get("id")})
-                return _frontend_redirect(github_connected="false", reason="installation_not_accessible")
-            await get_installation_token(installation_id)
-            login_code, _ = sessions.create(installation_id, int(user["id"]), user.get("login"))
-        else:
-            if settings.is_production:
-                logger.error("github setup refused: OAuth must be configured in production")
-                return _frontend_redirect(github_connected="false", reason="oauth_not_configured")
-            if installation_id is None or not _state_ok(request, state, required=False):
-                return _frontend_redirect(github_connected="false", reason="invalid_request")
-            # Verify the installation belongs to our GitHub App by minting a token for it.
-            await get_installation_token(installation_id)
-            login_code, _ = sessions.create(installation_id)
+        if not settings.oauth_enabled:
+            logger.error("github setup refused: OAuth must be configured")
+            return _frontend_redirect(github_connected="false", reason="oauth_not_configured")
+
+        state_ok, bound_user_id = consume_oauth_state(get_database(), state, request.cookies.get(STATE_COOKIE))
+        if not state_ok:
+            logger.warning("github setup rejected: bad or replayed state")
+            return _frontend_redirect(github_connected="false", reason="state_mismatch")
+
+        if not code:
+            return _frontend_redirect(github_connected="false", reason="missing_code")
+
+        user_token = await exchange_oauth_code(code)
+        gh_user = await get_authenticated_user(user_token)
+        gh_user_id = int(gh_user["id"])
+        gh_login = str(gh_user.get("login") or f"gh-{gh_user_id}")
+        gh_verified_email = await get_verified_primary_email(user_token)
+
+        installations = await get_authenticated_user_installations(user_token)
+        accessible_ids = {int(i["id"]) for i in installations}
+
+        if installation_id is None:
+            if not accessible_ids:
+                return _frontend_redirect(github_connected="false", reason="app_not_installed")
+            installation_id = min(accessible_ids)
+        elif installation_id not in accessible_ids:
+            logger.warning("github setup rejected: installation not accessible", extra={"github_user_id": gh_user_id})
+            return _frontend_redirect(github_connected="false", reason="installation_not_accessible")
+
+        if not bound_user_id:
+            bound_user_id = _bound_user_id_from_request(request)
+
+        linked_user, needs_password_link = resolve_or_link_github_user(
+            get_database(),
+            github_user_id=gh_user_id,
+            github_login=gh_login,
+            github_verified_email=gh_verified_email,
+            bound_user_id=bound_user_id,
+        )
+        if needs_password_link or linked_user is None:
+            return _frontend_redirect(github_connected="false", reason="link_confirmation_required")
+
+        upsert_github_connections(
+            get_database(),
+            user_id=linked_user.id,
+            github_user_id=gh_user_id,
+            installations=installations,
+            user_token=user_token,
+        )
+
+        await get_installation_token(installation_id)
+        login_code, _ = sessions.create(
+            installation_id,
+            gh_user_id,
+            gh_login,
+            owner_key_override=f"user:{linked_user.id}",
+        )
 
         # The URL carries a single-use, 2-minute login code, never the session token itself.
         return _frontend_redirect(github_connected="true", login_code=login_code)
+    except ValueError as exc:
+        logger.warning("GitHub link rejected: %s", exc)
+        return _frontend_redirect(github_connected="false", reason="github_already_linked")
     except Exception:
         logger.exception("GitHub setup error")
         return _frontend_redirect(github_connected="false", reason="github_error")

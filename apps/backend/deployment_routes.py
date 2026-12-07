@@ -772,11 +772,12 @@ async def list_deployments(
     results = []
     seen_ids = set()
 
-    # 1. User-owned SQL deployments (including linked GitHub installation_id deployments)
-    from session_auth import owns_deployment
+    # 1. User-owned SQL deployments (user:<uuid> plus installation:<id> from github_connections)
+    from session_auth import accessible_owner_keys, owns_deployment
 
+    allowed_keys = accessible_owner_keys(session)
     try:
-        sql_items = store.list_all() if (session.is_admin or getattr(session, "installation_id", None)) else store.list_for_owner(session.owner_key)
+        sql_items = store.list_all() if (session.is_admin or len(allowed_keys) > 1) else store.list_for_owner(session.owner_key)
         for d in sql_items:
             if not owns_deployment(session, d):
                 continue
@@ -787,7 +788,7 @@ async def list_deployments(
 
     # 2. User-owned durable orchestrated deployments (admins see all durable deployments)
     from live_container_inspector import inspect_live_deployment
-    durable_items = deployment_store.list_all() if (session.is_admin or getattr(session, "installation_id", None)) else deployment_store.list_for_owner(session.owner_key)
+    durable_items = deployment_store.list_all() if (session.is_admin or len(allowed_keys) > 1) else deployment_store.list_for_owner(session.owner_key)
     for d in durable_items:
         if d.id in seen_ids or not owns_deployment(session, d):
             continue

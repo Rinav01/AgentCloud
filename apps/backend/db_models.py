@@ -77,6 +77,15 @@ class RemediationJobRow(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class OAuthStateRow(Base):
+    __tablename__ = "oauth_states"
+
+    nonce: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class AppSecretRow(Base):
     __tablename__ = "app_secrets"
     __table_args__ = (UniqueConstraint("deployment_id", "key", name="uq_app_secrets_deployment_key"),)

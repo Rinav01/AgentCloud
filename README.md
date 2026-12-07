@@ -370,6 +370,9 @@ To prevent Cloudflare from mutating user app HTML or breaking React/Next.js hydr
 - **Email Address Obfuscation**: OFF
 - **Cloudflare Web Analytics auto-injection**: OFF
 
+### GitHub App Requirement
+In your GitHub App settings, **enable "Request user authorization (OAuth) during installation"** and set `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` in `.env`. AgentCloud rejects installation callbacks that lack an OAuth `code` or cannot be verified via `GET /user/installations`.
+
 ### Production Domain Separation & Public Suffix List (PSL)
 For real multi-tenant customer deployments, **do not** share the same registrable domain between the control plane and user apps:
 1. Point `CONTROL_PLANE_HOST` to your platform domain (e.g. `app.agentcloud.io`).

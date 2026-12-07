@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import Any
 import uuid
 from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy.exc import SQLAlchemyError
@@ -12,7 +13,7 @@ from stores import SessionRecord
 
 from config import settings as _settings
 
-COOKIE_NAME = "__Host-agentcloud_session_token" if _settings.COOKIE_SECURE else "agentcloud_session_token"
+COOKIE_NAME = "__Host-agentcloud_session_token" if _settings.is_production else "agentcloud_session_token"
 LEGACY_COOKIE_NAME = "agentcloud_session_token"
 
 
@@ -147,19 +148,59 @@ def require_admin(
     return session
 
 
-def owns_deployment(session: SessionRecord, deployment: Any) -> bool:
-    """Return True if session owns deployment via owner_key, linked GitHub installation_id, or admin role."""
+def get_linked_installation_ids(session: SessionRecord, db: Any = None) -> set[int]:
+    """Return all active GitHub installation_ids linked to this session's user."""
+    ids: set[int] = set()
+    if getattr(session, "installation_id", None):
+        try:
+            if int(session.installation_id) > 0:
+                ids.add(int(session.installation_id))
+        except (TypeError, ValueError):
+            pass
+
+    owner = getattr(session, "owner_key", "") or ""
+    if owner.startswith("user:"):
+        try:
+            user_uuid = uuid.UUID(owner.split(":", 1)[1])
+            database = db or get_database()
+            try:
+                from apps.backend.models.github_connection import GitHubConnection
+            except ImportError:
+                from models.github_connection import GitHubConnection
+            from sqlalchemy import select
+
+            with database.session() as s:
+                rows = s.execute(
+                    select(GitHubConnection.installation_id).where(
+                        GitHubConnection.user_id == user_uuid,
+                        GitHubConnection.is_active.is_(True),
+                    )
+                ).scalars().all()
+                ids.update(int(r) for r in rows if r is not None)
+        except Exception:
+            pass
+    return ids
+
+
+def accessible_owner_keys(session: SessionRecord, db: Any = None) -> set[str]:
+    """Return all owner_keys accessible to this session: user:<uuid> plus installation:<id>."""
+    keys = {session.owner_key} if getattr(session, "owner_key", None) else set()
+    for inst_id in get_linked_installation_ids(session, db=db):
+        keys.add(f"installation:{inst_id}")
+    return keys
+
+
+def owns_deployment(session: SessionRecord, deployment: Any, db: Any = None) -> bool:
+    """Return True if session owns deployment via owner_key, linked github_connections, or admin role."""
     if session.is_admin:
         return True
+    allowed_keys = accessible_owner_keys(session, db=db)
     dep_owner = getattr(deployment, "owner_key", None)
-    if dep_owner and dep_owner == session.owner_key:
+    if dep_owner and dep_owner in allowed_keys:
         return True
-    inst_id = getattr(session, "installation_id", None)
-    if inst_id:
-        if dep_owner == f"installation:{inst_id}":
-            return True
-        if getattr(deployment, "installation_id", None) == inst_id:
-            return True
+    dep_inst = getattr(deployment, "installation_id", None)
+    if dep_inst and int(dep_inst) in get_linked_installation_ids(session, db=db):
+        return True
     return False
 
 

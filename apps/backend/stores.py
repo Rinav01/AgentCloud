@@ -93,10 +93,18 @@ class InMemorySessionStore:
         self._lock = RLock()
         self._rows: dict[str, dict[str, Any]] = {}
 
-    def create(self, installation_id, github_user_id=None, github_login=None):
+    def create(self, installation_id, github_user_id=None, github_login=None, owner_key_override=None):
         code = pysecrets.token_urlsafe(32)
         now = utcnow()
-        record = SessionRecord(str(uuid.uuid4()), int(installation_id), github_user_id, github_login, now, now + self.ttl)
+        record = SessionRecord(
+            str(uuid.uuid4()),
+            int(installation_id),
+            github_user_id,
+            github_login,
+            now,
+            now + self.ttl,
+            owner_key_override=owner_key_override,
+        )
         with self._lock:
             self._rows[record.id] = {
                 "record": record,
@@ -169,12 +177,14 @@ class SqlSessionStore:
             closed_at=as_utc(getattr(row, "closed_at", None)),
         )
 
-    def create(self, installation_id, github_user_id=None, github_login=None):
+    def create(self, installation_id, github_user_id=None, github_login=None, owner_key_override=None):
         from db_models import SessionRow
 
         code = pysecrets.token_urlsafe(32)
         now = utcnow()
-        owner_key = f"user:{github_user_id}" if github_user_id is not None else f"installation:{int(installation_id)}"
+        owner_key = owner_key_override or (
+            f"user:{github_user_id}" if github_user_id is not None else f"installation:{int(installation_id)}"
+        )
         row = SessionRow(
             id=str(uuid.uuid4()),
             installation_id=int(installation_id),
