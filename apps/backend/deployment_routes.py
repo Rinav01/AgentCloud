@@ -559,7 +559,9 @@ def serialize_obj(obj: Any) -> Any:
 
 
 def _require_owned_durable(record, session: SessionRecord):
-    if not record or (record.owner_key != session.owner_key and not session.is_admin):
+    from session_auth import owns_deployment
+
+    if not record or not owns_deployment(session, record):
         raise HTTPException(status_code=404, detail="Deployment not found")
     return record
 
@@ -931,9 +933,11 @@ async def get_deployment(
         }
 
     # 2. Check Postgres / SQL store with ownership check
+    from session_auth import owns_deployment
+
     try:
         d = store.get(deployment_id)
-        if d is not None and (d.owner_key == session.owner_key or session.is_admin):
+        if d is not None and owns_deployment(session, d):
             return d.to_dict()
     except SQLAlchemyError:
         pass
@@ -1043,7 +1047,9 @@ async def cancel_deployment(
     except SQLAlchemyError:
         sql_dep = None
 
-    if sql_dep is not None and (sql_dep.owner_key == session.owner_key or session.is_admin):
+    from session_auth import owns_deployment
+
+    if sql_dep is not None and owns_deployment(session, sql_dep):
         if sql_dep.state not in IN_FLIGHT_STATES and sql_dep.state not in {DeploymentState.AWAITING_APPROVAL, DeploymentState.AWAITING_SECRETS}:
             raise HTTPException(status_code=409, detail="Only in-flight deployments can be cancelled")
         try:

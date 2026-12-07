@@ -212,6 +212,8 @@ def model_to_record(model: Deployment) -> DeploymentRecord:
         remediation_history=remediation_records,
         events=event_dicts,
     )
+    if getattr(model, "project_id", None) is not None:
+        setattr(record, "project_id", str(model.project_id))
     return record
 
 
