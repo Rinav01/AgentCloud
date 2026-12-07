@@ -276,7 +276,6 @@ def github_login(request: Request):
     state = create_oauth_state(get_database(), user_id=_bound_user_id_from_request(request))
     query = urlencode({
         "client_id": settings.GITHUB_CLIENT_ID,
-        "redirect_uri": f"{settings.BACKEND_URL}/github/callback",
         "state": state,
     })
     return _with_state_cookie(f"{settings.GITHUB_WEB_URL}/login/oauth/authorize?{query}", state)
@@ -316,21 +315,29 @@ async def github_setup(
             return _frontend_redirect(github_connected="false", reason="state_mismatch")
 
         if not code:
-            if request.query_params.get("oauth_retry") == "1":
-                return _frontend_redirect(github_connected="false", reason="missing_code")
+            if request.cookies.get("agentcloud_oauth_retry") == "1":
+                resp = _frontend_redirect(github_connected="false", reason="missing_code")
+                resp.delete_cookie("agentcloud_oauth_retry", path="/")
+                return resp
             fresh_state = create_oauth_state(
                 get_database(),
                 user_id=bound_user_id or _bound_user_id_from_request(request),
             )
-            redirect_uri = f"{settings.BACKEND_URL}/github/callback?oauth_retry=1"
-            if installation_id is not None:
-                redirect_uri += f"&installation_id={int(installation_id)}"
             query = urlencode({
                 "client_id": settings.GITHUB_CLIENT_ID,
-                "redirect_uri": redirect_uri,
                 "state": fresh_state,
             })
-            return _with_state_cookie(f"{settings.GITHUB_WEB_URL}/login/oauth/authorize?{query}", fresh_state)
+            resp = _with_state_cookie(f"{settings.GITHUB_WEB_URL}/login/oauth/authorize?{query}", fresh_state)
+            resp.set_cookie(
+                "agentcloud_oauth_retry",
+                "1",
+                max_age=300,
+                httponly=True,
+                samesite="lax",
+                path="/",
+                secure=settings.is_production,
+            )
+            return resp
 
         user_token = await exchange_oauth_code(code)
         gh_user = await get_authenticated_user(user_token)
@@ -379,7 +386,9 @@ async def github_setup(
         )
 
         # The URL carries a single-use, 2-minute login code, never the session token itself.
-        return _frontend_redirect(github_connected="true", login_code=login_code)
+        resp = _frontend_redirect(github_connected="true", login_code=login_code)
+        resp.delete_cookie("agentcloud_oauth_retry", path="/")
+        return resp
     except ValueError as exc:
         logger.warning("GitHub link rejected: %s", exc)
         return _frontend_redirect(github_connected="false", reason="github_already_linked")

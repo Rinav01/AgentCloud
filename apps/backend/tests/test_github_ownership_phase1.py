@@ -238,4 +238,5 @@ def test_callback_without_code_chains_to_oauth_authorize(tmp_path, monkeypatch):
         assert resp.status_code == 302
         loc = resp.headers["location"]
         assert "/login/oauth/authorize" in loc
-        assert "installation_id%3D163588437" in loc
+        assert "redirect_uri" not in loc
+        assert resp.cookies.get("agentcloud_oauth_retry") == "1"
