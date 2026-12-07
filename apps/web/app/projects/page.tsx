@@ -242,7 +242,7 @@ function ProjectCard({
             <span>{isDeleting ? "Deleting..." : "Delete"}</span>
           </button>
           <Link
-            href={`/projects/${project.id}`}
+            href={`/projects/${project.deployment_id || project.id}`}
             className="inline-flex items-center gap-1 text-zinc-300 transition-colors group-hover:text-white"
           >
             <span>Open project</span>
