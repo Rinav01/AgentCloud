@@ -219,3 +219,23 @@ def test_link_on_connect_callback_creates_connection_and_session(tmp_path, monke
         assert conn.verified_at is not None
         u = s.execute(select(User).where(User.id == uid)).scalar_one()
         assert u.github_user_id == 777111
+
+
+def test_callback_without_code_chains_to_oauth_authorize(tmp_path, monkeypatch):
+    db = _TestDB(tmp_path)
+    monkeypatch.setattr(settings, "GITHUB_CLIENT_ID", "cid")
+    monkeypatch.setattr(settings, "GITHUB_CLIENT_SECRET", "csec")
+    state = create_oauth_state(db, user_id=None)
+
+    with patch("main.get_database", return_value=db):
+        client = TestClient(app)
+        client.cookies.set("agentcloud_oauth_state", state)
+        resp = client.get(
+            "/github/callback",
+            params={"state": state, "installation_id": 163588437, "setup_action": "update"},
+            follow_redirects=False,
+        )
+        assert resp.status_code == 302
+        loc = resp.headers["location"]
+        assert "/login/oauth/authorize" in loc
+        assert "installation_id%3D163588437" in loc

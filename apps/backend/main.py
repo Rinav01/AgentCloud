@@ -298,7 +298,12 @@ async def github_setup(
     single-use ``state`` nonce; never trusts query-string ``installation_id``.
     """
     from github_auth import get_authenticated_user_installations, get_verified_primary_email
-    from github_linking import consume_oauth_state, resolve_or_link_github_user, upsert_github_connections
+    from github_linking import (
+        consume_oauth_state,
+        create_oauth_state,
+        resolve_or_link_github_user,
+        upsert_github_connections,
+    )
 
     try:
         if not settings.oauth_enabled:
@@ -311,7 +316,21 @@ async def github_setup(
             return _frontend_redirect(github_connected="false", reason="state_mismatch")
 
         if not code:
-            return _frontend_redirect(github_connected="false", reason="missing_code")
+            if request.query_params.get("oauth_retry") == "1":
+                return _frontend_redirect(github_connected="false", reason="missing_code")
+            fresh_state = create_oauth_state(
+                get_database(),
+                user_id=bound_user_id or _bound_user_id_from_request(request),
+            )
+            redirect_uri = f"{settings.BACKEND_URL}/github/callback?oauth_retry=1"
+            if installation_id is not None:
+                redirect_uri += f"&installation_id={int(installation_id)}"
+            query = urlencode({
+                "client_id": settings.GITHUB_CLIENT_ID,
+                "redirect_uri": redirect_uri,
+                "state": fresh_state,
+            })
+            return _with_state_cookie(f"{settings.GITHUB_WEB_URL}/login/oauth/authorize?{query}", fresh_state)
 
         user_token = await exchange_oauth_code(code)
         gh_user = await get_authenticated_user(user_token)
