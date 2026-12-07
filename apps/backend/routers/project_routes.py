@@ -83,14 +83,50 @@ async def create_project(
 async def list_projects(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
-) -> list[Project]:
-    """Retrieve all projects belonging to the authenticated user."""
-    result = await db.execute(
-        select(Project)
-        .where(Project.user_id == current_user.id)
-        .order_by(Project.created_at.desc())
+) -> list[ProjectResponse]:
+    """Retrieve all projects accessible to the authenticated user via access_control."""
+    from access_control import accessible_projects_async
+    from db_models import DeploymentRow
+
+    projects = await accessible_projects_async(current_user, db)
+    if not projects:
+        return []
+
+    proj_ids = [str(p.id) for p in projects]
+    dep_res = await db.execute(
+        select(DeploymentRow)
+        .where(DeploymentRow.project_id.in_(proj_ids))
+        .order_by(DeploymentRow.updated_at.desc())
     )
-    return list(result.scalars().all())
+    latest_by_proj: dict[str, DeploymentRow] = {}
+    for dep in dep_res.scalars().all():
+        pid = str(dep.project_id)
+        if pid not in latest_by_proj:
+            latest_by_proj[pid] = dep
+
+    out: list[ProjectResponse] = []
+    for p in projects:
+        dep = latest_by_proj.get(str(p.id))
+        repo_full = (dep.repository or {}).get("full_name") if dep and isinstance(dep.repository, dict) else None
+        out.append(
+            ProjectResponse(
+                id=p.id,
+                user_id=p.user_id,
+                github_installation_id=getattr(p, "github_installation_id", None),
+                github_repo_id=getattr(p, "github_repo_id", None),
+                name=p.name,
+                slug=dep.slug if dep else p.slug,
+                description=p.description,
+                status=p.status,
+                deployment_id=str(dep.id) if dep else None,
+                deployment_state=dep.state if dep else None,
+                url=dep.url if dep else None,
+                repo_full_name=repo_full,
+                created_at=p.created_at,
+                updated_at=p.updated_at,
+            )
+        )
+    return out
 
 
 @router.get(
@@ -103,35 +139,12 @@ async def get_project(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> Project:
-    """Retrieve a project by ID ensuring ownership."""
-    stmt = select(Project).where(Project.id == project_id)
-    if not current_user.is_superuser:
-        stmt = stmt.where(Project.user_id == current_user.id)
-    result = await db.execute(stmt)
+    """Retrieve a project by ID ensuring access via can_access_project (returns 404 otherwise)."""
+    from access_control import can_access_project_async
+
+    result = await db.execute(select(Project).where(Project.id == project_id))
     project = result.scalar_one_or_none()
-    if project is None:
-        try:
-            from deployment_routes import deployment_store
-            durable = deployment_store.get(str(project_id))
-            if durable and (
-                current_user.is_superuser
-                or durable.owner_key == f"user:{current_user.id}"
-            ):
-                from datetime import datetime, timezone
-                repo_name = durable.repository.get("name") or durable.repository.get("full_name") or "app"
-                now = datetime.now(timezone.utc)
-                return ProjectResponse(
-                    id=UUID(str(durable.id)),
-                    user_id=current_user.id,
-                    name=repo_name,
-                    slug=f"{repo_name.lower().replace('/', '-')}-{str(durable.id)[:6]}",
-                    description=durable.repository.get("description") or f"Deployment project for {repo_name}",
-                    status="ACTIVE",
-                    created_at=getattr(durable, "created_at", None) or now,
-                    updated_at=getattr(durable, "updated_at", None) or now,
-                )
-        except Exception:
-            pass
+    if project is None or not await can_access_project_async(current_user, project, db):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Project not found",
@@ -150,15 +163,12 @@ async def update_project(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> Project:
-    """Update project metadata or status for an owned project."""
-    result = await db.execute(
-        select(Project).where(
-            Project.id == project_id,
-            Project.user_id == current_user.id,
-        )
-    )
+    """Update project metadata or status for an accessible project."""
+    from access_control import can_access_project_async
+
+    result = await db.execute(select(Project).where(Project.id == project_id))
     project = result.scalar_one_or_none()
-    if project is None:
+    if project is None or not await can_access_project_async(current_user, project, db):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Project not found",
@@ -202,15 +212,12 @@ async def delete_project(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> Response:
-    """Delete an owned project and cascade delete associated repositories."""
-    result = await db.execute(
-        select(Project).where(
-            Project.id == project_id,
-            Project.user_id == current_user.id,
-        )
-    )
+    """Delete an accessible project and cascade delete associated repositories."""
+    from access_control import can_access_project_async
+
+    result = await db.execute(select(Project).where(Project.id == project_id))
     project = result.scalar_one_or_none()
-    if project is None:
+    if project is None or not await can_access_project_async(current_user, project, db):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Project not found",

@@ -9,78 +9,47 @@ export interface CreateProjectPayload {
 }
 
 export const projectsApi = {
-  // List projects
+  // List projects (single source of truth: GET /api/projects)
   list: async (): Promise<Project[]> => {
-    const projectsList: Project[] = [];
-    const seenIds = new Set<string>();
+    const res = await apiRequest<Array<{
+      id: string;
+      name: string;
+      slug?: string;
+      description?: string;
+      status?: string;
+      deployment_id?: string | null;
+      deployment_state?: string | null;
+      url?: string | null;
+      repo_full_name?: string | null;
+      created_at?: string;
+      updated_at?: string;
+      repositories?: Array<{ name: string; url: string }>;
+    }>>("/api/projects");
 
-    // 1. Query /api/projects
-    try {
-      const res = await apiRequest<Array<{
-        id: string;
-        name: string;
-        description?: string;
-        status?: string;
-        created_at?: string;
-        updated_at?: string;
-        repositories?: Array<{ name: string; url: string }>;
-      }>>("/api/projects");
-
-      if (Array.isArray(res)) {
-        for (const p of res) {
-          seenIds.add(p.id);
-          projectsList.push({
-            id: p.id,
-            name: p.name,
-            description: p.description || "Cloud deployment project",
-            status: (p.status === "ACTIVE" ? "Deployed" : p.status === "FAILED" ? "Failed" : "Processing") as Project["status"],
-            updated: p.updated_at ? new Date(p.updated_at).toLocaleDateString() : "Recently",
-            repo: p.repositories?.[0]?.url || "",
-          });
-        }
-      }
-    } catch {
-      // Continue to check deployments
+    if (!Array.isArray(res)) {
+      return [];
     }
 
-    // 2. Query /deployments (only when authenticated)
-    if (hasAuthToken()) {
-      try {
-        const depRes = await apiRequest<{
-          deployments: Array<{
-            id: string;
-            slug?: string;
-            state?: string;
-            repository?: { full_name?: string };
-            url?: string;
-            updated_at?: string;
-          }>;
-        }>("/deployments");
-
-        if (depRes?.deployments && Array.isArray(depRes.deployments)) {
-          for (const d of depRes.deployments) {
-            if (!seenIds.has(d.id)) {
-              seenIds.add(d.id);
-              projectsList.push({
-                id: d.id,
-                name: d.repository?.full_name?.split("/")[1] || d.slug || `Project ${d.id.slice(0, 8)}`,
-                description: `Automated deployment for ${d.repository?.full_name || d.slug || d.id}`,
-                status: (d.state === "RUNNING" || d.state === "LIVE" ? "Deployed" : d.state === "FAILED" ? "Failed" : "Processing") as Project["status"],
-                updated: d.updated_at ? new Date(d.updated_at).toLocaleDateString() : "Just now",
-                repo: d.repository?.full_name ? `github.com/${d.repository.full_name}` : "",
-                deployment_id: d.id,
-                url: d.url,
-                state: d.state as DeploymentState,
-              });
-            }
-          }
-        }
-      } catch {
-        // Ignore
-      }
-    }
-
-    return projectsList;
+    return res.map((p) => {
+      const depState = p.deployment_state || undefined;
+      const mappedStatus: Project["status"] =
+        depState === "RUNNING" || depState === "LIVE" || (!depState && p.status === "ACTIVE")
+          ? "Deployed"
+          : depState === "FAILED" || p.status === "FAILED"
+            ? "Failed"
+            : "Processing";
+      return {
+        id: p.id,
+        name: p.name,
+        description: p.description || (p.repo_full_name ? `Automated deployment for ${p.repo_full_name}` : "Cloud deployment project"),
+        status: mappedStatus,
+        updated: p.updated_at ? new Date(p.updated_at).toLocaleDateString() : "Recently",
+        repo: p.repo_full_name ? `github.com/${p.repo_full_name}` : (p.repositories?.[0]?.url || ""),
+        deployment_id: p.deployment_id || undefined,
+        url: p.url || undefined,
+        state: depState as DeploymentState | undefined,
+      };
+    });
   },
 
   // Get project by ID (throws real errors rather than masking missing records)

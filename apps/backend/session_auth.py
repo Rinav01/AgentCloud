@@ -191,9 +191,24 @@ def accessible_owner_keys(session: SessionRecord, db: Any = None) -> set[str]:
 
 
 def owns_deployment(session: SessionRecord, deployment: Any, db: Any = None) -> bool:
-    """Return True if session owns deployment via owner_key, linked github_connections, or admin role."""
+    """Return True if session owns deployment via Project access rule, owner_key, or admin role."""
     if session.is_admin:
         return True
+    proj_id = getattr(deployment, "project_id", None)
+    if proj_id:
+        try:
+            from access_control import can_access_project
+            try:
+                from apps.backend.models.project import Project
+            except ImportError:
+                from models.project import Project
+            database = db or get_database()
+            with database.session() as s:
+                proj = s.get(Project, uuid.UUID(str(proj_id)))
+                if proj is not None:
+                    return can_access_project(session, proj, s)
+        except Exception:
+            pass
     allowed_keys = accessible_owner_keys(session, db=db)
     dep_owner = getattr(deployment, "owner_key", None)
     if dep_owner and dep_owner in allowed_keys:

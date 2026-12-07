@@ -154,27 +154,15 @@ def test_org_multi_user_shared_installation_and_cross_user_isolation(tmp_path):
         conns = s.execute(select(GitHubConnection)).scalars().all()
         assert len(conns) == 2
 
-    now = datetime.now(timezone.utc)
-    dep_id = str(uuid.uuid4())
-    with db.session() as s:
-        s.add(
-            DeploymentRow(
-                id=dep_id,
-                owner_key="installation:163588437",
-                installation_id=163588437,
-                slug="paypal-org",
-                repository={"name": "paypal", "full_name": "acme-org/paypal"},
-                repository_info={},
-                state="LIVE",
-                version=1,
-                created_at=now,
-                updated_at=now,
-            )
-        )
-        s.commit()
-
+    from models.project import Project
+    Project.__table__.create(db.engine, checkfirst=True)
     store = PostgresDeploymentStore(db)
-    dep = store.get(dep_id)
+    created = store.create(
+        {"id": 5001, "name": "paypal", "full_name": "acme-org/paypal"},
+        owner_key="installation:163588437",
+        installation_id=163588437,
+    )
+    dep = store.get(created.id)
     assert dep is not None
     assert dep.owner_key == "installation:163588437"  # preserved, never rewritten
 

@@ -104,6 +104,18 @@ def resolve_or_link_github_user(
                 raise ValueError("GitHub account is already linked to another user")
             user.github_user_id = github_user_id
             s.add(user)
+            try:
+                from access_control import record_audit_event
+                record_audit_event(
+                    s,
+                    actor_user_id=user.id,
+                    event_type="connection.linked",
+                    target_type="user",
+                    target_id=str(user.id),
+                    meta={"github_user_id": github_user_id, "github_login": github_login},
+                )
+            except Exception:
+                pass
             s.commit()
             s.refresh(user)
             s.expunge(user)
@@ -219,6 +231,18 @@ def upsert_github_connections(
                         verified_at=now,
                     )
                 )
+                try:
+                    from access_control import record_audit_event
+                    record_audit_event(
+                        s,
+                        actor_user_id=user_id,
+                        event_type="connection.created",
+                        target_type="github_connection",
+                        target_id=str(inst_id),
+                        meta={"account_login": acct_login, "github_user_id": github_user_id},
+                    )
+                except Exception:
+                    pass
         s.commit()
 
     return inst_ids

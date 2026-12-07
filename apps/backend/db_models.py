@@ -32,8 +32,16 @@ class DeploymentRow(Base):
     __tablename__ = "deployments"
 
     id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
-    owner_key: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
-    installation_id: Mapped[int | None] = mapped_column(BigInteger)
+    project_id: Mapped[str | None] = mapped_column(
+        Uuid(as_uuid=False),
+        nullable=True,
+        index=True,
+    )
+    triggered_by_user_id: Mapped[str | None] = mapped_column(
+        Uuid(as_uuid=False),
+        nullable=True,
+    )
+    github_installation_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     slug: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     repository: Mapped[dict] = mapped_column(JSON, nullable=False)
     repository_info: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
@@ -83,6 +91,18 @@ class OAuthStateRow(Base):
     nonce: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class AuditLogRow(Base):
+    __tablename__ = "audit_logs"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    actor_user_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), nullable=True)
+    event_type: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    target_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    target_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    meta: Mapped[dict] = mapped_column("metadata", JSON, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 

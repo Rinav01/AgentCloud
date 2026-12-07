@@ -148,6 +148,7 @@ class Deployment:
     sandbox_id: str | None = None
     commit_sha: str | None = None
     url: str | None = None
+    project_id: str | None = None
 
     @property
     def db_mode(self) -> str | None:

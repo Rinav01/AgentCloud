@@ -378,3 +378,11 @@ For real multi-tenant customer deployments, **do not** share the same registrabl
 1. Point `CONTROL_PLANE_HOST` to your platform domain (e.g. `app.agentcloud.io`).
 2. Set `APPS_DOMAIN` to a separate registered domain (e.g. `agentcloudapps.dev`) — no code changes required, just update `.env` and restart.
 3. Submit the user-app domain to the **Public Suffix List (PSL)** so browsers treat each `<slug>.agentcloudapps.dev` as its own site, preventing cross-subdomain cookie/storage/origin leakage.
+
+### Database Persistence & Backups (`pgdata`)
+- Postgres uses the persistent Docker named volume `pgdata` (`docker-compose.yml`). **Never** run `docker compose down -v` in production, as `-v` removes named volumes.
+- Local `.env` configures `POSTGRES_HOST=localhost`, `POSTGRES_PORT=5432`, `POSTGRES_DB=agentcloud` (assembled by `apps/backend/config.py` into `DATABASE_URL` pointing to `agentcloud-postgres-1`).
+- Take a backup before running Alembic migrations:
+  ```bash
+  docker exec agentcloud-postgres-1 pg_dump -U agentcloud -d agentcloud > backup_$(date +%Y%m%d_%H%M%S).sql
+  ```
