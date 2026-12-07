@@ -148,3 +148,65 @@ def test_github_webhook_signature_and_installation_deleted_revokes_access(tmp_pa
         assert s.execute(select(GitHubConnection)).scalars().all() == []
         audit = s.execute(select(AuditLogRow).where(AuditLogRow.event_type == "connection.removed")).scalar_one()
         assert audit.target_id == "444555"
+
+
+def test_delete_project_tears_down_deployments_and_records(tmp_path):
+    import asyncio
+    from unittest.mock import AsyncMock, MagicMock
+    from db_models import DeploymentRow
+    from routers.project_routes import delete_project
+
+    db = _TestDB(tmp_path)
+    uid = uuid.uuid4()
+    with db.session() as s:
+        user = User(id=uid, email="owner@org.com", email_verified=True, username="owner_del", hashed_password="h")
+        s.add(user)
+        s.commit()
+
+    store = PostgresDeploymentStore(db)
+    dep = store.create(
+        {"id": 999, "name": "paypal", "full_name": "org/paypal"},
+        owner_key=f"user:{uid}",
+    )
+    proj_id = uuid.UUID(str(dep.project_id))
+
+    destroyed: list[str] = []
+
+    class _FakeOrch:
+        store = MagicMock()
+        services = MagicMock()
+
+        async def destroy(self, dep_id: str) -> None:
+            destroyed.append(dep_id)
+
+    _FakeOrch.store.get.return_value = None
+    _FakeOrch.services.remove_app = AsyncMock()
+
+    class _AsyncSessionShim:
+        def __init__(self, sync_s):
+            self._s = sync_s
+
+        async def execute(self, stmt, params=None):
+            return self._s.execute(stmt, params or {})
+
+        async def delete(self, obj):
+            self._s.delete(obj)
+
+        async def commit(self):
+            self._s.commit()
+
+        def begin_nested(self):
+            return self._s.begin_nested()
+
+    with db.session() as s:
+        u_obj = s.get(User, uid)
+        with patch("dependencies.build_orchestrator", return_value=_FakeOrch()), patch(
+            "deployment_routes.deployment_store", MagicMock()
+        ):
+            resp = asyncio.run(delete_project(proj_id, u_obj, _AsyncSessionShim(s)))
+            assert resp.status_code == 204
+
+    assert destroyed == [dep.id]
+    with db.session() as s:
+        assert s.get(Project, proj_id) is None
+        assert s.execute(select(DeploymentRow)).scalars().all() == []

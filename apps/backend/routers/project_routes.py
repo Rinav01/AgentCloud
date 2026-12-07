@@ -216,7 +216,9 @@ async def delete_project(
     from sqlalchemy import delete as sa_delete, text
     from access_control import can_access_project_async
     from db_models import DeploymentRow
-    from deployment_routes import get_orchestrator, teardown_deployment_by_id
+    from dependencies import build_orchestrator
+    from deployment_routes import teardown_deployment_by_id
+    from models.repository import Repository
 
     result = await db.execute(select(Project).where(Project.id == project_id))
     project = result.scalar_one_or_none()
@@ -234,7 +236,7 @@ async def delete_project(
         )
     ).all()
 
-    orchestrator = get_orchestrator()
+    orchestrator = build_orchestrator()
     dep_ids: list[str] = []
     for dep_id, dep_slug in dep_rows:
         dep_id_str = str(dep_id)
@@ -244,17 +246,23 @@ async def delete_project(
     for dep_id_str in dep_ids:
         for tbl in ("metric_samples", "alert_events", "llm_usage_logs"):
             try:
-                await db.execute(
-                    text(f"DELETE FROM {tbl} WHERE deployment_id = :did"),
-                    {"did": dep_id_str},
-                )
+                async with db.begin_nested():
+                    await db.execute(
+                        text(f"DELETE FROM {tbl} WHERE deployment_id = :did"),
+                        {"did": dep_id_str},
+                    )
             except Exception:
                 pass
 
     await db.execute(
         sa_delete(DeploymentRow).where(DeploymentRow.project_id == str(project_id))
     )
-    await db.delete(project)
+    await db.execute(
+        sa_delete(Repository).where(Repository.project_id == project_id)
+    )
+    await db.execute(
+        sa_delete(Project).where(Project.id == project_id)
+    )
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
