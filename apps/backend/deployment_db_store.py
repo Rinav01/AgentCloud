@@ -189,10 +189,11 @@ def model_to_record(model: Deployment) -> DeploymentRecord:
 
     repo_info = dict(model.repository_info or {})
     external_id = repo_info.get("_external_id")
+    owner_key = str(repo_info.pop("_owner_key", "") or "")
     record = DeploymentRecord(
         id=str(external_id or model.id),
         repository=repo_info,
-        owner_key=getattr(model, "owner_key", "") or "",
+        owner_key=owner_key,
         state=parsed_state,  # type: ignore[arg-type]
         version=model.version,
         initial_commit_sha=model.initial_commit_sha,
@@ -230,12 +231,14 @@ class SqlAlchemyDeploymentStore:
     ) -> DeploymentRecord:
         dep_id = uuid.uuid4()
         now = datetime.now(timezone.utc)
+        repo_payload = dict(repository or {})
+        if owner_key:
+            repo_payload["_owner_key"] = owner_key
         model = Deployment(
             id=dep_id,
             project_id=project_id,
             repository_id=repository_id,
-            owner_key=owner_key,
-            repository_info=repository or {},
+            repository_info=repo_payload,
             state=DeploymentState.QUEUED.value,
             version=1,
             initial_commit_sha=initial_commit_sha,
@@ -364,12 +367,13 @@ class SyncSqlAlchemyDeploymentStore:
         repo_payload = dict(repository or {})
         if deployment_id and str(dep_uuid) != str(deployment_id):
             repo_payload["_external_id"] = deployment_id
+        if owner_key:
+            repo_payload["_owner_key"] = owner_key
         now = datetime.now(timezone.utc)
         model = Deployment(
             id=dep_uuid,
             project_id=project_id,
             repository_id=repository_id,
-            owner_key=owner_key,
             repository_info=repo_payload,
             state=DeploymentState.QUEUED.value,
             version=1,
@@ -499,17 +503,7 @@ class SqlDurableDeploymentStore:
             return [model_to_record(m) for m in models]
 
     def list_for_owner(self, owner_key: str) -> list[DeploymentRecord]:
-        with self.db.session() as s:
-            models = (
-                s.execute(
-                    select(Deployment)
-                    .where(Deployment.owner_key == owner_key)
-                    .order_by(Deployment.created_at.desc())
-                )
-                .scalars()
-                .all()
-            )
-            return [model_to_record(m) for m in models]
+        return [r for r in self.list_all() if r.owner_key == owner_key]
 
     def update_fields(self, deployment_id: str, **updates: Any) -> Optional[DeploymentRecord]:
         dep_uuid = _coerce_uuid(deployment_id)

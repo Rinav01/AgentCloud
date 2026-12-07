@@ -49,12 +49,6 @@ class Deployment(Base):
         nullable=True,
         index=True,
     )
-    owner_key: Mapped[str] = mapped_column(
-        String(100),
-        nullable=False,
-        default="",
-        index=True,
-    )
     slug: Mapped[str | None] = mapped_column(
         String(64),
         nullable=True,
