@@ -95,11 +95,15 @@ export const projectsApi = {
     };
   },
 
-  // Delete a deployment or project without triggering a parallel 404 on the other resource
+  // Delete a project (which tears down its containers, deployments, and records),
+  // falling back to /deployments/{deploymentId} when called with a deployment ID.
   delete: async (id: string, deploymentId?: string): Promise<void> => {
-    const endpoints = deploymentId
-      ? [`/deployments/${deploymentId}`, `/api/projects/${id}`]
-      : [`/api/projects/${id}`, `/deployments/${id}`];
+    const endpoints = [`/api/projects/${id}`];
+    if (deploymentId && deploymentId !== id) {
+      endpoints.push(`/deployments/${deploymentId}`);
+    } else {
+      endpoints.push(`/deployments/${id}`);
+    }
 
     let lastError: unknown;
     for (const endpoint of endpoints) {

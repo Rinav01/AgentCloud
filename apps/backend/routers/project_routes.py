@@ -212,8 +212,11 @@ async def delete_project(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> Response:
-    """Delete an accessible project and cascade delete associated repositories."""
+    """Delete an accessible project, tear down its containers/deployments, and remove all records."""
+    from sqlalchemy import delete as sa_delete, text
     from access_control import can_access_project_async
+    from db_models import DeploymentRow
+    from deployment_routes import get_orchestrator, teardown_deployment_by_id
 
     result = await db.execute(select(Project).where(Project.id == project_id))
     project = result.scalar_one_or_none()
@@ -223,6 +226,34 @@ async def delete_project(
             detail="Project not found",
         )
 
+    dep_rows = (
+        await db.execute(
+            select(DeploymentRow.id, DeploymentRow.slug).where(
+                DeploymentRow.project_id == str(project_id)
+            )
+        )
+    ).all()
+
+    orchestrator = get_orchestrator()
+    dep_ids: list[str] = []
+    for dep_id, dep_slug in dep_rows:
+        dep_id_str = str(dep_id)
+        dep_ids.append(dep_id_str)
+        await teardown_deployment_by_id(dep_id_str, dep_slug, orchestrator, is_durable=True)
+
+    for dep_id_str in dep_ids:
+        for tbl in ("metric_samples", "alert_events", "llm_usage_logs"):
+            try:
+                await db.execute(
+                    text(f"DELETE FROM {tbl} WHERE deployment_id = :did"),
+                    {"did": dep_id_str},
+                )
+            except Exception:
+                pass
+
+    await db.execute(
+        sa_delete(DeploymentRow).where(DeploymentRow.project_id == str(project_id))
+    )
     await db.delete(project)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -1718,36 +1718,77 @@ async def suspend_deployment_route(
         raise HTTPException(status_code=502, detail=f"Could not reach app router: {exc}")
 
 
-@router.delete("/{deployment_id}", status_code=204)
-async def delete_deployment(deployment: Deployment = Depends(get_owned_deployment), orchestrator: DeploymentOrchestrator = Depends(get_orchestrator)):
+async def teardown_deployment_by_id(
+    deployment_id: str,
+    slug: str | None,
+    orchestrator: DeploymentOrchestrator,
+    *,
+    is_durable: bool = True,
+) -> None:
+    """Stop demo process, tear down containers/sandboxes/DBs/secrets, and remove deployment records."""
     from demo_runtime import stop_demo_process
     from slugs import slug_registry
 
-    stop_demo_process(deployment.id)
-    is_durable = deployment_store.get(deployment.id) is not None
-    if not is_durable and deployment.state in IN_FLIGHT_STATES:
-        raise HTTPException(status_code=409, detail="Wait for the pipeline to finish (or fail) before deleting")
-    if is_durable:
-        deployment_store.delete(deployment.id)
-        try:
-            await orchestrator.services.remove_app(deployment)
-        except Exception:
-            pass
+    stop_demo_process(deployment_id)
+    dep_obj = orchestrator.store.get(deployment_id)
     try:
-        cleanup_db_fn = getattr(orchestrator.services, "cleanup_database", None)
-        if cleanup_db_fn is not None:
-            await cleanup_db_fn(deployment)
-    except Exception:
-        pass
-    try:
-        await orchestrator.destroy(deployment.id)
+        await orchestrator.destroy(deployment_id)
     except DockerTesterError:
-        logger.exception("delete failed", extra={"deployment_id": deployment.id})
+        logger.exception("delete failed", extra={"deployment_id": deployment_id})
         raise HTTPException(status_code=502, detail="Could not remove the app container; try again")
     except Exception:
         if not is_durable:
             raise
-    slug_registry.mark_deleted(deployment.slug)
+        if dep_obj is not None:
+            try:
+                await orchestrator.services.remove_app(dep_obj)
+            except Exception:
+                pass
+            try:
+                cleanup_db_fn = getattr(orchestrator.services, "cleanup_database", None)
+                if cleanup_db_fn is not None:
+                    await cleanup_db_fn(dep_obj)
+            except Exception:
+                pass
+    try:
+        deployment_store.delete(deployment_id)
+    except Exception:
+        pass
+    if slug:
+        slug_registry.mark_deleted(slug)
+
+
+@router.delete("/{deployment_id}", status_code=204)
+async def delete_deployment(deployment: Deployment = Depends(get_owned_deployment), orchestrator: DeploymentOrchestrator = Depends(get_orchestrator)):
+    from sqlalchemy import delete as sa_delete, func, select as sa_select
+
+    is_durable = deployment_store.get(deployment.id) is not None
+    if not is_durable and deployment.state in IN_FLIGHT_STATES:
+        raise HTTPException(status_code=409, detail="Wait for the pipeline to finish (or fail) before deleting")
+
+    project_id = getattr(deployment, "project_id", None)
+    await teardown_deployment_by_id(
+        deployment.id,
+        deployment.slug,
+        orchestrator,
+        is_durable=is_durable,
+    )
+
+    if project_id:
+        try:
+            from db_models import DeploymentRow
+            from models.project import Project
+
+            db = get_database()
+            with db.session() as s:
+                remaining = s.execute(
+                    sa_select(func.count()).select_from(DeploymentRow).where(DeploymentRow.project_id == str(project_id))
+                ).scalar_one()
+                if remaining == 0:
+                    s.execute(sa_delete(Project).where(Project.id == uuid.UUID(str(project_id))))
+                    s.commit()
+        except Exception:
+            pass
 
 
 @router.get("/{deployment_id}/logs")
