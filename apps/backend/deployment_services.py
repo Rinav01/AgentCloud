@@ -70,15 +70,32 @@ def _build_inline_run_env(build_env_keys: list[str] | None = None) -> str:
             and k not in keys
             and k.replace("_", "").isalnum()
             and (k[0].isalpha() or k[0] == "_")
-            and k not in ("PATH", "HOME", "NODE_ENV", "PORT", "HOSTNAME", "PWD", "TERM", "USER")
+            and k not in (
+                "PATH",
+                "HOME",
+                "NODE_ENV",
+                "PORT",
+                "HOSTNAME",
+                "PWD",
+                "TERM",
+                "USER",
+                "NEXT_DIST_DIR",
+                "NEXT_RUNTIME",
+                "NEXT_MANUAL_SIG_HANDLE",
+                "TURBOPACK",
+                "CI",
+                "TZ",
+            )
         ):
             keys.append(k)
     pairs: list[str] = []
     for k in keys[:25]:
-        if "DATABASE_URL" in k or (k.endswith("_URL") and "DB" in k):
+        if "DATABASE_URL" in k or (k.endswith(("_URL", "_URI")) and "DB" in k):
             val = "postgresql://build:build@localhost:5432/build"
-        elif k.endswith("_URL") or k.endswith("_ORIGIN"):
+        elif k.endswith(("_URL", "_URI", "_ORIGIN", "_ENDPOINT")):
             val = "http://localhost:3000"
+        elif k.endswith(("_ENABLED", "_DISABLED", "_FLAG")) or k.startswith(("ENABLE_", "DISABLE_", "IS_")):
+            val = "false"
         else:
             val = "build-placeholder-value"
         pairs.append(f'{k}="{val}"')
