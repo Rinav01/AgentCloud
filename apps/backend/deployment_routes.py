@@ -10,6 +10,7 @@ import logging
 import os
 import sys
 from typing import Any, Optional
+import uuid
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request, status
 from fastapi.responses import PlainTextResponse, StreamingResponse
@@ -777,11 +778,18 @@ async def list_deployments(
     # 1. User-owned SQL deployments (user:<uuid> plus installation:<id> from github_connections)
     from session_auth import accessible_owner_keys, owns_deployment
 
-    allowed_keys = accessible_owner_keys(session)
+    store_db = getattr(store, "db", None)
+    allowed_keys = accessible_owner_keys(session, db=store_db)
     try:
-        sql_items = store.list_all() if (session.is_admin or len(allowed_keys) > 1) else store.list_for_owner(session.owner_key)
+        if session.is_admin:
+            sql_items = store.list_all()
+        else:
+            sql_items = list(store.list_for_owner(session.owner_key))
+            for key in sorted(allowed_keys):
+                if key != session.owner_key:
+                    sql_items.extend(store.list_for_owner(key))
         for d in sql_items:
-            if not owns_deployment(session, d):
+            if d.id in seen_ids or not owns_deployment(session, d, db=store_db):
                 continue
             seen_ids.add(d.id)
             results.append(summarize(d))
@@ -792,7 +800,7 @@ async def list_deployments(
     from live_container_inspector import inspect_live_deployment
     durable_items = deployment_store.list_all() if (session.is_admin or len(allowed_keys) > 1) else deployment_store.list_for_owner(session.owner_key)
     for d in durable_items:
-        if d.id in seen_ids or not owns_deployment(session, d):
+        if d.id in seen_ids or not owns_deployment(session, d, db=store_db):
             continue
         repo_name = d.repository.get("name") or d.repository.get("full_name") or "app"
         slug = make_slug(repo_name, d.id)

@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import sys
 from pathlib import Path
-
-import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -41,8 +40,7 @@ def test_classifier_distinguishes_all_classes():
     assert hp_c.failure_class == FailureClass.HEALTH_PROBE_FAILED
 
 
-@pytest.mark.asyncio
-async def test_oom_retries_once_without_llm_and_stops_on_second_oom():
+def test_oom_retries_once_without_llm_and_stops_on_second_oom():
     calls = {"builds": [], "heals": 0}
 
     class Services:
@@ -91,7 +89,7 @@ async def test_oom_retries_once_without_llm_and_stops_on_second_oom():
     store = DeploymentStore()
     dep = store.create({"name": "paypal", "full_name": "a34656/paypal"})
     orch = DeploymentOrchestrator(store, Services())
-    res = await orch.run(dep.id, require_manual_approval=False)
+    res = asyncio.run(orch.run(dep.id, require_manual_approval=False))
 
     assert res.state == DeploymentState.FAILED
     assert calls["builds"] == [False, True]
@@ -99,8 +97,7 @@ async def test_oom_retries_once_without_llm_and_stops_on_second_oom():
     assert "Increase Docker memory to 6 GB" in (res.error or "")
 
 
-@pytest.mark.asyncio
-async def test_regression_reverts_dockerfile_and_marks_outcome_reverted():
+def test_regression_reverts_dockerfile_and_marks_outcome_reverted():
     state_holder = {"df": "FROM node:22-alpine\nCOPY . .\nRUN npm run build\n", "builds": 0}
 
     class Services:
@@ -162,7 +159,7 @@ async def test_regression_reverts_dockerfile_and_marks_outcome_reverted():
     store = DeploymentStore()
     dep = store.create({"name": "regapp", "full_name": "u/regapp"})
     orch = DeploymentOrchestrator(store, Services())
-    res = await orch.run(dep.id, require_manual_approval=False)
+    res = asyncio.run(orch.run(dep.id, require_manual_approval=False))
 
     assert res.state == DeploymentState.FAILED
     assert state_holder["df"].startswith("FROM node:22-alpine")
@@ -170,8 +167,7 @@ async def test_regression_reverts_dockerfile_and_marks_outcome_reverted():
     assert timeline and timeline[0]["outcome"] == "reverted"
 
 
-@pytest.mark.asyncio
-async def test_infra_db_unreachable_skips_llm_and_preserves_image_for_retry():
+def test_infra_db_unreachable_skips_llm_and_preserves_image_for_retry():
     calls = {"builds": 0, "tests": 0, "heals": 0}
 
     class Services:
@@ -219,7 +215,7 @@ async def test_infra_db_unreachable_skips_llm_and_preserves_image_for_retry():
     store = DeploymentStore()
     dep = store.create({"name": "dbapp", "full_name": "u/dbapp"})
     orch = DeploymentOrchestrator(store, Services())
-    failed = await orch.run(dep.id, require_manual_approval=False)
+    failed = asyncio.run(orch.run(dep.id, require_manual_approval=False))
 
     assert failed.state == DeploymentState.FAILED
     assert calls["builds"] == 1
@@ -227,14 +223,13 @@ async def test_infra_db_unreachable_skips_llm_and_preserves_image_for_retry():
     assert (failed.build_result or {}).get("success") is True
 
     # Retry from last good image -> must NOT rebuild image!
-    ok = await orch.retry_from_last_good_image(dep.id)
+    ok = asyncio.run(orch.retry_from_last_good_image(dep.id))
     assert ok.state == DeploymentState.RUNNING
     assert calls["builds"] == 1
     assert calls["tests"] == 2
 
 
-@pytest.mark.asyncio
-async def test_duplicate_signature_stops_remediation_without_progress():
+def test_duplicate_signature_stops_remediation_without_progress():
     calls = {"heals": 0}
 
     class Services:
@@ -280,7 +275,7 @@ async def test_duplicate_signature_stops_remediation_without_progress():
     store = DeploymentStore()
     dep = store.create({"name": "dupapp", "full_name": "u/dupapp"})
     orch = DeploymentOrchestrator(store, Services())
-    res = await orch.run(dep.id, require_manual_approval=False)
+    res = asyncio.run(orch.run(dep.id, require_manual_approval=False))
 
     assert res.state == DeploymentState.FAILED
     # Same failure signature occurs twice -> stopped before wasting attempts 2 and 3

@@ -86,7 +86,10 @@ export default function FinalDeploymentView({
     };
   }, [deploymentId, streamActive]);
 
+  const prevDeploymentStateRef = useRef(deployment?.state);
   useEffect(() => {
+    if (prevDeploymentStateRef.current === deployment?.state) return;
+    prevDeploymentStateRef.current = deployment?.state;
     const next = deployment?.state === "RUNNING" || deployment?.state === "LIVE";
     const t = setTimeout(() => setIsRunning(next), 0);
     return () => clearTimeout(t);

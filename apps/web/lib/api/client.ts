@@ -87,6 +87,31 @@ export async function apiRequest<T>(
   }
 }
 
+export const backendApi = {
+  get: <T>(endpoint: string, options: RequestInit = {}): Promise<T> =>
+    apiRequest<T>(endpoint, { ...options, method: "GET" }),
+  post: <T>(endpoint: string, body?: unknown, options: RequestInit = {}): Promise<T> =>
+    apiRequest<T>(endpoint, {
+      ...options,
+      method: "POST",
+      body: body !== undefined ? JSON.stringify(body) : options.body,
+    }),
+  put: <T>(endpoint: string, body?: unknown, options: RequestInit = {}): Promise<T> =>
+    apiRequest<T>(endpoint, {
+      ...options,
+      method: "PUT",
+      body: body !== undefined ? JSON.stringify(body) : options.body,
+    }),
+  patch: <T>(endpoint: string, body?: unknown, options: RequestInit = {}): Promise<T> =>
+    apiRequest<T>(endpoint, {
+      ...options,
+      method: "PATCH",
+      body: body !== undefined ? JSON.stringify(body) : options.body,
+    }),
+  delete: <T>(endpoint: string, options: RequestInit = {}): Promise<T> =>
+    apiRequest<T>(endpoint, { ...options, method: "DELETE" }),
+};
+
 export function hasAuthToken(): boolean {
   return Boolean(getSessionToken());
 }

@@ -194,10 +194,16 @@ def owns_deployment(session: SessionRecord, deployment: Any, db: Any = None) -> 
     """Return True if session owns deployment via Project access rule, owner_key, or admin role."""
     if session.is_admin:
         return True
+    try:
+        from access_control import _extract_user_uuid, can_access_project
+        session_uid = _extract_user_uuid(session)
+    except Exception:
+        can_access_project = None  # type: ignore[assignment]
+        session_uid = None
+
     proj_id = getattr(deployment, "project_id", None)
-    if proj_id:
+    if proj_id and session_uid is not None and can_access_project is not None:
         try:
-            from access_control import can_access_project
             try:
                 from apps.backend.models.project import Project
             except ImportError:
@@ -209,12 +215,16 @@ def owns_deployment(session: SessionRecord, deployment: Any, db: Any = None) -> 
                     return can_access_project(session, proj, s)
         except Exception:
             pass
+
+    dep_owner = getattr(deployment, "owner_key", None) or ""
+    if dep_owner.startswith("user:"):
+        return getattr(session, "owner_key", None) == dep_owner
+
     allowed_keys = accessible_owner_keys(session, db=db)
-    dep_owner = getattr(deployment, "owner_key", None)
     if dep_owner and dep_owner in allowed_keys:
         return True
     dep_inst = getattr(deployment, "installation_id", None)
-    if dep_inst and int(dep_inst) in get_linked_installation_ids(session, db=db):
+    if not dep_owner and dep_inst and int(dep_inst) in get_linked_installation_ids(session, db=db):
         return True
     return False
 
@@ -224,10 +234,11 @@ def get_owned_deployment(
     session: SessionRecord = Depends(get_current_session),
     store=Depends(get_deployment_store),
 ) -> Deployment:
+    store_db = getattr(store, "db", None)
     # 1. Check primary Postgres/SQL store first so full analysis/build_result/sandbox metadata are preserved
     try:
         deployment = store.get(deployment_id)
-        if deployment is not None and owns_deployment(session, deployment):
+        if deployment is not None and owns_deployment(session, deployment, db=store_db):
             return deployment
     except SQLAlchemyError:
         pass
@@ -237,7 +248,7 @@ def get_owned_deployment(
         from deployment_routes import deployment_store
         durable = deployment_store.get(deployment_id)
         if durable is not None:
-            if not owns_deployment(session, durable):
+            if not owns_deployment(session, durable, db=store_db):
                 raise HTTPException(status_code=404, detail="Deployment not found")
             from deployment import DeploymentState
             repo_name = durable.repository.get("name") or durable.repository.get("full_name") or "app"
