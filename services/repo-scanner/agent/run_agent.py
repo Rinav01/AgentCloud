@@ -65,11 +65,10 @@ for _p in (_AGENT_ROOT, _DOCKER_TESTER_SRC, _GUARDRAILS_PARENT):
 try:
     from guardrails.policy_engine import default_policy_engine, PolicyViolationError
     from guardrails.secret_redactor import default_redactor
-except ImportError:
-    default_policy_engine = None  # type: ignore
-    default_redactor = None  # type: ignore
-    class PolicyViolationError(PermissionError):  # type: ignore
-        pass
+except ImportError as exc:
+    raise RuntimeError(
+        "guardrails package is required for RunAgent (fail-closed policy)"
+    ) from exc
 
 from agent.llm_providers import get_provider, ProviderAdapter
 from agent.sandbox_tools import SandboxTools, SandboxToolError, WORKSPACE_PATH
@@ -394,10 +393,17 @@ class RunAgent:
     """
 
     def __init__(self, sandbox_id: str,
-                 health_window: int = HEALTH_WINDOW_SECONDS) -> None:
+                 health_window: int = HEALTH_WINDOW_SECONDS,
+                 tools: SandboxTools | None = None,
+                 on_log: Any = None,
+                 inspection_only: bool = False) -> None:
         self.sandbox_id = sandbox_id
-        self.tools = SandboxTools(sandbox_id)
-        self._runner = RepoRunner(self.tools, health_window=health_window)
+        self.tools = tools or SandboxTools(sandbox_id)
+        if inspection_only and hasattr(self.tools, "read_only"):
+            self.tools.read_only = True
+        self.inspection_only = inspection_only
+        self._on_log = on_log
+        self._runner = RepoRunner(self.tools, health_window=health_window, on_log=on_log)
         self._provider: ProviderAdapter | None = get_provider()
         self._tool_log: list[ToolCallLog] = []
         self._seq = 0
@@ -410,10 +416,22 @@ class RunAgent:
                 "[RunAgent] No LLM provider configured — repair loops will "
                 "be skipped (dry-run mode)."
             )
+            self._emit("[RUN_AGENT] No LLM provider active (heuristic mode)", "WARN")
         else:
             model_info = getattr(self._provider, "model_name", "unknown")
             logger.info("[RunAgent] Active Provider: %s | Model: %s",
                         self._provider.__class__.__name__, model_info)
+            self._emit(
+                f"[RUN_AGENT] LLM ready: {self._provider.__class__.__name__} ({model_info})"
+            )
+
+    def _emit(self, message: str, level: str = "INFO") -> None:
+        if self._on_log is None or not message:
+            return
+        try:
+            self._on_log(message, level)
+        except Exception:
+            pass
 
     # ------------------------------------------------------------------
     # Public API
@@ -433,9 +451,11 @@ class RunAgent:
         """
         # ── 1. Analyze ─────────────────────────────────────────────────
         logger.info("[RunAgent] Analyzing sandbox %s", self.sandbox_id)
+        self._emit(f"[RUN_AGENT] Inspecting repository inside sandbox {self.sandbox_id}...")
         try:
             analysis = self.tools.run_analyzer()
         except SandboxToolError as exc:
+            self._emit(f"[RUN_AGENT] Analyzer failed: {exc}", "ERROR")
             result = RunResult(
                 analysis={}, build_steps=[], start_step=None,
                 error_summary=f"Analyzer failed: {exc}",
@@ -445,6 +465,9 @@ class RunAgent:
 
         build_cmds, start_cmd = detect_commands(analysis)
         logger.info("[RunAgent] build_cmds=%s  start_cmd=%r", build_cmds, start_cmd)
+        self._emit(
+            f"[RUN_AGENT] Detected build_cmds={build_cmds or []} start_cmd={start_cmd!r}"
+        )
 
         if start_cmd:
             missing = [p for p in referenced_paths(start_cmd)
@@ -456,6 +479,29 @@ class RunAgent:
 
         if not start_cmd:
             return self._run_with_discovery(analysis, build_cmds)
+
+        if self.inspection_only:
+            comp0 = (analysis.get("components") or [{}])[0]
+            fw = comp0.get("framework") or analysis.get("application_type") or "unknown"
+            port = comp0.get("port")
+            health_ep = comp0.get("health_endpoint") or "/healthz"
+            env_vars = [
+                v.get("key") if isinstance(v, dict) else str(v)
+                for v in ((analysis.get("environment") or {}).get("required_variables") or [])
+            ]
+            self._emit(
+                f"[SANDBOX:INSPECT] Skipped (installed during build) | framework={fw} port={port} health={health_ep} build_cmds={build_cmds} start_cmd={start_cmd!r} env_vars={env_vars}"
+            )
+            result = RunResult(
+                analysis=analysis,
+                build_steps=[],
+                start_step=None,
+                health_ok=True,
+                error_summary="",
+                verification="inspection-only (Skipped (installed during build))",
+            )
+            self._record_trace(result)
+            return result
 
         # ── 2. Build steps (with per-step repair) ──────────────────────
         build_steps, build_failure = self._run_build_steps(analysis, build_cmds)
@@ -576,6 +622,21 @@ class RunAgent:
 
         logger.info("[RunAgent] Discovered %s workload: %r (port=%s)",
                     plan.workload_type, plan.start_command, plan.port)
+
+        if self.inspection_only:
+            self._emit(
+                f"[SANDBOX:INSPECT] Read-only discovery complete: type={plan.workload_type} start_cmd={plan.start_command!r} port={plan.port} (Skipped (installed during build))"
+            )
+            result = RunResult(
+                analysis=analysis,
+                build_steps=[],
+                start_step=None,
+                health_ok=bool(plan.runnable),
+                discovery=record,
+                verification="inspection-only discovery (Skipped (installed during build))",
+            )
+            self._record_trace(result)
+            return result
 
         # The model may leave out install steps the detector already knows
         build_cmds = plan.build_commands or detected_build
@@ -947,6 +1008,9 @@ class RunAgent:
                 if not decision.allowed:
                     raise PolicyViolationError(decision)
 
+            if self.inspection_only and name in ("write_file", "modify_file", "delete_file", "run_command"):
+                return f"Blocked in inspection-only mode: tool '{name}' is disabled.", False
+
             if name == "list_files":
                 res = self.tools.list_files(args.get("path", "."))
                 summary = f"Listed {len(res)} entries"
@@ -975,7 +1039,8 @@ class RunAgent:
                 summary = f"Deleted {args['path']}"
                 result = "true"
             elif name == "run_command":
-                timeout = min(int(args.get("timeout", 60)), 120)
+                timeout = min(int(args.get("timeout", 180)), 300)
+                self._emit(f"[SANDBOX:CMD] $ {args['command']} (timeout={timeout}s)")
                 try:
                     res = self.tools.run_command(args["command"], timeout)
                 except SandboxToolError as exc:
@@ -984,6 +1049,7 @@ class RunAgent:
                     # A server that is still running when the timeout hits
                     # has started successfully -- tell the model so.
                     summary = f"Still running after {timeout}s"
+                    self._emit(f"[SANDBOX:CMD] {summary} (server alive)")
                     result = (
                         f"The command was still running after {timeout}s and "
                         "was stopped. For a server start command this means "
@@ -991,6 +1057,9 @@ class RunAgent:
                     )
                 else:
                     summary = f"Command exit={res['returncode']}"
+                    out_tail = ((res.get("stdout") or "") + "\n" + (res.get("stderr") or "")).strip().splitlines()[-15:]
+                    for ln in out_tail:
+                        self._emit(f"[SANDBOX:CMD] {ln}", "INFO" if res["returncode"] == 0 else "WARN")
                     result = json.dumps(res)
             elif name == "git_diff":
                 result = self.tools.git_diff()
@@ -1019,6 +1088,9 @@ class RunAgent:
             if default_redactor is not None and isinstance(result, str):
                 result = default_redactor.redact(result)
 
+            if name != "run_command":
+                self._emit(f"[RUN_AGENT:TOOL] {name} -> {summary}")
+
             self._tool_log.append(ToolCallLog(
                 sequence=self._seq, tool_name=name,
                 arguments=args, result_summary=summary, success=True))
@@ -1029,6 +1101,7 @@ class RunAgent:
             if default_redactor is not None:
                 err = default_redactor.redact(err)
             logger.warning("[RunAgent] Tool %r failed: %s", name, err)
+            self._emit(f"[RUN_AGENT:TOOL] {name} FAILED: {err[:200]}", "ERROR")
             self._tool_log.append(ToolCallLog(
                 sequence=self._seq, tool_name=name,
                 arguments=args, result_summary=f"ERROR: {err[:200]}", success=False))

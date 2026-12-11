@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -22,11 +23,10 @@ if str(guardrails_dir.parent) not in sys.path:
 try:
     from guardrails.policy_engine import default_policy_engine, PolicyViolationError
     from guardrails.secret_redactor import default_redactor
-except ImportError:
-    default_policy_engine = None  # type: ignore
-    default_redactor = None  # type: ignore
-    class PolicyViolationError(PermissionError):  # type: ignore
-        pass
+except ImportError as exc:
+    raise RuntimeError(
+        "guardrails package is required for RemediationAgent (fail-closed policy)"
+    ) from exc
 
 from .llm_providers import get_provider
 from .sandbox_tools import SandboxTools, SandboxToolError
@@ -44,6 +44,9 @@ logger = logging.getLogger("agentcloud.agent.remediation")
 MAX_TOOL_CALLS_PER_ATTEMPT = 40
 # Circuit breaker: max remediation attempts
 MAX_ATTEMPTS = 3
+# Per-command timeout (seconds) & total remediation wall-clock budget (3 minutes)
+MAX_COMMAND_TIMEOUT_SECONDS = 20
+REMEDIATION_BUDGET_SECONDS = 180
 
 
 class RemediationUnavailableError(RuntimeError):
@@ -59,19 +62,22 @@ class RemediationAgent:
     Uses the new google-genai SDK (not deprecated google-generativeai).
     """
 
-    def __init__(self, sandbox_id: str, tools: SandboxTools | None = None, require_llm: bool = False):
+    def __init__(self, sandbox_id: str, tools: SandboxTools | None = None, require_llm: bool = False, on_log: Any = None):
         self.sandbox_id = sandbox_id
         self.tools = tools or SandboxTools(sandbox_id)
         self.policy_engine = default_policy_engine
         self.secret_redactor = default_redactor
         self._tool_call_log: list[ToolCallLog] = []
         self._call_sequence = 0
+        self._on_log = on_log
         self._provider = get_provider()
 
         if self._provider is None:
             logger.warning("No LLM provider configured — agent will run in dry-run mode.")
+            self._emit("[REMEDIATE] No LLM provider active — running dry-run", "WARN")
         else:
-            logger.warning("google-genai not installed — agent will run in dry-run mode.")
+            model_info = getattr(self._provider, "model_name", "unknown")
+            self._emit(f"[REMEDIATE] Active AI Provider: {self._provider.__class__.__name__} ({model_info})")
 
         gemini_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
         if require_llm and not gemini_key:
@@ -82,6 +88,14 @@ class RemediationAgent:
             raise RemediationUnavailableError(
                 "AI remediation requires GEMINI_API_KEY and the google-genai package; refusing to dry-run."
             )
+
+    def _emit(self, message: str, level: str = "INFO") -> None:
+        if self._on_log is None or not message:
+            return
+        try:
+            self._on_log(message, level)
+        except Exception:
+            pass
 
     # ------------------------------------------------------------------
     # Public entry point
@@ -202,15 +216,19 @@ class RemediationAgent:
         files_changed: list[str] = []
         tool_call_count = 0
         post_analysis: dict | None = None
+        deadline = time.monotonic() + REMEDIATION_BUDGET_SECONDS
 
         function_calls = self._provider.send_message(user_prompt, system_prompt=SYSTEM_PROMPT)
 
-        while tool_call_count < MAX_TOOL_CALLS_PER_ATTEMPT:
+        while tool_call_count < MAX_TOOL_CALLS_PER_ATTEMPT and time.monotonic() < deadline:
             if not function_calls:
                 break
 
             tool_results = []
             for fc in function_calls:
+                if time.monotonic() >= deadline:
+                    self._emit("[REMEDIATE:WARN] 3-minute remediation budget reached; stopping tool loop.", "WARN")
+                    break
                 tool_call_count += 1
                 self._call_sequence += 1
                 name = fc.name
@@ -218,9 +236,9 @@ class RemediationAgent:
 
                 result, success = self._dispatch_tool(name, args)
 
-                # Track file changes
+                # Track file changes (normalize env.example -> .env.example)
                 if name in ("write_file", "modify_file") and success:
-                    path = args.get("path", "")
+                    path = SandboxTools._normalize_agent_write_path(args.get("path", ""))
                     if path and path not in files_changed:
                         files_changed.append(path)
                 elif name == "delete_file" and success:
@@ -243,7 +261,15 @@ class RemediationAgent:
             function_calls = self._provider.send_tool_results(tool_results)
 
         diff = self._get_final_diff()
-        resolved_ids = [i["id"] for i in agent_issues]
+        if post_analysis and isinstance(post_analysis, dict):
+            remaining_blocking = {
+                i.get("id")
+                for i in (post_analysis.get("readiness") or {}).get("issues", [])
+                if i.get("deployment_blocking")
+            }
+            resolved_ids = [i["id"] for i in agent_issues if i.get("id") not in remaining_blocking]
+        else:
+            resolved_ids = [i["id"] for i in agent_issues] if diff.strip() else []
         return post_analysis, resolved_ids, files_changed, diff
 
     # ------------------------------------------------------------------
@@ -325,20 +351,29 @@ class RemediationAgent:
                 summary = f"Found {len(result)} matches"
                 result = json.dumps(result)
             elif name == "write_file":
-                result = self.tools.write_file(args["path"], args["content"])
-                summary = f"Wrote {args['path']}"
+                norm_path = SandboxTools._normalize_agent_write_path(args["path"])
+                result = self.tools.write_file(norm_path, args["content"])
+                summary = f"Wrote {norm_path}"
                 result = str(result)
             elif name == "modify_file":
-                result = self.tools.modify_file(args["path"], args["target"], args["replacement"])
-                summary = f"Modified {args['path']}"
+                norm_path = SandboxTools._normalize_agent_write_path(args["path"])
+                result = self.tools.modify_file(norm_path, args["target"], args["replacement"])
+                summary = f"Modified {norm_path}"
                 result = str(result)
             elif name == "delete_file":
                 result = self.tools.delete_file(args["path"])
                 summary = f"Deleted {args['path']}"
                 result = str(result)
             elif name == "run_command":
-                result = self.tools.run_command(args["command"], args.get("timeout", 60))
+                cmd_display = self.secret_redactor.redact(args["command"]) if self.secret_redactor else args["command"]
+                self._emit(f"[REMEDIATE:CMD] $ {cmd_display}")
+                bounded_timeout = min(int(args.get("timeout", MAX_COMMAND_TIMEOUT_SECONDS)), MAX_COMMAND_TIMEOUT_SECONDS)
+                result = self.tools.run_command(args["command"], bounded_timeout)
                 summary = f"Command exit={result['returncode']}"
+                cmd_lines = ((result.get("stdout") or "") + "\n" + (result.get("stderr") or "")).strip().splitlines()[-15:]
+                for ln in cmd_lines:
+                    safe_ln = self.secret_redactor.redact(ln) if self.secret_redactor else ln
+                    self._emit(f"[REMEDIATE:CMD] {safe_ln}", "INFO" if result["returncode"] == 0 else "WARN")
                 result = json.dumps(result)
             elif name == "git_diff":
                 result = self.tools.git_diff()
@@ -355,10 +390,18 @@ class RemediationAgent:
             if self.secret_redactor is not None and isinstance(result, str):
                 result = self.secret_redactor.redact(result)
 
+            if name != "run_command":
+                self._emit(f"[REMEDIATE:TOOL] {name} -> {summary}")
+
+            safe_args = (
+                {k: (self.secret_redactor.redact(v) if isinstance(v, str) else v) for k, v in args.items()}
+                if self.secret_redactor is not None and isinstance(args, dict)
+                else args
+            )
             self._tool_call_log.append(ToolCallLog(
                 sequence=self._call_sequence,
                 tool_name=name,
-                arguments=args,
+                arguments=safe_args,
                 result_summary=summary,
                 success=True,
             ))
@@ -369,10 +412,15 @@ class RemediationAgent:
             if self.secret_redactor is not None:
                 error_msg = self.secret_redactor.redact(error_msg)
             logger.error("Tool '%s' failed: %s", name, error_msg)
+            safe_args = (
+                {k: (self.secret_redactor.redact(v) if isinstance(v, str) else v) for k, v in args.items()}
+                if self.secret_redactor is not None and isinstance(args, dict)
+                else args
+            )
             self._tool_call_log.append(ToolCallLog(
                 sequence=self._call_sequence,
                 tool_name=name,
-                arguments=args,
+                arguments=safe_args,
                 result_summary=f"ERROR: {error_msg}",
                 success=False,
             ))
@@ -412,44 +460,57 @@ class RemediationOrchestrator:
     shows blocking issues after MAX_ATTEMPTS, the deployment is marked FAILED.
     """
 
-    def __init__(self, sandbox_id: str, tools: SandboxTools | None = None, require_llm: bool = False):
+    def __init__(self, sandbox_id: str, tools: SandboxTools | None = None, require_llm: bool = False, on_log: Any = None, max_attempts: int | None = None):
         self.sandbox_id = sandbox_id
         self.tools = tools
         self.require_llm = require_llm
-        self.max_attempts = MAX_ATTEMPTS
+        self.max_attempts = MAX_ATTEMPTS if max_attempts is None else max(1, int(max_attempts))
+        self._on_log = on_log
 
     def remediate(
         self,
         issues: list[dict[str, Any]],
         analysis: dict[str, Any],
         test_failure_summary: str | None = None,
+        attempt_offset: int = 0,
     ) -> RemediationResult:
         """
-        Run the full remediation loop with circuit-breaker protection.
-
-        Parameters
-        ----------
-        issues      All issues from Phase 2 readiness report.
-        analysis    Full DeploymentReadinessAnalysis.model_dump() output.
+        Run the full remediation loop with circuit-breaker protection and 3-minute total budget.
         """
         result = None
         previous_files_changed: list[str] = []
+        deadline = time.monotonic() + REMEDIATION_BUDGET_SECONDS
 
         for attempt in range(1, self.max_attempts + 1):
+            if time.monotonic() >= deadline:
+                break
+            display_attempt = attempt_offset + attempt
+            display_total = max(MAX_ATTEMPTS, display_attempt) if self.max_attempts == 1 else self.max_attempts
             logger.info("Remediation attempt %d/%d for sandbox %s",
-                        attempt, self.max_attempts, self.sandbox_id)
+                        display_attempt, display_total, self.sandbox_id)
+            if self._on_log is not None:
+                try:
+                    self._on_log(
+                        f"[REMEDIATE] Starting AI remediation attempt {display_attempt}/{display_total} ({len(issues)} issue(s))",
+                        "INFO",
+                    )
+                except Exception:
+                    pass
 
-            agent = RemediationAgent(self.sandbox_id, tools=self.tools, require_llm=self.require_llm)
+            agent = RemediationAgent(self.sandbox_id, tools=self.tools, require_llm=self.require_llm, on_log=self._on_log)
             result = agent.run(
                 issues,
                 analysis,
-                attempt=attempt,
+                attempt=display_attempt,
                 test_failure_summary=test_failure_summary,
                 previous_files_changed=previous_files_changed or None,
             )
             for f in result.files_changed:
                 if f not in previous_files_changed:
                     previous_files_changed.append(f)
+
+            if previous_files_changed:
+                result.files_changed = list(previous_files_changed)
 
             if result.status in (
                 RemediationStatus.COMPLETED,
@@ -459,6 +520,18 @@ class RemediationOrchestrator:
                     "Remediation completed on attempt %d with status: %s",
                     attempt, result.status
                 )
+                return result
+
+            # When self-healing a build/runtime failure (test_failure_summary set),
+            # Vault-managed secret/env/healthcheck AST issues do not block retrying
+            # docker build/test once the agent has patched files in the sandbox.
+            if test_failure_summary and result.files_changed:
+                logger.info(
+                    "Self-healing patched %s on attempt %d; returning COMPLETED to retry build/test.",
+                    result.files_changed,
+                    attempt,
+                )
+                result.status = RemediationStatus.COMPLETED
                 return result
 
             if result.post_analysis:
@@ -471,6 +544,7 @@ class RemediationOrchestrator:
 
         # All attempts exhausted
         if result is not None:
+            result.files_changed = list(previous_files_changed)
             result.status = RemediationStatus.FAILED
             result.error = (
                 f"Remediation failed after {self.max_attempts} attempts. "

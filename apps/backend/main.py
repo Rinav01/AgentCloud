@@ -20,7 +20,7 @@ if str(repo_scanner_path) not in sys.path:
 
 from config import settings
 from logging_config import configure_logging
-from dependencies import get_database, get_docker_tester, get_session_store
+from dependencies import get_database, get_deployment_store, get_docker_tester, get_session_store
 from docker_tester_client import DockerTesterClient, DockerTesterError
 from github_auth import (
     GitHubError,
@@ -44,14 +44,14 @@ try:
     from apps.backend.routers.project_routes import router as project_router
     from apps.backend.routers.repository_routes import router as repository_router
     from apps.backend.routers.user_routes import router as user_router
-    from apps.backend.routers.webhook_routes import router as webhook_router
+    from apps.backend.routers.webhook_routes import router as webhook_router, webhooks_root_router
 except ImportError:
     from routers.admin_routes import router as admin_router
     from routers.auth_routes import router as auth_router
     from routers.project_routes import router as project_router
     from routers.repository_routes import router as repository_router
     from routers.user_routes import router as user_router
-    from routers.webhook_routes import router as webhook_router
+    from routers.webhook_routes import router as webhook_router, webhooks_root_router
 
 from remediation_routes import router as remediation_router
 
@@ -64,25 +64,86 @@ if settings.is_production:
     if len(settings.JWT_SECRET_KEY) < 32:
         raise RuntimeError("FATAL: JWT_SECRET_KEY must be at least 32 characters long in production.")
 
-STATE_COOKIE = "agentcloud_oauth_state"
+STATE_COOKIE = "__Host-agentcloud_oauth_state" if settings.is_production else "agentcloud_oauth_state"
+CSRF_COOKIE = "__Host-agentcloud_csrf" if settings.is_production else "agentcloud_csrf"
+
+_CONTROL_PLANE_ORIGINS = {
+    f"https://{settings.CONTROL_PLANE_HOST}",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "http://localhost:8000",
+    "http://127.0.0.1:8000",
+    "http://localhost:8501",
+    "http://127.0.0.1:8501",
+    *settings.CORS_ALLOWED_ORIGINS,
+}
 
 app = FastAPI(title="AgentCloud Backend")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "http://localhost:8501",
-        "http://127.0.0.1:8501",
-        "https://agentcloud.kiitroboticsociety.in",
-        *settings.CORS_ALLOWED_ORIGINS,
-    ],
-    allow_origin_regex=r"https://.*\.vercel\.app|https?://(localhost|127\.0\.0\.1)(:[0-9]+)?",
+    allow_origins=sorted(_CONTROL_PLANE_ORIGINS),
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-CSRF-Token", "X-Requested-With"],
 )
+
+
+def _is_app_host(hostname: str) -> bool:
+    h = (hostname or "").split(":")[0].strip().lower().rstrip(".")
+    if not h or h == settings.CONTROL_PLANE_HOST.lower():
+        return False
+    return h.endswith(f".{settings.APPS_DOMAIN.lower()}")
+
+
+@app.middleware("http")
+async def control_plane_origin_and_csrf_guard(request: Request, call_next):
+    """Reject state-changing requests from app origins and enforce CSRF on cookie-auth requests."""
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"} and not request.url.path.startswith("/webhooks"):
+        from urllib.parse import urlsplit
+        import hmac as _hmac
+
+        origin = (request.headers.get("origin") or "").strip()
+        referer = (request.headers.get("referer") or "").strip()
+
+        if origin:
+            orig_host = urlsplit(origin).hostname or ""
+            if _is_app_host(orig_host) or origin.rstrip("/") not in _CONTROL_PLANE_ORIGINS:
+                return JSONResponse(status_code=403, content={"detail": "Forbidden origin for control-plane endpoint"})
+
+        if referer:
+            ref_host = urlsplit(referer).hostname or ""
+            if _is_app_host(ref_host):
+                return JSONResponse(status_code=403, content={"detail": "Requests from deployed app origins are forbidden"})
+
+        has_bearer = request.headers.get("authorization", "").lower().startswith("bearer ")
+        has_session_cookie = bool(
+            request.cookies.get("__Host-agentcloud_session_token")
+            or request.cookies.get("agentcloud_session_token")
+        )
+        if has_session_cookie and not has_bearer:
+            cookie_csrf = request.cookies.get(CSRF_COOKIE) or ""
+            header_csrf = request.headers.get("x-csrf-token") or ""
+            if not cookie_csrf or not header_csrf or not _hmac.compare_digest(cookie_csrf, header_csrf):
+                return JSONResponse(status_code=403, content={"detail": "Missing or invalid CSRF token"})
+
+    return await call_next(request)
+
+
+@app.get("/auth/csrf")
+def issue_csrf_token(request: Request):
+    token = request.cookies.get(CSRF_COOKIE) or secrets.token_urlsafe(32)
+    resp = JSONResponse({"csrf_token": token})
+    resp.set_cookie(
+        CSRF_COOKIE,
+        token,
+        max_age=86400,
+        httponly=False,
+        samesite="lax",
+        path="/",
+        secure=settings.is_production,
+    )
+    return resp
 app.include_router(deployment_router)
 app.include_router(sandbox_router)
 app.include_router(auth_router)
@@ -92,11 +153,24 @@ app.include_router(project_router)
 app.include_router(repository_router)
 app.include_router(remediation_router)
 app.include_router(webhook_router)
+app.include_router(webhooks_root_router)
 
 
 @app.on_event("startup")
-def _validate_startup_config():
+async def _validate_startup_config():
     settings.validate_production_secrets()
+    # Fail closed if guardrails package is missing from the runtime image
+    try:
+        from guardrails.policy_engine import default_policy_engine  # noqa: F401
+        from guardrails.secret_redactor import scrub_secrets  # noqa: F401
+    except ImportError as exc:
+        if settings.is_production:
+            raise RuntimeError("guardrails package is required in production") from exc
+        logger.warning("guardrails package not importable in non-production mode: %s", exc)
+    import asyncio
+    from routing_diagnostics import periodic_self_check_loop
+
+    asyncio.create_task(periodic_self_check_loop(300))
 
 
 @app.exception_handler(Exception)
@@ -107,7 +181,7 @@ async def unhandled_error(request: Request, exc: Exception):
         from guardrails.secret_redactor import scrub_secrets
         redacted_exc = scrub_secrets(str(exc))
     except Exception:
-        redacted_exc = str(exc)
+        redacted_exc = f"<{type(exc).__name__}: secret redactor unavailable>"
     logger.error("unhandled error: %s", redacted_exc, extra={"request_id": request_id, "path": request.url.path})
     return JSONResponse(status_code=500, content={"detail": "Internal server error", "request_id": request_id})
 
@@ -165,39 +239,54 @@ def _frontend_redirect(**params: str) -> RedirectResponse:
 def _with_state_cookie(url: str, state: str) -> RedirectResponse:
     response = RedirectResponse(url=url, status_code=302)
     response.set_cookie(
-        STATE_COOKIE, state, max_age=600, httponly=True, samesite="lax", secure=settings.COOKIE_SECURE
+        STATE_COOKIE, state, max_age=600, httponly=True, samesite="lax", path="/", secure=settings.is_production
     )
     return response
 
 
+def _bound_user_id_from_request(request: Request) -> str | None:
+    """If the caller is already signed into a local User session, return their user UUID string."""
+    try:
+        from session_auth import COOKIE_NAME, LEGACY_COOKIE_NAME, _resolve_session_from_token
+
+        auth = request.headers.get("authorization", "")
+        token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+        if not token:
+            token = (request.cookies.get(COOKIE_NAME) or request.cookies.get(LEGACY_COOKIE_NAME) or "").strip()
+        if not token:
+            return None
+        sess = _resolve_session_from_token(token, get_session_store())
+        if sess and getattr(sess, "owner_key", "").startswith("user:"):
+            return sess.owner_key.split(":", 1)[1]
+    except Exception:
+        pass
+    return None
+
+
 @app.get("/github/install")
-def github_install():
-    """Start the install flow with a CSRF state the callback must echo back."""
+def github_install(request: Request):
+    """Start the install flow with a signed, single-use CSRF state persisted in Postgres."""
     if not settings.GITHUB_APP_INSTALL_URL:
         raise HTTPException(status_code=503, detail="GITHUB_APP_INSTALL_URL / GITHUB_APP_NAME not configured")
-    state = secrets.token_urlsafe(24)
+    from github_linking import create_oauth_state
+
+    state = create_oauth_state(get_database(), user_id=_bound_user_id_from_request(request))
     return _with_state_cookie(f"{settings.GITHUB_APP_INSTALL_URL}?{urlencode({'state': state})}", state)
 
 
 @app.get("/github/login")
-def github_login():
+def github_login(request: Request):
     """For users whose account already has the app installed: plain OAuth sign-in."""
     if not settings.oauth_enabled:
         raise HTTPException(status_code=503, detail="GitHub OAuth is not configured")
-    state = secrets.token_urlsafe(24)
+    from github_linking import create_oauth_state
+
+    state = create_oauth_state(get_database(), user_id=_bound_user_id_from_request(request))
     query = urlencode({
         "client_id": settings.GITHUB_CLIENT_ID,
-        "redirect_uri": f"{settings.BACKEND_URL}/github/callback",
         "state": state,
     })
     return _with_state_cookie(f"{settings.GITHUB_WEB_URL}/login/oauth/authorize?{query}", state)
-
-
-def _state_ok(request: Request, state: str | None, required: bool) -> bool:
-    expected = request.cookies.get(STATE_COOKIE)
-    if not state or not expected:
-        return not required
-    return hmac.compare_digest(state, expected)
 
 
 @app.get("/github/setup")
@@ -212,41 +301,105 @@ async def github_setup(
 ):
     """GitHub redirects here after installing the app (setup URL) or authorizing it (callback URL).
 
-    With OAuth configured we exchange ``code`` for a user token and only create a session if
-    that user can access the installation (``GET /user/installations``). Without OAuth (local
-    development only) we fall back to checking that the installation belongs to this app.
+    Requires OAuth user authorization (``code`` -> ``GET /user/installations``) and a valid
+    single-use ``state`` nonce; never trusts query-string ``installation_id``.
     """
+    from github_auth import get_authenticated_user_installations, get_verified_primary_email
+    from github_linking import (
+        consume_oauth_state,
+        create_oauth_state,
+        resolve_or_link_github_user,
+        upsert_github_connections,
+    )
+
     try:
-        if settings.oauth_enabled:
-            if not _state_ok(request, state, required=True):
-                logger.warning("github setup rejected: bad state")
-                return _frontend_redirect(github_connected="false", reason="state_mismatch")
-            if not code:
-                return _frontend_redirect(github_connected="false", reason="missing_code")
-            user_token = await exchange_oauth_code(code)
-            user = await get_authenticated_user(user_token)
-            accessible = await get_user_installation_ids(user_token)
-            if installation_id is None:
-                if not accessible:
-                    return _frontend_redirect(github_connected="false", reason="app_not_installed")
-                installation_id = min(accessible)
-            elif installation_id not in accessible:
-                logger.warning("github setup rejected: installation not accessible", extra={"github_user_id": user.get("id")})
-                return _frontend_redirect(github_connected="false", reason="installation_not_accessible")
-            await get_installation_token(installation_id)
-            login_code, _ = sessions.create(installation_id, int(user["id"]), user.get("login"))
-        else:
-            if settings.is_production:
-                logger.error("github setup refused: OAuth must be configured in production")
-                return _frontend_redirect(github_connected="false", reason="oauth_not_configured")
-            if installation_id is None or not _state_ok(request, state, required=False):
-                return _frontend_redirect(github_connected="false", reason="invalid_request")
-            # Verify the installation belongs to our GitHub App by minting a token for it.
-            await get_installation_token(installation_id)
-            login_code, _ = sessions.create(installation_id)
+        if not settings.oauth_enabled:
+            logger.error("github setup refused: OAuth must be configured")
+            return _frontend_redirect(github_connected="false", reason="oauth_not_configured")
+
+        state_ok, bound_user_id = consume_oauth_state(get_database(), state, request.cookies.get(STATE_COOKIE))
+        if not state_ok:
+            logger.warning("github setup rejected: bad or replayed state")
+            return _frontend_redirect(github_connected="false", reason="state_mismatch")
+
+        if not code:
+            if request.cookies.get("agentcloud_oauth_retry") == "1":
+                resp = _frontend_redirect(github_connected="false", reason="missing_code")
+                resp.delete_cookie("agentcloud_oauth_retry", path="/")
+                return resp
+            fresh_state = create_oauth_state(
+                get_database(),
+                user_id=bound_user_id or _bound_user_id_from_request(request),
+            )
+            query = urlencode({
+                "client_id": settings.GITHUB_CLIENT_ID,
+                "state": fresh_state,
+            })
+            resp = _with_state_cookie(f"{settings.GITHUB_WEB_URL}/login/oauth/authorize?{query}", fresh_state)
+            resp.set_cookie(
+                "agentcloud_oauth_retry",
+                "1",
+                max_age=300,
+                httponly=True,
+                samesite="lax",
+                path="/",
+                secure=settings.is_production,
+            )
+            return resp
+
+        user_token = await exchange_oauth_code(code)
+        gh_user = await get_authenticated_user(user_token)
+        gh_user_id = int(gh_user["id"])
+        gh_login = str(gh_user.get("login") or f"gh-{gh_user_id}")
+        gh_verified_email = await get_verified_primary_email(user_token)
+
+        installations = await get_authenticated_user_installations(user_token)
+        accessible_ids = {int(i["id"]) for i in installations}
+
+        if installation_id is None:
+            if not accessible_ids:
+                return _frontend_redirect(github_connected="false", reason="app_not_installed")
+            installation_id = min(accessible_ids)
+        elif installation_id not in accessible_ids:
+            logger.warning("github setup rejected: installation not accessible", extra={"github_user_id": gh_user_id})
+            return _frontend_redirect(github_connected="false", reason="installation_not_accessible")
+
+        if not bound_user_id:
+            bound_user_id = _bound_user_id_from_request(request)
+
+        linked_user, needs_password_link = resolve_or_link_github_user(
+            get_database(),
+            github_user_id=gh_user_id,
+            github_login=gh_login,
+            github_verified_email=gh_verified_email,
+            bound_user_id=bound_user_id,
+        )
+        if needs_password_link or linked_user is None:
+            return _frontend_redirect(github_connected="false", reason="link_confirmation_required")
+
+        upsert_github_connections(
+            get_database(),
+            user_id=linked_user.id,
+            github_user_id=gh_user_id,
+            installations=installations,
+            user_token=user_token,
+        )
+
+        await get_installation_token(installation_id)
+        login_code, _ = sessions.create(
+            installation_id,
+            gh_user_id,
+            gh_login,
+            owner_key_override=f"user:{linked_user.id}",
+        )
 
         # The URL carries a single-use, 2-minute login code, never the session token itself.
-        return _frontend_redirect(github_connected="true", login_code=login_code)
+        resp = _frontend_redirect(github_connected="true", login_code=login_code)
+        resp.delete_cookie("agentcloud_oauth_retry", path="/")
+        return resp
+    except ValueError as exc:
+        logger.warning("GitHub link rejected: %s", exc)
+        return _frontend_redirect(github_connected="false", reason="github_already_linked")
     except Exception:
         logger.exception("GitHub setup error")
         return _frontend_redirect(github_connected="false", reason="github_error")
@@ -260,18 +413,82 @@ class LoginCodeExchange(BaseModel):
     "/auth/session",
     dependencies=[Depends(rate_limited_ip("auth", lambda: settings.RATE_LIMIT_AUTH_PER_MINUTE, window_seconds=60))],
 )
-def create_session(body: LoginCodeExchange, sessions=Depends(get_session_store)):
+def create_session(
+    body: LoginCodeExchange,
+    sessions=Depends(get_session_store),
+    sql_store=Depends(get_deployment_store),
+):
     redeemed = sessions.redeem_login_code(body.login_code)
     if redeemed is None:
         raise HTTPException(status_code=401, detail="Invalid or expired login code")
     token, record = redeemed
+    try:
+        from session_lifecycle import session_lifecycle
+        from deployment_events import event_broker
+        from deployment_routes import deployment_store
+
+        session_lifecycle.register_new_session(
+            record.owner_key,
+            sid=record.id,
+            session_store=sessions,
+            deployment_store=deployment_store,
+            sql_store=sql_store,
+            event_broker=event_broker,
+        )
+    except Exception:
+        pass
     return {
         "session_token": token,
         "token_type": "bearer",
+        "session_id": record.id,
         "expires_at": record.expires_at,
         "github_login": record.github_login,
         "installation_id": record.installation_id,
     }
+
+
+@app.post("/api/sessions/new")
+def start_fresh_session(
+    session: SessionRecord = Depends(get_current_session),
+    sessions=Depends(get_session_store),
+    sql_store=Depends(get_deployment_store),
+):
+    """Close previous active sessions for the user, cancel running jobs/streams, and return a fresh session token."""
+    from core.security import create_access_token
+    from session_lifecycle import session_lifecycle
+    from deployment_events import event_broker
+    from deployment_routes import deployment_store
+
+    new_sid = str(uuid.uuid4())
+    summary = session_lifecycle.register_new_session(
+        session.owner_key,
+        sid=new_sid,
+        session_store=sessions,
+        deployment_store=deployment_store,
+        sql_store=sql_store,
+        event_broker=event_broker,
+    )
+    if session.owner_key.startswith("user:") and "-" in session.owner_key:
+        user_sub = session.owner_key.split(":", 1)[1]
+        token = create_access_token(
+            subject=user_sub,
+            extra_claims={"role": session.role, "sid": new_sid},
+        )
+        return {**summary, "access_token": token, "token_type": "bearer"}
+    code, rec = sessions.create(session.installation_id, session.github_user_id, session.github_login)
+    redeemed = sessions.redeem_login_code(code)
+    if redeemed:
+        opaque, rec = redeemed
+        session_lifecycle.register_new_session(
+            rec.owner_key,
+            sid=rec.id,
+            session_store=sessions,
+            deployment_store=deployment_store,
+            sql_store=sql_store,
+            event_broker=event_broker,
+        )
+        return {**summary, "session_id": rec.id, "access_token": opaque, "token_type": "bearer"}
+    return summary
 
 
 @app.get("/auth/me")
@@ -288,27 +505,48 @@ def whoami(session: SessionRecord = Depends(get_current_session)):
 
 @app.post("/auth/logout", status_code=204)
 def logout(token: str = Depends(bearer_token), sessions=Depends(get_session_store)):
+    existing = sessions.get(token)
     sessions.revoke(token)
+    try:
+        from session_lifecycle import session_lifecycle
+        if existing is not None:
+            session_lifecycle.close_sid(existing.id, existing.owner_key)
+        else:
+            from core.security import decode_access_token
+            payload = decode_access_token(token)
+            if payload and payload.get("sub") and not payload.get("purpose"):
+                owner_key = f"user:{payload['sub']}"
+                sid = payload.get("sid")
+                if sid:
+                    session_lifecycle.close_sid(str(sid), owner_key)
+                else:
+                    session_lifecycle.revoke_all_for_owner(owner_key)
+    except Exception:
+        pass
 
 
 @app.get("/github/repositories")
 async def github_repositories(session: SessionRecord = Depends(get_current_session)):
+    if not session.installation_id or session.installation_id <= 0:
+        return {"repositories": [], "connected": False}
     try:
         repositories = await get_installation_repositories(session.installation_id)
     except Exception:
-        logger.exception("Repository discovery error")
-        raise HTTPException(status_code=502, detail="Unable to retrieve GitHub repositories")
-    return {"repositories": [format_repository(repo) for repo in repositories]}
+        logger.warning("Repository discovery unavailable for installation %s", session.installation_id)
+        return {"repositories": [], "connected": False}
+    return {"repositories": [format_repository(repo) for repo in repositories], "connected": True}
 
 
 @app.get("/github/token")
 async def github_token(session: SessionRecord = Depends(get_current_session)):
+    if not session.installation_id or session.installation_id <= 0:
+        return {"expires_at": None, "token_generated": False, "connected": False}
     try:
         token_data = await get_installation_token(session.installation_id)
     except Exception:
-        logger.exception("Token generation error")
-        raise HTTPException(status_code=502, detail="Unable to generate GitHub token")
-    return {"expires_at": token_data["expires_at"], "token_generated": True}
+        logger.warning("GitHub token unavailable for installation %s", session.installation_id)
+        return {"expires_at": None, "token_generated": False, "connected": False}
+    return {"expires_at": token_data["expires_at"], "token_generated": True, "connected": True}
 
 
 class AnalyzeRequest(BaseModel):

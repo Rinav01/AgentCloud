@@ -1,5 +1,6 @@
 import { apiRequest } from "./client";
 import {
+  SecretItemMeta,
   DeploymentRecord,
   RemediationChangesResponse,
   RemediationJobResult,
@@ -7,15 +8,23 @@ import {
   ScanReport,
 } from "./types";
 
+export interface OrchestrateRepository {
+  id?: number;
+  full_name: string;
+  name?: string;
+}
+
 export interface OrchestrateOptions {
-  repository: {
-    id?: number;
-    full_name: string;
-    name?: string;
-  };
+  repository: OrchestrateRepository;
   access_token?: string;
   target_revision?: string;
   require_manual_approval?: boolean;
+  architecture?: "monorepo" | "dual_repo";
+  backend_dir?: string;
+  frontend_dir?: string;
+  frontend_repository?: OrchestrateRepository;
+  frontend_revision?: string;
+  db_mode?: "provisioned" | "external";
 }
 
 export interface OrchestrationResponse {
@@ -35,6 +44,16 @@ export const deploymentsApi = {
         access_token: options.access_token || "dummy-token",
         target_revision: options.target_revision,
         require_manual_approval: options.require_manual_approval ?? true,
+        ...(options.architecture ? { architecture: options.architecture } : {}),
+        ...(options.backend_dir ? { backend_dir: options.backend_dir } : {}),
+        ...(options.frontend_dir ? { frontend_dir: options.frontend_dir } : {}),
+        ...(options.frontend_repository
+          ? { frontend_repository: options.frontend_repository }
+          : {}),
+        ...(options.frontend_revision
+          ? { frontend_revision: options.frontend_revision }
+          : {}),
+        ...(options.db_mode ? { db_mode: options.db_mode } : {}),
       }),
     }),
 
@@ -86,18 +105,87 @@ export const deploymentsApi = {
 
   // Secrets management
   getSecrets: (id: string) =>
-    apiRequest<{ keys: string[]; missing: string[] }>(
-      `/deployments/${id}/secrets`
-    ),
+    apiRequest<{
+      keys: string[];
+      missing: string[];
+      items?: SecretItemMeta[];
+      missing_details?: Array<{ key: string; description: string; where_to_get: string }>;
+      auto_generated_keys?: string[];
+      warnings?: Array<{ id: string; key: string; message: string; masked_url: string }>;
+      db_mode?: "provisioned" | "external" | string | null;
+      db_config?: Record<string, unknown> | null;
+    }>(`/deployments/${id}/secrets`),
 
   submitSecrets: (id: string, values: Record<string, string>) =>
-    apiRequest<{ keys: string[]; missing: string[]; state: string }>(
+    apiRequest<{
+      keys: string[];
+      missing: string[];
+      state: string;
+      blocking_count?: number;
+      scan_report?: ScanReport | null;
+      warnings?: Array<{ id: string; key: string; message: string; masked_url: string }>;
+    }>(
       `/deployments/${id}/secrets`,
       {
         method: "POST",
         body: JSON.stringify({ values }),
       }
     ),
+
+  configureDatabase: (
+    id: string,
+    mode: "provisioned" | "external",
+    databaseUrl?: string
+  ) =>
+    apiRequest<{
+      deployment_id: string;
+      db_mode: string;
+      state: string;
+      blocking_count?: number;
+      scan_report?: ScanReport | null;
+    }>(`/deployments/${id}/database`, {
+      method: "POST",
+      body: JSON.stringify({
+        mode,
+        ...(databaseUrl ? { database_url: databaseUrl } : {}),
+      }),
+    }),
+
+  retryFromLastGoodImage: (id: string) =>
+    apiRequest<{ deployment_id: string; state: string; reused_image?: string }>(
+      `/deployments/${id}/retry-test`,
+      { method: "POST" }
+    ),
+
+  deleteSecret: (id: string, key: string) =>
+    apiRequest<{ deleted: boolean; keys: string[]; missing: string[] }>(
+      `/deployments/${id}/secrets/${encodeURIComponent(key)}`,
+      {
+        method: "DELETE",
+      }
+    ),
+
+  startFreshSession: async () => {
+    const res = await apiRequest<{
+      session_id?: string;
+      access_token?: string;
+      closed_deployments?: string[];
+      cancelled_tasks?: number;
+    }>("/api/sessions/new", { method: "POST" });
+    if (typeof window !== "undefined") {
+      if (res?.access_token) {
+        localStorage.setItem("agentcloud_session_token", res.access_token);
+        document.cookie = `agentcloud_session_token=${encodeURIComponent(
+          res.access_token
+        )}; path=/; max-age=${24 * 60 * 60}; SameSite=Lax`;
+      }
+      // Clear transient UI state/keys so no stale state leaks across sessions
+      localStorage.removeItem("agentcloud_selected_repo");
+      localStorage.removeItem("agentcloud_wizard_draft");
+      localStorage.removeItem("agentcloud_active_logs");
+    }
+    return res;
+  },
 
   // Operational Lifecycle Controls
   start: (id: string) =>

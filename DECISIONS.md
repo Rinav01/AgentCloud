@@ -1,0 +1,54 @@
+# Architectural & Design Decisions (`DECISIONS.md`)
+
+This document records the engineering decisions made while bringing AgentCloud to a demo-ready, end-to-end verified state.
+
+1. **AES-256-GCM Secret Encryption (`apps/backend/stores.py`)**:
+   - Upgraded `_Cipher` from Fernet (AES-128-CBC+HMAC) to **AES-256-GCM** (`cryptography.hazmat.primitives.ciphers.aead.AESGCM`) with random 96-bit nonces prefixed as `gcm1:<nonce_b64>:<ct_b64>`.
+   - Kept a transparent legacy Fernet decrypt fallback only when reading pre-existing rows so existing database entries remain readable without losing user data, while all new writes use AES-256-GCM.
+   - Keys are derived deterministically to 32 bytes from `SECRETS_ENCRYPTION_KEY` via SHA-256 if not already a 32-byte base64 key.
+
+2. **Platform Secret Auto-Generation & App-Only Secret Prompts (`apps/backend/config.py`, `services/repo-scanner/analyzer/`)**:
+   - Platform cryptographic keys (`JWT_SECRET_KEY`, `SESSION_SECRET`, `SECRETS_ENCRYPTION_KEY`) are never defaulted to hardcoded string literals and are never requested from end users. On first local run, missing platform keys are generated via `secrets.token_urlsafe` and stored in a gitignored `.agentcloud.runtime.secrets.json` file (`chmod 600`), while production requires explicit environment variables.
+   - Internal/self-generatable target-app secrets (e.g., `SESSION_SECRET`, `JWT_SECRET`, `NEXTAUTH_SECRET`, `AUTH_SECRET`, `FLASK_SECRET_KEY`, `WEBHOOK_SECRET`, `ENCRYPTION_KEY`) detected during repo analysis are classified as `auto_generatable=True`, generated cryptographically server-side at deploy/test time if absent, and never block users in `AWAITING_SECRETS`.
+   - Only external app-owned credentials (API keys, third-party OAuth secrets, external database URLs) are requested from users, each accompanied by plain-language descriptions and provider setup hints, encrypted per user + project/repo, and returned to clients strictly as masked previews (e.g. `••••1234`) with **no plaintext copy/reveal API**.
+
+3. **Startup Env Validation (`apps/backend/env_validation.py`, `apps/web/lib/env.ts`)**:
+   - Added Pydantic validation at backend startup and Zod schema validation on Next.js server/client config with clear human-readable diagnostics naming the exact variable and fix instructions.
+
+4. **State Machine Compatibility (`apps/backend/deployment.py`, `apps/backend/deployment_state.py`)**:
+   - Preserved existing `DeploymentState` enum values tested by existing CI suites while adding explicit `QUEUED`, `INSTALLING`, `HEALTH_CHECKING`, and `LIVE` states cleanly into `ALLOWED_TRANSITIONS`.
+   - Enforced real HTTP 2xx health-check verification (with retries & timeout) before any deployment—demo or real—can transition into `LIVE`/`RUNNING`. Removed fake `_DemoDeployerAdapter` immediate-live shortcuts in favor of real sandbox/container build + HTTP probe verification using the prepared FastAPI demo fixture (`tests/fixtures/sample-fastapi-app`).
+
+5. **Single Active Session Policy (`apps/backend/session_auth.py`, `apps/backend/stores.py`)**:
+   - Enforced at most one active session per user server-side (`sid` claim in JWTs and `status="ACTIVE"|"CLOSED"` in `sessions`). Starting a new session closes prior sessions, cancels any associated active background pipeline tasks and SSE subscribers, purges transient session history/logs while keeping durable deployment records, and clears client caches cleanly.
+
+6. **Per-Deployment Remediation Concurrency Lock & Real Timeline (`apps/backend/deployment.py`, `remediation_routes.py`)**:
+   - Added per-deployment locks preventing duplicate concurrent remediation loops, capped at `MAX_REMEDIATION_ATTEMPTS = 3`.
+   - Removed synthetic `_durable_remediation_result` mock diffs and frontend `RemediationOrbitStudio` / `DEMO_SANDBOX_TIMELINE` fake telemetry overlays so the UI strictly reflects live backend events, real diffs, and persisted remediation attempt timelines.
+
+7. **Repository Selection Hygiene (`apps/web/app/projects/new/page.tsx`)**:
+   - Removed any automatic selection (`formatted[0]`) and removed `DEMO_REPOS[0]` defaults across the wizard so every new deployment starts with zero repository selected and requires explicit confirmation of repository, branch, topology, and environment.
+
+8. **Read-Only Sandbox Inspection & Workspace Protection (`services/repo-scanner/agent/run_agent.py`, `sandbox_tools.py`, `apps/backend/deployment_services.py`)**:
+   - Kept `DockerSandboxProvider.isolate_network()` strictly loopback-only (`no egress`) after cloning.
+   - Added `RunAgent(inspection_only=True)` + `SandboxTools(read_only=True)` so `verify_in_sandbox` performs read-only detection/discovery in seconds without running `npm install`/`pip install` inside the offline sandbox, marks `INSTALLING` as `Skipped (installed during build)`, and defers real dependency installation to `BUILDING` (`docker build`).
+   - Added strict workspace protection in `SandboxTools` refusing `delete_file` and `write_file` on `package.json`, `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `requirements.txt`, and any path under `node_modules/`.
+   - Chose read-only enforcement + pre/post `git status` and SHA-256 lockfile verification with automatic restore (`git checkout -- . && git clean -fd`) in `verify_in_sandbox` instead of managing a second container bind mount, fitting the existing HTTP `WorkspaceService` architecture cleanly while guaranteeing `/workspace/repository` stays untouched before Dockerfile/`.dockerignore` generation. Explicit remediation patches remain isolated to the `remediate()` / `heal_failure()` path.
+
+9. **`.dockerignore` Merge & Pre-Build Guard + Container Loopback URL Rewrite (`apps/backend/deployment_services.py`, `services/docker-tester/src/builder.py`, `app_runtime.py`, `apps/backend/secret_catalog.py`)**:
+   - Implemented `merge_dockerignore()` preserving custom repo rules while ensuring `node_modules`, `.next`, `.git`, `.env`, `.env.*`, `*.log`, `__pycache__`, `.venv`, and `dist` (omitted only when the Dockerfile copies host `dist/` without an in-container build) are excluded before every build. Added `validate_build_context()` in `ImageBuilder.build()` to fail fast if `node_modules` or `.env` exist unignored.
+   - Kept stored secrets unmodified and implemented transient container-only rewriting in `rewrite_container_urls()`: prefers a running Postgres container on `apps_network` matching the port, otherwise rewrites `localhost`/`127.0.0.1`/`0.0.0.0` to `host.docker.internal` with `--add-host=host.docker.internal:host-gateway` (`extra_hosts`) and sets non-internal test bridge networking only when loopback DB/host access is needed. Added a pre-HTTP TCP reachability probe (`_check_db_reachability`) reporting `"Cannot reach Postgres at <host>:<port>"` immediately on failure and masking all URL passwords across readiness checks, UI responses, and logs.
+
+
+10. **Failure Classification, Ephemeral DB Provisioning, Host Build Serialization & Regression Protection (`apps/backend/failure_classifier.py`, `deployment.py`, `services/docker-tester/src/builder.py`, `app_runtime.py`, `app_inspector.py`)**:
+    - **Classified failure handling (`failure_classifier.py`)**: Categorizes build, test, and health failures into `INFRA_DB_UNREACHABLE`, `MISSING_SECRET`, `BUILD_OOM` (exit 137 / `SIGKILL`), `DOCKERFILE_ERROR`, `APP_RUNTIME_ERROR`, `HEALTH_PROBE_FAILED`, and `UNKNOWN`. Only code-fixable failures (`DOCKERFILE_ERROR`, `APP_RUNTIME_ERROR`, `UNKNOWN`) invoke the Gemini remediation agent. `INFRA_DB_UNREACHABLE`, `MISSING_SECRET`, and `BUILD_OOM` never burn LLM quota and never invalidate a previously built image; duplicate failure signatures stop remediation immediately (`"no progress"`).
+    - **Per-deployment Postgres bridge network vs `agentcloud-apps` ICC isolation (`DatabaseProvisioner`)**: Because `agentcloud-apps` disables inter-container communication (`enable_icc=false`) by default for tenant isolation, `DatabaseProvisioner` creates an `agentcloud-db-<id>` `postgres:16-alpine` container and dedicated `agc-pgdata-<id>` volume on an isolated per-deployment ICC-enabled bridge network `agc-db-<id>`, attaches only that deployment's migration/test/app container to `agc-db-<id>`, waits for `pg_isready`, runs `prisma migrate deploy` (falling back to `prisma db push`) + seed, and cleans up the container, volume, and network when the deployment is deleted or its session closes. External/localhost `DATABASE_URL` preserves `host.docker.internal` + `extra_hosts` and runs an in-network TCP `DB_PROBE` reporting exact root causes and copy-paste remediation commands (with passwords masked as `***` everywhere).
+    - **Host build serialization & regression auto-revert**: Serialized Docker image builds across concurrent deployments with `_HOST_BUILD_LOCK` so concurrent Next.js builds do not starve RAM, added incremental log streaming (`GET /workspaces/{id}/build/logs?offset=N`), auto-retried `BUILD_OOM` once with `low_memory_mode=True` (`NEXT_BUILD_WORKERS=1`, 6 GB cap), validated Prisma COPY order statically pre-build, and snapshotted the last good Dockerfile so any patch that causes an earlier-step regression automatically reverts (`outcome="reverted"`).
+    - **Accurate health probing (`AppInspector`)**: `AppInspector.probe_health()` probes detected `health_endpoint` / `/api/health` / `/healthz` / `/health` (falling back to `/`) across direct container IPs, `http://traefik:80` (both subdomain and pathprefix routers inside Docker Compose), and `127.0.0.1:8080`.
+
+11. **Dedicated `aiohttp` App Router on `127.0.0.1:8081` (`services/app-router/`)**:
+    - **Choice**: Purpose-built async Python reverse proxy using `aiohttp` (HTTP/1.1 + WebSocket + SSE streaming) listening only on `127.0.0.1:8081`, with an internal-only control API on port `8082` (never published to the host).
+    - **Why not Traefik or Caddy**:
+      - Traefik and Caddy cannot inject 25-second idle SSE keepalive comments (`: keepalive\n\n`) or WebSocket ping frames to survive Cloudflare's 100-second `524` timeout, nor can they conditionally strip `Domain=` from `Set-Cookie` while leaving response bodies byte-for-byte unmodified.
+      - Custom branded HTML error pages (`404`, `502`, `504`) with per-request IDs and "Report abuse" links, per-app/per-IP rate limiting, global concurrent-connection caps, immediate slug suspension (kill switch), and strict 90-second upstream timeouts are all straightforward and unit-testable in a dedicated `aiohttp` service without putting app traffic through the FastAPI control-plane process.
+    - **Separation of concerns**: Control-plane traffic (`agentcloud.kiitroboticsociety.in` -> `localhost:8080`) remains on Traefik/Next.js; app wildcard traffic (`*.kiitroboticsociety.in` -> `127.0.0.1:8081`) goes exclusively to `app-router`.

@@ -147,9 +147,9 @@ export default function GitDiffStudio({
 
       {/* Main Split Grid: File Tree on Left, Diff Engine on Right */}
       <div className="grid grid-cols-1 lg:grid-cols-12">
-        {/* Left File Tree */}
+        {/* Left File Tree (Horizontally scrollable pills on mobile, vertical sidebar on lg+) */}
         <div className="border-b border-zinc-800 bg-[#09090b]/60 p-2 lg:col-span-3 lg:border-b-0 lg:border-r">
-          <div className="space-y-1">
+          <div className="flex gap-1.5 overflow-x-auto pb-1 lg:flex-col lg:space-y-1 lg:overflow-visible lg:pb-0">
             {changes.map((file, idx) => {
               const active = idx === selectedFileIndex;
               return (
@@ -157,7 +157,7 @@ export default function GitDiffStudio({
                   key={file.file_path}
                   type="button"
                   onClick={() => setSelectedFileIndex(idx)}
-                  className={`flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left font-mono text-xs transition-colors ${
+                  className={`flex shrink-0 items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left font-mono text-xs transition-colors lg:w-full cursor-pointer ${
                     active
                       ? "bg-zinc-800/90 text-zinc-100"
                       : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
@@ -253,7 +253,8 @@ export default function GitDiffStudio({
               })}
             </div>
           ) : (
-            <div className="grid max-h-[420px] grid-cols-2 divide-x divide-zinc-800 overflow-y-auto bg-[#09090b] font-mono text-[12px] leading-[19px]">
+            <div className="max-h-[420px] overflow-x-auto overflow-y-auto bg-[#09090b]">
+              <div className="grid min-w-[540px] grid-cols-2 divide-x divide-zinc-800 font-mono text-[12px] leading-[19px]">
               {/* Left Column: Original / Deletions */}
               <div className="p-2">
                 <div className="mb-1 border-b border-zinc-800 pb-1 text-[10px] uppercase text-zinc-500">
@@ -302,6 +303,7 @@ export default function GitDiffStudio({
                     </div>
                   );
                 })}
+              </div>
               </div>
             </div>
           )}

@@ -49,8 +49,12 @@ export default function RepositoryScannerView({
   const [secretValue, setSecretValue] = useState("");
   const [submittingSecret, setSubmittingSecret] = useState(false);
   const [secretSuccessMsg, setSecretSuccessMsg] = useState("");
+  const [secretErrorMsg, setSecretErrorMsg] = useState("");
   const [isScanning, setIsScanning] = useState(false);
   const [isPromoting, setIsPromoting] = useState(false);
+  const [autoFixingId, setAutoFixingId] = useState<string | null>(null);
+  const [expandedHowToId, setExpandedHowToId] = useState<string | null>(null);
+  const [checklistActionNotice, setChecklistActionNotice] = useState<string | null>(null);
 
   const isPendingScan =
     !scanReport &&
@@ -58,11 +62,26 @@ export default function RepositoryScannerView({
       deployment?.state === "CLONING" ||
       deployment?.state === "SCANNING");
 
+  const curState = String(deployment?.state || "");
+  const isPipelineBusy = [
+    "QUEUED",
+    "REPOSITORIES_UPLOADED",
+    "CLONING",
+    "SCANNING",
+    "CONFIGURATION_READY",
+    "REMEDIATING",
+    "BUILDING",
+    "TESTING",
+    "RE_TESTING",
+    "DEPLOYING",
+  ].includes(curState);
+
   const canContinueToDeployment = Boolean(
     deployment &&
-      deployment.state !== "RUNNING" &&
-      deployment.state !== "LIVE" &&
-      (!isPendingScan || deployment.state === "BLOCKED")
+    deployment.state !== "RUNNING" &&
+    deployment.state !== "LIVE" &&
+    !isPipelineBusy &&
+    (!isPendingScan || curState === "BLOCKED")
   );
 
   const repoName =
@@ -93,19 +112,40 @@ export default function RepositoryScannerView({
   const readinessScore = isPendingScan
     ? 0
     : report.blocking_count === 0 && report.warning_count === 0
-    ? 100
-    : Math.max(
+      ? 100
+      : Math.max(
         10,
         Math.min(99, 100 - report.blocking_count * 25 - report.warning_count * 10)
       );
 
   const analysisData: ScannerAnalysisResult = useMemo(() => {
-    const primaryComp = report.raw_analysis?.components?.[0] as any;
-    const secComp = report.raw_analysis?.components?.[1] as any;
-    const dbRaw = report.raw_analysis?.database as any;
-    const reqVarsRaw = (report.raw_analysis?.environment as any)?.required_variables || [];
+    type ExtendedComp = NonNullable<
+      NonNullable<ScanReport["raw_analysis"]>["components"]
+    >[number] & {
+      confidence?: number;
+      build_command?: string | null;
+      evidence?: Array<{ signal?: string; value?: string; source?: string }>;
+    };
+    const primaryComp = report.raw_analysis?.components?.[0] as
+      | ExtendedComp
+      | undefined;
+    const secComp = report.raw_analysis?.components?.[1] as
+      | ExtendedComp
+      | undefined;
+    const dbRaw = report.raw_analysis?.database as
+      | (NonNullable<NonNullable<ScanReport["raw_analysis"]>["database"]> & {
+        engine_display?: string;
+        engine?: string;
+        orm_display?: string;
+        orm?: string;
+      })
+      | undefined;
+    const reqVarsRaw =
+      report.raw_analysis?.environment?.required_variables || [];
     const reqVarKeys: string[] = Array.isArray(reqVarsRaw)
-      ? reqVarsRaw.map((v: any) => (typeof v === "string" ? v : v?.key || "ENV_VAR"))
+      ? reqVarsRaw.map((v: string | { key?: string }) =>
+        typeof v === "string" ? v : v?.key || "ENV_VAR"
+      )
       : ["PORT"];
 
     const isJsOrTs =
@@ -122,8 +162,8 @@ export default function RepositoryScannerView({
       classification: primaryComp?.framework
         ? `${primaryComp.framework} Service`
         : isPendingScan
-        ? "AST Analysis Pending"
-        : "Web Application",
+          ? "AST Analysis Pending"
+          : "Web Application",
       readiness_score: readinessScore,
       components: {
         backend: {
@@ -137,22 +177,22 @@ export default function RepositoryScannerView({
             (primaryComp?.dockerfile_present
               ? "docker build -t app ."
               : isJsOrTs
-              ? "npm install --omit=dev"
-              : "pip install -r requirements.txt"),
+                ? "npm install --omit=dev"
+                : "pip install -r requirements.txt"),
           start_cmd:
             primaryComp?.start_command ||
             (primaryComp?.entry_point
               ? `${isJsOrTs ? "node" : "python"} ${primaryComp.entry_point}`
               : isJsOrTs
-              ? "node server.js"
-              : "uvicorn main:app"),
+                ? "node server.js"
+                : "uvicorn main:app"),
           evidence: {
             dependencies:
               depSignals.length > 0
                 ? depSignals
                 : reqVarKeys.length > 0
-                ? reqVarKeys.slice(0, 6)
-                : ["express", "mongoose"],
+                  ? reqVarKeys.slice(0, 6)
+                  : ["express", "mongoose"],
             config_files: ["package.json", primaryComp?.root ? `${primaryComp.root}/package.json` : "server.js"],
             folder_names: [primaryComp?.root || "functions", "src/routes", "src/controllers"],
             source_files: [primaryComp?.entry_point || "server.js", "src/app.js"],
@@ -179,9 +219,9 @@ export default function RepositoryScannerView({
         has_nginx_config: false,
         database: dbRaw?.detected
           ? dbRaw.type ||
-            (dbRaw.engine === "mongodb"
-              ? `MongoDB (${dbRaw.orm_display || "Mongoose"})`
-              : dbRaw.engine_display || dbRaw.engine || "MongoDB")
+          (dbRaw.engine === "mongodb"
+            ? `MongoDB (${dbRaw.orm_display || "Mongoose"})`
+            : dbRaw.engine_display || dbRaw.engine || "MongoDB")
           : "None",
         migration_tool: dbRaw?.detected
           ? dbRaw.orm_display || dbRaw.orm || "Mongoose ODM"
@@ -212,15 +252,51 @@ export default function RepositoryScannerView({
   const handleManualScan = async () => {
     setIsScanning(true);
     try {
+      const cur = (deployment?.state || "").toUpperCase();
+      if (
+        deploymentId &&
+        ["RUNNING", "STOPPED", "FAILED", "ERROR"].includes(cur)
+      ) {
+        await deploymentsApi.redeploy(deploymentId);
+        if (onRefresh) onRefresh();
+        return;
+      }
       const targetFullName =
         deployment?.repository?.full_name || report.repository_name;
       if (targetFullName && targetFullName !== "Repository") {
-        await deploymentsApi.orchestrate({
+        const repoMeta = (deployment?.repository || {}) as unknown as Record<string, unknown>;
+        const res = await deploymentsApi.orchestrate({
           repository: {
             full_name: targetFullName,
           },
           target_revision: deployment?.initial_commit_sha || undefined,
+          ...(repoMeta.architecture === "monorepo" || repoMeta.architecture === "dual_repo"
+            ? { architecture: repoMeta.architecture }
+            : {}),
+          ...(typeof repoMeta.backend_dir === "string"
+            ? { backend_dir: repoMeta.backend_dir }
+            : {}),
+          ...(typeof repoMeta.frontend_dir === "string"
+            ? { frontend_dir: repoMeta.frontend_dir }
+            : {}),
+          ...(repoMeta.frontend_repository && typeof repoMeta.frontend_repository === "object"
+            ? {
+              frontend_repository: repoMeta.frontend_repository as {
+                full_name: string;
+                id?: number;
+                name?: string;
+              },
+            }
+            : {}),
         });
+        if (
+          res?.deployment_id &&
+          res.deployment_id !== deploymentId &&
+          typeof window !== "undefined"
+        ) {
+          window.location.assign(`/projects/${res.deployment_id}`);
+          return;
+        }
       }
     } catch (err) {
       console.warn("Manual scan trigger error:", err);
@@ -237,11 +313,12 @@ export default function RepositoryScannerView({
     if (!secretKey.trim() || !secretValue.trim()) return;
 
     setSubmittingSecret(true);
+    setSecretErrorMsg("");
     try {
       await deploymentsApi.submitSecrets(deploymentId, {
         [secretKey.trim()]: secretValue.trim(),
       });
-      setSecretSuccessMsg(`Secret ${secretKey.trim()} securely submitted.`);
+      setSecretSuccessMsg(`Secret ${secretKey.trim()} encrypted and stored.`);
       setSecretKey("");
       setSecretValue("");
       if (onSecretsUpdated) onSecretsUpdated();
@@ -250,17 +327,28 @@ export default function RepositoryScannerView({
         setSecretSuccessMsg("");
       }, 1500);
     } catch (err: unknown) {
-      alert(`Failed to submit secret: ${err instanceof Error ? err.message : String(err)}`);
+      setSecretErrorMsg(
+        err instanceof Error ? err.message : "Failed to save secret."
+      );
     } finally {
       setSubmittingSecret(false);
     }
   };
 
   const handleContinueToDeployment = async () => {
+    if (curState === "AWAITING_SECRETS") {
+      setSecretDrawerOpen(true);
+      return;
+    }
     setIsPromoting(true);
     try {
-      await deploymentsApi.approve(deploymentId, "operator").catch(() => null);
-      await deploymentsApi.start(deploymentId).catch(() => null);
+      if (curState === "AWAITING_APPROVAL" || curState === "BLOCKED") {
+        await deploymentsApi.approve(deploymentId, "operator");
+      } else if (curState === "FAILED" || curState === "ERROR") {
+        await deploymentsApi.redeploy(deploymentId);
+      } else if (curState === "STOPPED" || curState === "PASSED") {
+        await deploymentsApi.start(deploymentId);
+      }
       if (onRefresh) await onRefresh();
     } finally {
       setIsPromoting(false);
@@ -322,10 +410,14 @@ export default function RepositoryScannerView({
               >
                 <Rocket className="h-3.5 w-3.5" />
                 {isPromoting
-                  ? "Deploying..."
-                  : deployment?.state === "BLOCKED"
-                  ? "Approve & Deploy"
-                  : "Continue to Deployment"}
+                  ? "Processing..."
+                  : curState === "AWAITING_SECRETS"
+                    ? "Provide Required Secrets"
+                    : curState === "AWAITING_APPROVAL" || curState === "BLOCKED"
+                      ? "Approve Repairs & Deploy"
+                      : curState === "FAILED" || curState === "ERROR"
+                        ? "Repair & Retry Pipeline"
+                        : "Continue to Deployment"}
               </button>
             )}
           </div>
@@ -369,60 +461,69 @@ export default function RepositoryScannerView({
           )}
 
           {/* Database Detection */}
-          <div className="rounded-md border border-zinc-800 bg-[#09090b] p-4">
-            <div className="flex items-center justify-between text-xs text-zinc-400">
-              <span>Database Binding</span>
-              <Database className="h-3.5 w-3.5 text-indigo-400" />
-            </div>
-            <div className="mt-2 text-base font-semibold text-zinc-100">
-              {report.raw_analysis?.database?.detected
-                ? `${
-                    (report.raw_analysis.database as any).engine_display ||
-                    (report.raw_analysis.database as any).engine ||
-                    (report.raw_analysis.database as any).type ||
-                    "Database"
-                  }${
-                    (report.raw_analysis.database as any).orm_display
-                      ? ` (${(report.raw_analysis.database as any).orm_display})`
-                      : ""
-                  }`
-                : isPendingScan
-                ? "Checking bindings..."
-                : "No Database"}
-            </div>
-            <div className="mt-1 text-xs text-zinc-400">
-              {report.raw_analysis?.database?.detected
-                ? "Requires DB connection URI"
-                : isPendingScan
-                ? "Analyzing connection strings"
-                : "Stateless service"}
-            </div>
-          </div>
+          {(() => {
+            const dbMeta = report.raw_analysis?.database as
+              | {
+                detected?: boolean;
+                engine_display?: string;
+                engine?: string;
+                type?: string;
+                orm_display?: string;
+              }
+              | undefined;
+            const envMeta = report.raw_analysis?.environment;
+            const missingKeys =
+              envMeta?.missing_secrets && envMeta.missing_secrets.length > 0
+                ? envMeta.missing_secrets
+                : envMeta?.missing_variables || [];
+            return (
+              <>
+                <div className="rounded-md border border-zinc-800 bg-[#09090b] p-4">
+                  <div className="flex items-center justify-between text-xs text-zinc-400">
+                    <span>Database Binding</span>
+                    <Database className="h-3.5 w-3.5 text-indigo-400" />
+                  </div>
+                  <div className="mt-2 text-base font-semibold text-zinc-100">
+                    {dbMeta?.detected
+                      ? `${dbMeta.engine_display ||
+                      dbMeta.engine ||
+                      dbMeta.type ||
+                      "Database"
+                      }${dbMeta.orm_display ? ` (${dbMeta.orm_display})` : ""}`
+                      : isPendingScan
+                        ? "Checking bindings..."
+                        : "No Database"}
+                  </div>
+                  <div className="mt-1 text-xs text-zinc-400">
+                    {dbMeta?.detected
+                      ? "Requires DB connection URI"
+                      : isPendingScan
+                        ? "Analyzing connection strings"
+                        : "Stateless service"}
+                  </div>
+                </div>
 
-          {/* Secrets Status */}
-          <div className="rounded-md border border-zinc-800 bg-[#09090b] p-4">
-            <div className="flex items-center justify-between text-xs text-zinc-400">
-              <span>Environment Variables</span>
-              <KeyRound className="h-3.5 w-3.5 text-indigo-400" />
-            </div>
-            <div className="mt-2 text-base font-semibold text-zinc-100">
-              {((report.raw_analysis?.environment as any)?.missing_secrets?.length ||
-                (report.raw_analysis?.environment as any)?.missing_variables?.length ||
-                0) > 0
-                ? `${
-                    (report.raw_analysis?.environment as any)?.missing_secrets?.length ||
-                    (report.raw_analysis?.environment as any)?.missing_variables?.length
-                  } Missing`
-                : isPendingScan
-                ? "Inspecting variables..."
-                : "All Secrets Ready"}
-            </div>
-            <div className="mt-1 text-xs text-indigo-300/80 truncate">
-              {(report.raw_analysis?.environment as any)?.missing_secrets?.join(", ") ||
-                (report.raw_analysis?.environment as any)?.missing_variables?.join(", ") ||
-                (isPendingScan ? "Pending AST scan" : "No required secrets pending")}
-            </div>
-          </div>
+                {/* Secrets Status */}
+                <div className="rounded-md border border-zinc-800 bg-[#09090b] p-4">
+                  <div className="flex items-center justify-between text-xs text-zinc-400">
+                    <span>Environment Variables</span>
+                    <KeyRound className="h-3.5 w-3.5 text-indigo-400" />
+                  </div>
+                  <div className="mt-2 text-base font-semibold text-zinc-100">
+                    {missingKeys.length > 0
+                      ? `${missingKeys.length} Missing`
+                      : isPendingScan
+                        ? "Inspecting variables..."
+                        : "All Secrets Ready"}
+                  </div>
+                  <div className="mt-1 text-xs text-indigo-300/80 truncate">
+                    {missingKeys.join(", ") ||
+                      (isPendingScan ? "Pending AST scan" : "No required secrets pending")}
+                  </div>
+                </div>
+              </>
+            );
+          })()}
 
           {/* Overall Readiness */}
           <div className="rounded-md border border-zinc-800 bg-[#09090b] p-4">
@@ -435,15 +536,14 @@ export default function RepositoryScannerView({
               )}
             </div>
             <div
-              className={`mt-2 text-base font-semibold ${
-                report.blocking_count === 0 ? "text-emerald-400" : "text-rose-400"
-              }`}
+              className={`mt-2 text-base font-semibold ${report.blocking_count === 0 ? "text-emerald-400" : "text-rose-400"
+                }`}
             >
               {isPendingScan
                 ? "Scan Queued"
                 : report.blocking_count === 0
-                ? "Ready to Deploy"
-                : `${report.blocking_count} Blockers`}
+                  ? "Ready to Deploy"
+                  : `${report.blocking_count} Blockers`}
             </div>
             <div className="mt-1 text-xs text-zinc-400">
               {isPendingScan
@@ -492,6 +592,144 @@ export default function RepositoryScannerView({
         </div>
       </div>
 
+      {/* 7-Item Production Readiness Checklist */}
+      {Array.isArray(report.raw_analysis?.readiness?.checklist) &&
+        report.raw_analysis.readiness.checklist.length > 0 && (
+          <div
+            data-testid="readiness-checklist"
+            className="rounded-xl border border-zinc-800 bg-[#121215] p-6 space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
+                  Preflight Verification
+                </span>
+                <h3 className="text-base font-semibold text-zinc-100 mt-0.5">
+                  Readiness Checklist
+                </h3>
+              </div>
+              <span className="rounded-full border border-zinc-800 bg-[#09090b] px-3 py-1 font-mono text-xs text-zinc-300">
+                {
+                  report.raw_analysis.readiness.checklist.filter(
+                    (c) => c.status === "pass"
+                  ).length
+                }{" "}
+                / {report.raw_analysis.readiness.checklist.length} passed
+              </span>
+            </div>
+
+            {checklistActionNotice && (
+              <div className="rounded-md border border-indigo-500/30 bg-indigo-950/30 px-3 py-2 text-xs text-indigo-200">
+                {checklistActionNotice}
+              </div>
+            )}
+
+            <div className="divide-y divide-zinc-800/80 rounded-lg border border-zinc-800 bg-[#09090b]">
+              {report.raw_analysis.readiness.checklist.map((item) => {
+                const isHowToOpen = expandedHowToId === item.id;
+                return (
+                  <div key={item.id} className="p-3.5 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-start gap-3">
+                        {item.status === "pass" ? (
+                          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400 mt-0.5" />
+                        ) : item.status === "warn" ? (
+                          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
+                        ) : (
+                          <ShieldAlert className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" />
+                        )}
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm font-medium text-zinc-100">
+                              {item.label}
+                            </span>
+                            <span
+                              className={`rounded px-1.5 py-0.5 font-mono text-[10px] uppercase ${item.status === "pass"
+                                ? "bg-emerald-500/15 text-emerald-300"
+                                : item.status === "warn"
+                                  ? "bg-amber-500/15 text-amber-300"
+                                  : "bg-rose-500/15 text-rose-300"
+                                }`}
+                            >
+                              {item.status}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-xs text-zinc-400">
+                            {item.explanation}
+                          </p>
+                        </div>
+                      </div>
+
+                      {item.action_type === "configure_secrets" && (
+                        <button
+                          type="button"
+                          onClick={() => setSecretDrawerOpen(true)}
+                          className="inline-flex items-center gap-1.5 rounded-md bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-white"
+                        >
+                          <KeyRound className="h-3.5 w-3.5" />
+                          <span>{item.action_label || "Configure secrets"}</span>
+                        </button>
+                      )}
+
+                      {item.action_type === "fix_automatically" && (
+                        <button
+                          type="button"
+                          disabled={autoFixingId === item.id}
+                          onClick={async () => {
+                            setAutoFixingId(item.id);
+                            setChecklistActionNotice(null);
+                            try {
+                              await deploymentsApi.rerunRemediation(deploymentId);
+                              setChecklistActionNotice(
+                                `Automatic remediation queued for: ${item.label}`
+                              );
+                              if (onRefresh) await onRefresh();
+                            } catch (err: unknown) {
+                              setChecklistActionNotice(
+                                err instanceof Error
+                                  ? err.message
+                                  : "Unable to queue automatic remediation right now."
+                              );
+                            } finally {
+                              setAutoFixingId(null);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
+                        >
+                          <Sparkles className="h-3.5 w-3.5" />
+                          <span>
+                            {autoFixingId === item.id
+                              ? "Fixing..."
+                              : item.action_label || "Fix automatically"}
+                          </span>
+                        </button>
+                      )}
+
+                      {item.action_type === "how_to_fix" && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedHowToId(isHowToOpen ? null : item.id)
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-zinc-500"
+                        >
+                          <span>{isHowToOpen ? "Hide guide" : item.action_label || "How to fix"}</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {isHowToOpen && item.how_to_fix && (
+                      <div className="ml-7 rounded-md border border-zinc-800 bg-[#121215] px-3 py-2 text-xs text-zinc-300">
+                        {item.how_to_fix}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
       {/* Filter Tabs & Issue List */}
       <div className="rounded-xl border border-zinc-800 bg-[#121215] p-6">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-4">
@@ -500,11 +738,10 @@ export default function RepositoryScannerView({
               <button
                 key={tab}
                 onClick={() => setFilter(tab)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-all ${
-                  filter === tab
-                    ? "bg-white/10 text-white shadow-sm"
-                    : "text-gray-400 hover:bg-white/[0.04] hover:text-gray-200"
-                }`}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-all ${filter === tab
+                  ? "bg-white/10 text-white shadow-sm"
+                  : "text-gray-400 hover:bg-white/[0.04] hover:text-gray-200"
+                  }`}
               >
                 {tab}
                 {tab === "BLOCKER" && report.blocking_count > 0 && (
@@ -543,13 +780,12 @@ export default function RepositoryScannerView({
               initial={{ opacity: 0, y: 4 }}
               animate={{ opacity: 1, y: 0 }}
               onClick={() => setSelectedIssue(selectedIssue?.id === issue.id ? null : issue)}
-              className={`cursor-pointer rounded-xl border p-4 transition-all ${
-                issue.deployment_blocking
-                  ? "border-rose-500/30 bg-rose-950/[0.08] hover:border-rose-500/50"
-                  : issue.severity === "warning"
+              className={`cursor-pointer rounded-xl border p-4 transition-all ${issue.deployment_blocking
+                ? "border-rose-500/30 bg-rose-950/[0.08] hover:border-rose-500/50"
+                : issue.severity === "warning"
                   ? "border-indigo-500/20 bg-indigo-950/[0.08] hover:border-indigo-500/40"
                   : "border-white/[0.08] bg-[#0c0e14] hover:border-white/[0.15]"
-              }`}
+                }`}
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="flex items-start gap-3">
@@ -600,9 +836,8 @@ export default function RepositoryScannerView({
                 <div className="flex items-center gap-2 text-xs text-gray-400">
                   <span>{selectedIssue?.id === issue.id ? "Hide Details" : "Details"}</span>
                   <ChevronRight
-                    className={`h-4 w-4 transition-transform ${
-                      selectedIssue?.id === issue.id ? "rotate-90" : ""
-                    }`}
+                    className={`h-4 w-4 transition-transform ${selectedIssue?.id === issue.id ? "rotate-90" : ""
+                      }`}
                   />
                 </div>
               </div>
@@ -670,6 +905,12 @@ export default function RepositoryScannerView({
               {secretSuccessMsg && (
                 <div className="mt-4 rounded-md border border-emerald-500/30 bg-emerald-950/30 p-3 text-xs text-emerald-300">
                   {secretSuccessMsg}
+                </div>
+              )}
+
+              {secretErrorMsg && (
+                <div className="mt-4 rounded-md border border-rose-500/30 bg-rose-950/30 p-3 text-xs text-rose-300">
+                  {secretErrorMsg}
                 </div>
               )}
 

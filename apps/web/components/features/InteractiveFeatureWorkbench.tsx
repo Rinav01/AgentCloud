@@ -276,7 +276,7 @@ export default function InteractiveFeatureWorkbench({
             {/* Simulation Feedback Alert */}
             {simulationLog.length > 0 && (
               <div className="mt-4 rounded-lg border border-zinc-800 bg-[#09090b] p-3 font-mono text-[11px] text-zinc-400">
-                <span className="text-zinc-500">// Interactive Simulator Feedback</span>
+                <span className="text-zinc-500">{"// Interactive Simulator Feedback"}</span>
                 {simulationLog.map((line, idx) => (
                   <p key={idx} className="mt-0.5 text-emerald-400">
                     {line}

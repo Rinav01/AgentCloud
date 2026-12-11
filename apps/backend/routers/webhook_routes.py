@@ -18,6 +18,7 @@ from pipeline_queue import PipelineQueue, get_pipeline_queue
 logger = logging.getLogger("agentcloud.backend.webhook")
 
 router = APIRouter(prefix="/github", tags=["webhooks"])
+webhooks_root_router = APIRouter(tags=["webhooks"])
 
 _ZERO_SHA = "0" * 40
 
@@ -53,6 +54,7 @@ def _matches_repo(candidate_repo: dict[str, Any], repo_id: Any, full_name: str |
 
 
 @router.post("/webhook", status_code=status.HTTP_202_ACCEPTED)
+@webhooks_root_router.post("/webhooks/github", status_code=status.HTTP_202_ACCEPTED)
 async def github_webhook(
     request: Request,
     background_tasks: BackgroundTasks,
@@ -72,6 +74,63 @@ async def github_webhook(
 
     if x_github_event == "ping":
         return {"status": "pong"}
+
+    if x_github_event == "installation":
+        action = str(payload.get("action") or "")
+        inst_id = (payload.get("installation") or {}).get("id")
+        if action in {"deleted", "suspend"} and inst_id is not None:
+            from dependencies import get_database
+            from access_control import record_audit_event
+            from sqlalchemy import delete as _sa_delete
+            try:
+                from apps.backend.models.github_connection import GitHubConnection
+            except ImportError:
+                from models.github_connection import GitHubConnection
+
+            db = get_database()
+            with db.session() as s:
+                s.execute(_sa_delete(GitHubConnection).where(GitHubConnection.installation_id == int(inst_id)))
+                record_audit_event(
+                    s,
+                    actor_user_id=None,
+                    event_type="connection.removed",
+                    target_type="github_installation",
+                    target_id=str(inst_id),
+                    meta={"reason": f"webhook_installation_{action}"},
+                )
+                s.commit()
+            return {"status": "processed", "event": "installation", "action": action, "installation_id": int(inst_id)}
+        return {"status": "ignored", "event": "installation", "action": action}
+
+    if x_github_event == "installation_repositories":
+        action = str(payload.get("action") or "")
+        inst_id = (payload.get("installation") or {}).get("id")
+        removed = payload.get("repositories_removed") or []
+        if action == "removed" and inst_id is not None and removed:
+            from dependencies import get_database
+            from access_control import record_audit_event
+            from sqlalchemy import delete as _sa_delete
+            try:
+                from apps.backend.models.repository import Repository
+            except ImportError:
+                from models.repository import Repository
+
+            removed_ids = [int(r["id"]) for r in removed if isinstance(r, dict) and r.get("id") is not None]
+            db = get_database()
+            with db.session() as s:
+                if removed_ids:
+                    s.execute(_sa_delete(Repository).where(Repository.github_repo_id.in_(removed_ids)))
+                record_audit_event(
+                    s,
+                    actor_user_id=None,
+                    event_type="connection.repositories_removed",
+                    target_type="github_installation",
+                    target_id=str(inst_id),
+                    meta={"removed_repo_ids": removed_ids},
+                )
+                s.commit()
+            return {"status": "processed", "event": "installation_repositories", "removed_count": len(removed_ids)}
+        return {"status": "ignored", "event": "installation_repositories", "action": action}
 
     if x_github_event == "push":
         ref = str(payload.get("ref") or "")

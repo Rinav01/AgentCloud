@@ -155,3 +155,41 @@ class TestSandboxManager:
                 raise ValueError("Crash inside user block")
 
         assert manager.active_sandboxes_count == 0
+
+    def test_auto_reaps_dead_sandbox_when_at_capacity(self):
+        created_count = 0
+        providers = []
+
+        def custom_factory():
+            nonlocal created_count
+            created_count += 1
+            provider = MagicMock(spec=SandboxProvider)
+            provider.is_active = True
+            container = MagicMock()
+            container.status = "running"
+            container.attrs = {
+                "HostConfig": {"Privileged": False, "NanoCpus": 1000000000, "Memory": 536870912, "PidsLimit": 100},
+                "Mounts": [],
+            }
+            provider.container = container
+            provider.create.return_value = f"sbx-live-{created_count}"
+            providers.append(provider)
+            return provider
+
+        config = SandboxConfig(max_concurrent_sandboxes=2)
+        manager = SandboxManager(default_config=config, provider_factory=custom_factory)
+
+        sb1 = manager.create_sandbox()
+        sb2 = manager.create_sandbox()
+        assert manager.active_sandboxes_count == 2
+
+        # Simulate sb1 container crashing / exiting externally
+        providers[0].container.status = "exited"
+
+        # 3rd create should reap sb1 automatically and succeed!
+        sb3 = manager.create_sandbox()
+        assert sb3 == "sbx-live-3"
+        assert sb1 not in manager.active_sandbox_ids
+        assert sb2 in manager.active_sandbox_ids
+        assert sb3 in manager.active_sandbox_ids
+        assert manager.active_sandboxes_count == 2

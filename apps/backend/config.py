@@ -2,6 +2,11 @@ import os
 # pyrefly: ignore [missing-import]
 from dotenv import load_dotenv
 
+try:
+    from env_validation import ensure_runtime_platform_secrets, validate_runtime_env
+except ImportError:
+    from apps.backend.env_validation import ensure_runtime_platform_secrets, validate_runtime_env
+
 load_dotenv(override=False)
 
 
@@ -38,7 +43,7 @@ def _build_database_url() -> str:
 
 
 class Settings:
-    ENVIRONMENT = os.getenv("ENVIRONMENT", "development")  # development | production
+    ENVIRONMENT = os.getenv("ENVIRONMENT", "development").strip().lower()  # development | production
     LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 
     # GitHub App
@@ -74,55 +79,51 @@ class Settings:
     SANDBOX_IMAGE = os.getenv("SANDBOX_IMAGE", "agentcloud-analyzer-sandbox:latest")
     APPS_DOMAIN = os.getenv("APPS_DOMAIN", "localhost")
     APPS_PUBLIC_PORT = os.getenv("APPS_PUBLIC_PORT", "")
+    APPS_ROUTER_BIND = os.getenv("APPS_ROUTER_BIND", "127.0.0.1:8081")
+    CONTROL_PLANE_HOST = os.getenv("CONTROL_PLANE_HOST", "agentcloud.kiitroboticsociety.in")
+    RESERVED_SLUGS = tuple(
+        s.strip().lower()
+        for s in os.getenv(
+            "RESERVED_SLUGS",
+            "www,agentcloud,api,admin,mail,smtp,ftp,dashboard,status,docs,app,apps,static,assets,cdn,login,auth,console",
+        ).split(",")
+        if s.strip()
+    )
     APPS_SCHEME = os.getenv(
         "APPS_SCHEME",
         "https"
-        if os.getenv("ENVIRONMENT") == "production"
+        if os.getenv("ENVIRONMENT", "").strip().lower() in {"production", "prod"}
         or os.getenv("APPS_DOMAIN", "").endswith(".in")
         or os.getenv("APPS_DOMAIN", "").endswith(".com")
         else "http",
     )
-    APPS_ROUTING_MODE = os.getenv(
-        "APPS_ROUTING_MODE",
-        "subdomain" if os.getenv("APPS_DOMAIN", "localhost") == "localhost" else "pathprefix",
-    ).lower()
 
     @classmethod
     def get_app_url(cls, slug: str) -> str:
         domain = cls.APPS_DOMAIN
         port = cls.APPS_PUBLIC_PORT
         scheme = cls.APPS_SCHEME
-        mode = cls.APPS_ROUTING_MODE
         port_suffix = f":{port}" if port and port not in ("80", "443") else ""
 
         if domain == "localhost":
-            dev_port = port_suffix or ":8080"
+            dev_port = port_suffix or ":8081"
             return f"http://{slug}.apps.localhost{dev_port}"
-        if mode == "pathprefix":
-            return f"{scheme}://{domain}{port_suffix}/apps/{slug}"
         return f"{scheme}://{slug}.{domain}{port_suffix}"
     PIPELINE_EXECUTOR = os.getenv("PIPELINE_EXECUTOR", "inline")  # celery | inline
     USE_CELERY = _bool("USE_CELERY", PIPELINE_EXECUTOR == "celery")
 
     # Sessions & secrets
     SESSION_TTL_HOURS = int(os.getenv("SESSION_TTL_HOURS", "24"))
-    _raw_secrets_key = (os.getenv("SECRETS_ENCRYPTION_KEY") or "").strip()
-    if not _raw_secrets_key and ENVIRONMENT != "production":
-        import base64
-        import hashlib
-        _derived = hashlib.sha256(b"agentcloud-dev-only-secrets-key").digest()
-        _raw_secrets_key = base64.urlsafe_b64encode(_derived).decode()
-    SECRETS_ENCRYPTION_KEY = _raw_secrets_key  # Fernet key (required in production)
+    _platform_secrets = ensure_runtime_platform_secrets(ENVIRONMENT)
+    SESSION_SECRET = _platform_secrets["SESSION_SECRET"]
+    SECRETS_ENCRYPTION_KEY = _platform_secrets["SECRETS_ENCRYPTION_KEY"]
 
-    _raw_jwt_secret = (os.getenv("JWT_SECRET_KEY") or "").strip()
-    if not _raw_jwt_secret and ENVIRONMENT != "production":
-        _raw_jwt_secret = "agentcloud-dev-only-jwt-secret-not-for-production"
-    JWT_SECRET_KEY = _raw_jwt_secret
+    JWT_SECRET_KEY = _platform_secrets["JWT_SECRET_KEY"]
     JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
     ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "1440"))
 
     # Limits (active in production or when RATE_LIMIT_ENABLED=true)
-    RATE_LIMIT_ENABLED = _bool("RATE_LIMIT_ENABLED", ENVIRONMENT == "production")
+    RATE_LIMIT_ENABLED = _bool("RATE_LIMIT_ENABLED", ENVIRONMENT in {"production", "prod"})
     MAX_ACTIVE_PIPELINES_PER_USER = int(os.getenv("MAX_ACTIVE_PIPELINES_PER_USER", "2"))
     MAX_APPS_PER_USER = int(os.getenv("MAX_APPS_PER_USER", "5"))
     RATE_LIMIT_DEPLOYMENTS_PER_HOUR = int(os.getenv("RATE_LIMIT_DEPLOYMENTS_PER_HOUR", "20"))
@@ -133,7 +134,7 @@ class Settings:
     # AI Remediation Agent
     GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
     # In production a missing key is an error, never a silent dry-run.
-    REQUIRE_GEMINI = _bool("REQUIRE_GEMINI", ENVIRONMENT == "production")
+    REQUIRE_GEMINI = _bool("REQUIRE_GEMINI", ENVIRONMENT in {"production", "prod"})
     ENABLE_OPEN_PR = _bool("ENABLE_OPEN_PR", False)
 
     # Alerting & Notifications
@@ -145,7 +146,7 @@ class Settings:
 
     @property
     def is_production(self) -> bool:
-        return self.ENVIRONMENT == "production"
+        return (self.ENVIRONMENT or "").strip().lower() in {"production", "prod"}
 
     @property
     def rate_limiting_active(self) -> bool:
@@ -156,18 +157,8 @@ class Settings:
         return bool(self.GITHUB_CLIENT_ID and self.GITHUB_CLIENT_SECRET)
 
     def validate_production_secrets(self) -> None:
-        """Fail fast at startup if required production cryptographic keys are missing."""
-        if not self.is_production:
-            return
-        missing = []
-        if not self.JWT_SECRET_KEY:
-            missing.append("JWT_SECRET_KEY")
-        if not self.SECRETS_ENCRYPTION_KEY:
-            missing.append("SECRETS_ENCRYPTION_KEY")
-        if missing:
-            raise RuntimeError(
-                f"Missing required production secrets: {', '.join(missing)}. Refusing to start with insecure defaults."
-            )
+        """Validate runtime environment configuration and cryptographic keys at startup."""
+        validate_runtime_env(self)
 
 
 settings = Settings()

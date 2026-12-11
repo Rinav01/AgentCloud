@@ -2,11 +2,15 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { RotateCw, XCircle, Radio } from "lucide-react";
+import { AlertCircle, RotateCw } from "lucide-react";
 import Navbar from "@/components/layout/Navbar";
 import ProjectWorkspaceHeader from "@/components/deployment/ProjectWorkspaceHeader";
+import DeploymentProgressHero from "@/components/deployment/DeploymentProgressHero";
+import GatekeeperModal from "@/components/deployment/GatekeeperModal";
+import TechnicalDetailsDrawer from "@/components/ui/TechnicalDetailsDrawer";
 import SandboxTesterView from "@/components/sandbox/SandboxTesterView";
 import FinalDeploymentView from "@/components/deployment/FinalDeploymentView";
+import WorkspaceCockpitSkeleton from "@/components/skeletons/WorkspaceCockpitSkeleton";
 import { useDeploymentStream } from "@/lib/hooks/useDeploymentStream";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
 import { DeploymentRecord } from "@/lib/api/types";
@@ -16,6 +20,10 @@ function DeployPipelineContent() {
   const id = params?.id || "";
 
   const [deployment, setDeployment] = useState<DeploymentRecord | null>(null);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [gateModalOpen, setGateModalOpen] = useState(false);
+  const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
 
   const {
     connectionStatus,
@@ -30,24 +38,41 @@ function DeployPipelineContent() {
     try {
       const d = await deploymentsApi.getDeployment(id);
       setDeployment(d);
-    } catch {
-      setDeployment({
-        id,
-        repository: { full_name: `project-${id.slice(0, 8)}` },
-        state: streamState || "QUEUED",
-        version: 1,
-        slug: `deployment-${id.slice(0, 8)}`,
-        sandbox_id: `sbx-${id.slice(0, 6)}`,
-        url: "",
-      });
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(
+        err instanceof Error ? err.message : "Deployment status unavailable."
+      );
+    } finally {
+      setInitialLoading(false);
     }
   };
 
   useEffect(() => {
-    loadDeployment();
+    const initTimer = setTimeout(() => {
+      void loadDeployment();
+    }, 0);
     const interval = setInterval(loadDeployment, 4000);
-    return () => clearInterval(interval);
+    return () => {
+      clearTimeout(initTimer);
+      clearInterval(interval);
+    };
   }, [id]);
+
+  useEffect(() => {
+    if (!deployment?.created_at) return;
+    const startMs = new Date(deployment.created_at).getTime();
+    if (Number.isNaN(startMs)) return;
+
+    const tick = () => {
+      setElapsedSeconds(
+        Math.max(0, Math.floor((Date.now() - startMs) / 1000))
+      );
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [deployment?.created_at]);
 
   const currentState = deployment?.state || streamState;
   const activeSandboxId =
@@ -65,10 +90,26 @@ function DeployPipelineContent() {
     )?.[0]?.port ||
     null;
 
+  const missingSecretsCount =
+    deployment?.scan_report?.raw_analysis?.environment?.missing_secrets
+      ?.length ||
+    deployment?.scan_report?.raw_analysis?.environment?.missing_variables
+      ?.length ||
+    0;
+
   const handleCancel = async () => {
     try {
       await deploymentsApi.cancel(id);
-      loadDeployment();
+      await loadDeployment();
+    } catch {
+      // Fallback
+    }
+  };
+
+  const handleRedeploy = async () => {
+    try {
+      await deploymentsApi.redeploy(id);
+      await loadDeployment();
     } catch {
       // Fallback
     }
@@ -87,45 +128,56 @@ function DeployPipelineContent() {
           onRefresh={loadDeployment}
         />
 
-        {/* Live SSE Connection Bar */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-[#121215] px-4 py-2.5 text-xs">
-          <div className="flex items-center gap-2.5">
-            <Radio
-              className={`h-3.5 w-3.5 ${
-                connectionStatus === "connected"
-                  ? "text-emerald-400"
-                  : "text-indigo-400"
-              }`}
-            />
-            <span className="font-mono text-zinc-300">
-              SSE Stream: {connectionStatus.toUpperCase()}
-            </span>
-            {streamError && (
-              <span className="font-mono text-red-400">({streamError})</span>
-            )}
-          </div>
+        <section className="space-y-5 py-5 pb-20">
+          {loadError && !deployment && !initialLoading && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-950/20 px-4 py-3 text-xs text-rose-200">
+              <span className="flex items-center gap-2">
+                <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
+                <span>{loadError}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => void loadDeployment()}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 text-xs font-medium text-rose-200 hover:bg-rose-500/20 cursor-pointer"
+              >
+                <RotateCw className="h-3.5 w-3.5" />
+                <span>Retry</span>
+              </button>
+            </div>
+          )}
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={reconnect}
-              className="inline-flex h-7 items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2.5 text-xs text-zinc-300 hover:border-zinc-700 hover:text-white"
-            >
-              <RotateCw className="h-3 w-3" />
-              <span>Reconnect SSE</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleCancel}
-              className="inline-flex h-7 items-center gap-1 rounded border border-red-500/30 bg-red-500/10 px-2.5 text-xs text-red-300 hover:bg-red-500/20"
-            >
-              <XCircle className="h-3 w-3" />
-              <span>Abort Pipeline</span>
-            </button>
-          </div>
-        </div>
+          {/* Guided Progress Hero + State-Reactive Animated SVG Canvas */}
+          <DeploymentProgressHero
+            projectId={id}
+            deployment={deployment}
+            overrideState={currentState}
+            elapsedSeconds={elapsedSeconds}
+            missingSecretsCount={missingSecretsCount}
+            onOpenGateModal={() => setGateModalOpen(true)}
+            onRetry={handleRedeploy}
+            onCancel={handleCancel}
+            hideViewLogsAction={true}
+          />
 
-        <section className="space-y-6 py-5 pb-20">
+          {/* Progressive Disclosure for Low-Level SSE, Container & Port Telemetry */}
+          <TechnicalDetailsDrawer
+            streamStatus={connectionStatus}
+            streamError={streamError}
+            onReconnectStream={reconnect}
+            items={[
+              { label: "Deployment ID", value: id },
+              { label: "Pipeline State", value: currentState },
+              {
+                label: "Sandbox / Container",
+                value: activeSandboxId || "Allocating...",
+              },
+              {
+                label: "Target Port",
+                value: detectedPort ? `:${detectedPort}` : "Auto-detect",
+              },
+            ]}
+          />
+
           <SandboxTesterView
             deploymentId={id}
             sandboxId={activeSandboxId}
@@ -143,6 +195,21 @@ function DeployPipelineContent() {
           />
         </section>
       </div>
+
+      <GatekeeperModal
+        isOpen={gateModalOpen}
+        deploymentId={id}
+        artifactHash={deployment?.approved_artifact_hash}
+        commitSha={
+          deployment?.initial_commit_sha ||
+          deployment?.scan_report?.commit_sha ||
+          "main"
+        }
+        branch={deployment?.repository?.default_branch || "main"}
+        onClose={() => setGateModalOpen(false)}
+        onApproved={loadDeployment}
+        onRejected={loadDeployment}
+      />
     </main>
   );
 }
@@ -151,8 +218,11 @@ export default function DeployPipelinePage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#09090b] p-8 text-xs text-zinc-400">
-          Loading pipeline console...
+        <div className="min-h-screen bg-[#09090b]">
+          <Navbar />
+          <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6">
+            <WorkspaceCockpitSkeleton />
+          </div>
         </div>
       }
     >

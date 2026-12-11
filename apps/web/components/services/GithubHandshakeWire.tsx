@@ -45,7 +45,7 @@ export function GithubHandshakeWire({
 }: GithubHandshakeWireProps) {
   const [internalConnected, setInternalConnected] = useState(true);
   const [exchanging, setExchanging] = useState(false);
-  const [selectedId, setSelectedId] = useState<number>(DEMO_REPOS[0].id);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
   const [repos, setRepos] = useState<DemoRepoItem[]>(DEMO_REPOS);
   const [tokenExpiry, setTokenExpiry] = useState<string>('TTL 58m');
 
@@ -75,7 +75,7 @@ export function GithubHandshakeWire({
           setTokenExpiry(`exp ${new Date(tok.expires_at).toLocaleTimeString()}`);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
     return () => {
       cancelled = true;
@@ -142,11 +142,10 @@ export function GithubHandshakeWire({
               type="button"
               onClick={handleToggle}
               disabled={exchanging}
-              className={`inline-flex items-center gap-2 rounded-md px-4 py-2 text-xs font-mono font-medium transition-colors cursor-pointer ${
-                isConnected
-                  ? 'border border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800'
-                  : 'bg-zinc-100 text-zinc-950 hover:bg-white'
-              }`}
+              className={`inline-flex items-center gap-2 rounded-md px-4 py-2 text-xs font-mono font-medium transition-colors cursor-pointer ${isConnected
+                ? 'border border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800'
+                : 'bg-zinc-100 text-zinc-950 hover:bg-white'
+                }`}
             >
               {exchanging ? (
                 <>
@@ -174,11 +173,10 @@ export function GithubHandshakeWire({
             {/* Node 1: GitHub App */}
             <div className="flex items-center gap-3">
               <div
-                className={`flex h-12 w-12 items-center justify-center rounded-xl border transition-colors ${
-                  isConnected
-                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400'
-                    : 'border-zinc-800 bg-zinc-900 text-zinc-400'
-                }`}
+                className={`flex h-12 w-12 items-center justify-center rounded-xl border transition-colors ${isConnected
+                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400'
+                  : 'border-zinc-800 bg-zinc-900 text-zinc-400'
+                  }`}
               >
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
                   <circle cx="6" cy="6" r="2.5" />
@@ -196,29 +194,26 @@ export function GithubHandshakeWire({
             {/* Wire 1 */}
             <div className="relative flex-1 w-full sm:w-auto h-0.5 my-2 sm:my-0">
               <div
-                className={`w-full h-full transition-colors ${
-                  isConnected
-                    ? 'bg-emerald-500/80'
-                    : 'border-t-2 border-dashed border-zinc-700'
-                }`}
+                className={`w-full h-full transition-colors ${isConnected
+                  ? 'bg-emerald-500/80'
+                  : 'border-t-2 border-dashed border-zinc-700'
+                  }`}
               />
               <span
-                className={`absolute -top-1 h-2.5 w-2.5 rounded-full animate-service-wire ${
-                  isConnected
-                    ? 'bg-emerald-400 shadow-[0_0_10px_#10b981]'
-                    : 'bg-indigo-400 shadow-[0_0_8px_#6366f1]'
-                }`}
+                className={`absolute -top-1 h-2.5 w-2.5 rounded-full animate-service-wire ${isConnected
+                  ? 'bg-emerald-400 shadow-[0_0_10px_#10b981]'
+                  : 'bg-indigo-400 shadow-[0_0_8px_#6366f1]'
+                  }`}
               />
             </div>
 
             {/* Node 2: Installation Token / JWT */}
             <div className="flex items-center gap-3">
               <div
-                className={`flex h-12 w-12 items-center justify-center rounded-xl border font-mono text-xs font-bold transition-colors ${
-                  isConnected
-                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400'
-                    : 'border-indigo-500/30 bg-indigo-500/10 text-indigo-400'
-                }`}
+                className={`flex h-12 w-12 items-center justify-center rounded-xl border font-mono text-xs font-bold transition-colors ${isConnected
+                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400'
+                  : 'border-indigo-500/30 bg-indigo-500/10 text-indigo-400'
+                  }`}
               >
                 {isConnected ? <CheckCircle2 className="h-5 w-5" /> : 'JWT'}
               </div>
@@ -237,18 +232,16 @@ export function GithubHandshakeWire({
             {/* Wire 2 */}
             <div className="relative flex-1 w-full sm:w-auto h-0.5 my-2 sm:my-0">
               <div
-                className={`w-full h-full transition-colors ${
-                  isConnected
-                    ? 'bg-emerald-500/80'
-                    : 'border-t-2 border-dashed border-zinc-700'
-                }`}
+                className={`w-full h-full transition-colors ${isConnected
+                  ? 'bg-emerald-500/80'
+                  : 'border-t-2 border-dashed border-zinc-700'
+                  }`}
               />
               <span
-                className={`absolute -top-1 h-2.5 w-2.5 rounded-full animate-service-wire ${
-                  isConnected
-                    ? 'bg-emerald-400 shadow-[0_0_10px_#10b981]'
-                    : 'bg-indigo-400 shadow-[0_0_8px_#6366f1]'
-                }`}
+                className={`absolute -top-1 h-2.5 w-2.5 rounded-full animate-service-wire ${isConnected
+                  ? 'bg-emerald-400 shadow-[0_0_10px_#10b981]'
+                  : 'bg-indigo-400 shadow-[0_0_8px_#6366f1]'
+                  }`}
                 style={{ animationDelay: '0.4s' }}
               />
             </div>
@@ -256,11 +249,10 @@ export function GithubHandshakeWire({
             {/* Node 3: AgentCloud Sandbox */}
             <div className="flex items-center gap-3">
               <div
-                className={`flex h-12 w-12 items-center justify-center rounded-xl border transition-colors ${
-                  isConnected
-                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400'
-                    : 'border-zinc-800 bg-zinc-900 text-zinc-400'
-                }`}
+                className={`flex h-12 w-12 items-center justify-center rounded-xl border transition-colors ${isConnected
+                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400'
+                  : 'border-zinc-800 bg-zinc-900 text-zinc-400'
+                  }`}
               >
                 <ShieldCheck className="h-5 w-5" />
               </div>
@@ -277,9 +269,8 @@ export function GithubHandshakeWire({
           <div className="mt-5 pt-4 border-t border-zinc-800/80 flex flex-wrap items-center justify-between gap-3 text-[11px] font-mono text-zinc-400">
             <div className="flex items-center gap-2">
               <span
-                className={`h-2 w-2 rounded-full ${
-                  isConnected ? 'bg-emerald-400' : 'bg-indigo-400'
-                }`}
+                className={`h-2 w-2 rounded-full ${isConnected ? 'bg-emerald-400' : 'bg-indigo-400'
+                  }`}
               />
               <span>
                 Status:{' '}
@@ -327,11 +318,10 @@ export function GithubHandshakeWire({
                 <div
                   key={repo.id}
                   onClick={() => handlePickRepo(repo)}
-                  className={`rounded-md border p-4 transition-all cursor-pointer flex flex-col justify-between ${
-                    isSelected
-                      ? 'border-emerald-500/60 bg-emerald-500/[0.05]'
-                      : 'border-zinc-800 bg-[#09090b] hover:border-zinc-700'
-                  }`}
+                  className={`rounded-md border p-4 transition-all cursor-pointer flex flex-col justify-between ${isSelected
+                    ? 'border-emerald-500/60 bg-emerald-500/[0.05]'
+                    : 'border-zinc-800 bg-[#09090b] hover:border-zinc-700'
+                    }`}
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-2">

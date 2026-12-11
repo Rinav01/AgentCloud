@@ -9,6 +9,7 @@ vi.mock("../../lib/api/deploymentsApi", () => ({
     start: vi.fn(),
     stop: vi.fn(),
     redeploy: vi.fn(),
+    getLogs: vi.fn().mockResolvedValue(""),
   },
 }));
 
@@ -106,6 +107,19 @@ describe("FinalDeploymentView Component", () => {
 
     expect(
       screen.getByText(/Traefik router registered rule/i)
+    ).toBeInTheDocument();
+  });
+
+  it("shows paused missing-secrets banner instead of Config ready when AWAITING_SECRETS", () => {
+    render(
+      <FinalDeploymentView
+        deploymentId="dep-secrets-1"
+        deployment={{ ...mockDeployment, state: "AWAITING_SECRETS" }}
+      />
+    );
+
+    expect(
+      screen.getByText(/Paused: Waiting for Missing Secrets/i)
     ).toBeInTheDocument();
   });
 });

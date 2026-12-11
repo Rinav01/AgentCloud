@@ -8,8 +8,6 @@ UPDATE statements checking ``version == expected_version``.
 from __future__ import annotations
 
 import logging
-import os
-import pickle
 import uuid
 from dataclasses import asdict, is_dataclass
 from datetime import datetime, timezone
@@ -181,13 +179,20 @@ def model_to_record(model: Deployment) -> DeploymentRecord:
         for ev in (model.events or [])
     ]
 
+    raw_state = str(model.state or DeploymentState.QUEUED.value)
+    try:
+        parsed_state: DeploymentState | str = DeploymentState(raw_state)
+    except ValueError:
+        parsed_state = raw_state
+
     repo_info = dict(model.repository_info or {})
     external_id = repo_info.get("_external_id")
+    owner_key = str(repo_info.pop("_owner_key", "") or "")
     record = DeploymentRecord(
         id=str(external_id or model.id),
         repository=repo_info,
-        owner_key=getattr(model, "owner_key", "") or "",
-        state=DeploymentState(model.state),
+        owner_key=owner_key,
+        state=parsed_state,  # type: ignore[arg-type]
         version=model.version,
         initial_commit_sha=model.initial_commit_sha,
         approved_artifact_hash=model.approved_artifact_hash,
@@ -205,6 +210,8 @@ def model_to_record(model: Deployment) -> DeploymentRecord:
         remediation_history=remediation_records,
         events=event_dicts,
     )
+    if getattr(model, "project_id", None) is not None:
+        setattr(record, "project_id", str(model.project_id))
     return record
 
 
@@ -224,12 +231,14 @@ class SqlAlchemyDeploymentStore:
     ) -> DeploymentRecord:
         dep_id = uuid.uuid4()
         now = datetime.now(timezone.utc)
+        repo_payload = dict(repository or {})
+        if owner_key:
+            repo_payload["_owner_key"] = owner_key
         model = Deployment(
             id=dep_id,
             project_id=project_id,
             repository_id=repository_id,
-            owner_key=owner_key,
-            repository_info=repository or {},
+            repository_info=repo_payload,
             state=DeploymentState.QUEUED.value,
             version=1,
             initial_commit_sha=initial_commit_sha,
@@ -358,12 +367,13 @@ class SyncSqlAlchemyDeploymentStore:
         repo_payload = dict(repository or {})
         if deployment_id and str(dep_uuid) != str(deployment_id):
             repo_payload["_external_id"] = deployment_id
+        if owner_key:
+            repo_payload["_owner_key"] = owner_key
         now = datetime.now(timezone.utc)
         model = Deployment(
             id=dep_uuid,
             project_id=project_id,
             repository_id=repository_id,
-            owner_key=owner_key,
             repository_info=repo_payload,
             state=DeploymentState.QUEUED.value,
             version=1,
@@ -493,17 +503,7 @@ class SqlDurableDeploymentStore:
             return [model_to_record(m) for m in models]
 
     def list_for_owner(self, owner_key: str) -> list[DeploymentRecord]:
-        with self.db.session() as s:
-            models = (
-                s.execute(
-                    select(Deployment)
-                    .where(Deployment.owner_key == owner_key)
-                    .order_by(Deployment.created_at.desc())
-                )
-                .scalars()
-                .all()
-            )
-            return [model_to_record(m) for m in models]
+        return [r for r in self.list_all() if r.owner_key == owner_key]
 
     def update_fields(self, deployment_id: str, **updates: Any) -> Optional[DeploymentRecord]:
         dep_uuid = _coerce_uuid(deployment_id)
@@ -551,6 +551,12 @@ class SqlDurableDeploymentStore:
                 **updates,
             )
 
+    def clear_transient_history(self, deployment_id: str) -> None:
+        dep_uuid = _coerce_uuid(deployment_id)
+        with self.db.session() as s:
+            s.query(DeploymentEvent).filter(DeploymentEvent.deployment_id == dep_uuid).delete()
+            s.commit()
+
     def delete(self, deployment_id: str) -> None:
         dep_uuid = _coerce_uuid(deployment_id)
         with self.db.session() as s:
@@ -558,59 +564,3 @@ class SqlDurableDeploymentStore:
             if model is not None:
                 s.delete(model)
                 s.commit()
-
-
-def migrate_legacy_pickle_to_sql(
-    sql_store: SqlDurableDeploymentStore,
-    pickle_path: str = "/tmp/agentcloud_durable_deployments.pkl",
-) -> int:
-    """One-time migration of legacy /tmp pickle records into PostgreSQL."""
-    if not os.path.exists(pickle_path):
-        return 0
-    try:
-        with open(pickle_path, "rb") as f:
-            data = pickle.load(f)
-    except Exception:
-        return 0
-    if not isinstance(data, dict):
-        return 0
-
-    imported = 0
-    for dep_id, rec in data.items():
-        if sql_store.get(dep_id) is not None:
-            continue
-        try:
-            dep_uuid = _coerce_uuid(dep_id)
-            with sql_store.db.session() as s:
-                state_val = rec.state.value if hasattr(rec.state, "value") else str(rec.state)
-                model = Deployment(
-                    id=dep_uuid,
-                    owner_key=getattr(rec, "owner_key", "") or "",
-                    repository_info=getattr(rec, "repository", {}) or {},
-                    state=state_val,
-                    version=int(getattr(rec, "version", 1) or 1),
-                    initial_commit_sha=getattr(rec, "initial_commit_sha", None),
-                    approved_artifact_hash=getattr(rec, "approved_artifact_hash", None),
-                    workspace_snapshot_uri=getattr(rec, "workspace_snapshot_uri", None),
-                    scan_report=_serialize_json_value(getattr(rec, "scan_report", None)),
-                    last_test_result=_serialize_json_value(getattr(rec, "last_test_result", None)),
-                    deployment_handle=_serialize_json_value(getattr(rec, "deployment_handle", None)),
-                    sandbox_id=getattr(rec, "sandbox_id", None),
-                    error=getattr(rec, "error", None),
-                    requires_manual_approval=bool(getattr(rec, "requires_manual_approval", False)),
-                    approved_by=getattr(rec, "approved_by", None),
-                    approval_expires_at=getattr(rec, "approval_expires_at", None),
-                    created_at=getattr(rec, "created_at", datetime.now(timezone.utc)),
-                    updated_at=getattr(rec, "updated_at", datetime.now(timezone.utc)),
-                )
-                s.add(model)
-                s.commit()
-                imported += 1
-        except Exception as exc:
-            logger.warning("Skipping legacy pickle record %s during migration: %s", dep_id, exc)
-
-    try:
-        os.replace(pickle_path, f"{pickle_path}.migrated")
-    except Exception:
-        pass
-    return imported

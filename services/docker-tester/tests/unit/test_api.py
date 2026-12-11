@@ -81,7 +81,10 @@ def test_traefik_feed_uses_its_own_token(setup):
     client, _, _ = setup
     assert client.get("/traefik/dynamic").status_code == 401
     assert client.get("/traefik/dynamic", params={"token": TOKEN}).status_code == 401
-    assert client.get("/traefik/dynamic", params={"token": "traefik-token"}).json() == {"http": {"routers": {}, "services": {}}}
+    res = client.get("/traefik/dynamic", params={"token": "traefik-token"})
+    assert res.status_code == 200
+    body = res.json()
+    assert "control-plane-root" in body["http"]["routers"]
 
 
 # -- observability (moved from the backend) ------------------------------------------------

@@ -204,19 +204,17 @@ export function AnalyzerPipelineDAG({
   scanning = false,
   onTriggerRescan,
 }: AnalyzerPipelineDAGProps) {
-  const [wave, setWave] = useState<number>(scanning ? 0 : 99);
+  const [tick, setTick] = useState<number>(0);
 
   useEffect(() => {
-    if (scanning) {
-      setWave(0);
-      const id = setInterval(() => {
-        setWave((w) => (w < 6 ? w + 1 : 0));
-      }, 420);
-      return () => clearInterval(id);
-    } else {
-      setWave(99);
-    }
+    if (!scanning) return;
+    const id = setInterval(() => {
+      setTick((w) => (w < 6 ? w + 1 : 0));
+    }, 420);
+    return () => clearInterval(id);
   }, [scanning]);
+
+  const wave = scanning ? tick : 99;
 
   const byId = useMemo(
     () => Object.fromEntries(DAG_STAGES.map((s) => [s.id, s])),
@@ -228,27 +226,26 @@ export function AnalyzerPipelineDAG({
     evidence: '4 signal channels',
     frontend: data.components?.frontend
       ? `${data.components.frontend.framework} (${Math.round(
-          (data.components.frontend.confidence || 0) * 100
-        )}%)`
+        (data.components.frontend.confidence || 0) * 100
+      )}%)`
       : 'none',
     backend: data.components?.backend
       ? `${data.components.backend.framework} (${Math.round(
-          (data.components.backend.confidence || 0) * 100
-        )}%)`
+        (data.components.backend.confidence || 0) * 100
+      )}%)`
       : 'none',
     classifier: data.classification,
     database: data.infrastructure?.database
-      ? `${data.infrastructure.database}${
-          data.infrastructure.migration_tool
-            ? ' · ' + data.infrastructure.migration_tool
-            : ''
-        }`
+      ? `${data.infrastructure.database}${data.infrastructure.migration_tool
+        ? ' · ' + data.infrastructure.migration_tool
+        : ''
+      }`
       : 'none detected',
     infra: data.infrastructure
       ? [
-          data.infrastructure.has_dockerfile ? 'Dockerfile ✓' : 'Dockerfile ✗',
-          data.infrastructure.has_docker_compose ? 'Compose ✓' : 'Compose ✗',
-        ].join(' · ')
+        data.infrastructure.has_dockerfile ? 'Dockerfile ✓' : 'Dockerfile ✗',
+        data.infrastructure.has_docker_compose ? 'Compose ✓' : 'Compose ✗',
+      ].join(' · ')
       : '',
     env: `${(data.environment_variables || []).length} vars found`,
     readiness: `Score ${data.readiness_score}/100`,
@@ -385,11 +382,11 @@ const SUNBURST_CAT_META: {
   label: string;
   color: string;
 }[] = [
-  { key: 'dependencies', label: 'Dependencies', color: '#10b981' },
-  { key: 'config_files', label: 'Config files', color: '#818cf8' },
-  { key: 'folder_names', label: 'Folder names', color: '#60a5fa' },
-  { key: 'source_files', label: 'Source files', color: '#e4e4e7' },
-];
+    { key: 'dependencies', label: 'Dependencies', color: '#10b981' },
+    { key: 'config_files', label: 'Config files', color: '#818cf8' },
+    { key: 'folder_names', label: 'Folder names', color: '#60a5fa' },
+    { key: 'source_files', label: 'Source files', color: '#e4e4e7' },
+  ];
 
 const COMP_COLORS: Record<string, string> = {
   frontend: '#10b981',
@@ -594,11 +591,10 @@ export function RepositoryScannerDAG({
                 setShowAfter(false);
                 emitServicePacket(['sandbox', 'analyzer', 'api'], 'analyzer', 'Initial Scan (58/100)');
               }}
-              className={`rounded px-3 py-1.5 text-xs font-mono transition-colors cursor-pointer ${
-                !showAfter
-                  ? 'bg-zinc-800 text-zinc-100 font-semibold'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
+              className={`rounded px-3 py-1.5 text-xs font-mono transition-colors cursor-pointer ${!showAfter
+                ? 'bg-zinc-800 text-zinc-100 font-semibold'
+                : 'text-zinc-400 hover:text-zinc-200'
+                }`}
             >
               Initial Scan (58)
             </button>
@@ -608,11 +604,10 @@ export function RepositoryScannerDAG({
                 setShowAfter(true);
                 emitServicePacket(['sandbox', 'analyzer', 'api'], 'analyzer', 'Post-Remediation Scan (94/100)');
               }}
-              className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-mono transition-colors cursor-pointer ${
-                showAfter
-                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-semibold'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
+              className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-mono transition-colors cursor-pointer ${showAfter
+                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-semibold'
+                : 'text-zinc-400 hover:text-zinc-200'
+                }`}
             >
               <Sparkles className="h-3 w-3" />
               After Agent Fixes (94)
@@ -743,19 +738,17 @@ export function RepositoryScannerDAG({
             ].map((tile) => (
               <div
                 key={tile.label}
-                className={`rounded border p-2.5 ${
-                  tile.ok
-                    ? 'border-emerald-500/30 bg-emerald-500/[0.05]'
-                    : 'border-rose-500/30 bg-rose-500/[0.05]'
-                }`}
+                className={`rounded border p-2.5 ${tile.ok
+                  ? 'border-emerald-500/30 bg-emerald-500/[0.05]'
+                  : 'border-rose-500/30 bg-rose-500/[0.05]'
+                  }`}
               >
                 <div className="text-[10px] font-mono uppercase text-zinc-400">
                   {tile.label}
                 </div>
                 <div
-                  className={`text-xs font-mono font-semibold mt-1 ${
-                    tile.ok ? 'text-emerald-400' : 'text-rose-400'
-                  }`}
+                  className={`text-xs font-mono font-semibold mt-1 ${tile.ok ? 'text-emerald-400' : 'text-rose-400'
+                    }`}
                 >
                   {tile.val}
                 </div>
@@ -774,11 +767,10 @@ export function RepositoryScannerDAG({
                   <div className="text-[10px] text-zinc-500">{ev.source}</div>
                 </div>
                 <span
-                  className={`rounded px-1.5 py-0.5 text-[10px] ${
-                    ev.required && !ev.has_default
-                      ? 'bg-indigo-500/10 text-indigo-400 border border-indigo-500/20'
-                      : 'bg-zinc-800 text-zinc-400'
-                  }`}
+                  className={`rounded px-1.5 py-0.5 text-[10px] ${ev.required && !ev.has_default
+                    ? 'bg-indigo-500/10 text-indigo-400 border border-indigo-500/20'
+                    : 'bg-zinc-800 text-zinc-400'
+                    }`}
                 >
                   {ev.required ? 'required' : 'optional'}
                 </span>

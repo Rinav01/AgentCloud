@@ -82,7 +82,7 @@ export default function ScannerFeaturePage() {
       icon: Code2,
       content: (
         <div className="space-y-1 font-mono text-xs">
-          <p className="text-zinc-500">// Abstract Syntax Tree Inspection Dump</p>
+          <p className="text-zinc-500">{"// Abstract Syntax Tree Inspection Dump"}</p>
           <p className="text-blue-400">&#123;</p>
           <p className="pl-4 text-zinc-300">
             &quot;entrypoint&quot;: <span className="text-emerald-300">&quot;main.py&quot;</span>,
@@ -133,7 +133,7 @@ export default function ScannerFeaturePage() {
       icon: Terminal,
       content: (
         <div className="space-y-1 font-mono text-xs">
-          <p className="text-zinc-500">// AgentCloud Static Analyzer Telemetry Stream</p>
+          <p className="text-zinc-500">{"// AgentCloud Static Analyzer Telemetry Stream"}</p>
           <p className="text-zinc-400">
             <span className="text-zinc-600">[00:00.012]</span> [SCANNER] Cloning revision SHA-7002703 (shallow depth=1)...
           </p>

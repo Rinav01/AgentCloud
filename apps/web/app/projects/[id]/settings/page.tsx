@@ -8,12 +8,12 @@ import {
   ShieldCheck,
   GitBranch,
   Rocket,
-  CheckCircle2,
   ArrowRight,
   Database,
 } from "lucide-react";
 import Navbar from "@/components/layout/Navbar";
 import ProjectWorkspaceHeader from "@/components/deployment/ProjectWorkspaceHeader";
+import DeploymentStageCanvas from "@/components/deployment/DeploymentStageCanvas";
 import SecretsTable, { SecretRow } from "@/components/settings/SecretsTable";
 import { apiRequest } from "@/lib/api/client";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
@@ -41,76 +41,101 @@ function ProjectSettingsContent() {
   const [dbUriInput, setDbUriInput] = useState("");
   const [testingDb, setTestingDb] = useState(false);
   const [dbProbeResult, setDbProbeResult] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [secretsFeedback, setSecretsFeedback] = useState<{
+    kind: "missing" | "ok" | "error";
+    msg: string;
+  } | null>(null);
   const prevStateRef = useRef<string | null>(null);
 
   const loadData = async () => {
-    let currentProject: Project | null = null;
+    let resolvedDeployment: DeploymentRecord | null = null;
     try {
-      currentProject = await projectsApi.getById(id);
-      setProject(currentProject);
-      setName(currentProject.name);
-      setDescription(currentProject.description);
-      setRepoUrl(currentProject.repo);
-    } catch (err) {
-      console.error(err);
+      resolvedDeployment = await deploymentsApi.getDeployment(id);
+      setDeployment(resolvedDeployment);
+    } catch {
+      resolvedDeployment = null;
     }
 
-    try {
-      const d = await deploymentsApi.getDeployment(id);
-      setDeployment(d);
-      if ((!currentProject || !currentProject.repo) && d) {
-        const repoName =
-          d.repository?.name ||
-          d.repository?.full_name?.split("/")[1] ||
-          d.slug ||
-          `Project ${d.id.slice(0, 8)}`;
-        const repoSlug = d.repository?.full_name
-          ? `github.com/${d.repository.full_name}`
-          : "";
-        const synProject: Project = {
-          id: d.id,
-          name: repoName,
-          description: `Cloud-native deployment for ${
-            d.repository?.full_name || d.slug || d.id
-          }`,
-          status: (d.state === "RUNNING" || d.state === "LIVE"
-            ? "Deployed"
-            : d.state === "FAILED" || d.state === "BLOCKED"
-            ? "Failed"
-            : "Processing") as Project["status"],
-          updated: "Just now",
-          repo: repoSlug,
-          url: d.url,
-        };
-        setProject(synProject);
-        setName(synProject.name);
-        setDescription(synProject.description);
-        setRepoUrl(synProject.repo);
+    let currentProject: Project | null = null;
+    if (!resolvedDeployment) {
+      try {
+        currentProject = await projectsApi.getById(id);
+        setProject(currentProject);
+        setName(currentProject.name);
+        setDescription(currentProject.description);
+        setRepoUrl(currentProject.repo);
+      } catch {
+        // Ignore 404 when neither deployment nor SQL project row exists
       }
-    } catch {
-      // Standby deployment
+    }
+
+    const d = resolvedDeployment;
+    if (d) {
+      const repoName =
+        d.repository?.name ||
+        d.repository?.full_name?.split("/")[1] ||
+        d.slug ||
+        `Project ${d.id.slice(0, 8)}`;
+      const repoSlug = d.repository?.full_name
+        ? `github.com/${d.repository.full_name}`
+        : "";
+      const synProject: Project = {
+        id: d.id,
+        name: repoName,
+        description: `Cloud-native deployment for ${
+          d.repository?.full_name || d.slug || d.id
+        }`,
+        status: (d.state === "RUNNING" || d.state === "LIVE"
+          ? "Deployed"
+          : d.state === "FAILED" || d.state === "BLOCKED"
+          ? "Failed"
+          : "Processing") as Project["status"],
+        updated: "Just now",
+        repo: repoSlug,
+        url: d.url,
+      };
+      setProject(synProject);
+      setName((prev) => prev || synProject.name);
+      setDescription((prev) => prev || synProject.description);
+      setRepoUrl(synProject.repo);
     }
 
     try {
       const secData = await deploymentsApi.getSecrets(id);
       const configuredKeys = secData?.keys || [];
       const missingKeys = secData?.missing || [];
+      const itemsMap = new Map(
+        (secData?.items || []).map((item) => [item.key, item])
+      );
+      const missingMap = new Map(
+        (secData?.missing_details || []).map((item) => [item.key, item])
+      );
 
       const rows: SecretRow[] = [
-        ...configuredKeys.map((k) => ({
-          key: k,
-          value: "••••••••••••••••",
-          environments: ["Production", "Preview"] as Array<"Production" | "Preview" | "Development">,
-          revealed: false,
-        })),
         ...missingKeys
           .filter((m) => !configuredKeys.includes(m))
-          .map((m) => ({
-            key: m,
-            value: "Not configured (Required by AST scan)",
-            environments: ["Production"] as Array<"Production" | "Preview" | "Development">,
-            revealed: true,
-          })),
+          .map((m) => {
+            const detail = missingMap.get(m);
+            return {
+              key: m,
+              value: "Not configured (Required by AST scan)",
+              environments: ["Production"] as Array<"Production" | "Preview" | "Development">,
+              revealed: true,
+              description: detail?.description,
+              where_to_get: detail?.where_to_get,
+            };
+          }),
+        ...configuredKeys.map((k) => {
+          const item = itemsMap.get(k);
+          return {
+            key: k,
+            value: item?.masked_value || "••••••",
+            environments: ["Production", "Preview"] as Array<"Production" | "Preview" | "Development">,
+            revealed: false,
+            description: item?.description,
+            where_to_get: item?.where_to_get,
+          };
+        }),
       ];
       setSecretsList(rows);
     } catch (err) {
@@ -120,7 +145,9 @@ function ProjectSettingsContent() {
   };
 
   useEffect(() => {
-    loadData();
+    const initTimer = setTimeout(() => {
+      void loadData();
+    }, 0);
     const pollTimer = setInterval(async () => {
       if (!id) return;
       try {
@@ -141,48 +168,85 @@ function ProjectSettingsContent() {
       }
     }, 3500);
 
-    return () => clearInterval(pollTimer);
+    return () => {
+      clearTimeout(initTimer);
+      clearInterval(pollTimer);
+    };
   }, [id, router]);
 
   const handleSaveGeneral = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     setSuccessMsg("");
-    setTimeout(() => {
-      setSaving(false);
-      setSuccessMsg("Workspace configuration saved. Routing to live confirmation...");
+    try {
+      await apiRequest(`/api/projects/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: name.trim(),
+          description: description.trim(),
+        }),
+      }).catch(() => null);
+      setSuccessMsg("Workspace configuration saved.");
       if (deployment?.state === "RUNNING" || deployment?.state === "LIVE") {
         router.push(`/projects/${id}/live`);
       } else {
         setTimeout(() => setSuccessMsg(""), 3000);
       }
-    }, 400);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteSecret = async (key: string) => {
+    try {
+      await deploymentsApi.deleteSecret(id, key);
+      await loadData();
+    } catch (err) {
+      console.error("Failed deleting secret:", err);
+    }
   };
 
   const handleSaveSecrets = async (secretsMap: Record<string, string>) => {
+    setSecretsFeedback(null);
     try {
       const res = await deploymentsApi.submitSecrets(id, secretsMap);
       await loadData();
       const updated = await deploymentsApi.getDeployment(id).catch(() => null);
-      if (
-        res?.state === "RUNNING" ||
-        res?.state === "CONFIGURATION_READY" ||
-        updated?.state === "RUNNING" ||
-        updated?.state === "LIVE"
-      ) {
+      if (res?.missing && res.missing.length > 0) {
+        setSecretsFeedback({
+          kind: "missing",
+          msg: `Secrets saved, but pipeline is still waiting for missing variable(s): ${res.missing.join(", ")}`,
+        });
+      } else {
+        setSecretsFeedback({
+          kind: "ok",
+          msg: "All required secrets configured — pipeline is resuming.",
+        });
+      }
+      if (res?.state === "RUNNING" || res?.state === "LIVE" || updated?.state === "RUNNING" || updated?.state === "LIVE") {
         router.push(`/projects/${id}/live`);
+      } else if (!res?.missing || res.missing.length === 0) {
+        router.push(`/projects/${id}`);
       }
     } catch (err) {
       console.error("Error submitting secrets:", err);
+      setSecretsFeedback({
+        kind: "error",
+        msg: err instanceof Error ? err.message : "Failed to save secrets.",
+      });
     }
   };
 
   const handleDeployAndConfirm = async () => {
     setDeploying(true);
     try {
-      if (deployment?.state !== "RUNNING" && deployment?.state !== "LIVE") {
+      const isAlreadyLive =
+        deployment?.state === "RUNNING" || deployment?.state === "LIVE";
+      if (!isAlreadyLive) {
         await deploymentsApi.approve(id, "operator").catch(() => null);
         await deploymentsApi.start(id).catch(() => null);
+        router.push(`/projects/${id}`);
+        return;
       }
       router.push(`/projects/${id}/live`);
     } finally {
@@ -250,47 +314,54 @@ function ProjectSettingsContent() {
           onRefresh={loadData}
         />
 
-        <section className="max-w-4xl space-y-6 py-6 pb-20">
-          {/* Deployment Launch / Confirmation Routing Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-emerald-500/30 bg-emerald-500/[0.06] p-4">
-            <div className="flex items-center gap-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/15 text-emerald-400">
-                {deployment?.state === "RUNNING" ? (
-                  <CheckCircle2 className="h-5 w-5" />
-                ) : (
-                  <Rocket className="h-5 w-5" />
-                )}
-              </span>
-              <div>
-                <h3 className="text-sm font-semibold text-zinc-100">
-                  {deployment?.state === "RUNNING"
-                    ? "Application Deployed & Running in Production"
-                    : "Ready to Deploy with Configured Secrets"}
-                </h3>
-                <p className="text-xs text-zinc-400">
-                  {deployment?.state === "RUNNING"
-                    ? "Secrets are synced. Proceed to the confirmation screen to view and copy your live production link."
-                    : "Save your environment variables below or click Deploy to launch and route to the live confirmation screen."}
-                </p>
+        <section className="max-w-5xl space-y-6 py-5 pb-20">
+          {/* Animated AES-256-GCM Vault & Pipeline Status Hero */}
+          <div className="grid grid-cols-1 items-center gap-5 rounded-2xl border border-zinc-800 bg-[#111216] p-4 sm:p-6 lg:grid-cols-12">
+            <div className="space-y-3 lg:col-span-7">
+              <div className="inline-flex items-center gap-2 rounded-full border border-indigo-500/35 bg-indigo-500/10 px-3 py-1 font-mono text-[11px] font-semibold text-indigo-300">
+                <ShieldCheck className="h-3.5 w-3.5 text-indigo-400" />
+                <span>AES-256-GCM ENCRYPTED APP VAULT</span>
+              </div>
+              <h2 className="font-heading text-lg font-bold tracking-tight text-zinc-50 sm:text-xl">
+                {deployment?.state === "RUNNING" || deployment?.state === "LIVE"
+                  ? "Application secrets synced & live in production"
+                  : "Manage your application secrets & project rules"}
+              </h2>
+              <p className="text-xs leading-relaxed text-zinc-400">
+                Only user-owned app variables (such as database URLs or third-party API keys) belong here. Internal platform keys are auto-generated, and saved values are strictly masked and never returned in plaintext.
+              </p>
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={handleDeployAndConfirm}
+                  disabled={deploying}
+                  className="inline-flex min-h-9 w-full items-center justify-center gap-2 rounded-lg bg-emerald-400 px-4 py-2 text-xs font-semibold text-zinc-950 shadow-md shadow-emerald-500/10 transition-all hover:bg-emerald-300 disabled:opacity-50 sm:w-auto cursor-pointer"
+                >
+                  <Rocket className="h-3.5 w-3.5" />
+                  <span>
+                    {deploying
+                      ? "Routing..."
+                      : deployment?.state === "RUNNING" ||
+                          deployment?.state === "LIVE"
+                        ? "View Live Link Confirmation"
+                        : "Continue to Deploy Pipeline"}
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={handleDeployAndConfirm}
-              disabled={deploying}
-              className="inline-flex h-9 items-center gap-2 rounded-md bg-emerald-400 px-4 text-xs font-semibold text-zinc-950 shadow-md shadow-emerald-500/10 transition-all hover:bg-emerald-300 disabled:opacity-50"
-            >
-              <Rocket className="h-3.5 w-3.5" />
-              <span>
-                {deploying
-                  ? "Routing..."
-                  : deployment?.state === "RUNNING"
-                  ? "View Live Link Confirmation"
-                  : "Deploy & View Live Link"}
-              </span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
+            <div className="lg:col-span-5">
+              <DeploymentStageCanvas
+                scene="secrets-vault"
+                state={deployment?.state}
+                missingSecretsCount={
+                  secretsList.filter((s) =>
+                    s.value.startsWith("Not configured")
+                  ).length
+                }
+              />
+            </div>
           </div>
 
           {/* Guided Bring-Your-Own Database Onboarding Banner */}
@@ -343,8 +414,26 @@ function ProjectSettingsContent() {
             </div>
           )}
 
+          {secretsFeedback && (
+            <div
+              className={`rounded-lg border px-4 py-3 text-xs font-mono ${
+                secretsFeedback.kind === "missing"
+                  ? "border-amber-500/40 bg-amber-500/10 text-amber-200"
+                  : secretsFeedback.kind === "error"
+                  ? "border-red-500/40 bg-red-500/10 text-red-200"
+                  : "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
+              }`}
+            >
+              {secretsFeedback.msg}
+            </div>
+          )}
+
           {/* Secrets Vault Table */}
-          <SecretsTable initialSecrets={secretsList} onSaveSecrets={handleSaveSecrets} />
+          <SecretsTable
+            initialSecrets={secretsList}
+            onSaveSecrets={handleSaveSecrets}
+            onDeleteSecret={handleDeleteSecret}
+          />
 
           {/* Branch & Pre-Deployment Gate Rules */}
           <div className="rounded-lg border border-zinc-800 bg-[#121215] p-5">
@@ -463,24 +552,24 @@ function ProjectSettingsContent() {
           </div>
 
           {/* Danger Zone (Double Confirmation) */}
-          <div className="rounded-lg border border-red-500/30 bg-red-950/10 p-5">
-            <h3 className="text-sm font-semibold text-red-300">Danger Zone</h3>
+          <div className="rounded-xl border border-rose-500/30 bg-rose-950/10 p-5">
+            <h3 className="text-sm font-semibold text-rose-300">Danger Zone</h3>
             <p className="mt-1 text-xs text-zinc-400">
               Permanently teardown container instances, delete Traefik ingress routes, and purge audit history. Type{" "}
-              <code className="font-mono text-zinc-200">{id}</code> below to confirm.
+              <code className="break-all font-mono text-zinc-200">{id}</code> below to confirm.
             </p>
-            <div className="mt-3 flex flex-wrap items-center gap-2">
+            <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
               <input
                 type="text"
                 value={confirmDeleteText}
                 onChange={(e) => setConfirmDeleteText(e.target.value)}
                 placeholder={`Type "${id}" to confirm`}
-                className="h-8 w-64 rounded-md border border-zinc-800 bg-[#09090b] px-3 font-mono text-xs text-zinc-200 placeholder-zinc-600 focus:border-red-500/50 focus:outline-none"
+                className="h-9 w-full rounded-lg border border-zinc-800 bg-[#09090b] px-3 font-mono text-xs text-zinc-200 placeholder-zinc-600 focus:border-rose-500/50 focus:outline-none sm:w-72"
               />
               <button
                 type="button"
                 onClick={handleDelete}
-                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-red-500/40 bg-red-500/10 px-3 text-xs font-medium text-red-300 hover:bg-red-500/20"
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3.5 text-xs font-medium text-rose-300 hover:bg-rose-500/20 cursor-pointer"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>Delete Project</span>

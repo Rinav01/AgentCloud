@@ -43,7 +43,7 @@ describe("useDeploymentStream Hook (useDeploymentStream.ts)", () => {
 
   beforeEach(() => {
     MockEventSource.instances = [];
-    global.EventSource = MockEventSource as any;
+    global.EventSource = MockEventSource as unknown as typeof EventSource;
   });
 
   afterEach(() => {

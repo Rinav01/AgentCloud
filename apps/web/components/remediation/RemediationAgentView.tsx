@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import {
   Sparkles,
@@ -9,8 +10,13 @@ import {
   GitPullRequest,
   Terminal,
   Check,
+  Database,
+  KeyRound,
+  RefreshCw,
+  FileDiff,
 } from "lucide-react";
 import {
+  RemediationAttemptSummary,
   RemediationChangesResponse,
   RemediationJobResult,
   RemediationJobStatus,
@@ -18,30 +24,42 @@ import {
 } from "@/lib/api/types";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
 import GitDiffStudio from "@/components/remediation/GitDiffStudio";
-import { RemediationOrbitStudio } from "@/components/services/RemediationOrbitStudio";
+import RemediationLoopGraphic from "@/components/graphics/RemediationLoopGraphic";
 
 interface RemediationAgentViewProps {
   deploymentId: string;
   pipelineState?: DeploymentState;
+  failureClass?: string | null;
+  errorMessage?: string | null;
+  hasGoodImage?: boolean;
+  remediationTimeline?: RemediationAttemptSummary[];
   remediationStatus?: RemediationJobStatus | null;
   remediationChanges?: RemediationChangesResponse | null;
   remediationResult?: RemediationJobResult | null;
   onActionComplete?: () => void;
+  onFixDatabase?: () => void;
 }
 
 export default function RemediationAgentView({
   deploymentId,
   pipelineState = "AWAITING_APPROVAL",
+  failureClass,
+  errorMessage,
+  hasGoodImage = false,
+  remediationTimeline,
   remediationStatus,
   remediationChanges,
   remediationResult,
   onActionComplete,
+  onFixDatabase,
 }: RemediationAgentViewProps) {
   const [isApproving, setIsApproving] = useState(false);
   const [isRejecting, setIsRejecting] = useState(false);
   const [isRerunning, setIsRerunning] = useState(false);
+  const [isRetryingTest, setIsRetryingTest] = useState(false);
   const [isOpeningPr, setIsOpeningPr] = useState(false);
   const [approvedSuccess, setApprovedSuccess] = useState(false);
+  const [actionNotice, setActionNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
   const changes: RemediationChangesResponse = remediationChanges || {
     deployment_id: deploymentId,
@@ -57,15 +75,32 @@ export default function RemediationAgentView({
   };
 
   const toolCalls = remediationResult?.tool_calls || [];
+  const attempts =
+    remediationResult?.attempts && remediationResult.attempts.length > 0
+      ? remediationResult.attempts
+      : remediationTimeline || [];
+  const isFailedState = pipelineState === "FAILED" || pipelineState === "ERROR";
+  const canApproveOrReject = pipelineState === "AWAITING_APPROVAL";
+  const canRunManualRemediation = [
+    "FAILED",
+    "ERROR",
+    "AWAITING_APPROVAL",
+    "RUNNING",
+    "LIVE",
+  ].includes(pipelineState);
 
   const handleApprove = async () => {
     setIsApproving(true);
+    setActionNotice(null);
     try {
       await deploymentsApi.approve(deploymentId, "Web User");
       setApprovedSuccess(true);
       if (onActionComplete) onActionComplete();
     } catch (err: unknown) {
-      alert(`Approval failed: ${err instanceof Error ? err.message : String(err)}`);
+      setActionNotice({
+        kind: "err",
+        text: `Approval failed: ${err instanceof Error ? err.message : String(err)}`,
+      });
     } finally {
       setIsApproving(false);
     }
@@ -74,11 +109,15 @@ export default function RemediationAgentView({
   const handleReject = async () => {
     if (!confirm("Are you sure you want to reject the AI proposals? The pipeline will halt.")) return;
     setIsRejecting(true);
+    setActionNotice(null);
     try {
       await deploymentsApi.reject(deploymentId);
       if (onActionComplete) onActionComplete();
     } catch (err: unknown) {
-      alert(`Rejection failed: ${err instanceof Error ? err.message : String(err)}`);
+      setActionNotice({
+        kind: "err",
+        text: `Rejection failed: ${err instanceof Error ? err.message : String(err)}`,
+      });
     } finally {
       setIsRejecting(false);
     }
@@ -86,11 +125,19 @@ export default function RemediationAgentView({
 
   const handleRerun = async () => {
     setIsRerunning(true);
+    setActionNotice(null);
     try {
       await deploymentsApi.rerunRemediation(deploymentId);
+      setActionNotice({
+        kind: "ok",
+        text: "Remediation loop started — collecting logs and synthesizing fixes...",
+      });
       if (onActionComplete) onActionComplete();
     } catch (err: unknown) {
-      alert(`Re-run failed: ${err instanceof Error ? err.message : String(err)}`);
+      setActionNotice({
+        kind: "err",
+        text: `Remediation failed: ${err instanceof Error ? err.message : String(err)}`,
+      });
     } finally {
       setIsRerunning(false);
     }
@@ -98,106 +145,307 @@ export default function RemediationAgentView({
 
   const handleOpenPr = async () => {
     setIsOpeningPr(true);
+    setActionNotice(null);
     try {
       await deploymentsApi.openPr(deploymentId);
+      setActionNotice({ kind: "ok", text: "Pull request opened on GitHub." });
       if (onActionComplete) onActionComplete();
     } catch (err: unknown) {
-      alert(`Could not open PR: ${err instanceof Error ? err.message : String(err)}`);
+      setActionNotice({
+        kind: "err",
+        text: `Could not open PR: ${err instanceof Error ? err.message : String(err)}`,
+      });
     } finally {
       setIsOpeningPr(false);
     }
   };
 
+  const handleRetryFromLastGoodImage = async () => {
+    setIsRetryingTest(true);
+    setActionNotice(null);
+    try {
+      const res = await deploymentsApi.retryFromLastGoodImage(deploymentId);
+      setActionNotice({
+        kind: "ok",
+        text: `Retrying TESTING stage using last good image (${res.reused_image || "cached"}) — no rebuild needed.`,
+      });
+      if (onActionComplete) onActionComplete();
+    } catch (err: unknown) {
+      setActionNotice({
+        kind: "err",
+        text: `Retry failed: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    } finally {
+      setIsRetryingTest(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
-      {/* Header & Action Gatekeeper Bar */}
+      {/* What to do next panel when deployment fails */}
+      {isFailedState && (
+        <div
+          data-testid="what-to-do-next-card"
+          className="rounded-lg border border-rose-500/30 bg-rose-950/15 p-5 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="inline-flex items-center gap-1.5 rounded border border-rose-500/40 bg-rose-500/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-rose-300">
+                {failureClass || attempts[attempts.length - 1]?.failure_class || "FAILED"}
+              </span>
+              <h3 className="mt-1.5 text-sm font-semibold text-zinc-100">
+                What to do next
+              </h3>
+              {errorMessage && (
+                <p className="mt-0.5 font-mono text-xs text-rose-200/90">
+                  {errorMessage}
+                </p>
+              )}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            {onFixDatabase && (
+              <button
+                type="button"
+                data-testid="action-fix-database"
+                onClick={onFixDatabase}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-indigo-500/40 bg-indigo-500/15 px-3 text-xs font-medium text-indigo-200 hover:bg-indigo-500/25"
+              >
+                <Database className="h-3.5 w-3.5" />
+                <span>Fix database</span>
+              </button>
+            )}
+            <Link
+              href={`/projects/${deploymentId}/settings`}
+              data-testid="action-edit-secrets"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+            >
+              <KeyRound className="h-3.5 w-3.5 text-amber-300" />
+              <span>Edit secrets</span>
+            </Link>
+            {hasGoodImage && (
+              <button
+                type="button"
+                data-testid="action-retry-last-image"
+                disabled={isRetryingTest}
+                onClick={() => void handleRetryFromLastGoodImage()}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md bg-emerald-500 px-3 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${isRetryingTest ? "animate-spin" : ""}`} />
+                <span>
+                  {isRetryingTest ? "Retrying Testing..." : "Retry from last good image"}
+                </span>
+              </button>
+            )}
+            {changes.changes.length > 0 && (
+              <a
+                href="#git-diff-studio"
+                data-testid="action-view-diff"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+              >
+                <FileDiff className="h-3.5 w-3.5 text-emerald-300" />
+                <span>View diff</span>
+              </a>
+            )}
+          </div>
+        </div>
+      )}
+      {/* Header & Action Gatekeeper Bar with Animated SVG Synthesis Schematic */}
       <div
-        className={`rounded-lg border p-5 ${
+        className={`rounded-2xl border p-4 sm:p-5 ${
           pipelineState === "AWAITING_APPROVAL"
             ? "border-indigo-500/40 bg-[#121215]"
             : "border-zinc-800 bg-[#121215]"
         }`}
       >
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-md border border-indigo-500/30 bg-indigo-500/10 text-indigo-400">
-              <Sparkles className="h-4 w-4" />
-            </span>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-[15px] font-semibold text-zinc-100">
-                  Remediation Agent
-                </h2>
-                <span className="rounded border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 font-mono text-xs text-indigo-300">
-                  Attempt {remediationStatus?.attempt || remediationResult?.attempt || 1} of 3
-                </span>
-                <span className="rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 font-mono text-xs text-zinc-400">
-                  {changes.summary.total_insertions} insertions, {changes.summary.total_deletions} deletions
-                </span>
+        <div className="grid grid-cols-1 items-center gap-4 lg:grid-cols-12">
+          <div className="space-y-3 lg:col-span-8">
+            <div className="flex items-start gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-indigo-500/30 bg-indigo-500/10 text-indigo-400">
+                <Sparkles className="h-4 w-4" />
+              </span>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-[15px] font-semibold text-zinc-100">
+                    Remediation Agent
+                  </h2>
+                  <span className="rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 font-mono text-xs text-indigo-300">
+                    Attempt {remediationStatus?.attempt || remediationResult?.attempt || 1} of 3
+                  </span>
+                  <span className="rounded-full border border-zinc-800 bg-zinc-950 px-2.5 py-0.5 font-mono text-xs text-zinc-400">
+                    {changes.summary.total_insertions} insertions, {changes.summary.total_deletions} deletions
+                  </span>
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+                  When a build or health probe fails in the sandbox, our AI SWE agent diagnoses the root cause, applies a minimal Git patch, and re-verifies automatically.
+                </p>
               </div>
-              <p className="mt-0.5 text-xs text-zinc-400">
-                Autonomous code patches synthesized to resolve containerization and deployment readiness defects.
-              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            {canRunManualRemediation && (
+              <button
+                type="button"
+                onClick={handleRerun}
+                disabled={isRerunning || approvedSuccess}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-800 disabled:opacity-50"
+              >
+                <RotateCcw className={`h-3.5 w-3.5 ${isRerunning ? "animate-spin" : ""}`} />
+                <span>
+                  {pipelineState === "AWAITING_APPROVAL" ? "Re-run Agent" : "Run remediation"}
+                </span>
+              </button>
+            )}
+
+            {canApproveOrReject && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleOpenPr}
+                  disabled={isOpeningPr || approvedSuccess}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-800 disabled:opacity-50"
+                >
+                  <GitPullRequest className="h-3.5 w-3.5" />
+                  <span>Open PR</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleReject}
+                  disabled={isRejecting || approvedSuccess}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-red-500/30 bg-red-500/10 px-3 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/20 disabled:opacity-50"
+                >
+                  <XCircle className="h-3.5 w-3.5" />
+                  <span>Reject Fixes</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleApprove}
+                  disabled={isApproving || approvedSuccess}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md bg-emerald-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-500 disabled:opacity-50"
+                >
+                  {approvedSuccess ? (
+                    <>
+                      <Check className="h-3.5 w-3.5" />
+                      <span>Approved & Applied</span>
+                    </>
+                  ) : isApproving ? (
+                    <span>Applying...</span>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>Approve & Continue Pipeline</span>
+                    </>
+                  )}
+                </button>
+              </>
+            )}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handleRerun}
-              disabled={isRerunning || approvedSuccess}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-800 disabled:opacity-50"
-            >
-              <RotateCcw className={`h-3.5 w-3.5 ${isRerunning ? "animate-spin" : ""}`} />
-              <span>Re-run Agent</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleOpenPr}
-              disabled={isOpeningPr || approvedSuccess}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-800 disabled:opacity-50"
-            >
-              <GitPullRequest className="h-3.5 w-3.5" />
-              <span>Open PR</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleReject}
-              disabled={isRejecting || approvedSuccess}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-red-500/30 bg-red-500/10 px-3 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/20 disabled:opacity-50"
-            >
-              <XCircle className="h-3.5 w-3.5" />
-              <span>Reject Fixes</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleApprove}
-              disabled={isApproving || approvedSuccess}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-emerald-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-500 disabled:opacity-50"
-            >
-              {approvedSuccess ? (
-                <>
-                  <Check className="h-3.5 w-3.5" />
-                  <span>Approved & Applied</span>
-                </>
-              ) : isApproving ? (
-                <span>Applying...</span>
-              ) : (
-                <>
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  <span>Approve & Continue Pipeline</span>
-                </>
-              )}
-            </button>
+          <div className="lg:col-span-4">
+            <div className="overflow-hidden rounded-xl border border-zinc-800/90 bg-[#09090b] px-2 py-0.5">
+              <RemediationLoopGraphic />
+            </div>
           </div>
         </div>
+
+        {actionNotice && (
+          <div
+            className={`mt-3 rounded-md border px-3 py-2 text-xs font-mono ${actionNotice.kind === "err"
+                ? "border-red-500/40 bg-red-500/10 text-red-200"
+                : "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
+              }`}
+          >
+            {actionNotice.text}
+          </div>
+        )}
       </div>
 
-      {/* Animated 9-Tool Gemini Orbit & 15-Step Execution Tape */}
-      <RemediationOrbitStudio compact />
+      {/* Real Remediation Attempts Timeline */}
+      <div className="rounded-lg border border-zinc-800 bg-[#121215] p-5">
+        <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-300">
+              Remediation Attempts Timeline
+            </h3>
+            <p className="mt-0.5 text-xs text-zinc-400">
+              Automatic &amp; manual recovery steps: failure detected, LLM/heuristic diagnosis, code/config patch, and redeploy verification.
+            </p>
+          </div>
+          <span className="font-mono text-xs text-zinc-400">
+            {attempts.length} {attempts.length === 1 ? "Attempt" : "Attempts"} Logged
+          </span>
+        </div>
+
+        {attempts.length === 0 ? (
+          <div className="py-6 text-center text-xs text-zinc-500">
+            {pipelineState === "REMEDIATING"
+              ? "Analyzing failure logs and synthesizing patch..."
+              : pipelineState === "AWAITING_SECRETS"
+                ? "Remediation paused: configure missing application secrets in Settings & Secrets."
+                : "No remediation runs recorded yet for this deployment."}
+          </div>
+        ) : (
+          <div className="mt-4 space-y-3">
+            {attempts.map((att, idx) => {
+              const outcome = att.outcome || (att.result === "completed" ? "succeeded" : att.result);
+              const badgeCls =
+                outcome === "succeeded" || outcome === "fixed"
+                  ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
+                  : outcome === "reverted" || outcome === "skipped-infra"
+                    ? "bg-amber-500/10 text-amber-300 border border-amber-500/30"
+                    : "bg-red-500/10 text-red-300 border border-red-500/30";
+              return (
+                <div
+                  key={`${att.attempt}-${idx}`}
+                  className="rounded-md border border-zinc-800 bg-[#09090b] p-4 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 font-mono text-[11px] text-indigo-300">
+                        Attempt #{att.attempt} of 3
+                      </span>
+                      {att.failure_class && (
+                        <span className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] text-zinc-200">
+                          {att.failure_class}
+                        </span>
+                      )}
+                      <span className="font-mono text-zinc-400">
+                        Stage: {att.failed_stage}
+                      </span>
+                      {typeof att.duration_sec === "number" && att.duration_sec > 0 && (
+                        <span className="font-mono text-[11px] text-zinc-500">
+                          ({att.duration_sec.toFixed(1)}s)
+                        </span>
+                      )}
+                    </div>
+                    <span className={`rounded px-2 py-0.5 font-mono text-[10px] uppercase ${badgeCls}`}>
+                      {outcome}
+                    </span>
+                  </div>
+                  {(att.short_root_cause || att.failure_reason) && (
+                    <p className="mt-2 text-red-300 font-mono text-[11px]">
+                      Root cause: {att.short_root_cause || att.failure_reason}
+                    </p>
+                  )}
+                  {(att.action || att.diagnosis) && (
+                    <p className="mt-1.5 text-zinc-200 leading-relaxed">
+                      Action: {att.action || att.diagnosis}
+                    </p>
+                  )}
+                  {att.files_changed && att.files_changed.length > 0 && (
+                    <p className="mt-1.5 font-mono text-[11px] text-emerald-400">
+                      Files changed: {att.files_changed.join(", ")}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       {/* Main Grid: Git Diff Studio on Top/Right + Agent Audit Stream on Left */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
@@ -252,7 +500,7 @@ export default function RemediationAgentView({
         </div>
 
         {/* Git Diff Studio */}
-        <div className="lg:col-span-8">
+        <div id="git-diff-studio" className="lg:col-span-8">
           <GitDiffStudio
             changes={changes.changes}
             onOpenPr={handleOpenPr}

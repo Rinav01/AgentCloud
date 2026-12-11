@@ -192,6 +192,7 @@ class BackendDetector:
         framework = self._detect_framework()
         package_manager = self._detect_package_manager(framework)
         start_cmd = self._detect_start_command(package_manager)
+        detected_port = self._detect_port(framework, start_cmd)
 
         return ComponentDetectionResult(
             component_type="backend",
@@ -202,9 +203,29 @@ class BackendDetector:
             package_manager=package_manager,
             build_command=self.bag.scripts.get("build"),
             start_command=start_cmd,
-            port=None,
+            port=detected_port,
             evidence=collected,
         )
+
+    @staticmethod
+    def _detect_port(framework: Optional[str], start_cmd: Optional[str]) -> int:
+        if start_cmd:
+            import re as _re
+            match = _re.search(r"(?:--port|-p|PORT=)\s*(\d{2,5})", start_cmd)
+            if match:
+                port_val = int(match.group(1))
+                if 1 <= port_val <= 65535:
+                    return port_val
+        fw = (framework or "").lower()
+        if fw in {"fastapi", "django", "starlette", "uvicorn"}:
+            return 8000
+        if fw == "flask":
+            return 5000
+        if fw in {"go", "gin", "fiber", "echo"}:
+            return 8080
+        if fw in {"express", "nestjs", "fastify", "hono", "koa"}:
+            return 3000
+        return 8000
 
     # ------------------------------------------------------------------
     # Scoring helpers
