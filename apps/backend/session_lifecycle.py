@@ -25,6 +25,93 @@ class SessionLifecycleManager:
         self._active_tasks_by_owner: dict[str, set[asyncio.Task[Any]]] = {}
         # revoked/closed sid set (covers JWT sessions issued before a new session started)
         self._closed_sids: set[str] = set()
+        # owner_key -> unix timestamp before which all issued JWTs are revoked
+        self._revoked_before_by_owner: dict[str, float] = {}
+        self._redis = None
+        self._redis_checked = False
+
+    def _get_redis(self):
+        if self._redis_checked:
+            return self._redis
+        self._redis_checked = True
+        try:
+            import os
+            import sys
+            if "pytest" in sys.modules or os.getenv("PYTEST_CURRENT_TEST"):
+                return None
+            import redis
+            from config import settings
+            if not settings.REDIS_URL:
+                return None
+            client = redis.Redis.from_url(settings.REDIS_URL, decode_responses=True, socket_connect_timeout=1)
+            client.ping()
+            self._redis = client
+        except Exception:
+            self._redis = None
+        return self._redis
+
+    def _ttl_seconds(self) -> int:
+        try:
+            from config import settings
+            return max(3600, int(settings.SESSION_TTL_HOURS) * 3600)
+        except Exception:
+            return 86400
+
+    def _persist_closed_sid(self, sid: str) -> None:
+        r = self._get_redis()
+        if r is not None:
+            try:
+                r.setex(f"agentcloud:revoked_sid:{sid}", self._ttl_seconds(), "1")
+            except Exception:
+                pass
+
+    def _is_sid_closed_in_redis(self, sid: str) -> bool:
+        r = self._get_redis()
+        if r is not None:
+            try:
+                return bool(r.exists(f"agentcloud:revoked_sid:{sid}"))
+            except Exception:
+                pass
+        return False
+
+    def revoke_all_for_owner(self, owner_key: str) -> None:
+        """Invalidate all JWTs issued for owner_key at or before now."""
+        now_ts = datetime.now(timezone.utc).timestamp()
+        with self._lock:
+            self._revoked_before_by_owner[owner_key] = now_ts
+            prev_sid = self._active_sid_by_owner.pop(owner_key, None)
+            if prev_sid:
+                self._closed_sids.add(prev_sid)
+                self._persist_closed_sid(prev_sid)
+        r = self._get_redis()
+        if r is not None:
+            try:
+                r.setex(f"agentcloud:revoked_before:{owner_key}", self._ttl_seconds(), str(now_ts))
+            except Exception:
+                pass
+
+    def is_token_valid_for_owner(self, owner_key: str, iat: Any) -> bool:
+        """Return False if owner_key had all tokens revoked after this token's iat."""
+        with self._lock:
+            cutoff = self._revoked_before_by_owner.get(owner_key)
+        if cutoff is None:
+            r = self._get_redis()
+            if r is not None:
+                try:
+                    raw = r.get(f"agentcloud:revoked_before:{owner_key}")
+                    if raw is not None:
+                        cutoff = float(raw)
+                except Exception:
+                    cutoff = None
+        if cutoff is None:
+            return True
+        if iat is None:
+            return False
+        try:
+            iat_ts = iat.timestamp() if isinstance(iat, datetime) else float(iat)
+        except (TypeError, ValueError):
+            return False
+        return iat_ts > cutoff
 
     def register_new_session(
         self,
@@ -45,6 +132,7 @@ class SessionLifecycleManager:
             prev_sid = self._active_sid_by_owner.get(owner_key)
             if prev_sid and prev_sid != new_sid:
                 self._closed_sids.add(prev_sid)
+                self._persist_closed_sid(prev_sid)
                 closed_deployments = sorted(self._session_deployments.pop(prev_sid, set()))
 
             tasks = list(self._active_tasks_by_owner.pop(owner_key, set()))
@@ -149,7 +237,11 @@ class SessionLifecycleManager:
             active = self._active_sid_by_owner.get(owner_key)
             if active is not None and active != sid:
                 return False
-            return True
+        if self._is_sid_closed_in_redis(sid):
+            with self._lock:
+                self._closed_sids.add(sid)
+            return False
+        return True
 
     def track_deployment(self, owner_key: str, deployment_id: str) -> None:
         with self._lock:
@@ -172,6 +264,7 @@ class SessionLifecycleManager:
         closed_deployments: list[str] = []
         with self._lock:
             self._closed_sids.add(sid)
+            self._persist_closed_sid(sid)
             closed_deployments = sorted(self._session_deployments.pop(sid, set()))
             if owner_key and self._active_sid_by_owner.get(owner_key) == sid:
                 self._active_sid_by_owner.pop(owner_key, None)

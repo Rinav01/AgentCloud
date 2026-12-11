@@ -159,6 +159,14 @@ app.include_router(webhooks_root_router)
 @app.on_event("startup")
 async def _validate_startup_config():
     settings.validate_production_secrets()
+    # Fail closed if guardrails package is missing from the runtime image
+    try:
+        from guardrails.policy_engine import default_policy_engine  # noqa: F401
+        from guardrails.secret_redactor import scrub_secrets  # noqa: F401
+    except ImportError as exc:
+        if settings.is_production:
+            raise RuntimeError("guardrails package is required in production") from exc
+        logger.warning("guardrails package not importable in non-production mode: %s", exc)
     import asyncio
     from routing_diagnostics import periodic_self_check_loop
 
@@ -173,7 +181,7 @@ async def unhandled_error(request: Request, exc: Exception):
         from guardrails.secret_redactor import scrub_secrets
         redacted_exc = scrub_secrets(str(exc))
     except Exception:
-        redacted_exc = str(exc)
+        redacted_exc = f"<{type(exc).__name__}: secret redactor unavailable>"
     logger.error("unhandled error: %s", redacted_exc, extra={"request_id": request_id, "path": request.url.path})
     return JSONResponse(status_code=500, content={"detail": "Internal server error", "request_id": request_id})
 
@@ -499,12 +507,22 @@ def whoami(session: SessionRecord = Depends(get_current_session)):
 def logout(token: str = Depends(bearer_token), sessions=Depends(get_session_store)):
     existing = sessions.get(token)
     sessions.revoke(token)
-    if existing is not None:
-        try:
-            from session_lifecycle import session_lifecycle
+    try:
+        from session_lifecycle import session_lifecycle
+        if existing is not None:
             session_lifecycle.close_sid(existing.id, existing.owner_key)
-        except Exception:
-            pass
+        else:
+            from core.security import decode_access_token
+            payload = decode_access_token(token)
+            if payload and payload.get("sub") and not payload.get("purpose"):
+                owner_key = f"user:{payload['sub']}"
+                sid = payload.get("sid")
+                if sid:
+                    session_lifecycle.close_sid(str(sid), owner_key)
+                else:
+                    session_lifecycle.revoke_all_for_owner(owner_key)
+    except Exception:
+        pass
 
 
 @app.get("/github/repositories")

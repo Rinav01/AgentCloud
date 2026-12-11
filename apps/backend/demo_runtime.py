@@ -305,13 +305,32 @@ async def run_real_demo_pipeline(
         await asyncio.sleep(0.15)
 
         stop_demo_process(deployment_id, keep_workdir=True)
+        from config import settings as _settings
+        if _settings.is_production:
+            raise RuntimeError("Host demo runtime is disabled in production")
+
         port = _free_local_port()
         app_url = f"http://127.0.0.1:{port}"
-        proc_env = {**os.environ, "PORT": str(port)}
+        proc_env: dict[str, str] = {
+            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            "LANG": os.environ.get("LANG", "C.UTF-8"),
+            "PYTHONUNBUFFERED": "1",
+            "PORT": str(port),
+        }
+        _forbidden_env = {
+            "PYTHONPATH",
+            "PYTHONSTARTUP",
+            "PYTHONHOME",
+            "LD_PRELOAD",
+            "LD_LIBRARY_PATH",
+            "NODE_OPTIONS",
+        }
         try:
             saved_env = secret_store.get_all(deployment_id) if secret_store else {}
             if saved_env:
-                proc_env.update(saved_env)
+                for k, v in saved_env.items():
+                    if k.upper() not in _forbidden_env:
+                        proc_env[k] = v
         except Exception:
             pass
 

@@ -43,7 +43,7 @@ def _build_database_url() -> str:
 
 
 class Settings:
-    ENVIRONMENT = os.getenv("ENVIRONMENT", "development")  # development | production
+    ENVIRONMENT = os.getenv("ENVIRONMENT", "development").strip().lower()  # development | production
     LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 
     # GitHub App
@@ -92,7 +92,7 @@ class Settings:
     APPS_SCHEME = os.getenv(
         "APPS_SCHEME",
         "https"
-        if os.getenv("ENVIRONMENT") == "production"
+        if os.getenv("ENVIRONMENT", "").strip().lower() in {"production", "prod"}
         or os.getenv("APPS_DOMAIN", "").endswith(".in")
         or os.getenv("APPS_DOMAIN", "").endswith(".com")
         else "http",
@@ -123,7 +123,7 @@ class Settings:
     ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "1440"))
 
     # Limits (active in production or when RATE_LIMIT_ENABLED=true)
-    RATE_LIMIT_ENABLED = _bool("RATE_LIMIT_ENABLED", ENVIRONMENT == "production")
+    RATE_LIMIT_ENABLED = _bool("RATE_LIMIT_ENABLED", ENVIRONMENT in {"production", "prod"})
     MAX_ACTIVE_PIPELINES_PER_USER = int(os.getenv("MAX_ACTIVE_PIPELINES_PER_USER", "2"))
     MAX_APPS_PER_USER = int(os.getenv("MAX_APPS_PER_USER", "5"))
     RATE_LIMIT_DEPLOYMENTS_PER_HOUR = int(os.getenv("RATE_LIMIT_DEPLOYMENTS_PER_HOUR", "20"))
@@ -134,7 +134,7 @@ class Settings:
     # AI Remediation Agent
     GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
     # In production a missing key is an error, never a silent dry-run.
-    REQUIRE_GEMINI = _bool("REQUIRE_GEMINI", ENVIRONMENT == "production")
+    REQUIRE_GEMINI = _bool("REQUIRE_GEMINI", ENVIRONMENT in {"production", "prod"})
     ENABLE_OPEN_PR = _bool("ENABLE_OPEN_PR", False)
 
     # Alerting & Notifications
@@ -146,7 +146,7 @@ class Settings:
 
     @property
     def is_production(self) -> bool:
-        return self.ENVIRONMENT == "production"
+        return (self.ENVIRONMENT or "").strip().lower() in {"production", "prod"}
 
     @property
     def rate_limiting_active(self) -> bool:

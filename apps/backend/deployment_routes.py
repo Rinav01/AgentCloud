@@ -42,7 +42,7 @@ from docker_tester_client import DockerTesterClient, DockerTesterError
 from github_auth import GitHubError, format_repository, get_installation_repository, get_installation_token, open_pull_request
 from pipeline_queue import PipelineQueue, get_pipeline_queue
 from rate_limit import rate_limited
-from session_auth import get_current_session, get_owned_deployment, get_stream_session
+from session_auth import get_current_session, get_linked_installation_ids, get_owned_deployment, get_stream_session
 from stores import SecretsUnavailableError, SessionRecord
 
 from adapters.contracts import (
@@ -651,14 +651,52 @@ async def start_orchestration(
             fe_repo["branch"] = request.frontend_revision
         repo["frontend_repository"] = fe_repo
 
-    inst_id = (session.installation_id if getattr(session, "installation_id", None) else None) or repo.get("installation_id") or 166511117
+    if _is_demo_repo(repo):
+        inst_id = None
+    else:
+        linked_inst_ids = get_linked_installation_ids(session, db=getattr(active_sql_store, "db", None))
+        raw_req_inst = repo.get("installation_id")
+        if raw_req_inst is not None and str(raw_req_inst).strip() != "":
+            try:
+                requested_inst_id = int(raw_req_inst)
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=400, detail="Invalid installation_id")
+            if requested_inst_id <= 0 or (not session.is_admin and requested_inst_id not in linked_inst_ids):
+                raise HTTPException(
+                    status_code=403,
+                    detail="GitHub installation is not linked to your account",
+                )
+            inst_id = requested_inst_id
+        else:
+            session_inst = getattr(session, "installation_id", None)
+            if session_inst and (session.is_admin or int(session_inst) in linked_inst_ids):
+                inst_id = int(session_inst)
+            elif linked_inst_ids:
+                inst_id = next(iter(sorted(linked_inst_ids)))
+            else:
+                inst_id = None
 
     access_token = request.access_token
-    if not _is_demo_repo(repo) and (not access_token or access_token == "dummy-token"):
+    if not _is_demo_repo(repo) and inst_id is not None and (not access_token or access_token == "dummy-token"):
         try:
             token_resp = await get_installation_token(inst_id)
             if token_resp and "token" in token_resp:
+                repo_id_raw = repo.get("id")
+                if repo_id_raw is not None:
+                    try:
+                        repo_id_int = int(repo_id_raw)
+                    except (TypeError, ValueError):
+                        repo_id_int = None
+                    if repo_id_int is not None and repo_id_int > 0:
+                        verified_repo = await get_installation_repository(inst_id, repo_id_int)
+                        if verified_repo is None:
+                            raise HTTPException(
+                                status_code=403,
+                                detail="Repository is not accessible under your linked GitHub installation",
+                            )
                 access_token = token_resp["token"]
+        except HTTPException:
+            raise
         except Exception as e:
             logger.warning("Could not mint installation token: %s", e)
 
@@ -798,7 +836,15 @@ async def list_deployments(
 
     # 2. User-owned durable orchestrated deployments (admins see all durable deployments)
     from live_container_inspector import inspect_live_deployment
-    durable_items = deployment_store.list_all() if (session.is_admin or len(allowed_keys) > 1) else deployment_store.list_for_owner(session.owner_key)
+    if session.is_admin:
+        durable_items = deployment_store.list_all()
+    else:
+        durable_items = []
+        seen_durable_keys: set[str] = set()
+        for key in sorted(allowed_keys):
+            if key not in seen_durable_keys:
+                seen_durable_keys.add(key)
+                durable_items.extend(deployment_store.list_for_owner(key))
     for d in durable_items:
         if d.id in seen_ids or not owns_deployment(session, d, db=store_db):
             continue
@@ -1363,6 +1409,7 @@ async def test_secret_connection(
     deployment: Deployment = Depends(get_owned_deployment),
 ) -> dict[str, Any]:
     """Validate database/cache URI syntax and test TCP reachability without storing or returning credentials."""
+    import ipaddress
     import socket
     from urllib.parse import urlparse
 
@@ -1383,12 +1430,45 @@ async def test_secret_connection(
             status_code=400,
             detail="Unsupported or invalid connection URL (expected postgres://, mongodb://, redis://, or mysql://)",
         )
-    if scheme == "mongodb+srv":
-        return {"reachable": True, "scheme": scheme, "host": parsed.hostname, "detail": "SRV connection URI format valid"}
 
     port = parsed.port or supported[scheme]
     try:
-        sock = await asyncio.to_thread(socket.create_connection, (parsed.hostname, port), 2.5)
+        addr_infos = await asyncio.to_thread(
+            socket.getaddrinfo, parsed.hostname, port, type=socket.SOCK_STREAM
+        )
+    except OSError as exc:
+        return {"reachable": False, "scheme": scheme, "host": parsed.hostname, "port": port, "detail": str(exc)}
+
+    validated_ip: str | None = None
+    for info in addr_infos:
+        ip_str = info[4][0]
+        try:
+            ip_obj = ipaddress.ip_address(ip_str)
+        except ValueError:
+            continue
+        if (
+            ip_obj.is_private
+            or ip_obj.is_loopback
+            or ip_obj.is_link_local
+            or ip_obj.is_multicast
+            or ip_obj.is_reserved
+            or ip_obj.is_unspecified
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="Connection testing to private, loopback, or link-local addresses is not allowed",
+            )
+        if validated_ip is None:
+            validated_ip = ip_str
+
+    if not validated_ip:
+        raise HTTPException(status_code=400, detail="Could not resolve a valid public host address")
+
+    if scheme == "mongodb+srv":
+        return {"reachable": True, "scheme": scheme, "host": parsed.hostname, "detail": "SRV connection URI format valid"}
+
+    try:
+        sock = await asyncio.to_thread(socket.create_connection, (validated_ip, port), 2.5)
         sock.close()
         return {"reachable": True, "scheme": scheme, "host": parsed.hostname, "port": port}
     except OSError as exc:

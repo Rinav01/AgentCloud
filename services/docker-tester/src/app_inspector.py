@@ -117,18 +117,25 @@ class AppInspector:
                 (f"http://127.0.0.1:8080/apps/{base_slug}{ep}", "localhost"),
                 (f"http://127.0.0.1:8080{ep}", f"{base_slug}.apps.localhost"),
             ]
+            class _NoRedirect(urllib.request.HTTPRedirectHandler):
+                def redirect_request(self, req, fp, code, msg, headers, newurl):
+                    return None
+
+            opener = urllib.request.build_opener(_NoRedirect)
             for url, host_header in urls_to_try:
                 t0 = time.perf_counter()
                 headers = {"Host": host_header} if host_header else {}
                 req = urllib.request.Request(url, headers=headers)
                 try:
-                    with urllib.request.urlopen(req, timeout=1.2) as resp:
+                    with opener.open(req, timeout=1.2) as resp:
                         latency_ms = round((time.perf_counter() - t0) * 1000, 1)
                         code = resp.getcode() or 200
                         if 200 <= code < 400:
                             return (True, code, latency_ms, f"GET {ep}")
                 except urllib.error.HTTPError as he:
                     latency_ms = round((time.perf_counter() - t0) * 1000, 1)
+                    if 300 <= he.code < 400:
+                        return (True, he.code, latency_ms, f"GET {ep}")
                     if is_fallback_root and he.code != 404 and he.code < 500:
                         return (True, he.code, latency_ms, f"GET {ep}")
                 except Exception:

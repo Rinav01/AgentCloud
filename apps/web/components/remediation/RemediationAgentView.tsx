@@ -16,6 +16,7 @@ import {
   FileDiff,
 } from "lucide-react";
 import {
+  RemediationAttemptSummary,
   RemediationChangesResponse,
   RemediationJobResult,
   RemediationJobStatus,
@@ -23,6 +24,7 @@ import {
 } from "@/lib/api/types";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
 import GitDiffStudio from "@/components/remediation/GitDiffStudio";
+import RemediationLoopGraphic from "@/components/graphics/RemediationLoopGraphic";
 
 interface RemediationAgentViewProps {
   deploymentId: string;
@@ -30,6 +32,7 @@ interface RemediationAgentViewProps {
   failureClass?: string | null;
   errorMessage?: string | null;
   hasGoodImage?: boolean;
+  remediationTimeline?: RemediationAttemptSummary[];
   remediationStatus?: RemediationJobStatus | null;
   remediationChanges?: RemediationChangesResponse | null;
   remediationResult?: RemediationJobResult | null;
@@ -43,6 +46,7 @@ export default function RemediationAgentView({
   failureClass,
   errorMessage,
   hasGoodImage = false,
+  remediationTimeline,
   remediationStatus,
   remediationChanges,
   remediationResult,
@@ -71,7 +75,10 @@ export default function RemediationAgentView({
   };
 
   const toolCalls = remediationResult?.tool_calls || [];
-  const attempts = remediationResult?.attempts || [];
+  const attempts =
+    remediationResult?.attempts && remediationResult.attempts.length > 0
+      ? remediationResult.attempts
+      : remediationTimeline || [];
   const isFailedState = pipelineState === "FAILED" || pipelineState === "ERROR";
   const canApproveOrReject = pipelineState === "AWAITING_APPROVAL";
   const canRunManualRemediation = [
@@ -243,37 +250,39 @@ export default function RemediationAgentView({
           </div>
         </div>
       )}
-      {/* Header & Action Gatekeeper Bar */}
+      {/* Header & Action Gatekeeper Bar with Animated SVG Synthesis Schematic */}
       <div
-        className={`rounded-lg border p-5 ${pipelineState === "AWAITING_APPROVAL"
+        className={`rounded-2xl border p-4 sm:p-5 ${
+          pipelineState === "AWAITING_APPROVAL"
             ? "border-indigo-500/40 bg-[#121215]"
             : "border-zinc-800 bg-[#121215]"
-          }`}
+        }`}
       >
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-md border border-indigo-500/30 bg-indigo-500/10 text-indigo-400">
-              <Sparkles className="h-4 w-4" />
-            </span>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-[15px] font-semibold text-zinc-100">
-                  Remediation Agent
-                </h2>
-                <span className="rounded border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 font-mono text-xs text-indigo-300">
-                  Attempt {remediationStatus?.attempt || remediationResult?.attempt || 1} of 3
-                </span>
-                <span className="rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 font-mono text-xs text-zinc-400">
-                  {changes.summary.total_insertions} insertions, {changes.summary.total_deletions} deletions
-                </span>
+        <div className="grid grid-cols-1 items-center gap-4 lg:grid-cols-12">
+          <div className="space-y-3 lg:col-span-8">
+            <div className="flex items-start gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-indigo-500/30 bg-indigo-500/10 text-indigo-400">
+                <Sparkles className="h-4 w-4" />
+              </span>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-[15px] font-semibold text-zinc-100">
+                    Remediation Agent
+                  </h2>
+                  <span className="rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 font-mono text-xs text-indigo-300">
+                    Attempt {remediationStatus?.attempt || remediationResult?.attempt || 1} of 3
+                  </span>
+                  <span className="rounded-full border border-zinc-800 bg-zinc-950 px-2.5 py-0.5 font-mono text-xs text-zinc-400">
+                    {changes.summary.total_insertions} insertions, {changes.summary.total_deletions} deletions
+                  </span>
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+                  When a build or health probe fails in the sandbox, our AI SWE agent diagnoses the root cause, applies a minimal Git patch, and re-verifies automatically.
+                </p>
               </div>
-              <p className="mt-0.5 text-xs text-zinc-400">
-                Autonomous code patches synthesized to resolve containerization and deployment readiness defects.
-              </p>
             </div>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
             {canRunManualRemediation && (
               <button
                 type="button"
@@ -332,6 +341,13 @@ export default function RemediationAgentView({
                 </button>
               </>
             )}
+            </div>
+          </div>
+
+          <div className="lg:col-span-4">
+            <div className="overflow-hidden rounded-xl border border-zinc-800/90 bg-[#09090b] px-2 py-0.5">
+              <RemediationLoopGraphic />
+            </div>
           </div>
         </div>
 
@@ -389,7 +405,7 @@ export default function RemediationAgentView({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="rounded border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 font-mono text-[11px] text-indigo-300">
-                        Attempt {att.attempt}/3
+                        Attempt #{att.attempt} of 3
                       </span>
                       {att.failure_class && (
                         <span className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] text-zinc-200">

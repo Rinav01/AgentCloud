@@ -49,7 +49,10 @@ export default function AdminRoutesPage() {
   }, []);
 
   useEffect(() => {
-    void loadData(false);
+    const t = setTimeout(() => {
+      void loadData(false);
+    }, 0);
+    return () => clearTimeout(t);
   }, [loadData]);
 
   const toggleSuspend = async (slug: string, suspended: boolean) => {

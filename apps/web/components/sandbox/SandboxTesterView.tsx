@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { TestResult, DeploymentState } from "@/lib/api/types";
 import AnsiTerminal from "@/components/sandbox/AnsiTerminal";
+import SandboxEnclaveGraphic from "@/components/graphics/SandboxEnclaveGraphic";
 import {
   LiveMetricChart,
   LifecycleRibbon,
@@ -178,10 +179,24 @@ export default function SandboxTesterView({
     pipelineState === "RUNNING" ||
     Boolean(testResult?.passed);
 
+  const isInFlightVerification = [
+    "QUEUED",
+    "CLONING",
+    "INSTALLING",
+    "SCANNING",
+    "SANDBOX_PROVISIONING",
+    "BUILDING",
+    "TESTING",
+    "RE_TESTING",
+    "REMEDIATING",
+    "DEPLOYING",
+    "HEALTH_CHECKING",
+  ].includes(pipelineState);
+
   const isFailedState =
     pipelineState === "FAILED" ||
     pipelineState === "ERROR" ||
-    Boolean(testResult && !testResult.passed);
+    (!isInFlightVerification && Boolean(testResult && !testResult.passed));
 
   const result: TestResult = testResult || {
     passed: isHealthyState,
@@ -245,27 +260,30 @@ export default function SandboxTesterView({
   return (
     <div className="space-y-4">
       {/* Sandbox Header & Metrics */}
-      <div className="rounded-lg border border-zinc-800 bg-[#121215] p-5">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-md border border-zinc-700 bg-zinc-900 text-zinc-200">
+      <div className="rounded-xl border border-zinc-800 bg-[#121215] p-4 sm:p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-blue-500/30 bg-blue-500/10 text-blue-300">
               <Server className="h-4 w-4" />
             </span>
-            <div>
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-[15px] font-semibold text-zinc-100">
                   Sandbox Tester
                 </h2>
-                <span className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-xs text-zinc-200">
-                  {effectiveSandboxId}
+                <span className="rounded-full border border-blue-500/30 bg-blue-500/10 px-2.5 py-0.5 font-mono text-[11px] text-blue-300">
+                  512 MB Cgroup Enclave
                 </span>
-                <span className="rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 font-mono text-xs text-zinc-400">
+                <span className="rounded-full border border-zinc-800 bg-zinc-950 px-2.5 py-0.5 font-mono text-[11px] text-zinc-300">
                   Port {result.port || activePort}
                 </span>
+                <span className="rounded border border-zinc-800/80 bg-zinc-900/70 px-2 py-0.5 font-mono text-[11px] text-zinc-400">
+                  {effectiveSandboxId}
+                </span>
               </div>
-              <p className="mt-0.5 text-xs text-zinc-400">
+              <p className="mt-1 text-xs text-zinc-400">
                 {result.test_suite ||
-                  "Ephemeral Docker runtime validating build integrity, socket bindings, and container health probes."}
+                  "Builds your container and verifies real HTTP health probes before allowing production traffic."}
               </p>
             </div>
           </div>
@@ -437,18 +455,38 @@ export default function SandboxTesterView({
           </div>
         </>
       ) : (
-        <div className="rounded-lg border border-zinc-800 bg-[#121215] px-5 py-6 text-center text-xs text-zinc-400 font-mono">
-          {["CLONING", "INSTALLING", "SCANNING", "REMEDIATING", "BUILDING", "TESTING"].includes(
-            pipelineState
-          )
-            ? "Collecting live container cgroup telemetry..."
-            : "No active sandbox telemetry stream (sandbox cleans up automatically once verification completes)."}
+        <div className="grid grid-cols-1 items-center gap-4 rounded-xl border border-zinc-800 bg-[#121215] p-4 sm:grid-cols-12 sm:p-5">
+          <div className="sm:col-span-5">
+            <div className="rounded-lg border border-zinc-800/80 bg-[#09090b] px-2 py-1">
+              <SandboxEnclaveGraphic />
+            </div>
+          </div>
+          <div className="space-y-1.5 sm:col-span-7">
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-[#09090b] px-2.5 py-0.5 font-mono text-[11px] text-zinc-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              <span>Ephemeral Enclave Lifecycle</span>
+            </div>
+            <h3 className="text-sm font-semibold text-zinc-100">
+              {["CLONING", "INSTALLING", "SCANNING", "REMEDIATING", "BUILDING", "TESTING"].includes(
+                pipelineState
+              )
+                ? "Streaming live container build & health probe telemetry"
+                : "Sandbox verified & automatically cleaned up"}
+            </h3>
+            <p className="text-xs leading-relaxed text-zinc-400">
+              {["CLONING", "INSTALLING", "SCANNING", "REMEDIATING", "BUILDING", "TESTING"].includes(
+                pipelineState
+              )
+                ? "Your repository builds inside a dedicated cgroup container capped at 512 MB RAM and 64 PIDs. Live output streams in the console below."
+                : "Once verification completes, temporary build sandboxes are torn down automatically while your verified image runs cleanly in production."}
+            </p>
+          </div>
         </div>
       )}
 
       {/* Real-time ANSI Terminal */}
       <AnsiTerminal
-        title={`Test Runner Output (${effectiveSandboxId})`}
+        title="Build & Verification Console"
         logs={terminalLogs}
       />
     </div>

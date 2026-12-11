@@ -276,6 +276,7 @@ class ImageBuilder:
         state: dict[str, Any] = {"error": None, "image_id": None, "step": None}
 
         def _stream() -> None:
+            import os as _os
             build_kwargs: dict[str, Any] = {
                 "path": str(context_dir),
                 "dockerfile": dockerfile_path.relative_to(context_dir).as_posix(),
@@ -285,8 +286,17 @@ class ImageBuilder:
                 "pull": True,
                 "decode": True,
                 "labels": {"agentcloud.managed": "true", **(labels or {})},
-                "container_limits": {"memory": memory, "memswap": memory},
+                "container_limits": {
+                    "memory": memory,
+                    "memswap": memory,
+                    "cpuperiod": 100_000,
+                    "cpuquota": 200_000,
+                },
+                "shmsize": 64 * 1024 * 1024,
             }
+            build_network = (_os.getenv("BUILD_NETWORK_MODE") or "").strip()
+            if build_network:
+                build_kwargs["network_mode"] = build_network
             if buildargs:
                 build_kwargs["buildargs"] = buildargs
             for chunk in client.api.build(**build_kwargs):

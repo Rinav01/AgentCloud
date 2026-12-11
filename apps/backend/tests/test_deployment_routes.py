@@ -150,20 +150,16 @@ class DeploymentRoutesTests(unittest.TestCase):
         )
         app.dependency_overrides[get_current_session] = lambda: no_inst_session
 
-        # 1. Fallback to repo installation_id when session installation_id is None
+        # 1. Reject unlinked client-supplied installation_id (P0-1 cross-tenant protection)
         payload1 = {
             "repository": {"name": "repo-custom-inst", "clone_url": "https://github.com/org/custom.git", "installation_id": 999},
             "access_token": "ghp_fake123",
             "target_revision": "rev_xyz",
         }
         resp1 = self.client.post("/deployments/orchestrate", json=payload1, headers=self.headers)
-        self.assertEqual(resp1.status_code, 202)
-        dep_id1 = resp1.json()["deployment_id"]
-        sql_rec1 = self.store.get(dep_id1)
-        self.assertEqual(sql_rec1.installation_id, 999)
-        self.assertEqual(sql_rec1.commit_sha, "rev_xyz")
+        self.assertEqual(resp1.status_code, 403)
 
-        # 2. Fallback to default 166511117 when neither session nor repo provides installation_id
+        # 2. When neither session nor repo provides installation_id, installation_id stays None
         payload2 = {
             "repository": {"name": "repo-default-inst", "clone_url": "https://github.com/org/default.git"},
             "access_token": "ghp_fake123",
@@ -172,7 +168,7 @@ class DeploymentRoutesTests(unittest.TestCase):
         self.assertEqual(resp2.status_code, 202)
         dep_id2 = resp2.json()["deployment_id"]
         sql_rec2 = self.store.get(dep_id2)
-        self.assertEqual(sql_rec2.installation_id, 166511117)
+        self.assertIsNone(sql_rec2.installation_id)
         self.assertEqual(sql_rec2.commit_sha, "HEAD")
 
     def test_cancel_deployment_endpoint(self):

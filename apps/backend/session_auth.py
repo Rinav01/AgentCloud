@@ -75,6 +75,8 @@ def _resolve_jwt_session(token: str) -> SessionRecord | None:
                 from session_lifecycle import session_lifecycle
                 if not session_lifecycle.is_sid_active(owner_key, payload.get("sid")):
                     return None
+                if not session_lifecycle.is_token_valid_for_owner(owner_key, payload.get("iat")):
+                    return None
             except Exception:
                 pass
             return SessionRecord(

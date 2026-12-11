@@ -20,6 +20,24 @@ MAX_LOG_HISTORY_PER_DEPLOYMENT = 2500
 MAX_LOG_LINE_CHARS = 4000
 
 
+def _scrub_text(text: str) -> str:
+    try:
+        from guardrails.secret_redactor import scrub_secrets
+        return scrub_secrets(text)
+    except Exception:
+        return text
+
+
+def _scrub_payload(value: Any) -> Any:
+    if isinstance(value, str):
+        return _scrub_text(value)
+    if isinstance(value, dict):
+        return {k: _scrub_payload(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_scrub_payload(v) for v in value]
+    return value
+
+
 def _normalize_level(level: str | None) -> str:
     lvl = str(level or "INFO").strip().upper()
     if lvl in {"WARNING", "WARN"}:
@@ -60,7 +78,7 @@ class DeploymentEventBroker:
     def _append_log_entries(self, deployment_id: str, message: str, level: str = "INFO") -> list[dict[str, Any]]:
         if not deployment_id or message is None:
             return []
-        text = str(message).replace("\x00", "")
+        text = _scrub_text(str(message).replace("\x00", ""))
         raw_lines = text.splitlines()
         if not raw_lines:
             return []
@@ -207,6 +225,7 @@ class DeploymentEventBroker:
                     await q.put(ev)
             return
 
+        payload = _scrub_payload(payload) if isinstance(payload, dict) else payload
         is_final = bool(payload.get("is_final")) or payload.get("state") in {
             "RUNNING",
             "LIVE",

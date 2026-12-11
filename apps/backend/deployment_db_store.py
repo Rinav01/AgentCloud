@@ -8,8 +8,6 @@ UPDATE statements checking ``version == expected_version``.
 from __future__ import annotations
 
 import logging
-import os
-import pickle
 import uuid
 from dataclasses import asdict, is_dataclass
 from datetime import datetime, timezone
@@ -566,59 +564,3 @@ class SqlDurableDeploymentStore:
             if model is not None:
                 s.delete(model)
                 s.commit()
-
-
-def migrate_legacy_pickle_to_sql(
-    sql_store: SqlDurableDeploymentStore,
-    pickle_path: str = "/tmp/agentcloud_durable_deployments.pkl",
-) -> int:
-    """One-time migration of legacy /tmp pickle records into PostgreSQL."""
-    if not os.path.exists(pickle_path):
-        return 0
-    try:
-        with open(pickle_path, "rb") as f:
-            data = pickle.load(f)
-    except Exception:
-        return 0
-    if not isinstance(data, dict):
-        return 0
-
-    imported = 0
-    for dep_id, rec in data.items():
-        if sql_store.get(dep_id) is not None:
-            continue
-        try:
-            dep_uuid = _coerce_uuid(dep_id)
-            with sql_store.db.session() as s:
-                state_val = rec.state.value if hasattr(rec.state, "value") else str(rec.state)
-                model = Deployment(
-                    id=dep_uuid,
-                    owner_key=getattr(rec, "owner_key", "") or "",
-                    repository_info=getattr(rec, "repository", {}) or {},
-                    state=state_val,
-                    version=int(getattr(rec, "version", 1) or 1),
-                    initial_commit_sha=getattr(rec, "initial_commit_sha", None),
-                    approved_artifact_hash=getattr(rec, "approved_artifact_hash", None),
-                    workspace_snapshot_uri=getattr(rec, "workspace_snapshot_uri", None),
-                    scan_report=_serialize_json_value(getattr(rec, "scan_report", None)),
-                    last_test_result=_serialize_json_value(getattr(rec, "last_test_result", None)),
-                    deployment_handle=_serialize_json_value(getattr(rec, "deployment_handle", None)),
-                    sandbox_id=getattr(rec, "sandbox_id", None),
-                    error=getattr(rec, "error", None),
-                    requires_manual_approval=bool(getattr(rec, "requires_manual_approval", False)),
-                    approved_by=getattr(rec, "approved_by", None),
-                    approval_expires_at=getattr(rec, "approval_expires_at", None),
-                    created_at=getattr(rec, "created_at", datetime.now(timezone.utc)),
-                    updated_at=getattr(rec, "updated_at", datetime.now(timezone.utc)),
-                )
-                s.add(model)
-                s.commit()
-                imported += 1
-        except Exception as exc:
-            logger.warning("Skipping legacy pickle record %s during migration: %s", dep_id, exc)
-
-    try:
-        os.replace(pickle_path, f"{pickle_path}.migrated")
-    except Exception:
-        pass
-    return imported
