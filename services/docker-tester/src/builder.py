@@ -289,8 +289,7 @@ class ImageBuilder:
                 "container_limits": {
                     "memory": memory,
                     "memswap": memory,
-                    "cpuperiod": 100_000,
-                    "cpuquota": 200_000,
+                    "cpushares": 1024,
                 },
                 "shmsize": 64 * 1024 * 1024,
             }
