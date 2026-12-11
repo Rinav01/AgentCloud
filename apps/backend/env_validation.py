@@ -167,6 +167,10 @@ def validate_runtime_env(settings_obj: Any) -> RuntimeEnvSchema:
             missing.append(
                 "SESSION_SECRET (missing — generate with `python -c \"import secrets; print(secrets.token_urlsafe(48))\"`)"
             )
+        if not (getattr(settings_obj, "DOCKER_TESTER_TOKEN", "") or "").strip():
+            missing.append(
+                "DOCKER_TESTER_TOKEN (missing — set a strong shared bearer token between backend and docker-tester)"
+            )
         if missing:
             raise RuntimeError(
                 "Missing required production secrets:\n- " + "\n- ".join(missing)

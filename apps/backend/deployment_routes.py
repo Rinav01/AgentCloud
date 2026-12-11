@@ -14,7 +14,7 @@ import uuid
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request, status
 from fastapi.responses import PlainTextResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.exc import SQLAlchemyError
 
 from config import settings
@@ -41,7 +41,7 @@ from deployment import (
 from docker_tester_client import DockerTesterClient, DockerTesterError
 from github_auth import GitHubError, format_repository, get_installation_repository, get_installation_token, open_pull_request
 from pipeline_queue import PipelineQueue, get_pipeline_queue
-from rate_limit import rate_limited
+from rate_limit import rate_limited, rate_limited_ip
 from session_auth import get_current_session, get_linked_installation_ids, get_owned_deployment, get_stream_session
 from stores import SecretsUnavailableError, SessionRecord
 
@@ -111,6 +111,24 @@ class OrchestrationRequest(BaseModel):
     frontend_repository: Optional[dict[str, Any]] = None
     frontend_revision: Optional[str] = None
     db_mode: Optional[str] = None
+
+    @field_validator("backend_dir", "frontend_dir")
+    @classmethod
+    def _validate_subdir(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if not cleaned:
+            return None
+        if (
+            len(cleaned) > 200
+            or cleaned.startswith("/")
+            or "\\" in cleaned
+            or ".." in cleaned.split("/")
+            or any(ord(ch) < 32 or ord(ch) == 127 for ch in cleaned)
+        ):
+            raise ValueError("Directory path must be a safe relative path within the repository")
+        return cleaned
 
 
 class DatabaseChoiceRequest(BaseModel):
@@ -1744,7 +1762,10 @@ async def redeploy(
     return updated.to_dict()
 
 
-@router.get("/slugs/check")
+@router.get(
+    "/slugs/check",
+    dependencies=[Depends(rate_limited_ip("slugs", lambda: 60, window_seconds=60))],
+)
 async def check_slug_availability(
     slug: str = Query(..., min_length=1, max_length=63),
     deployment_id: str | None = Query(default=None),

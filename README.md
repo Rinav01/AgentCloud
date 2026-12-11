@@ -16,7 +16,7 @@ AgentCloud is an autonomous cloud deployment platform that takes any GitHub repo
    cp .env.example .env
    ```
 2. In `ENVIRONMENT=development` (default), AgentCloud validates environment variables at startup using Pydantic (`apps/backend/env_validation.py`) and Zod (`apps/web/lib/env.ts`) and automatically generates CSPRNG platform secrets (`JWT_SECRET_KEY`, `SESSION_SECRET`, `SECRETS_ENCRYPTION_KEY`) into a gitignored `0600` file (`.agentcloud.runtime.secrets.json`).
-3. In `ENVIRONMENT=production`, all three secrets (`JWT_SECRET_KEY`, `SESSION_SECRET`, `SECRETS_ENCRYPTION_KEY`) must be explicitly configured or startup fails fast with clear actionable instructions.
+3. In `ENVIRONMENT=production`, `JWT_SECRET_KEY`, `SESSION_SECRET`, `SECRETS_ENCRYPTION_KEY`, `DOCKER_TESTER_TOKEN`, `POSTGRES_PASSWORD`, and `REDIS_PASSWORD` must be explicitly configured or startup fails fast with actionable instructions. See [Production Security Hardening](docs/security/PRODUCTION_SECURITY_HARDENING.md) and the [Production Runbook](infrastructure/deployment/README.md).
 
 See [`.env.example`](.env.example) for all variables and inline comments.
 
@@ -32,17 +32,17 @@ Follow [`DEMO_SCRIPT.md`](DEMO_SCRIPT.md) for the reliable ~2 minute YC live dem
 ### Verification Suites
 
 ```bash
-# Backend & scanner pytest suites
-.venv/bin/pytest apps/backend/tests/ tests/security/ services/repo-scanner/tests/test_readiness_integration.py services/repo-scanner/tests/test_run_agent_discovery.py -q
-.venv/bin/pytest services/docker-tester/tests/unit/ -q
+# Full CI unit suite (Backend + Repo-scanner + Docker-tester)
+bash scripts/run_all_tests.sh --unit
 
-# Frontend lint, typecheck, unit tests, production build & Playwright E2E
+# Targeted security regression suites (P0, P1, cross-user isolation)
+.venv/bin/pytest apps/backend/tests/security/ apps/backend/tests/test_cross_user_isolation.py -v
+
+# Frontend typecheck, unit tests & production build
 cd apps/web
-npm run lint
 npx tsc --noEmit
-npm test
+npm test -- --run
 npm run build
-npx playwright test --config=playwright.config.ts
 ```
 
 ## Architecture Overview
@@ -84,6 +84,8 @@ Explore the guides, architecture specifications, API references, and subsystem R
 - [Leftover Work & Roadmap](docs/LEFTOVER_WORK.md) — Pending work, security gaps, and priorities.
 - [Project Assessment](docs/PROJECT_ASSESSMENT.md) — Technical and non-technical completeness review (2026-11-11).
 - [Remediation Architecture & Plan](PHASE2_REMEDIATION_PLAN.md) — Remediation agent technical spec, tool definitions, and design.
+- [Production Security Hardening](docs/security/PRODUCTION_SECURITY_HARDENING.md) — Completed P0–P3 security controls, regression suites, and pre-launch checklist.
+- [Production Deployment Runbook](infrastructure/deployment/README.md) — Single-VM Docker Compose + Traefik TLS deployment guide.
 
 ### 🔌 API & Integration Reference
 
