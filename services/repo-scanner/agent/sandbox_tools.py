@@ -264,8 +264,20 @@ class SandboxTools:
             lines = data.get("content", "").splitlines(keepends=True)
             return "".join(lines[:max_lines])
 
-        target = f"{WORKSPACE_PATH}/{rel}"
-        res = self._exec(["head", "-n", str(max_lines), target])
+        res = self._exec([
+            "python3",
+            "-c",
+            (
+                "import os, sys; root = os.path.realpath(sys.argv[1]); "
+                "p = os.path.realpath(os.path.join(root, sys.argv[2])); "
+                "assert p.startswith(root + os.sep), 'symlink escape blocked'; "
+                "lines = open(p, 'r', encoding='utf-8', errors='replace').readlines(); "
+                "sys.stdout.write(''.join(lines[:int(sys.argv[3])]))"
+            ),
+            WORKSPACE_PATH,
+            rel,
+            str(max_lines),
+        ])
         if res.returncode != 0:
             raise SandboxToolError(f"read_file failed for '{path}': {res.stderr}")
         return res.stdout
@@ -335,12 +347,19 @@ class SandboxTools:
             logger.info("SandboxTools.write_file: wrote '%s'", path)
             return True
 
-        target = f"{WORKSPACE_PATH}/{rel}"
-        parent_dir = "/".join(target.split("/")[:-1])
-        self._exec_shell(f"mkdir -p '{parent_dir}'")
         res = self._exec([
-            "python3", "-c",
-            f"open('{target}', 'w', encoding='utf-8').write({repr(content)})"
+            "python3",
+            "-c",
+            (
+                "import os, sys; root = os.path.realpath(sys.argv[1]); "
+                "p = os.path.realpath(os.path.join(root, sys.argv[2])); "
+                "assert p.startswith(root + os.sep), 'symlink escape blocked'; "
+                "os.makedirs(os.path.dirname(p), exist_ok=True); "
+                "open(p, 'w', encoding='utf-8').write(sys.argv[3])"
+            ),
+            WORKSPACE_PATH,
+            rel,
+            content,
         ])
         if res.returncode != 0:
             raise SandboxToolError(f"write_file failed for '{path}': {res.stderr}")
@@ -370,13 +389,22 @@ class SandboxTools:
             logger.info("SandboxTools.modify_file: patched '%s'", path)
             return True
 
-        abs_path = f"{WORKSPACE_PATH}/{rel}"
         res = self._exec([
-            "python3", "-c",
-            f"import sys;p=open('{abs_path}','r',encoding='utf-8').read();"
-            f"t={repr(target)};"
-            f"sys.exit('target text not found in file; read_file it and copy the exact text') if t not in p else "
-            f"open('{abs_path}','w',encoding='utf-8').write(p.replace(t,{repr(replacement)},1))"
+            "python3",
+            "-c",
+            (
+                "import os, sys; root = os.path.realpath(sys.argv[1]); "
+                "p = os.path.realpath(os.path.join(root, sys.argv[2])); "
+                "assert p.startswith(root + os.sep), 'symlink escape blocked'; "
+                "data = open(p, 'r', encoding='utf-8').read(); "
+                "t = sys.argv[3]; r = sys.argv[4]; "
+                "sys.exit('target text not found in file; read_file it and copy the exact text') if t not in data else "
+                "open(p, 'w', encoding='utf-8').write(data.replace(t, r, 1))"
+            ),
+            WORKSPACE_PATH,
+            rel,
+            target,
+            replacement,
         ])
         if res.returncode != 0:
             raise SandboxToolError(f"modify_file failed for '{path}': {res.stderr}")
@@ -402,8 +430,18 @@ class SandboxTools:
             self._request("DELETE", "/files", params={"path": rel})
             return True
 
-        target = f"{WORKSPACE_PATH}/{rel}"
-        res = self._exec(["rm", "-f", target])
+        res = self._exec([
+            "python3",
+            "-c",
+            (
+                "import os, sys; root = os.path.realpath(sys.argv[1]); "
+                "p = os.path.realpath(os.path.join(root, sys.argv[2])); "
+                "assert p.startswith(root + os.sep), 'symlink escape blocked'; "
+                "os.remove(p) if os.path.lexists(p) else None"
+            ),
+            WORKSPACE_PATH,
+            rel,
+        ])
         if res.returncode != 0:
             raise SandboxToolError(f"delete_file failed for '{path}': {res.stderr}")
         return True

@@ -32,7 +32,12 @@ def _load_persisted_runtime_secrets(path: Path = _RUNTIME_SECRETS_FILE) -> dict[
 
 def _save_persisted_runtime_secrets(values: dict[str, str], path: Path = _RUNTIME_SECRETS_FILE) -> None:
     try:
-        path.write_text(json.dumps(values, indent=2) + "\n", encoding="utf-8")
+        payload = (json.dumps(values, indent=2) + "\n").encode("utf-8")
+        fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            os.write(fd, payload)
+        finally:
+            os.close(fd)
         os.chmod(path, 0o600)
     except Exception:
         # Non-fatal if running on a read-only filesystem
@@ -161,6 +166,10 @@ def validate_runtime_env(settings_obj: Any) -> RuntimeEnvSchema:
         if not model.SESSION_SECRET or len(model.SESSION_SECRET) < 16:
             missing.append(
                 "SESSION_SECRET (missing — generate with `python -c \"import secrets; print(secrets.token_urlsafe(48))\"`)"
+            )
+        if not (getattr(settings_obj, "DOCKER_TESTER_TOKEN", "") or "").strip():
+            missing.append(
+                "DOCKER_TESTER_TOKEN (missing — set a strong shared bearer token between backend and docker-tester)"
             )
         if missing:
             raise RuntimeError(

@@ -5,6 +5,9 @@
 **/*.pem
 **/*.key
 **/*.db
+**/*.sqlite*
+**/.agentcloud.runtime.secrets.json
+logs/
 .git
 **/__pycache__
 **/*.pyc

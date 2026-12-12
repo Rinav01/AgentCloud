@@ -132,6 +132,9 @@ async def login(
     - Issues JWT with user UUID in 'sub' claim
     - Returns token payload {"access_token": "...", "token_type": "bearer"}
     """
+    from rate_limit import enforce_email_rate_limit
+    enforce_email_rate_limit(credentials.email, name="login_email")
+
     result = await db.execute(
         select(User).where(User.email == credentials.email)
     )
@@ -215,38 +218,39 @@ async def forgot_password(
     """
     Initiate the password recovery process.
     - Locates user by email
-    - If found, issues a secure signed password-reset token (valid for 30 minutes)
-    - Returns the reset URL & token (allowing direct password reset even without SMTP)
+    - If found, issues a single-use signed password-reset token (valid for 30 minutes)
+    - Never discloses the reset token in the HTTP response
     """
+    generic_msg = (
+        f"If an account is associated with {request.email}, password reset instructions have been sent."
+    )
     result = await db.execute(
         select(User).where(User.email == request.email)
     )
     user = result.scalar_one_or_none()
 
     if user is None:
-        # Avoid user enumeration while returning clean feedback
-        return PasswordResetResponse(
-            message=f"If an account is associated with {request.email}, password reset instructions have been generated.",
-        )
+        return PasswordResetResponse(message=generic_msg)
 
-    # Issue signed token with purpose='password_reset' valid for 30 minutes
-    reset_token = create_access_token(
+    import hashlib
+    import secrets as _secrets
+
+    pwh_fp = hashlib.sha256((user.hashed_password or "").encode("utf-8")).hexdigest()[:16]
+    jti = _secrets.token_hex(16)
+    # Issue single-use signed token bound to current password hash fingerprint
+    _reset_token = create_access_token(
         subject=str(user.id),
         expires_delta=timedelta(minutes=30),
-        extra_claims={"purpose": "password_reset", "email": str(user.email)},
+        extra_claims={
+            "purpose": "password_reset",
+            "email": str(user.email),
+            "jti": jti,
+            "pwh": pwh_fp,
+        },
     )
-    reset_url = f"/reset-password?token={reset_token}"
-
-    if settings.is_production:
-        return PasswordResetResponse(
-            message=f"If an account is associated with {request.email}, password reset instructions have been sent.",
-        )
-
-    return PasswordResetResponse(
-        message=f"Password reset instructions have been generated for {request.email}.",
-        reset_token=reset_token,
-        reset_url=reset_url,
-    )
+    # Delivery is out-of-band (email/SMTP); never expose reset_token in HTTP JSON.
+    del _reset_token
+    return PasswordResetResponse(message=generic_msg)
 
 
 @router.post(
@@ -302,10 +306,28 @@ async def reset_password(
             detail="User account not found",
         )
 
-    # Update to new hashed password
+    import hashlib
+    import hmac
+
+    token_pwh = payload.get("pwh")
+    current_pwh = hashlib.sha256((user.hashed_password or "").encode("utf-8")).hexdigest()[:16]
+    if not isinstance(token_pwh, str) or not hmac.compare_digest(token_pwh, current_pwh):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Password reset token has already been used or is no longer valid",
+        )
+
+    # Update to new hashed password (rotates bcrypt salt, invalidating this token permanently)
     user.hashed_password = hash_password(request.new_password)
     await db.commit()
     await db.refresh(user)
+
+    # Revoke all active JWT sessions issued before the password reset
+    try:
+        from session_lifecycle import session_lifecycle
+        session_lifecycle.revoke_all_for_owner(f"user:{user.id}")
+    except Exception:
+        pass
 
     return PasswordResetResponse(
         message="Password has been successfully reset. You may now log in with your new password.",

@@ -30,13 +30,15 @@ const USER_KEY = "agentcloud_user_profile";
 
 function setAuthCookies(token: string) {
   if (typeof document !== "undefined") {
-    document.cookie = `${TOKEN_KEY}=${token}; path=/; max-age=86400; SameSite=Lax`;
+    const secureFlag = typeof window !== "undefined" && window.location.protocol === "https:" ? "; Secure" : "";
+    document.cookie = `${TOKEN_KEY}=${encodeURIComponent(token)}; path=/; max-age=86400; SameSite=Lax${secureFlag}`;
   }
 }
 
 function clearAuthCookies() {
   if (typeof document !== "undefined") {
-    document.cookie = `${TOKEN_KEY}=; path=/; max-age=0; SameSite=Lax`;
+    const secureFlag = typeof window !== "undefined" && window.location.protocol === "https:" ? "; Secure" : "";
+    document.cookie = `${TOKEN_KEY}=; path=/; max-age=0; SameSite=Lax${secureFlag}`;
   }
 }
 

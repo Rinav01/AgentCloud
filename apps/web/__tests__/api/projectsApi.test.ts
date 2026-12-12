@@ -38,11 +38,10 @@ describe("Projects API (projectsApi.ts)", () => {
     expect(list[0].repo).toBe("github.com/org/repo");
   });
 
-  it("list() returns an empty array when API fails without injecting mock demo projects", async () => {
+  it("list() propagates API errors without injecting mock demo projects", async () => {
     global.fetch = vi.fn().mockRejectedValue(new Error("Network Error"));
 
-    const list = await projectsApi.list();
-    expect(list).toEqual([]);
+    await expect(projectsApi.list()).rejects.toThrow("Network Error");
   });
 
   it("listRepositories() returns repository list or fallback defaults", async () => {
@@ -59,7 +58,7 @@ describe("Projects API (projectsApi.ts)", () => {
     expect(repos[0].full_name).toBe("custom/repo");
   });
 
-  it("delete() calls /deployments first when deploymentId is provided and skips /api/projects on 204", async () => {
+  it("delete() calls /api/projects first when deploymentId is provided and skips /deployments on 204", async () => {
     global.fetch = vi.fn().mockResolvedValue({
       ok: true,
       status: 204,
@@ -69,19 +68,19 @@ describe("Projects API (projectsApi.ts)", () => {
     await expect(projectsApi.delete("proj-1", "dep-123")).resolves.toBeUndefined();
     expect(global.fetch).toHaveBeenCalledTimes(1);
     expect(global.fetch).toHaveBeenCalledWith(
-      expect.stringContaining("/deployments/dep-123"),
+      expect.stringContaining("/api/projects/proj-1"),
       expect.objectContaining({ method: "DELETE" })
     );
   });
 
-  it("delete() falls back to /api/projects when /deployments returns 404", async () => {
+  it("delete() falls back to /deployments when /api/projects returns 404", async () => {
     global.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.includes("/deployments/dep-123")) {
+      if (url.includes("/api/projects/proj-1")) {
         return {
           ok: false,
           status: 404,
-          json: async () => ({ detail: "Deployment not found" }),
+          json: async () => ({ detail: "Project not found" }),
         };
       }
       return { ok: true, status: 204, json: async () => ({}) };
@@ -91,12 +90,12 @@ describe("Projects API (projectsApi.ts)", () => {
     expect(global.fetch).toHaveBeenCalledTimes(2);
     expect(global.fetch).toHaveBeenNthCalledWith(
       1,
-      expect.stringContaining("/deployments/dep-123"),
+      expect.stringContaining("/api/projects/proj-1"),
       expect.objectContaining({ method: "DELETE" })
     );
     expect(global.fetch).toHaveBeenNthCalledWith(
       2,
-      expect.stringContaining("/api/projects/proj-1"),
+      expect.stringContaining("/deployments/dep-123"),
       expect.objectContaining({ method: "DELETE" })
     );
   });

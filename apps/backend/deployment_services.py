@@ -1960,7 +1960,7 @@ class AgentCloudDeploymentServices:
             except Exception:
                 pass
             try:
-                async with httpx.AsyncClient(timeout=2.5, follow_redirects=True) as http:
+                async with httpx.AsyncClient(timeout=2.5, follow_redirects=False) as http:
                     for path in paths_to_probe:
                         resp = await http.get(f"{app_url.rstrip('/')}{path}")
                         limit = 400 if path != "/" else 500

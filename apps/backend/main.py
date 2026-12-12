@@ -69,16 +69,34 @@ CSRF_COOKIE = "__Host-agentcloud_csrf" if settings.is_production else "agentclou
 
 _CONTROL_PLANE_ORIGINS = {
     f"https://{settings.CONTROL_PLANE_HOST}",
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-    "http://localhost:8000",
-    "http://127.0.0.1:8000",
-    "http://localhost:8501",
-    "http://127.0.0.1:8501",
     *settings.CORS_ALLOWED_ORIGINS,
 }
+if not settings.is_production:
+    _CONTROL_PLANE_ORIGINS.update({
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:8000",
+        "http://127.0.0.1:8000",
+        "http://localhost:8501",
+        "http://127.0.0.1:8501",
+    })
 
-app = FastAPI(title="AgentCloud Backend")
+app = FastAPI(
+    title="AgentCloud Backend",
+    docs_url=None if settings.is_production else "/docs",
+    redoc_url=None if settings.is_production else "/redoc",
+    openapi_url=None if settings.is_production else "/openapi.json",
+)
+
+if settings.is_production:
+    from starlette.middleware.trustedhost import TrustedHostMiddleware
+    _allowed_hosts = [
+        settings.CONTROL_PLANE_HOST,
+        "backend",
+        "localhost",
+        "127.0.0.1",
+    ]
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=_allowed_hosts)
 
 app.add_middleware(
     CORSMiddleware,
@@ -98,7 +116,16 @@ def _is_app_host(hostname: str) -> bool:
 
 @app.middleware("http")
 async def control_plane_origin_and_csrf_guard(request: Request, call_next):
-    """Reject state-changing requests from app origins and enforce CSRF on cookie-auth requests."""
+    """Reject oversized bodies, state-changing requests from app origins, and enforce CSRF on cookie-auth requests."""
+    max_body = int(os.getenv("MAX_REQUEST_BODY_BYTES", str(2 * 1024 * 1024)))
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > max_body:
+                return JSONResponse(status_code=413, content={"detail": "Request payload too large"})
+        except ValueError:
+            return JSONResponse(status_code=400, content={"detail": "Invalid Content-Length header"})
+
     if request.method in {"POST", "PUT", "PATCH", "DELETE"} and not request.url.path.startswith("/webhooks"):
         from urllib.parse import urlsplit
         import hmac as _hmac
@@ -159,6 +186,14 @@ app.include_router(webhooks_root_router)
 @app.on_event("startup")
 async def _validate_startup_config():
     settings.validate_production_secrets()
+    # Fail closed if guardrails package is missing from the runtime image
+    try:
+        from guardrails.policy_engine import default_policy_engine  # noqa: F401
+        from guardrails.secret_redactor import scrub_secrets  # noqa: F401
+    except ImportError as exc:
+        if settings.is_production:
+            raise RuntimeError("guardrails package is required in production") from exc
+        logger.warning("guardrails package not importable in non-production mode: %s", exc)
     import asyncio
     from routing_diagnostics import periodic_self_check_loop
 
@@ -173,7 +208,7 @@ async def unhandled_error(request: Request, exc: Exception):
         from guardrails.secret_redactor import scrub_secrets
         redacted_exc = scrub_secrets(str(exc))
     except Exception:
-        redacted_exc = str(exc)
+        redacted_exc = f"<{type(exc).__name__}: secret redactor unavailable>"
     logger.error("unhandled error: %s", redacted_exc, extra={"request_id": request_id, "path": request.url.path})
     return JSONResponse(status_code=500, content={"detail": "Internal server error", "request_id": request_id})
 
@@ -499,12 +534,22 @@ def whoami(session: SessionRecord = Depends(get_current_session)):
 def logout(token: str = Depends(bearer_token), sessions=Depends(get_session_store)):
     existing = sessions.get(token)
     sessions.revoke(token)
-    if existing is not None:
-        try:
-            from session_lifecycle import session_lifecycle
+    try:
+        from session_lifecycle import session_lifecycle
+        if existing is not None:
             session_lifecycle.close_sid(existing.id, existing.owner_key)
-        except Exception:
-            pass
+        else:
+            from core.security import decode_access_token
+            payload = decode_access_token(token)
+            if payload and payload.get("sub") and not payload.get("purpose"):
+                owner_key = f"user:{payload['sub']}"
+                sid = payload.get("sid")
+                if sid:
+                    session_lifecycle.close_sid(str(sid), owner_key)
+                else:
+                    session_lifecycle.revoke_all_for_owner(owner_key)
+    except Exception:
+        pass
 
 
 @app.get("/github/repositories")

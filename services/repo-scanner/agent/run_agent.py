@@ -65,11 +65,10 @@ for _p in (_AGENT_ROOT, _DOCKER_TESTER_SRC, _GUARDRAILS_PARENT):
 try:
     from guardrails.policy_engine import default_policy_engine, PolicyViolationError
     from guardrails.secret_redactor import default_redactor
-except ImportError:
-    default_policy_engine = None  # type: ignore
-    default_redactor = None  # type: ignore
-    class PolicyViolationError(PermissionError):  # type: ignore
-        pass
+except ImportError as exc:
+    raise RuntimeError(
+        "guardrails package is required for RunAgent (fail-closed policy)"
+    ) from exc
 
 from agent.llm_providers import get_provider, ProviderAdapter
 from agent.sandbox_tools import SandboxTools, SandboxToolError, WORKSPACE_PATH

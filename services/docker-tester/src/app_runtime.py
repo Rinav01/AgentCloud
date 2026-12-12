@@ -9,6 +9,7 @@ import json
 import logging
 import re
 import secrets
+import shlex
 import shutil
 import time
 import urllib.parse
@@ -132,10 +133,12 @@ def rewrite_container_urls(
     client: Any = None,
     apps_network: str = "agentcloud-apps",
 ) -> tuple[dict[str, str], list[dict[str, Any]], bool]:
-    """Rewrite loopback hosts in *_URL / *_HOST for container reachability without altering stored secrets."""
+    """Rewrite loopback Postgres URLs to an isolated apps-network container when present.
+
+    Never maps untrusted containers to host.docker.internal / host-gateway.
+    """
     out = dict(env or {})
     rewrites: list[dict[str, Any]] = []
-    needs_host_gateway = False
 
     for key, raw_val in list(out.items()):
         if not isinstance(raw_val, str) or not raw_val.strip():
@@ -159,9 +162,9 @@ def rewrite_container_urls(
                 if port and "postgres" in parts.scheme.lower()
                 else None
             )
-            new_host = pg_container or "host.docker.internal"
-            if new_host == "host.docker.internal":
-                needs_host_gateway = True
+            if not pg_container:
+                continue
+            new_host = pg_container
 
             auth = ""
             if parts.username is not None:
@@ -182,18 +185,8 @@ def rewrite_container_urls(
                 "port": port,
                 "masked_url": mask_url_password(new_val),
             })
-        elif key.endswith("_HOST") and stripped.lower() in _LOOPBACK_HOSTS:
-            out[key] = "host.docker.internal"
-            needs_host_gateway = True
-            rewrites.append({
-                "key": key,
-                "original_host": stripped.lower(),
-                "rewritten_host": "host.docker.internal",
-                "port": None,
-                "masked_url": "host.docker.internal",
-            })
 
-    return out, rewrites, needs_host_gateway
+    return out, rewrites, False
 
 
 def extract_db_targets(env: dict[str, str]) -> list[dict[str, Any]]:
@@ -372,7 +365,11 @@ class DatabaseProvisioner:
             },
             volumes={volume_name: {"bind": "/var/lib/postgresql/data", "mode": "rw"}},
             mem_limit=parse_memory_to_bytes("512m"),
+            nano_cpus=1_000_000_000,
             pids_limit=128,
+            cap_drop=["ALL"],
+            cap_add=["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"],
+            security_opt=["no-new-privileges:true"],
             restart_policy={"Name": "unless-stopped"},
             labels=labels,
         )
@@ -417,7 +414,7 @@ class DatabaseProvisioner:
     ) -> dict[str, Any]:
         started = time.monotonic()
         clean_db_url = _strip_surrounding_quotes(database_url)
-        runtime_env, _, needs_host_gateway = rewrite_container_urls(
+        runtime_env, _, _ = rewrite_container_urls(
             {"DATABASE_URL": clean_db_url},
             client=self.client,
             apps_network=self.settings.apps_network,
@@ -431,7 +428,14 @@ class DatabaseProvisioner:
             "fi"
         )
         if seed_command:
-            script += f" && ({seed_command} || true)"
+            if re.search(r"[;&|`$()<>\r\n]", seed_command):
+                raise ValueError("seed_command contains forbidden shell metacharacters")
+            seed_tokens = shlex.split(seed_command)
+            _allowed_seed_bins = {"node", "npx", "npm", "python", "python3", "alembic", "flask", "prisma"}
+            if not seed_tokens or seed_tokens[0] not in _allowed_seed_bins:
+                raise ValueError("seed_command executable is not permitted")
+            safe_seed = shlex.join(seed_tokens)
+            script += f" && ({safe_seed} || true)"
         else:
             script += (
                 " && if [ -f prisma/seed.ts ] || [ -f prisma/seed.js ] || [ -f prisma/seed.mjs ]; then "
@@ -439,6 +443,12 @@ class DatabaseProvisioner:
                 "fi"
             )
 
+        migrate_runtime = AppRuntimeConfig.from_settings(
+            self.settings,
+            memory_limit="512m",
+            pids_limit=256,
+            restart_policy="no",
+        )
         run_kwargs: dict[str, Any] = {
             "command": ["sh", "-c", script],
             "entrypoint": "",
@@ -449,12 +459,9 @@ class DatabaseProvisioner:
                 LABEL_KIND: "db-migrate",
                 LABEL_DEPLOYMENT: deployment_id,
             },
-            "mem_limit": parse_memory_to_bytes("512m"),
-            "pids_limit": 256,
             "remove": False,
+            **migrate_runtime.container_kwargs(),
         }
-        if needs_host_gateway or not db_network:
-            run_kwargs["extra_hosts"] = {"host.docker.internal": "host-gateway"}
 
         cnt = None
         output = ""
@@ -561,11 +568,11 @@ class AppTester:
                 health_paths.append(norm)
 
         client = self._client_provider()
-        runtime_env, rewrites, needs_host_gateway = rewrite_container_urls(
+        runtime_env, rewrites, _ = rewrite_container_urls(
             env, client=client, apps_network=self.settings.apps_network
         )
         db_targets = extract_db_targets(runtime_env)
-        allow_external_net = needs_host_gateway or bool(db_targets)
+        allow_external_net = bool(db_targets)
         run_id = uuid.uuid4().hex[:10]
         labels = {"agentcloud.managed": "true", LABEL_KIND: "test", LABEL_DEPLOYMENT: deployment_id}
         started = time.monotonic()
@@ -575,11 +582,10 @@ class AppTester:
             network = client.networks.create(
                 f"agc-test-{run_id}", driver="bridge", internal=not allow_external_net, labels=labels
             )
-            extra_hosts = {"host.docker.internal": "host-gateway"} if (needs_host_gateway or db_targets) else None
 
             if db_targets:
                 db_err = self._check_db_reachability(
-                    client, network.name, db_targets, extra_hosts=extra_hosts, labels=labels, db_network=db_network
+                    client, network.name, db_targets, extra_hosts=None, labels=labels, db_network=db_network
                 )
                 if db_err is not None:
                     return {
@@ -597,8 +603,6 @@ class AppTester:
                 "labels": labels,
                 **runtime.container_kwargs(),
             }
-            if extra_hosts:
-                run_kwargs["extra_hosts"] = extra_hosts
             if db_network:
                 app = client.containers.create(image, **run_kwargs)
                 client.networks.get(db_network).connect(app)
@@ -820,20 +824,47 @@ class AppDeployer:
                 continue
 
     def _apply_tenant_egress_firewall(self, network_name: str) -> None:
-        """Best-effort bridge egress isolation: block RFC1918 and 169.254.0.0/16 from tenant bridges."""
+        """Bridge egress & host-INPUT isolation: block RFC1918, CGNAT, link-local, IPv6 ULA/link-local, and host INPUT."""
+        import os as _os
+        import sys as _sys
+
+        require_strict = (
+            _os.getenv("REQUIRE_EGRESS_FIREWALL", "").strip().lower() in {"1", "true", "yes"}
+            or (
+                _os.getenv("ENVIRONMENT", "").strip().lower() in {"production", "prod"}
+                and "pytest" not in _sys.modules
+                and not _os.getenv("PYTEST_CURRENT_TEST")
+            )
+        )
         try:
             net = self.client.networks.get(network_name)
             net_id = getattr(net, "id", "") or ""
             if not net_id:
+                if require_strict:
+                    raise RuntimeError(f"Tenant network {network_name!r} has no Docker ID for egress firewall")
                 return
             bridge = f"br-{net_id[:12]}"
             cmds = (
                 f"iptables -C DOCKER-USER -i {bridge} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || "
                 f"iptables -I DOCKER-USER -i {bridge} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT; "
-                f"for cidr in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16; do "
+                f"for cidr in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10; do "
                 f"  iptables -C DOCKER-USER -i {bridge} -d $cidr -j DROP 2>/dev/null || "
                 f"  iptables -A DOCKER-USER -i {bridge} -d $cidr -j DROP; "
-                f"done"
+                f"done; "
+                f"iptables -C INPUT -i {bridge} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || "
+                f"iptables -I INPUT -i {bridge} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT; "
+                f"iptables -C INPUT -i {bridge} -j DROP 2>/dev/null || "
+                f"iptables -A INPUT -i {bridge} -j DROP; "
+                f"if command -v ip6tables >/dev/null 2>&1; then "
+                f"  for cidr6 in fc00::/7 fe80::/10; do "
+                f"    ip6tables -C DOCKER-USER -i {bridge} -d $cidr6 -j DROP 2>/dev/null || "
+                f"    ip6tables -A DOCKER-USER -i {bridge} -d $cidr6 -j DROP 2>/dev/null || true; "
+                f"  done; "
+                f"  ip6tables -C INPUT -i {bridge} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || "
+                f"  ip6tables -I INPUT -i {bridge} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || true; "
+                f"  ip6tables -C INPUT -i {bridge} -j DROP 2>/dev/null || "
+                f"  ip6tables -A INPUT -i {bridge} -j DROP 2>/dev/null || true; "
+                f"fi"
             )
             self.client.containers.run(
                 "alpine:3.20",
@@ -843,8 +874,10 @@ class AppDeployer:
                 remove=True,
                 detach=False,
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.error("Failed to apply tenant egress firewall for %s: %s", network_name, exc)
+            if require_strict:
+                raise RuntimeError(f"Tenant egress firewall failed closed for {network_name}: {exc}") from exc
 
     def ensure_network(self, network_name: str | None = None, *, tenant_id: str | None = None, slug: str = "") -> str:
         target_net = network_name or self.tenant_network_name(tenant_id, slug=slug)
@@ -877,7 +910,7 @@ class AppDeployer:
     ) -> dict[str, Any]:
         validate_slug(slug)
         env = validate_env(env)
-        runtime_env, rewrites, needs_host_gateway = rewrite_container_urls(
+        runtime_env, rewrites, _ = rewrite_container_urls(
             env, client=self.client, apps_network=self.settings.apps_network
         )
         runtime_env = _apply_node_network_defaults(runtime_env)
@@ -913,8 +946,6 @@ class AppDeployer:
             "labels": labels,
             **AppRuntimeConfig.from_settings(self.settings).container_kwargs(),
         }
-        if needs_host_gateway or rewrites or extract_db_targets(runtime_env):
-            deploy_kwargs["extra_hosts"] = {"host.docker.internal": "host-gateway"}
         if db_network:
             container = self.client.containers.create(image, **deploy_kwargs)
             self.client.networks.get(db_network).connect(container)

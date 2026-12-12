@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -69,11 +70,22 @@ class RealAnalyzerAdapter(AnalyzerAdapter):
         workspace = WorkspaceManager.create_workspace()
         try:
             clone_url = repository_info.get("clone_url")
-            repo_name = repository_info.get("name", "repo")
+            raw_repo_name = str(repository_info.get("name") or "repo")
+            repo_name = Path(raw_repo_name).name
+            if (
+                not repo_name
+                or repo_name in (".", "..")
+                or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", repo_name)
+            ):
+                raise PermanentServiceError("Invalid repository name")
             if not clone_url:
                 raise PermanentServiceError("Repository clone_url is required")
 
-            destination = workspace / repo_name
+            destination = (workspace / repo_name).resolve()
+            workspace_resolved = workspace.resolve()
+            if not destination.is_relative_to(workspace_resolved) or destination == workspace_resolved:
+                raise PermanentServiceError("Invalid repository destination path")
+
             # Clone repository
             repo_dir = await asyncio.to_thread(
                 clone_private_repo, clone_url, destination, self.access_token
@@ -82,10 +94,16 @@ class RealAnalyzerAdapter(AnalyzerAdapter):
             # If target revision (commit SHA or branch) is specified, checkout target
             commit_sha = target_revision
             if target_revision:
+                if (
+                    not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,127}", target_revision)
+                    or ".." in target_revision
+                    or "@{" in target_revision
+                ):
+                    raise PermanentServiceError("Invalid target_revision format")
                 try:
                     await asyncio.to_thread(
                         subprocess.run,
-                        ["git", "checkout", target_revision],
+                        ["git", "-c", "core.hooksPath=/dev/null", "checkout", "--detach", target_revision],
                         cwd=str(repo_dir),
                         check=True,
                         capture_output=True,

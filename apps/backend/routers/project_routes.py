@@ -294,6 +294,23 @@ async def create_project_repository(
             detail="Project not found",
         )
 
+    if repo_in.github_connection_id is not None:
+        try:
+            from apps.backend.models.github_connection import GitHubConnection
+        except ImportError:
+            from models.github_connection import GitHubConnection
+        conn_result = await db.execute(
+            select(GitHubConnection).where(
+                GitHubConnection.id == repo_in.github_connection_id,
+                GitHubConnection.user_id == current_user.id,
+            )
+        )
+        if conn_result.scalar_one_or_none() is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="GitHub connection does not belong to the authenticated user",
+            )
+
     existing_repo = await db.execute(
         select(Repository).where(
             Repository.project_id == project_id,

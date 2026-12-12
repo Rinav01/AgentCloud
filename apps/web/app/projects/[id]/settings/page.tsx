@@ -8,12 +8,12 @@ import {
   ShieldCheck,
   GitBranch,
   Rocket,
-  CheckCircle2,
   ArrowRight,
   Database,
 } from "lucide-react";
 import Navbar from "@/components/layout/Navbar";
 import ProjectWorkspaceHeader from "@/components/deployment/ProjectWorkspaceHeader";
+import DeploymentStageCanvas from "@/components/deployment/DeploymentStageCanvas";
 import SecretsTable, { SecretRow } from "@/components/settings/SecretsTable";
 import { apiRequest } from "@/lib/api/client";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
@@ -314,47 +314,54 @@ function ProjectSettingsContent() {
           onRefresh={loadData}
         />
 
-        <section className="max-w-4xl space-y-6 py-6 pb-20">
-          {/* Deployment Launch / Confirmation Routing Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-emerald-500/30 bg-emerald-500/[0.06] p-4">
-            <div className="flex items-center gap-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/15 text-emerald-400">
-                {deployment?.state === "RUNNING" ? (
-                  <CheckCircle2 className="h-5 w-5" />
-                ) : (
-                  <Rocket className="h-5 w-5" />
-                )}
-              </span>
-              <div>
-                <h3 className="text-sm font-semibold text-zinc-100">
-                  {deployment?.state === "RUNNING" || deployment?.state === "LIVE"
-                    ? "Application Deployed & Running in Production"
-                    : "Ready to Continue Deployment Pipeline"}
-                </h3>
-                <p className="text-xs text-zinc-400">
-                  {deployment?.state === "RUNNING" || deployment?.state === "LIVE"
-                    ? "Secrets are synced. Proceed to the confirmation screen to view and copy your live production link."
-                    : "Save your required app variables below or continue to monitor the live build, health check, and deploy pipeline."}
-                </p>
+        <section className="max-w-5xl space-y-6 py-5 pb-20">
+          {/* Animated AES-256-GCM Vault & Pipeline Status Hero */}
+          <div className="grid grid-cols-1 items-center gap-5 rounded-2xl border border-zinc-800 bg-[#111216] p-4 sm:p-6 lg:grid-cols-12">
+            <div className="space-y-3 lg:col-span-7">
+              <div className="inline-flex items-center gap-2 rounded-full border border-indigo-500/35 bg-indigo-500/10 px-3 py-1 font-mono text-[11px] font-semibold text-indigo-300">
+                <ShieldCheck className="h-3.5 w-3.5 text-indigo-400" />
+                <span>AES-256-GCM ENCRYPTED APP VAULT</span>
+              </div>
+              <h2 className="font-heading text-lg font-bold tracking-tight text-zinc-50 sm:text-xl">
+                {deployment?.state === "RUNNING" || deployment?.state === "LIVE"
+                  ? "Application secrets synced & live in production"
+                  : "Manage your application secrets & project rules"}
+              </h2>
+              <p className="text-xs leading-relaxed text-zinc-400">
+                Only user-owned app variables (such as database URLs or third-party API keys) belong here. Internal platform keys are auto-generated, and saved values are strictly masked and never returned in plaintext.
+              </p>
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={handleDeployAndConfirm}
+                  disabled={deploying}
+                  className="inline-flex min-h-9 w-full items-center justify-center gap-2 rounded-lg bg-emerald-400 px-4 py-2 text-xs font-semibold text-zinc-950 shadow-md shadow-emerald-500/10 transition-all hover:bg-emerald-300 disabled:opacity-50 sm:w-auto cursor-pointer"
+                >
+                  <Rocket className="h-3.5 w-3.5" />
+                  <span>
+                    {deploying
+                      ? "Routing..."
+                      : deployment?.state === "RUNNING" ||
+                          deployment?.state === "LIVE"
+                        ? "View Live Link Confirmation"
+                        : "Continue to Deploy Pipeline"}
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={handleDeployAndConfirm}
-              disabled={deploying}
-              className="inline-flex h-9 items-center gap-2 rounded-md bg-emerald-400 px-4 text-xs font-semibold text-zinc-950 shadow-md shadow-emerald-500/10 transition-all hover:bg-emerald-300 disabled:opacity-50"
-            >
-              <Rocket className="h-3.5 w-3.5" />
-              <span>
-                {deploying
-                  ? "Routing..."
-                  : deployment?.state === "RUNNING" || deployment?.state === "LIVE"
-                  ? "View Live Link Confirmation"
-                  : "Continue to Deploy Pipeline"}
-              </span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
+            <div className="lg:col-span-5">
+              <DeploymentStageCanvas
+                scene="secrets-vault"
+                state={deployment?.state}
+                missingSecretsCount={
+                  secretsList.filter((s) =>
+                    s.value.startsWith("Not configured")
+                  ).length
+                }
+              />
+            </div>
           </div>
 
           {/* Guided Bring-Your-Own Database Onboarding Banner */}
@@ -545,24 +552,24 @@ function ProjectSettingsContent() {
           </div>
 
           {/* Danger Zone (Double Confirmation) */}
-          <div className="rounded-lg border border-red-500/30 bg-red-950/10 p-5">
-            <h3 className="text-sm font-semibold text-red-300">Danger Zone</h3>
+          <div className="rounded-xl border border-rose-500/30 bg-rose-950/10 p-5">
+            <h3 className="text-sm font-semibold text-rose-300">Danger Zone</h3>
             <p className="mt-1 text-xs text-zinc-400">
               Permanently teardown container instances, delete Traefik ingress routes, and purge audit history. Type{" "}
-              <code className="font-mono text-zinc-200">{id}</code> below to confirm.
+              <code className="break-all font-mono text-zinc-200">{id}</code> below to confirm.
             </p>
-            <div className="mt-3 flex flex-wrap items-center gap-2">
+            <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
               <input
                 type="text"
                 value={confirmDeleteText}
                 onChange={(e) => setConfirmDeleteText(e.target.value)}
                 placeholder={`Type "${id}" to confirm`}
-                className="h-8 w-64 rounded-md border border-zinc-800 bg-[#09090b] px-3 font-mono text-xs text-zinc-200 placeholder-zinc-600 focus:border-red-500/50 focus:outline-none"
+                className="h-9 w-full rounded-lg border border-zinc-800 bg-[#09090b] px-3 font-mono text-xs text-zinc-200 placeholder-zinc-600 focus:border-rose-500/50 focus:outline-none sm:w-72"
               />
               <button
                 type="button"
                 onClick={handleDelete}
-                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-red-500/40 bg-red-500/10 px-3 text-xs font-medium text-red-300 hover:bg-red-500/20"
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3.5 text-xs font-medium text-rose-300 hover:bg-rose-500/20 cursor-pointer"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>Delete Project</span>

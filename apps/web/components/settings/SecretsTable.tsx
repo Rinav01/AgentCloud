@@ -380,18 +380,32 @@ export default function SecretsTable({
             return (
               <div
                 key={secret.key}
-                className="px-4 py-3 text-xs transition-colors hover:bg-[#18181b]/60"
+                className="px-4 py-3.5 text-xs transition-colors hover:bg-[#18181b]/60"
               >
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex min-w-[200px] items-center gap-2.5">
-                    <Lock
-                      className={`h-3.5 w-3.5 shrink-0 ${
-                        isMissing ? "text-amber-400" : "text-emerald-500"
-                      }`}
-                    />
-                    <span className="font-mono font-semibold text-zinc-100">
-                      {secret.key}
+                <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                  <div className="flex min-w-0 items-center justify-between gap-2 sm:min-w-[200px] sm:justify-start">
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <Lock
+                        className={`h-3.5 w-3.5 shrink-0 ${
+                          isMissing ? "text-amber-400" : "text-emerald-500"
+                        }`}
+                      />
+                      <span className="truncate font-mono font-semibold text-zinc-100">
+                        {secret.key}
+                      </span>
                     </span>
+
+                    {/* Mobile Environment Scopes */}
+                    <div className="flex items-center gap-1 sm:hidden">
+                      {secret.environments.slice(0, 2).map((env) => (
+                        <span
+                          key={env}
+                          className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400"
+                        >
+                          {env}
+                        </span>
+                      ))}
+                    </div>
                   </div>
 
                   {/* Masked Value (never shows raw secret after saving) */}
@@ -400,12 +414,12 @@ export default function SecretsTable({
                       isMissing ? "text-amber-300" : "text-zinc-400"
                     }`}
                   >
-                    <span className="truncate max-w-[260px]">
+                    <span className="max-w-full truncate sm:max-w-[260px]">
                       {isMissing ? secret.value : maskSecretDisplay(secret.value)}
                     </span>
                   </div>
 
-                  {/* Environment Scopes */}
+                  {/* Desktop Environment Scopes */}
                   <div className="hidden items-center gap-1.5 md:flex">
                     {secret.environments.map((env) => (
                       <span
@@ -418,7 +432,7 @@ export default function SecretsTable({
                   </div>
 
                   {/* Row Actions: Edit / Replace & Delete */}
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center justify-end gap-1.5">
                     <button
                       type="button"
                       onClick={() => {
@@ -426,7 +440,7 @@ export default function SecretsTable({
                         setEditingVal("");
                       }}
                       aria-label={`Edit ${secret.key}`}
-                      className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-300 hover:border-zinc-700 hover:text-white"
+                      className="inline-flex h-8 items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 text-[11px] text-zinc-300 hover:border-zinc-700 hover:text-white cursor-pointer"
                     >
                       <Pencil className="h-3 w-3" />
                       <span>{isMissing ? "Set Value" : "Replace"}</span>
@@ -435,7 +449,7 @@ export default function SecretsTable({
                       type="button"
                       onClick={() => handleDelete(secret.key)}
                       aria-label={`Delete ${secret.key}`}
-                      className="rounded p-1.5 text-zinc-400 hover:bg-red-500/10 hover:text-red-400"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-md text-zinc-400 hover:bg-rose-500/10 hover:text-rose-400 cursor-pointer"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -444,7 +458,7 @@ export default function SecretsTable({
 
                 {/* Plain-language guide for app secrets */}
                 {(secret.description || secret.where_to_get) && (
-                  <div className="mt-2 ml-6 flex items-start gap-1.5 text-[11px] text-zinc-400">
+                  <div className="mt-2 flex items-start gap-1.5 text-[11px] text-zinc-400 sm:ml-6">
                     <Info className="mt-0.5 h-3 w-3 shrink-0 text-zinc-500" />
                     <div>
                       {secret.description && <span>{secret.description} </span>}
@@ -459,31 +473,33 @@ export default function SecretsTable({
 
                 {/* Inline Edit / Replace Value Input */}
                 {isEditing && (
-                  <div className="mt-2.5 ml-6 flex flex-wrap items-center gap-2">
+                  <div className="mt-2.5 flex flex-col gap-2 sm:ml-6 sm:flex-row sm:flex-wrap sm:items-center">
                     <input
                       type="password"
                       value={editingVal}
                       onChange={(e) => setEditingVal(e.target.value)}
                       placeholder={`Enter new value for ${secret.key}...`}
-                      className="h-8 flex-1 min-w-[220px] rounded border border-zinc-700 bg-[#09090b] px-2.5 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-zinc-500 focus:outline-none"
+                      className="h-9 w-full flex-1 rounded-md border border-zinc-700 bg-[#09090b] px-2.5 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-zinc-500 focus:outline-none sm:min-w-[220px]"
                     />
-                    <button
-                      type="button"
-                      onClick={() => handleReplaceSecret(secret.key)}
-                      className="h-8 rounded bg-zinc-100 px-3 text-xs font-semibold text-zinc-950 hover:bg-white"
-                    >
-                      Save
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingKey(null);
-                        setEditingVal("");
-                      }}
-                      className="h-8 rounded border border-zinc-800 px-2.5 text-xs text-zinc-400 hover:text-zinc-200"
-                    >
-                      Cancel
-                    </button>
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleReplaceSecret(secret.key)}
+                        className="h-9 rounded-md bg-zinc-100 px-3.5 text-xs font-semibold text-zinc-950 hover:bg-white cursor-pointer"
+                      >
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingKey(null);
+                          setEditingVal("");
+                        }}
+                        className="h-9 rounded-md border border-zinc-800 px-3 text-xs text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>

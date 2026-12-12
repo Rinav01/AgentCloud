@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 
 try:
     from apps.backend.core.dependencies import get_current_user
-    from apps.backend.core.security import hash_password
+    from apps.backend.core.security import hash_password, verify_password
     from apps.backend.db.session import get_db
     from apps.backend.models.user import User
     from apps.backend.schemas.auth import UserResponse
@@ -15,7 +15,7 @@ try:
 except ModuleNotFoundError as err:
     if err.name and (err.name.startswith("apps") or err.name in ("core", "db", "models", "schemas")):
         from core.dependencies import get_current_user
-        from core.security import hash_password
+        from core.security import hash_password, verify_password
         from db.session import get_db
         from models.user import User
         from schemas.auth import UserResponse
@@ -49,7 +49,18 @@ async def update_my_profile(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> User:
     """Update profile information (username, email, or password) for current user."""
-    if user_update.email is not None and user_update.email != current_user.email:
+    changing_email = user_update.email is not None and user_update.email != current_user.email
+    changing_password = user_update.password is not None
+    if (changing_email or changing_password) and current_user.hashed_password:
+        if not user_update.current_password or not verify_password(
+            user_update.current_password, current_user.hashed_password
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Current password is required and must be valid to change email or password",
+            )
+
+    if changing_email:
         existing_email = await db.execute(
             select(User).where(User.email == user_update.email, User.id != current_user.id)
         )
@@ -86,4 +97,10 @@ async def update_my_profile(
         )
 
     await db.refresh(current_user)
+    if changing_password:
+        try:
+            from session_lifecycle import session_lifecycle
+            session_lifecycle.revoke_all_for_owner(f"user:{current_user.id}")
+        except Exception:
+            pass
     return current_user

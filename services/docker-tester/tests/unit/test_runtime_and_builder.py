@@ -318,24 +318,22 @@ def test_prebuild_check_rejects_unignored_node_modules_and_allows_ignored(tmp_pa
     assert client.api.build.called
 
 
-def test_app_tester_rewrites_localhost_db_url_adds_host_gateway_and_reports_unreachable_db():
+def test_app_tester_never_injects_host_gateway_and_reports_unreachable_db():
     from app_runtime import AppTester, mask_url_password, rewrite_container_urls
 
     raw_env = {"DATABASE_URL": "postgres://postgres:mysecret99@localhost:5433/appdb"}
     rewritten, metadata, needs_gw = rewrite_container_urls(raw_env)
-    assert needs_gw is True
+    assert needs_gw is False
     assert raw_env["DATABASE_URL"] == "postgres://postgres:mysecret99@localhost:5433/appdb"
-    assert rewritten["DATABASE_URL"] == "postgres://postgres:mysecret99@host.docker.internal:5433/appdb"
-    assert metadata[0]["rewritten_host"] == "host.docker.internal"
-    assert "mysecret99" not in metadata[0]["masked_url"]
-    assert "***" in metadata[0]["masked_url"]
+    assert rewritten["DATABASE_URL"] == "postgres://postgres:mysecret99@localhost:5433/appdb"
+    assert metadata == []
     assert mask_url_password(raw_env["DATABASE_URL"]) == "postgres://postgres:***@localhost:5433/appdb"
 
     # Simulate DB TCP probe failing cleanly before HTTP probe
     db_probe_cnt = MagicMock()
     db_probe_cnt.status = "exited"
     db_probe_cnt.attrs = {"State": {"ExitCode": 1}}
-    db_probe_cnt.logs.return_value = b'{"ok": false, "key": "DATABASE_URL", "host": "host.docker.internal", "port": 5433, "errno": 111}\n'
+    db_probe_cnt.logs.return_value = b'{"ok": false, "key": "DATABASE_URL", "host": "localhost", "port": 5433, "errno": 111}\n'
 
     client = MagicMock()
     client.containers.list.return_value = []
@@ -346,7 +344,6 @@ def test_app_tester_rewrites_localhost_db_url_adds_host_gateway_and_reports_unre
 
     res = AppTester(lambda: client, SETTINGS).run(image="agentcloud/app-d1:v1", env=raw_env, port=3000, deployment_id="d1")
     assert res["passed"] is False
-    assert res["failure_reason"] == "Cannot reach Postgres at host.docker.internal:5433"
+    assert res["failure_reason"] == "Cannot reach Postgres at localhost:5433"
     assert "mysecret99" not in res["logs"]
-    assert client.networks.create.call_args.kwargs["internal"] is False
-    assert client.containers.run.call_args.kwargs["extra_hosts"] == {"host.docker.internal": "host-gateway"}
+    assert "extra_hosts" not in client.containers.run.call_args.kwargs

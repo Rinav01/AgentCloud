@@ -35,5 +35,6 @@ next-env.d.ts
 backups/
 ci.env
 .agentcloud.runtime.secrets.json
+logs/
 apps/web/test-results/
 apps/web/playwright-report/

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ArrowRight, Check, Eye, EyeOff, AlertCircle } from "lucide-react";
 import { authApi } from "@/lib/api/authApi";
+import { sanitizeNextPath } from "@/lib/urlSafety";
 import AgentCloudLogo from "@/components/ui/AgentCloudLogo";
 
 function LoginContent() {
@@ -27,9 +28,9 @@ function LoginContent() {
     try {
       await authApi.login({ email, password });
       setMessage("Authenticated successfully. Redirecting to workspace...");
-      const destination = nextParam || "/projects";
+      const destination = sanitizeNextPath(nextParam, "/projects");
       setTimeout(() => {
-        window.location.href = destination;
+        window.location.assign(destination);
       }, 400);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Invalid email or password. Please verify your credentials.";

@@ -75,7 +75,7 @@ def test_known_good_app_builds_passes_and_deploys(client, settings, tmp_path):
                 break
             time.sleep(0.5)
         assert container.status == "running"
-        assert container.attrs["HostConfig"]["RestartPolicy"]["Name"] == "unless-stopped"
+        assert container.attrs["HostConfig"]["RestartPolicy"]["Name"] == "on-failure"
         assert "no-new-privileges:true" in container.attrs["HostConfig"]["SecurityOpt"]
         assert container.attrs["Config"]["User"] == "10001:10001"
         assert deployed["url"] == f"http://{slug}.apps.test"

@@ -11,7 +11,7 @@ from fastapi import Depends
 from config import settings
 from db import Database
 from deployment import DeploymentOrchestrator
-from deployment_db_store import SqlDurableDeploymentStore, migrate_legacy_pickle_to_sql
+from deployment_db_store import SqlDurableDeploymentStore
 from deployment_services import AgentCloudDeploymentServices
 from deployment_state import DurableDeploymentStore
 from deployment_store_sql import PostgresDeploymentStore
@@ -45,9 +45,7 @@ def get_durable_deployment_store():
             ModelsBase.metadata.create_all(db.engine)
         except Exception:
             pass
-    sql_store = SqlDurableDeploymentStore(db)
-    migrate_legacy_pickle_to_sql(sql_store)
-    return sql_store
+    return SqlDurableDeploymentStore(db)
 
 
 @lru_cache

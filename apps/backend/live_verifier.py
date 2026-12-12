@@ -141,7 +141,13 @@ async def verify_public_reachability(
 
 
 async def run_browser_smoke_check(app_url: str, *, deep_link_path: str = "/") -> dict[str, Any]:
-    """Best-effort headless browser smoke test (Chromium/Firefox) when Playwright browsers are installed."""
+    """Best-effort headless browser smoke test (disabled in-process in production for platform-network isolation)."""
+    import os as _os
+    from config import settings as _settings
+
+    if _settings.is_production and _os.getenv("ENABLE_INPROCESS_BROWSER_SMOKE", "").strip().lower() not in {"1", "true"}:
+        return {"ok": True, "skipped": True, "reason": "in-process browser smoke check disabled in production"}
+
     try:
         from playwright.async_api import async_playwright
     except Exception:

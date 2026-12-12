@@ -9,6 +9,7 @@ vi.mock("../../lib/api/deploymentsApi", () => ({
     start: vi.fn(),
     stop: vi.fn(),
     redeploy: vi.fn(),
+    getLogs: vi.fn().mockResolvedValue(""),
   },
 }));
 
