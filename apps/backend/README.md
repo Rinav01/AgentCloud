@@ -60,7 +60,7 @@ deployments are answered from the live container; otherwise the request is proxi
 
 > **Auth status:** the durable-store read routes (`GET /deployments`, `/deployments/{id}`,
 > `/stream`, `/status`) and `/observability/*` do not yet enforce a session or role. Ten tests in
-> `tests/` fail for this reason and are tracked in `docs/LEFTOVER_WORK.md`.
+> See [Testing & CI Guide](../../docs/guides/testing.md) and [Roadmap & Known Issues](../../docs/ROADMAP_AND_KNOWN_ISSUES.md) for test suites and open items.
 
 **Deployment response additions:** `GET /deployments/{id}` returns `sandbox_id` (`ctr-...`),
 `last_test_result` (`port`, `probe_status`, `probe_latency_ms`, `probe_target`, `bind_address`, logs),

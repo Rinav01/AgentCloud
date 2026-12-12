@@ -1,230 +1,68 @@
 # Contributing to AgentCloud
 
-Run the unit tests before every push: `bash scripts/run_all_tests.sh --unit` (or `make test`).
-Every PR needs tests and must keep that command green. CI runs it on every pull request.
+## Table of Contents
 
-## Git Start-of-Day Checklist
-
-**Every team member must run these commands before starting work.**
-
-### 1. Open the project
-
-```powershell
-cd D:\Coding\AgentCloud
-```
-
-### 2. Check your current branch and changes
-
-```powershell
-git status
-git branch
-```
-
-Make sure you are on **your own feature branch**, not `main`.
-
-Example:
-
-```text
-* Rinav
-  main
-```
-
-> **Team rule:** You must always do your work on your own branch.  
-> **Never develop directly on `main`.**
-
-### 3. If you do not have a branch yet, create one
-
-First make sure you have the latest `main`:
-
-```powershell
-git switch main
-git pull
-```
-
-Then create your own branch:
-
-```powershell
-git switch -c YOUR-BRANCH-NAME
-```
-
-Example:
-
-```powershell
-git switch -c Ravi
-```
-
-Push the new branch to GitHub:
-
-```powershell
-git push -u origin YOUR-BRANCH-NAME
-```
-
-After this, future pushes only require:
-
-```powershell
-git push
-```
-
-> **Branch naming:** Use a clear name that identifies you or your feature.
+- [Development Setup](#development-setup)
+- [Git & Branch Workflow](#git--branch-workflow)
+- [Code & Security Standards](#code--security-standards)
+- [Pre-PR Verification Checklist](#pre-pr-verification-checklist)
+- [Related Documentation](#related-documentation)
 
 ---
 
-### 4. Get the latest changes from GitHub
+## Development Setup
 
-```powershell
-git fetch origin
-```
-
-### 5. Update your own branch
-
-```powershell
-git pull
-```
-
-### 6. Bring the latest `main` into your branch
-
-```powershell
-git merge origin/main
-```
-
-If Git says:
-
-```text
-Already up to date.
-```
-
-you are ready to work.
-
-> **Important:** You may merge `origin/main` **into your own branch** to stay updated.
->
-> **You must NOT merge your branch into `main` yourself.**
-
-### 7. Final check
-
-```powershell
-git status
-```
-
-Ideally:
-
-```text
-nothing to commit, working tree clean
+```bash
+git clone <repo-url> && cd AgentCloud
+cp .env.example .env
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+(cd apps/web && npm ci)
+./run.sh
 ```
 
 ---
 
-## Start Working
+## Git & Branch Workflow
 
-Only after completing the checklist above should you begin making changes.
+1. **Sync `main` first:** Always start new work from an up-to-date `main` branch (`git checkout main && git pull origin main`).
+2. **Create a focused feature branch:** Use prefixes `feat/`, `fix/`, `sec/`, `docs/`, or `chore/` (e.g., `sec/harden-webhook-ssrf`).
+3. **Never commit secrets or local state:** `.env`, `*.pem`, `*.key`, `*.db`, `logs/`, and `.agentcloud.runtime.secrets.json` are gitignored and must never be committed.
+4. **Keep commits atomic:** Write clear, imperative commit messages summarizing *why* the change was made.
 
-### When finished working
+---
 
-```powershell
-git add .
-git commit -m "Describe your changes"
-git push
-```
+## Code & Security Standards
 
-For a new branch, push it for the first time with:
+| Area | Standard |
+| :--- | :--- |
+| **Backend (Python)** | Type-annotated FastAPI + SQLAlchemy 2.0 ORM; zero raw SQL string interpolation; fail-closed auth and `PolicyEngine` checks. |
+| **Frontend (Next.js / TS)** | Strict TypeScript (`npx tsc --noEmit`), sanitized redirects (`sanitizeNextPath`), no `dangerouslySetInnerHTML`. |
+| **Containers & Sandboxes** | Non-root `user`, `cap_drop=["ALL"]`, `no-new-privileges:true`, strict memory/CPU/PID caps, never inject `host-gateway`. |
+| **Secrets & Logging** | Encrypt persisted user secrets via `SqlSecretStore` (`gcm2:` AAD); route logs/SSE payloads through `guardrails.secret_redactor`. |
+| **Documentation** | Use repo-relative links only (never `file:///` or `/home/...` paths) and keep Mermaid diagrams/tables up to date. |
 
-```powershell
-git push -u origin YOUR-BRANCH-NAME
-```
+---
 
-After that, simply use:
+## Pre-PR Verification Checklist
 
-```powershell
-git push
+Run all checks locally before opening a pull request:
+
+```bash
+# 1. Python lint
+ruff check apps services tests guardrails --select E9,F63,F7,F82
+
+# 2. All 4 Python unit & security suites
+bash scripts/run_all_tests.sh --unit
+
+# 3. Frontend typecheck, unit tests & production build
+cd apps/web && npx tsc --noEmit && npm test -- --run && npm run build
 ```
 
 ---
 
-## Pull Request and Merging Rules
+## Related Documentation
 
-### Every member must follow these rules
-
-- **Always work on your own branch.**
-- **Never commit directly to `main`.**
-- **Never merge your own branch into `main`.**
-- **Never merge another member's branch into `main`.**
-- **Rinav and Rohan are the only members who merge code into `main`.**
-- When your work is ready, **push your branch and create/update a Pull Request**.
-- Wait for **Rinav or Rohan** to review and merge the Pull Request.
-
-### Typical workflow
-
-```text
-main
-  │
-  ├── Member creates own branch
-  │
-  ▼
-feature/member-branch
-  │
-  ├── Make changes
-  ├── Test
-  ├── Commit
-  └── Push
-  │
-  ▼
-Pull Request → main
-  │
-  ▼
-Rinav / Rohan review
-  │
-  ▼
-Rinav / Rohan merge into main
-```
-
----
-
-## Important Rules
-
-**Never start development directly on `main`.**
-
-**Always work on your own branch.**
-
-**Only Rinav and Rohan merge code into `main`.**
-
-**Never use `git restore` or delete files to solve a Git error until you know whether the changes are needed.**
-
-If `git pull` says your local changes would be overwritten:
-
-```powershell
-git stash push -m "local work"
-git pull
-git stash pop
-```
-
-If there is a merge conflict, stop and resolve the conflict before continuing. If the conflict involves `main` or you are unsure how to resolve it, contact **Rinav or Rohan** rather than merging into `main yourself.
-
----
-
-### The 5 commands every member should remember
-
-```powershell
-git status
-git branch
-git fetch origin
-git pull
-git merge origin/main
-```
-
-**Then work.**
-
----
-
-### End-of-Day Quick Check
-
-Before finishing your work:
-
-```powershell
-git status
-git add .
-git commit -m "Describe your changes"
-git push
-```
-
-Make sure your work is pushed to **your own branch** so it is available for review.
-
----
+- [README](README.md)
+- [Testing & CI Guide](docs/guides/testing.md)
+- [Security Policy](SECURITY.md)
+- [Back to Top](#contributing-to-agentcloud)

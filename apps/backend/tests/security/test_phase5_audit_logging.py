@@ -73,3 +73,69 @@ def test_task5_2_policy_engine_emits_structured_audit_log(caplog):
     assert getattr(rec, "user_id", None) == "user:bob"
     assert getattr(rec, "project_id", None) == "proj-99"
     assert getattr(rec, "correlation_id", None) == "corr-42"
+
+
+def test_admin_security_audit_endpoints_require_admin_and_return_verified_chain():
+    from types import SimpleNamespace
+    from unittest.mock import patch
+    from fastapi.testclient import TestClient
+
+    from audit_logger import record_security_audit_event
+    from db import Database
+    from main import app
+
+    admin_deps = set()
+    for mod_name in ("routers.admin_routes", "apps.backend.routers.admin_routes"):
+        try:
+            mod = __import__(mod_name, fromlist=["require_admin_user"])
+            admin_deps.add(mod.require_admin_user)
+        except ImportError:
+            pass
+
+    db = Database("sqlite://")
+    db.create_all()
+    record_security_audit_event(
+        action="deployment.approve",
+        policy_decision="ALLOW",
+        user_id="user:admin-1",
+        project_id="proj-1",
+        details={"approved_by": "admin"},
+        database=db,
+    )
+    record_security_audit_event(
+        action="tool.read_file",
+        policy_decision="BLOCK",
+        user_id="user:dev-2",
+        project_id="proj-2",
+        details={"path": ".env"},
+        database=db,
+    )
+
+    client = TestClient(app)
+
+    # 1. Unauthenticated caller is rejected (401)
+    assert client.get("/api/admin/security-audit").status_code == 401
+    assert client.get("/api/admin/security-audit/verify").status_code == 401
+
+    # 2. Admin caller can list, filter, and verify chain
+    for dep in admin_deps:
+        app.dependency_overrides[dep] = lambda: SimpleNamespace(id="admin-1", is_superuser=True)
+    try:
+        with patch("dependencies.get_database", return_value=db):
+            res_all = client.get("/api/admin/security-audit")
+            assert res_all.status_code == 200
+            data_all = res_all.json()
+            assert data_all["total"] == 2
+            assert len(data_all["events"]) == 2
+
+            res_block = client.get("/api/admin/security-audit?decision=BLOCK")
+            assert res_block.status_code == 200
+            assert res_block.json()["total"] == 1
+            assert res_block.json()["events"][0]["action"] == "tool.read_file"
+
+            res_verify = client.get("/api/admin/security-audit/verify")
+            assert res_verify.status_code == 200
+            assert res_verify.json() == {"intact": True, "checked_count": 2, "error": None}
+    finally:
+        for dep in admin_deps:
+            app.dependency_overrides.pop(dep, None)

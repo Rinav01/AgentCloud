@@ -103,7 +103,7 @@ Optional security tuning variables (sensible defaults are applied in production)
 - `BUILD_NETWORK_MODE` — optional egress-filtered Docker bridge for untrusted `docker build` steps.
 - `REQUIRE_EGRESS_FIREWALL=true` — fail closed if tenant bridge `DOCKER-USER`/`INPUT` firewall rules cannot be applied (enabled automatically when `ENVIRONMENT=production`).
 
-See [`docs/security/PRODUCTION_SECURITY_HARDENING.md`](../../docs/security/PRODUCTION_SECURITY_HARDENING.md) for the full production security checklist.
+See [`docs/security/hardening.md`](../../docs/security/hardening.md) for the full production security checklist.
 
 `BACKEND_URL`, `FRONTEND_URL`, and `REDIS_URL` are set by
 `docker-compose.prod.yml` from `PLATFORM_DOMAIN`, so you don't need them in `.env`.

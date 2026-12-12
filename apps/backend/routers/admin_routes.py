@@ -6,7 +6,7 @@ import asyncio
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -261,5 +261,66 @@ async def admin_delete_route(
     async with httpx.AsyncClient(timeout=5.0) as http:
         resp = await http.delete(f"{url}/_router/routes/{slug}", headers=headers)
         return resp.json() if resp.status_code == 200 else {"deleted": True, "slug": slug}
+
+
+@router.get("/security-audit")
+async def list_security_audit_events(
+    _admin: Annotated[User, Depends(require_admin_user)],
+    limit: int = Query(default=100, ge=1, le=500),
+    decision: str | None = Query(default=None),
+    action: str | None = Query(default=None),
+) -> dict[str, Any]:
+    """List tamper-resistant hash-chained security audit events (admin only)."""
+    from db_models import SecurityAuditEventRow
+    from dependencies import get_database
+
+    database = get_database()
+    with database.session() as s:
+        stmt = select(SecurityAuditEventRow)
+        if decision:
+            stmt = stmt.where(SecurityAuditEventRow.policy_decision == decision.strip().upper())
+        if action:
+            stmt = stmt.where(SecurityAuditEventRow.action.ilike(f"%{action.strip()}%"))
+        total = int(s.execute(select(func.count()).select_from(stmt.subquery())).scalar() or 0)
+        rows = (
+            s.execute(
+                stmt.order_by(SecurityAuditEventRow.timestamp_utc.desc(), SecurityAuditEventRow.id.desc()).limit(limit)
+            )
+            .scalars()
+            .all()
+        )
+
+    events = [
+        {
+            "id": row.id,
+            "correlation_id": row.correlation_id,
+            "user_id": row.user_id,
+            "project_id": row.project_id,
+            "action": row.action,
+            "policy_decision": row.policy_decision,
+            "details": row.details or {},
+            "prev_hash": row.prev_hash,
+            "entry_hash": row.entry_hash,
+            "timestamp_utc": row.timestamp_utc.isoformat() if row.timestamp_utc else None,
+        }
+        for row in rows
+    ]
+    return {"events": events, "total": total}
+
+
+@router.get("/security-audit/verify")
+async def verify_security_audit_chain(
+    _admin: Annotated[User, Depends(require_admin_user)],
+) -> dict[str, Any]:
+    """Verify SHA-256 hash-chain integrity across all security_audit_events (admin only)."""
+    from audit_logger import verify_audit_chain
+    from dependencies import get_database
+
+    intact, checked_count, error = verify_audit_chain(get_database())
+    return {
+        "intact": intact,
+        "checked_count": checked_count,
+        "error": error,
+    }
 
 
