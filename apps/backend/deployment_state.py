@@ -31,6 +31,7 @@ class DeploymentState(StrEnum):
     DEPLOYING = "DEPLOYING"
     RUNNING = "RUNNING"
     FAILED = "FAILED"
+    FAILED_ROLLED_BACK = "FAILED_ROLLED_BACK"
     ERROR = "ERROR"
     CANCELLING = "CANCELLING"
     CANCELLED = "CANCELLED"
@@ -47,10 +48,17 @@ ALLOWED_TRANSITIONS: dict[DeploymentState, set[DeploymentState]] = {
     DeploymentState.RE_TESTING: {DeploymentState.PASSED, DeploymentState.REMEDIATION_REQUIRED, DeploymentState.FAILED, DeploymentState.CANCELLING, DeploymentState.ERROR},
     DeploymentState.PASSED: {DeploymentState.DEPLOYING, DeploymentState.BLOCKED, DeploymentState.CANCELLING, DeploymentState.ERROR},
     DeploymentState.BLOCKED: {DeploymentState.QUEUED, DeploymentState.SCANNING, DeploymentState.DEPLOYING, DeploymentState.FAILED, DeploymentState.CANCELLING, DeploymentState.ERROR},  # Can unblock or re-scan
-    DeploymentState.DEPLOYING: {DeploymentState.RUNNING, DeploymentState.FAILED, DeploymentState.CANCELLING, DeploymentState.ERROR},
+    DeploymentState.DEPLOYING: {
+        DeploymentState.RUNNING,
+        DeploymentState.FAILED,
+        DeploymentState.FAILED_ROLLED_BACK,
+        DeploymentState.CANCELLING,
+        DeploymentState.ERROR,
+    },
     DeploymentState.CANCELLING: {DeploymentState.CANCELLED, DeploymentState.ERROR},
     DeploymentState.RUNNING: {DeploymentState.QUEUED, DeploymentState.SCANNING, DeploymentState.ERROR},
     DeploymentState.FAILED: {DeploymentState.QUEUED, DeploymentState.SCANNING},
+    DeploymentState.FAILED_ROLLED_BACK: {DeploymentState.QUEUED, DeploymentState.SCANNING},
     DeploymentState.CANCELLED: {DeploymentState.QUEUED, DeploymentState.SCANNING},
     DeploymentState.ERROR: {DeploymentState.QUEUED, DeploymentState.SCANNING},
 }
@@ -104,10 +112,26 @@ class DeploymentRecord:
     requires_manual_approval: bool = False
     approved_by: Optional[str] = None
     approval_expires_at: Optional[datetime] = None
+    previous_stable_image: Optional[str] = None
 
     def calculate_artifact_hash(self, workspace_content: bytes) -> str:
         """Create a cryptographic digest of the workspace archive."""
         return hashlib.sha256(workspace_content).hexdigest()
+
+
+def compute_workspace_artifact_hash(
+    sandbox_id: str,
+    commit_sha: str,
+    remediation_attempt: int,
+    git_diff: str = "",
+) -> str:
+    """Compute a deterministic SHA-256 hash binding sandbox, revision, attempt, and exact diff bytes."""
+    h = hashlib.sha256()
+    h.update(f"{sandbox_id}:{remediation_attempt}:{commit_sha}".encode("utf-8"))
+    if git_diff:
+        h.update(b"\x00DIFF\x00")
+        h.update(git_diff.encode("utf-8"))
+    return h.hexdigest()
 
 
 class DurableDeploymentStore:

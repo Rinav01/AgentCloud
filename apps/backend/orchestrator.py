@@ -224,9 +224,18 @@ class PipelineOrchestrator:
             # -------------------------------------------------------------
             # Stage 4: Freeze Workspace & Compute Immutable Artifact Hash
             # -------------------------------------------------------------
-            # Simulate snapshotting approved workspace content (e.g. tarball / tree hash)
-            workspace_content = f"{active_sandbox.sandbox_id}:{remediation_attempt}:{scan_report.commit_sha}".encode()
-            approved_artifact_hash = hashlib.sha256(workspace_content).hexdigest()
+            from deployment_state import compute_workspace_artifact_hash
+
+            combined_diff = "\n".join(
+                getattr(attempt, "git_diff", "") or ""
+                for attempt in (record.remediation_history or [])
+            )
+            approved_artifact_hash = compute_workspace_artifact_hash(
+                active_sandbox.sandbox_id,
+                scan_report.commit_sha,
+                remediation_attempt,
+                combined_diff,
+            )
 
             record = self.store.transition(
                 deployment_id,
@@ -251,8 +260,27 @@ class PipelineOrchestrator:
                 )
 
             # -------------------------------------------------------------
-            # Stage 6: Approved Deployment Execution & Health Checks
+            # Stage 6: Approved Deployment Execution, Integrity Check & Rollback
             # -------------------------------------------------------------
+            import hmac as _hmac
+
+            recomputed_diff = "\n".join(
+                getattr(attempt, "git_diff", "") or ""
+                for attempt in (record.remediation_history or [])
+            )
+            recomputed_hash = compute_workspace_artifact_hash(
+                active_sandbox.sandbox_id,
+                scan_report.commit_sha,
+                remediation_attempt,
+                recomputed_diff,
+            )
+            if not record.approved_artifact_hash or not _hmac.compare_digest(
+                recomputed_hash, record.approved_artifact_hash
+            ):
+                raise GateValidationError(
+                    "Artifact hash mismatch detected prior to deployment; re-review required"
+                )
+
             record = self.store.transition(
                 deployment_id,
                 DeploymentState.DEPLOYING,
@@ -265,9 +293,28 @@ class PipelineOrchestrator:
                 analysis=scan_report,
             )
 
-            # Verify health status
+            # Verify live health status; automatically roll back if probe fails
             healthy = await self.deployer.verify_health(deployment_handle)
             if not healthy:
+                rollback_fn = getattr(self.deployer, "rollback", None)
+                if callable(rollback_fn):
+                    try:
+                        await rollback_fn(
+                            deployment_handle,
+                            previous_image=record.previous_stable_image,
+                        )
+                        return self.store.transition(
+                            deployment_id,
+                            DeploymentState.FAILED_ROLLED_BACK,
+                            expected_version=record.version,
+                            deployment_handle=deployment_handle,
+                            error=(
+                                "Live verification probe failed; automatically rolled back to previous stable image"
+                                + (f" ({record.previous_stable_image})" if record.previous_stable_image else "")
+                            ),
+                        )
+                    except Exception as rb_exc:
+                        logger.error("Automated rollback failed for %s: %s", deployment_id, rb_exc)
                 raise HealthCheckTimeoutError("Deployment health checks failed or timed out")
 
             return self.store.transition(

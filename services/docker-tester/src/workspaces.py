@@ -270,6 +270,22 @@ class WorkspaceService:
         rel = PurePosixPath(path.replace("\\", "/"))
         if rel.is_absolute() or ".." in rel.parts:
             raise WorkspaceError("path must be relative to the repository and must not contain '..'")
+        def _is_sensitive_name(name: str) -> bool:
+            low = name.lower()
+            return (
+                low.startswith(".env")
+                or low.endswith((".pem", ".key", ".pfx", ".der", ".crt"))
+                or low in ("credentials.json", "secrets.json", "id_rsa", "id_ecdsa", "id_ed25519")
+            )
+
+        if _is_sensitive_name(rel.name):
+            raise WorkspaceError(
+                f"Access to sensitive file '{path}' is strictly blocked by security policy",
+                status_code=403,
+            )
+        if for_write and rel.parts and rel.parts[0] == ".git":
+            raise WorkspaceError("Writing inside .git is not allowed")
+
         repo_root = (self.manager.get_workspace_path(sandbox_id) / "repository").resolve()
         target = (repo_root / Path(*rel.parts)).resolve() if rel.parts else repo_root
         try:
@@ -277,20 +293,12 @@ class WorkspaceService:
         except ValueError as exc:
             raise WorkspaceError("path escapes the repository") from exc
 
-        for candidate_name in (rel.name.lower(), target.name.lower()):
-            if (
-                candidate_name.startswith(".env")
-                or candidate_name.endswith((".pem", ".key", ".pfx", ".der", ".crt"))
-                or candidate_name in ("credentials.json", "secrets.json", "id_rsa", "id_ecdsa", "id_ed25519")
-            ):
-                raise WorkspaceError(
-                    f"Access to sensitive file '{path}' is strictly blocked by security policy",
-                    status_code=403,
-                )
-        if for_write and (
-            (rel.parts and rel.parts[0] == ".git")
-            or (resolved_rel.parts and resolved_rel.parts[0] == ".git")
-        ):
+        if _is_sensitive_name(target.name):
+            raise WorkspaceError(
+                f"Access to sensitive file '{path}' is strictly blocked by security policy",
+                status_code=403,
+            )
+        if for_write and resolved_rel.parts and resolved_rel.parts[0] == ".git":
             raise WorkspaceError("Writing inside .git is not allowed")
         return target
 

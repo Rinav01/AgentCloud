@@ -328,6 +328,16 @@ async def reset_password(
         session_lifecycle.revoke_all_for_owner(f"user:{user.id}")
     except Exception:
         pass
+    try:
+        from audit_logger import record_security_audit_event
+        record_security_audit_event(
+            action="auth.password_reset",
+            policy_decision="ALLOW",
+            user_id=f"user:{user.id}",
+            details={"email": str(user.email)},
+        )
+    except Exception:
+        pass
 
     return PasswordResetResponse(
         message="Password has been successfully reset. You may now log in with your new password.",

@@ -1216,8 +1216,10 @@ async def approve_deployment(
                 )
             if record.approval_expires_at and datetime.now(timezone.utc) > record.approval_expires_at:
                 raise HTTPException(status_code=410, detail="Approval request has expired")
-            if body.artifact_hash and record.approved_artifact_hash and body.artifact_hash != record.approved_artifact_hash:
-                raise HTTPException(status_code=409, detail="Approved artifact hash mismatch")
+            if body.artifact_hash and record.approved_artifact_hash:
+                import hmac as _hmac
+                if not _hmac.compare_digest(body.artifact_hash, record.approved_artifact_hash):
+                    raise HTTPException(status_code=409, detail="Approved artifact hash mismatch")
 
             approved_by = session.github_login or body.approver
             record.approved_by = approved_by
@@ -1227,6 +1229,17 @@ async def approve_deployment(
                 expected_version=record.version,
                 approved_by=approved_by,
             )
+            try:
+                from audit_logger import record_security_audit_event
+                record_security_audit_event(
+                    action="deployment.approve",
+                    policy_decision="ALLOW",
+                    user_id=session.owner_key,
+                    project_id=deployment_id,
+                    details={"approved_by": approved_by, "artifact_hash": record.approved_artifact_hash},
+                )
+            except Exception:
+                pass
             await event_broker.publish(deployment_id, "APPROVED", {"approved_by": approved_by})
             in_pytest = "pytest" in sys.modules or bool(os.getenv("PYTEST_CURRENT_TEST"))
             if not in_pytest and _is_demo_repo(updated_rec.repository):

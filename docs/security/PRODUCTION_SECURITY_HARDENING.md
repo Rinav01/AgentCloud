@@ -29,6 +29,14 @@ This document summarizes the production security controls implemented across Pha
 - **Frontend Security Headers (`apps/web/next.config.ts`):** Set `poweredByHeader: false` and added `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `HSTS`, and `Content-Security-Policy`.
 - **Logging, Workspaces & Compose (`logging_config.py`, `workspaces.py`, `env_validation.py`, `docker-compose.yml`, `docker-compose.prod.yml`):** Routed log and `extra` dict redaction through `guardrails.secret_redactor.scrub_secrets`, moved sensitive-file and `.git` checks after symlink `.resolve()`, required `DOCKER_TESTER_TOKEN` in production, bound dev Postgres/Redis to `127.0.0.1`, and enabled Redis `--requirepass` in `docker-compose.prod.yml`.
 
+### Phase 4 — Deployment & Verification Integrity
+- **Cryptographically Bound Approvals (`deployment_state.py`, `deployment_routes.py`, `orchestrator.py`):** Bound approvals to `compute_workspace_artifact_hash()` (SHA-256 of sandbox, commit SHA, remediation attempt, and exact `git_diff`), enforced constant-time `hmac.compare_digest` (`409`) and 15-minute expiry (`410`), and re-verified workspace hash integrity immediately before deployment.
+- **Automated Rollback (`deployment_state.py`, `orchestrator.py`, `app_runtime.py`):** Added `FAILED_ROLLED_BACK` state, tracked `previous_stable_image` / `previous_image`, added `AppDeployer.rollback()`, and automatically rolled back failed live health probes.
+
+### Phase 5 — Continuous Security Testing & Tamper-Resistant Audit Logging
+- **CI Security Harness (`scripts/run_all_tests.sh`, `tests/security/test_security_guardrails.py`):** Integrated all 20 root security guardrail scenarios plus P0, P1, Phase 4, and Phase 5 security suites directly into `scripts/run_all_tests.sh --unit` (used by `.github/workflows/ci.yml`).
+- **Hash-Chained Audit Trail (`apps/backend/db_models.py`, `apps/backend/audit_logger.py`, `guardrails/policy_engine.py`, `deployment_routes.py`, `routers/auth_routes.py`):** Added append-only `security_audit_events` table with SHA-256 `prev_hash`/`entry_hash` chaining, secret redaction, `verify_audit_chain()` tamper detection, and structured audit emission across `PolicyEngine`, approvals, and password resets.
+
 ---
 
 ## Automated Security Verification Suites
