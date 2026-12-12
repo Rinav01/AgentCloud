@@ -11,6 +11,7 @@ import {
 import Navbar from "@/components/layout/Navbar";
 import StatusBadge from "@/components/ui/StatusBadge";
 import ServerObservabilityDashboard from "@/components/observability/ServerObservabilityDashboard";
+import SecurityAuditPanel from "@/components/admin/SecurityAuditPanel";
 import { authApi } from "@/lib/api/authApi";
 import { apiRequest } from "@/lib/api/client";
 
@@ -43,7 +44,7 @@ type LlmUsageRow = {
 
 export default function AdminDashboardPage() {
   const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
-  const [activeTab, setActiveTab] = useState<"Observability" | "Sandboxes" | "Users" | "LLM">("Observability");
+  const [activeTab, setActiveTab] = useState<"Observability" | "Sandboxes" | "Users" | "LLM" | "SecurityAudit">("Observability");
   const [search, setSearch] = useState("");
   const [users, setUsers] = useState<UserRecord[]>([]);
   const [sandboxes, setSandboxes] = useState<SandboxRecord[]>([]);
@@ -196,7 +197,7 @@ export default function AdminDashboardPage() {
         {/* Sub-Tabs */}
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 pb-3">
           <div className="flex items-center gap-1 rounded-md border border-zinc-800 bg-[#121215] p-0.5">
-            {(["Observability", "Sandboxes", "Users", "LLM"] as const).map((tab) => (
+            {(["Observability", "Sandboxes", "Users", "LLM", "SecurityAudit"] as const).map((tab) => (
               <button
                 key={tab}
                 type="button"
@@ -213,7 +214,9 @@ export default function AdminDashboardPage() {
                   ? `Active Containers (${sandboxes.length})`
                   : tab === "Users"
                   ? `Registered Users (${users.length})`
-                  : "LLM Token Telemetry"}
+                  : tab === "LLM"
+                  ? "LLM Token Telemetry"
+                  : "Security Audit Log"}
               </button>
             ))}
           </div>
@@ -388,6 +391,8 @@ export default function AdminDashboardPage() {
               </table>
             </div>
           )}
+
+          {activeTab === "SecurityAudit" && <SecurityAuditPanel />}
         </div>
       </div>
     </main>

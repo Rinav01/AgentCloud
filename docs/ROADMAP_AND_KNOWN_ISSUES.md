@@ -1,0 +1,63 @@
+# AgentCloud — Known Issues & Future Roadmap
+
+This is the single living tracker for current known issues, operational prerequisites, and planned future work. *(All 17 baseline QA bugs from the initial Step 0 audit and all Phases 1–5 security remediation items are resolved and verified in CI.)*
+
+## Table of Contents
+
+- [Current Known Issues & Technical Debt](#current-known-issues--technical-debt)
+- [Pre-Launch Operational Prerequisites](#pre-launch-operational-prerequisites)
+- [Future Roadmap](#future-roadmap)
+- [Related Documentation](#related-documentation)
+
+---
+
+## Current Known Issues & Technical Debt
+
+| ID | Severity | Area | Description | Recommended Resolution |
+| :--- | :--- | :--- | :--- | :--- |
+| **OPS-01** | High (Prod Ops) | Docker Compose | `docker-compose.prod.yml` still builds the legacy Streamlit `infrastructure/docker/frontend.Dockerfile` for the `frontend` service rather than the Next.js 16 dashboard (`apps/web`). | Add a production multi-stage `apps/web/Dockerfile` and point `docker-compose.prod.yml`'s `frontend` service to it. |
+| **OPS-02** | Medium | Database Migrations | `security_audit_events` (`SecurityAuditEventRow`) is created automatically via SQLAlchemy `create_all()` in SQLite/dev, but existing PostgreSQL production databases need an Alembic revision. | Generate an Alembic migration in `apps/backend/alembic/versions/` for `security_audit_events`. |
+| **OPS-03** | Medium | Secrets / Git | Historical git commits (`6b403d9`, `e9cda25`) still retain deleted `.pem`, `agentcloud-dev.db`, and `logs/backend.log` blobs in git object history. | Rotate the GitHub App private key in GitHub settings and run `git filter-repo` before making the repository public. |
+| **OPS-04** | Medium | Domain Isolation | Default `.env.example` places `CONTROL_PLANE_HOST` and `APPS_DOMAIN` under the same parent domain. | Configure `APPS_DOMAIN` on a separate registrable domain (eTLD+1) in production to eliminate cross-subdomain cookie tossing. |
+| **TECH-01** | Low | Next.js 16 | `next build` logs a deprecation warning for `apps/web/middleware.ts` (`middleware` convention deprecated in favor of `proxy`). | Migrate `middleware.ts` to the Next.js `proxy.ts` convention and add HMAC JWT signature verification at the edge. |
+| **TECH-02** | Low | FastAPI | `apps/backend/main.py` uses `@app.on_event("startup")` (deprecated in favor of ASGI `lifespan` context managers). | Migrate startup validation and periodic self-check loop into a `lifespan` handler. |
+| **TECH-03** | Low | Traefik Auth | `docker-compose.prod.yml` passes `TRAEFIK_PROVIDER_TOKEN` in the provider URL query string. | Move `TRAEFIK_PROVIDER_TOKEN` into an `Authorization: Bearer` header via Traefik HTTP provider headers config. |
+
+---
+
+## Pre-Launch Operational Prerequisites
+
+Before exposing an AgentCloud instance to untrusted public users, operators must complete:
+
+| Step | Action | Verification |
+| :--- | :--- | :--- |
+| **1** | Rotate GitHub App private key in GitHub Settings & store only in `0600` `.env` / secrets manager. | Old key deleted in GitHub App settings. |
+| **2** | Set strong production secrets (`JWT_SECRET_KEY`, `SESSION_SECRET`, `SECRETS_ENCRYPTION_KEY`, `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `DOCKER_TESTER_TOKEN`, `TRAEFIK_PROVIDER_TOKEN`). | Backend starts cleanly under `ENVIRONMENT=production` with zero validation errors. |
+| **3** | Configure `APPS_DOMAIN` on a separate eTLD+1 from `PLATFORM_DOMAIN` / `CONTROL_PLANE_HOST`. | `curl -fsS https://<PLATFORM_DOMAIN>/api/readyz` returns all `"ok"`. |
+| **4** | Confirm `REQUIRE_EGRESS_FIREWALL=true` and host iptables/ip6tables support for tenant bridges. | Deployed test app cannot reach `169.254.169.254` or RFC1918 platform services. |
+
+---
+
+## Future Roadmap
+
+```mermaid
+flowchart LR
+    M1["Milestone 1<br/>Production Polish<br/>• Next.js Prod Dockerfile<br/>• Alembic Audit Migration<br/>• Lifespan & Proxy Cleanup"] --> M2["Milestone 2<br/>Enterprise Isolation<br/>• BuildKit Egress-Filtered Builder<br/>• Dedicated Browser Smoke Container<br/>• KMS Key Rotation (kid)"]
+    M2 --> M3["Milestone 3<br/>Scale & Governance<br/>• Multi-Node Worker Scheduling<br/>• Org RBAC & SSO (OIDC/SAML)<br/>• Usage Quotas & Billing"]
+```
+
+| Milestone | Target Scope | Key Deliverables |
+| :--- | :--- | :--- |
+| **Milestone 1 — Production Polish** | Near-term | Next.js production Dockerfile in `docker-compose.prod.yml`; Alembic migration for `security_audit_events`; backend `HttpOnly` `__Host-` session cookie migration; FastAPI `lifespan` & Next.js `proxy.ts` upgrades. |
+| **Milestone 2 — Enterprise Isolation** | Mid-term | Dedicated egress-filtered BuildKit builder network; ephemeral off-platform Playwright smoke-test container; versioned `SECRETS_ENCRYPTION_KEY` rotation (`kid` support + KMS envelope). |
+| **Milestone 3 — Scale & Governance** | Long-term | Multi-host container scheduling; team/organization RBAC & OIDC/SAML SSO; per-tenant resource billing & custom domain TLS automation. |
+
+---
+
+## Related Documentation
+
+- [README](../README.md)
+- [Production Security Hardening](security/hardening.md)
+- [Production Deployment Runbook](../infrastructure/deployment/README.md)
+- [System Architecture Overview](architecture/overview.md)
+- [Back to Top](#agentcloud--known-issues--future-roadmap)
