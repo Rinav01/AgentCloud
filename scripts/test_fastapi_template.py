@@ -152,7 +152,7 @@ def step1_load_env() -> None:
 
     # Force Gemini
     os.environ.setdefault("LLM_PROVIDER", "gemini")
-    os.environ.setdefault("GEMINI_MODEL", "gemini-2.5-flash")
+    os.environ.setdefault("GEMINI_MODEL", "gemini-4-carbon")
 
     api_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
     if not api_key:

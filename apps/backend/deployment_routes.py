@@ -132,6 +132,7 @@ class DeploymentStatusResponse(BaseModel):
     error: Optional[str] = None
     remediation_attempts_count: int = 0
     events: list[dict[str, Any]] = []
+    warnings: list[dict[str, str]] = []
 
 
 _DEMO_REPO_SPECS: dict[str, dict[str, Any]] = {
@@ -982,6 +983,13 @@ async def get_deployment_status(
     record = deployment_store.get(deployment_id)
     _require_owned_durable(record, session)
 
+    warnings_list: list[dict[str, str]] = []
+    if not (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")):
+        warnings_list.append({
+            "code": "LLM_DISABLED",
+            "message": "LLM fallback disabled: no API key (deterministic playbooks still run)",
+        })
+
     return DeploymentStatusResponse(
         id=record.id,
         state=record.state,
@@ -992,6 +1000,7 @@ async def get_deployment_status(
         error=record.error,
         remediation_attempts_count=len(record.remediation_history),
         events=record.events,
+        warnings=warnings_list,
     )
 
 
@@ -1245,6 +1254,52 @@ async def open_pr(
         )
     except GitHubError:
         logger.exception("open-pr failed", extra={"deployment_id": deployment.id})
+        raise HTTPException(status_code=502, detail="GitHub rejected the pull request (check contents/pull_requests write permissions)")
+
+
+@router.post("/{deployment_id}/fix-lockfile-pr")
+async def fix_lockfile_pr(
+    deployment: Deployment = Depends(get_owned_deployment),
+    client: DockerTesterClient = Depends(get_docker_tester),
+):
+    """Opt-in action: regenerate package-lock.json cleanly and open a PR (never automatic)."""
+    if not settings.ENABLE_OPEN_PR:
+        raise HTTPException(status_code=404, detail="Opening pull requests is disabled")
+    if not deployment.sandbox_id:
+        raise HTTPException(status_code=409, detail="Active sandbox workspace is required to regenerate package-lock.json")
+    try:
+        from agent.sandbox_tools import SandboxTools
+        tools = SandboxTools(deployment.sandbox_id, base_url=client.base_url, token=settings.DOCKER_TESTER_TOKEN)
+        res = await asyncio.to_thread(
+            tools.run_command,
+            "npm install --package-lock-only --include=optional --no-audit --no-fund",
+            timeout=120,
+        )
+        if isinstance(res, dict) and res.get("returncode", 0) != 0:
+            raise HTTPException(status_code=422, detail=f"Failed to regenerate lockfile: {res.get('stderr') or res.get('stdout')}")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Lockfile regeneration failed: {exc}")
+
+    changes = await asyncio.to_thread(client.changes, deployment.sandbox_id)
+    lock_changes = [c for c in (changes or []) if str(c.get("path") or "").endswith("package-lock.json")]
+    if not lock_changes:
+        raise HTTPException(status_code=409, detail="package-lock.json had no changes after regeneration")
+    repo = deployment.repository
+    try:
+        return await open_pull_request(
+            deployment.installation_id,
+            repo["full_name"],
+            repo.get("default_branch") or "main",
+            deployment.commit_sha,
+            f"agentcloud/fix-lockfile-{deployment.id[:8]}",
+            lock_changes,
+            "chore: regenerate package-lock.json with Linux optional binaries",
+            "Opt-in lockfile regeneration by AgentCloud so package-lock.json is in sync with package.json and includes Linux native optional dependencies.",
+        )
+    except GitHubError:
+        logger.exception("fix-lockfile-pr failed", extra={"deployment_id": deployment.id})
         raise HTTPException(status_code=502, detail="GitHub rejected the pull request (check contents/pull_requests write permissions)")
 
 

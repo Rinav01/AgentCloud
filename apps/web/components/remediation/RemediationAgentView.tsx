@@ -29,6 +29,7 @@ interface RemediationAgentViewProps {
   pipelineState?: DeploymentState;
   failureClass?: string | null;
   errorMessage?: string | null;
+  warnings?: Array<{ code: string; message: string }>;
   hasGoodImage?: boolean;
   remediationStatus?: RemediationJobStatus | null;
   remediationChanges?: RemediationChangesResponse | null;
@@ -42,6 +43,7 @@ export default function RemediationAgentView({
   pipelineState = "AWAITING_APPROVAL",
   failureClass,
   errorMessage,
+  warnings = [],
   hasGoodImage = false,
   remediationStatus,
   remediationChanges,
@@ -175,6 +177,19 @@ export default function RemediationAgentView({
 
   return (
     <div className="space-y-4">
+      {warnings.length > 0 && (
+        <div
+          data-testid="remediation-warnings-banner"
+          className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200 space-y-1"
+        >
+          {warnings.map((w) => (
+            <div key={w.code} className="flex items-center gap-2">
+              <span className="font-mono font-semibold text-amber-300">[{w.code}]</span>
+              <span>{w.message}</span>
+            </div>
+          ))}
+        </div>
+      )}
       {/* What to do next panel when deployment fails */}
       {isFailedState && (
         <div

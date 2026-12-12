@@ -56,7 +56,7 @@ if [[ -f "${ROOT}/.env" ]]; then
 fi
 
 export LLM_PROVIDER="${LLM_PROVIDER:-gemini}"
-export GEMINI_MODEL="${GEMINI_MODEL:-gemini-2.5-flash}"
+export GEMINI_MODEL="${GEMINI_MODEL:-gemini-4-carbon}"
 export PYTHONPATH="${ROOT}/services/repo-scanner:${ROOT}/services/docker-tester/src:${PYTHONPATH:-}"
 
 echo ""

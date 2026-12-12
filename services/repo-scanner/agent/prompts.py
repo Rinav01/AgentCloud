@@ -146,6 +146,20 @@ Steps:
 4. If Python, verify uvicorn/gunicorn/flask run invocation.
 5. Document the start command in a README.md section or Procfile as appropriate.
 """,
+
+    "NATIVE_BINARY_MISMATCH": """
+TASK: Fix a native binary / libc (musl vs glibc) or optional-dependency mismatch in {root}/Dockerfile.
+
+Common causes across Next.js, Vite, Astro, Nuxt, Remix, SvelteKit, and Node/Python apps:
+- Using `node:*-alpine` (musl libc) when lockfiles or prebuilt `.node` addons (lightningcss, @tailwindcss/oxide, @rollup/rollup-*, @swc/core, esbuild, sharp, better-sqlite3, bcrypt, canvas, prisma) expect glibc or missing `*-linux-x64-musl` optional dependencies.
+- Missing shared libraries (`libvips`, `libssl`, `libstdc++`) or build tools (`python3`, `make`, `g++`) in slim images.
+
+Steps:
+1. Call read_file("{root}/Dockerfile") to inspect base images and install/build commands.
+2. Preferred fix: switch `-alpine` Node/Python base images to `-slim` (glibc) with the same major version (e.g., `node:22-alpine` -> `node:22-slim`, `node:20-alpine` -> `node:20-slim`, `python:3.11-alpine` -> `python:3.11-slim`). If the Dockerfile uses `apk add`, replace it with `apt-get update && apt-get install -y --no-install-recommends ... && rm -rf /var/lib/apt/lists/*`.
+3. NEVER delete `package-lock.json`, `yarn.lock`, or `pnpm-lock.yaml` (never emit `rm -f package-lock.json`). Preserve the committed lockfile and use `npm ci --include=optional --no-audit --no-fund`. If npm 10.x crashes with `edgesOut` during dependency resolution, upgrade npm first (`RUN npm install -g npm@11.6.0`) before `npm ci --include=optional --no-audit --no-fund`.
+4. Keep changes minimal and preserve multi-stage build structure, non-root user, and exposed port.
+""",
 }
 
 
@@ -195,7 +209,7 @@ def build_user_prompt(
             "",
             "Previous build/test failure output (address this root cause without repeating failed changes):",
             "<untrusted_execution_output>",
-            test_failure_summary[:2000],
+            test_failure_summary[:8000],
             "</untrusted_execution_output>",
         ]
     if previous_files_changed:

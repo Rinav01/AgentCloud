@@ -214,7 +214,7 @@ def test_admin_llm_usage_and_alerts_enforce_superuser_and_return_data(isolated_e
             self.calls += 1
             sql = str(stmt)
             if "llm_usage_logs" in sql:
-                return _FakeExecResult([("gemini-2.5-flash", 4, 12000, 3500, 0.0125)])
+                return _FakeExecResult([("gemini-4-carbon", 4, 12000, 3500, 0.0125)])
             return _FakeExecResult([
                 AlertEvent(
                     id=uuid.uuid4(),
@@ -246,7 +246,7 @@ def test_admin_llm_usage_and_alerts_enforce_superuser_and_return_data(isolated_e
     )
     usage = isolated_env.client.get("/api/admin/llm-usage")
     assert usage.status_code == 200
-    assert usage.json()["usage"][0]["model"] == "gemini-2.5-flash"
+    assert usage.json()["usage"][0]["model"] == "gemini-4-carbon"
     assert usage.json()["usage"][0]["calls"] == 4
     assert usage.json()["usage"][0]["cost"] == "$0.0125"
 
