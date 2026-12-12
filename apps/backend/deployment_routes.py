@@ -14,7 +14,7 @@ import uuid
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request, status
 from fastapi.responses import PlainTextResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.exc import SQLAlchemyError
 
 from config import settings
@@ -41,7 +41,7 @@ from deployment import (
 from docker_tester_client import DockerTesterClient, DockerTesterError
 from github_auth import GitHubError, format_repository, get_installation_repository, get_installation_token, open_pull_request
 from pipeline_queue import PipelineQueue, get_pipeline_queue
-from rate_limit import rate_limited
+from rate_limit import rate_limited, rate_limited_ip
 from session_auth import get_current_session, get_linked_installation_ids, get_owned_deployment, get_stream_session
 from stores import SecretsUnavailableError, SessionRecord
 
@@ -112,6 +112,24 @@ class OrchestrationRequest(BaseModel):
     frontend_revision: Optional[str] = None
     db_mode: Optional[str] = None
 
+    @field_validator("backend_dir", "frontend_dir")
+    @classmethod
+    def _validate_subdir(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if not cleaned:
+            return None
+        if (
+            len(cleaned) > 200
+            or cleaned.startswith("/")
+            or "\\" in cleaned
+            or ".." in cleaned.split("/")
+            or any(ord(ch) < 32 or ord(ch) == 127 for ch in cleaned)
+        ):
+            raise ValueError("Directory path must be a safe relative path within the repository")
+        return cleaned
+
 
 class DatabaseChoiceRequest(BaseModel):
     mode: str = Field(..., pattern=r"^(provisioned|external)$")
@@ -133,6 +151,7 @@ class DeploymentStatusResponse(BaseModel):
     error: Optional[str] = None
     remediation_attempts_count: int = 0
     events: list[dict[str, Any]] = []
+    warnings: list[dict[str, str]] = []
 
 
 _DEMO_REPO_SPECS: dict[str, dict[str, Any]] = {
@@ -1036,6 +1055,13 @@ async def get_deployment_status(
     record = deployment_store.get(deployment_id)
     _require_owned_durable(record, session)
 
+    warnings_list: list[dict[str, str]] = []
+    if not (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")):
+        warnings_list.append({
+            "code": "LLM_DISABLED",
+            "message": "LLM fallback disabled: no API key (deterministic playbooks still run)",
+        })
+
     return DeploymentStatusResponse(
         id=record.id,
         state=record.state,
@@ -1046,6 +1072,7 @@ async def get_deployment_status(
         error=record.error,
         remediation_attempts_count=len(record.remediation_history),
         events=record.events,
+        warnings=warnings_list,
     )
 
 
@@ -1189,8 +1216,10 @@ async def approve_deployment(
                 )
             if record.approval_expires_at and datetime.now(timezone.utc) > record.approval_expires_at:
                 raise HTTPException(status_code=410, detail="Approval request has expired")
-            if body.artifact_hash and record.approved_artifact_hash and body.artifact_hash != record.approved_artifact_hash:
-                raise HTTPException(status_code=409, detail="Approved artifact hash mismatch")
+            if body.artifact_hash and record.approved_artifact_hash:
+                import hmac as _hmac
+                if not _hmac.compare_digest(body.artifact_hash, record.approved_artifact_hash):
+                    raise HTTPException(status_code=409, detail="Approved artifact hash mismatch")
 
             approved_by = session.github_login or body.approver
             record.approved_by = approved_by
@@ -1200,6 +1229,17 @@ async def approve_deployment(
                 expected_version=record.version,
                 approved_by=approved_by,
             )
+            try:
+                from audit_logger import record_security_audit_event
+                record_security_audit_event(
+                    action="deployment.approve",
+                    policy_decision="ALLOW",
+                    user_id=session.owner_key,
+                    project_id=deployment_id,
+                    details={"approved_by": approved_by, "artifact_hash": record.approved_artifact_hash},
+                )
+            except Exception:
+                pass
             await event_broker.publish(deployment_id, "APPROVED", {"approved_by": approved_by})
             in_pytest = "pytest" in sys.modules or bool(os.getenv("PYTEST_CURRENT_TEST"))
             if not in_pytest and _is_demo_repo(updated_rec.repository):
@@ -1299,6 +1339,52 @@ async def open_pr(
         )
     except GitHubError:
         logger.exception("open-pr failed", extra={"deployment_id": deployment.id})
+        raise HTTPException(status_code=502, detail="GitHub rejected the pull request (check contents/pull_requests write permissions)")
+
+
+@router.post("/{deployment_id}/fix-lockfile-pr")
+async def fix_lockfile_pr(
+    deployment: Deployment = Depends(get_owned_deployment),
+    client: DockerTesterClient = Depends(get_docker_tester),
+):
+    """Opt-in action: regenerate package-lock.json cleanly and open a PR (never automatic)."""
+    if not settings.ENABLE_OPEN_PR:
+        raise HTTPException(status_code=404, detail="Opening pull requests is disabled")
+    if not deployment.sandbox_id:
+        raise HTTPException(status_code=409, detail="Active sandbox workspace is required to regenerate package-lock.json")
+    try:
+        from agent.sandbox_tools import SandboxTools
+        tools = SandboxTools(deployment.sandbox_id, base_url=client.base_url, token=settings.DOCKER_TESTER_TOKEN)
+        res = await asyncio.to_thread(
+            tools.run_command,
+            "npm install --package-lock-only --include=optional --no-audit --no-fund",
+            timeout=120,
+        )
+        if isinstance(res, dict) and res.get("returncode", 0) != 0:
+            raise HTTPException(status_code=422, detail=f"Failed to regenerate lockfile: {res.get('stderr') or res.get('stdout')}")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Lockfile regeneration failed: {exc}")
+
+    changes = await asyncio.to_thread(client.changes, deployment.sandbox_id)
+    lock_changes = [c for c in (changes or []) if str(c.get("path") or "").endswith("package-lock.json")]
+    if not lock_changes:
+        raise HTTPException(status_code=409, detail="package-lock.json had no changes after regeneration")
+    repo = deployment.repository
+    try:
+        return await open_pull_request(
+            deployment.installation_id,
+            repo["full_name"],
+            repo.get("default_branch") or "main",
+            deployment.commit_sha,
+            f"agentcloud/fix-lockfile-{deployment.id[:8]}",
+            lock_changes,
+            "chore: regenerate package-lock.json with Linux optional binaries",
+            "Opt-in lockfile regeneration by AgentCloud so package-lock.json is in sync with package.json and includes Linux native optional dependencies.",
+        )
+    except GitHubError:
+        logger.exception("fix-lockfile-pr failed", extra={"deployment_id": deployment.id})
         raise HTTPException(status_code=502, detail="GitHub rejected the pull request (check contents/pull_requests write permissions)")
 
 
@@ -1744,7 +1830,10 @@ async def redeploy(
     return updated.to_dict()
 
 
-@router.get("/slugs/check")
+@router.get(
+    "/slugs/check",
+    dependencies=[Depends(rate_limited_ip("slugs", lambda: 60, window_seconds=60))],
+)
 async def check_slug_availability(
     slug: str = Query(..., min_length=1, max_length=63),
     deployment_id: str | None = Query(default=None),

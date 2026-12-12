@@ -351,7 +351,7 @@ def test_default_dockerfile_handles_prisma_and_nextjs_production_start():
         has_nextjs=True,
         build_env_keys=["DATABASE_URL", "SESSION_SECRET", "PAYPAL_CLIENT_SECRET"],
     )
-    assert "FROM node:22-alpine" in df
+    assert "FROM node:22-slim" in df
     assert 'ENV NEXT_PUBLIC_PAYPAL_CLIENT_ID="pub_client_123"' in df
     assert 'ENV DATABASE_URL=' not in df
     assert 'DATABASE_URL="postgresql://build:build@localhost:5432/build"' in df

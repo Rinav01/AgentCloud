@@ -238,6 +238,7 @@ export interface DeploymentRecord {
     masked_url?: string;
   } | null;
   remediation_timeline?: RemediationAttemptSummary[];
+  warnings?: Array<{ code: string; message: string }>;
   url?: string | null;
   requires_manual_approval?: boolean;
   approved_by?: string | null;

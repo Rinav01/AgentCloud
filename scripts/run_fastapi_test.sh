@@ -28,7 +28,7 @@ fi
 
 # ── Force Gemini (can be overridden by the caller before sourcing) ─────────────
 export LLM_PROVIDER="${LLM_PROVIDER:-gemini}"
-export GEMINI_MODEL="${GEMINI_MODEL:-gemini-2.5-flash}"
+export GEMINI_MODEL="${GEMINI_MODEL:-gemini-4-carbon}"
 
 echo ""
 echo "============================================================"

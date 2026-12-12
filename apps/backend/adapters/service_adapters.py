@@ -353,7 +353,7 @@ class RealAgentAdapter(AgentAdapter):
             try:
                 from services.alerting import record_llm_usage
                 model_name = getattr(result, "model", None) or (
-                    "gemini-2.5-flash" if getattr(settings, "GEMINI_API_KEY", None) else "dry-run"
+                    "gemini-4-carbon" if getattr(settings, "GEMINI_API_KEY", None) else "dry-run"
                 )
                 p_tok = int(getattr(result, "prompt_tokens", 0) or len(result.tool_calls) * 850)
                 c_tok = int(getattr(result, "completion_tokens", 0) or len(result.tool_calls) * 220)

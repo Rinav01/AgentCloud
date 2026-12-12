@@ -27,7 +27,7 @@ docker images agentcloud-analyzer-sandbox
 
 ```bash
 export LLM_PROVIDER="gemini"
-export GEMINI_MODEL="gemini-2.5-flash"
+export GEMINI_MODEL="gemini-4-carbon"
 export GEMINI_API_KEY=$(grep -E '^GEMINI_API_KEY=' apps/backend/.env | cut -d '=' -f2-)
 export PYTHONPATH="services/repo-scanner:services/docker-tester/src:$PYTHONPATH"
 ```
@@ -338,7 +338,7 @@ print("Temp files cleaned up.")
 ## Quick Checklist
 
 | # | What to check | Pass condition |
-|---|---|---|
+| --- | --- | --- |
 | 1 | `LLM_PROVIDER=gemini` is set | `echo $LLM_PROVIDER` → `gemini` |
 | 2 | Sandbox container provisioned | `.active_sandbox_id` file created |
 | 3 | Repository cloned at `/workspace/repository` | Commit hash printed |
@@ -349,4 +349,3 @@ print("Temp files cleaned up.")
 | 8 | Health check actually probed the port | `verification` field is not empty |
 | 9 | `agent_repair.diff` saved | File exists on disk |
 | 10 | Final verdict printed | One of the four verdicts shown |
-

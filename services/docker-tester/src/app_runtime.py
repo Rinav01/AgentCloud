@@ -917,8 +917,12 @@ class AppDeployer:
         name = f"app-{slug}"
         target_network = self.ensure_network(tenant_id=tenant_id or deployment_id, slug=slug)
         existing = None
+        previous_image: str | None = None
         try:
             existing = self.client.containers.get(name)
+            img = getattr(existing, "image", None)
+            tags = getattr(img, "tags", None) or []
+            previous_image = tags[0] if tags else getattr(img, "id", None)
         except Exception:
             existing = None
 
@@ -995,6 +999,7 @@ class AppDeployer:
             "container_name": name,
             "port": port,
             "network": target_network,
+            "previous_image": previous_image,
             "resources": {
                 "cpu_limit": self.settings.app_cpu_limit,
                 "memory_limit": self.settings.app_memory_limit,
@@ -1003,6 +1008,34 @@ class AppDeployer:
         }
         self._sync_app_router("upsert", slug, upstream_host=name, port=port, network=target_network)
         return payload
+
+    def rollback(
+        self,
+        *,
+        slug: str,
+        previous_image: str,
+        port: int,
+        env: dict[str, str] | None,
+        deployment_id: str,
+        tenant_id: str | None = None,
+        db_network: str | None = None,
+    ) -> dict[str, Any]:
+        """Revert an unhealthy live container back to ``previous_image`` and restore Traefik routing."""
+        validate_slug(slug)
+        if not previous_image or not isinstance(previous_image, str):
+            raise ValueError("previous_image is required for rollback")
+        name = f"app-{slug}"
+        self._remove_container(name)
+        result = self.deploy(
+            slug=slug,
+            image=previous_image,
+            port=port,
+            env=env,
+            deployment_id=deployment_id,
+            tenant_id=tenant_id,
+            db_network=db_network,
+        )
+        return {**result, "rolled_back": True, "image": previous_image}
 
     def stop(self, slug: str) -> dict[str, Any]:
         container = self._get(slug)

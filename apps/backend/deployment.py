@@ -16,7 +16,9 @@ the user has acted.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
+import os
 import posixpath
 import re
 import time
@@ -170,6 +172,16 @@ class Deployment:
         an_tl = (self.analysis or {}).get("_remediation_timeline") if isinstance(self.analysis, dict) else None
         return list(an_tl or [])
 
+    @property
+    def warnings(self) -> list[dict[str, str]]:
+        items: list[dict[str, str]] = []
+        if not (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")):
+            items.append({
+                "code": "LLM_DISABLED",
+                "message": "LLM fallback disabled: no API key (deterministic playbooks still run)",
+            })
+        return items
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "id": self.id,
@@ -192,6 +204,7 @@ class Deployment:
             "db_mode": self.db_mode,
             "db_config": self.db_config,
             "remediation_timeline": self.remediation_timeline,
+            "warnings": self.warnings,
         }
 
 
@@ -692,11 +705,18 @@ class DeploymentOrchestrator:
         provision_db_fn = getattr(self.services, "provision_database", None)
         migrate_db_fn = getattr(self.services, "migrate_database", None)
 
-        max_heal_attempts = 3 if (heal_detailed_fn is not None or heal_fn is not None) else 0
+        max_heal_attempts = 5 if (heal_detailed_fn is not None or heal_fn is not None) else 0
         heal_attempts = 0
         build_oom_retried = False
         low_memory_mode = False
         seen_signatures: set[str] = set()
+        attempted_rungs: set[tuple[str, str]] = set()
+        llm_preflight_warned = False
+        last_sig: str | None = None
+        last_category: FailureClass | None = None
+        last_rung_id: str | None = None
+        last_attempt_instr: str | None = None
+        last_attempt_step_num: int | None = None
 
         cur_dep = self.store.get(deployment_id)
         existing_build = (cur_dep.build_result or {}) if cur_dep else {}
@@ -829,43 +849,76 @@ class DeploymentOrchestrator:
 
                 if not build.get("success"):
                     reason = build.get("failure_reason") or "Image build failed"
-                    logs = (build.get("logs") or "")[-4000:]
+                    raw_logs = build.get("logs") or ""
+                    logs = raw_logs[-12000:]
                     classified = classify_failure(
                         "build",
                         reason,
-                        logs,
+                        raw_logs,
                         exit_code=build.get("exit_code"),
                         oom_killed=bool(build.get("oom_killed")),
                         build_step=build.get("build_step"),
                     )
 
-                    # Fix 4: Detect regression right after an automated patch and auto-revert
+                    try:
+                        from failure_classifier import extract_failing_step_index
+                    except ImportError:
+                        from apps.backend.failure_classifier import extract_failing_step_index
+                    cur_step_num = extract_failing_step_index(raw_logs)
+
+                    # Signature-based + step-progress decision table
                     if last_attempt_pre_df is not None and timeline and timeline[-1].get("outcome") in {"succeeded", "applied"}:
-                        prev_step = last_attempt_step or ""
-                        cur_step = build.get("build_step") or ""
-                        regressed = bool(last_good_dockerfile) or (
-                            prev_step and cur_step and cur_step < prev_step
+                        made_step_progress = (
+                            cur_step_num is not None
+                            and last_attempt_step_num is not None
+                            and cur_step_num > last_attempt_step_num
                         )
-                        if regressed and restore_df_fn is not None:
-                            snap_to_restore = last_good_dockerfile or last_attempt_pre_df
-                            await restore_df_fn(deployment, snap_to_restore[0], snap_to_restore[1])
+                        same_sig = (last_sig is not None and classified.signature == last_sig)
+                        earlier_or_broken = (
+                            not made_step_progress
+                            and (
+                                bool(last_good_dockerfile)
+                                or (
+                                    last_category is not None
+                                    and classified.failure_class != last_category
+                                    and classified.failure_class == FailureClass.DOCKERFILE_ERROR
+                                )
+                                or (
+                                    bool(last_attempt_instr)
+                                    and bool(classified.failing_instruction)
+                                    and classified.failing_instruction != last_attempt_instr
+                                    and "FROM " in classified.failing_instruction.upper()
+                                )
+                            )
+                        )
+                        if made_step_progress and not same_sig:
+                            timeline[-1]["outcome"] = "succeeded"
+                            timeline[-1]["result"] = "succeeded"
+                            _persist_timeline()
+                            _record_heal_job(timeline[-1])
+                            last_attempt_pre_df = None
+                        elif same_sig or earlier_or_broken:
+                            if restore_df_fn is not None:
+                                snap_to_restore = last_good_dockerfile or last_attempt_pre_df
+                                await restore_df_fn(deployment, snap_to_restore[0], snap_to_restore[1])
                             timeline[-1]["outcome"] = "reverted"
+                            timeline[-1]["result"] = "reverted"
+                            why = "same failure signature" if same_sig else "patch caused earlier/broken failure"
                             timeline[-1]["action"] = (
-                                f"{timeline[-1].get('action', '')} — reverted after build regression ({classified.short_root_cause})"
+                                f"{timeline[-1].get('action', '')} — reverted ({why}: {classified.short_root_cause})"
                             ).strip()
                             _persist_timeline()
                             _record_heal_job(timeline[-1])
                             last_attempt_pre_df = None
                             low_memory_mode = False
-                            if last_good_build is None:
-                                failed = self.store.transition(
-                                    deployment_id,
-                                    S.FAILED,
-                                    build_result=_merge_build({**build, "failure_class": classified.failure_class.value}),
-                                    error=f"Reverted patch after regression: {classified.short_root_cause}",
-                                )
-                                await self._cleanup(deployment_id)
-                                return failed
+                            # If the reverted patch caused a different failure (e.g. DOCKERFILE_ERROR),
+                            # continue the ORIGINAL category's ladder instead of switching to LLM.
+                            if last_category is not None and classified.failure_class != last_category:
+                                try:
+                                    from dataclasses import replace as _dc_replace
+                                    classified = _dc_replace(classified, failure_class=last_category)
+                                except Exception:
+                                    pass
 
                     # Fix 5: BUILD_OOM — zero LLM calls, serialize + lower parallelism retry once
                     if classified.failure_class == FailureClass.BUILD_OOM:
@@ -907,8 +960,21 @@ class DeploymentOrchestrator:
                         await self._cleanup(deployment_id)
                         return failed
 
-                    # Fix 1: Non-code failures do NOT invoke LLM
-                    if not classified.is_code_fixable:
+                    try:
+                        from playbooks import PLAYBOOK_REGISTRY
+                        from failure_classifier import build_diagnosis_input
+                    except ImportError:
+                        from apps.backend.playbooks import PLAYBOOK_REGISTRY
+                        from apps.backend.failure_classifier import build_diagnosis_input
+
+                    playbook_rungs = PLAYBOOK_REGISTRY.get(classified.failure_class, ())
+                    has_untried_rung = any(
+                        (classified.failure_class.value, r.__name__.lstrip("_")) not in attempted_rungs
+                        for r in playbook_rungs
+                    )
+
+                    # Fix 1: Non-code failures do NOT invoke LLM (unless a deterministic playbook exists for this class)
+                    if not classified.is_code_fixable and not has_untried_rung:
                         _save_timeline({
                             "attempt": heal_attempts,
                             "stage": "build",
@@ -929,19 +995,25 @@ class DeploymentOrchestrator:
                         await self._cleanup(deployment_id)
                         return failed
 
-                    # Fix 1: Duplicate failure signature -> stop on no progress
-                    if classified.signature in seen_signatures:
+                    # Duplicate failure signature -> stop only if no untried playbook rungs remain
+                    if classified.signature in seen_signatures and not has_untried_rung:
                         stop_msg = f"Stopped remediation: identical failure recurred ({classified.short_root_cause})"
                         _emit(f"[PIPELINE] {stop_msg}", level="ERROR")
                         _save_timeline({
                             "attempt": heal_attempts,
                             "stage": "build",
+                            "category": classified.failure_class.value,
                             "failure_class": classified.failure_class.value,
+                            "rung_id": "exhausted",
+                            "signature_hash": hashlib.sha256(classified.signature.encode()).hexdigest()[:12],
                             "short_root_cause": classified.short_root_cause,
+                            "evidence_line": classified.evidence_line,
                             "action": "Stopped on duplicate failure signature (no progress)",
                             "files_changed": [],
                             "git_diff": "",
+                            "patch_diff": "",
                             "outcome": "failed",
+                            "result": "failed",
                             "duration_sec": 0.0,
                         })
                         failed = self.store.transition(
@@ -955,13 +1027,24 @@ class DeploymentOrchestrator:
                     seen_signatures.add(classified.signature)
 
                     if max_heal_attempts > 0 and heal_attempts < max_heal_attempts:
+                        if not llm_preflight_warned and not (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")):
+                            llm_preflight_warned = True
+                            _emit(
+                                "[REMEDIATE] LLM fallback disabled: no API key (deterministic playbooks still run).",
+                                level="WARN",
+                            )
                         heal_attempts += 1
                         if snapshot_df_fn is not None:
                             last_attempt_pre_df = await snapshot_df_fn(deployment)
                         last_attempt_step = build.get("build_step")
+                        last_attempt_step_num = cur_step_num
+                        last_sig = classified.signature
+                        last_category = classified.failure_class
+                        last_attempt_instr = classified.failing_instruction
+                        diag_summary = build_diagnosis_input("build", reason, raw_logs, max_chars=8000)
                         _emit(
                             f"[PIPELINE] Build failed ({classified.failure_class.value}: {classified.short_root_cause}); "
-                            f"starting AI remediation attempt {heal_attempts}/{max_heal_attempts}...",
+                            f"starting remediation attempt {heal_attempts}/{max_heal_attempts}...",
                             level="WARN",
                         )
                         deployment = self.store.transition(
@@ -971,27 +1054,52 @@ class DeploymentOrchestrator:
                         )
                         t_heal = time.monotonic()
                         if heal_detailed_fn is not None:
-                            heal_res = await heal_detailed_fn(
-                                deployment,
-                                "build",
-                                f"{reason}\n\n{logs}".strip(),
-                                attempt=heal_attempts,
-                                max_attempts=max_heal_attempts,
-                            )
+                            try:
+                                heal_res = await heal_detailed_fn(
+                                    deployment,
+                                    "build",
+                                    diag_summary,
+                                    attempt=heal_attempts,
+                                    max_attempts=max_heal_attempts,
+                                    attempted_rungs=attempted_rungs,
+                                    logs_text=raw_logs,
+                                    failure_class=classified.failure_class.value,
+                                )
+                            except TypeError:
+                                heal_res = await heal_detailed_fn(
+                                    deployment,
+                                    "build",
+                                    diag_summary,
+                                    attempt=heal_attempts,
+                                    max_attempts=max_heal_attempts,
+                                )
                             healed = bool(heal_res.get("changed"))
                         else:
-                            healed = await heal_fn(deployment, "build", f"{reason}\n\n{logs}".strip())
+                            healed = await heal_fn(deployment, "build", diag_summary)
                             heal_res = {"changed": healed, "files_changed": [], "git_diff": "", "diagnosis": reason}
                         dur = round(time.monotonic() - t_heal, 2)
+                        rung_id = heal_res.get("rung_id") or ("llm_fallback" if healed else "none")
+                        last_rung_id = rung_id
+                        if rung_id and rung_id != "none":
+                            attempted_rungs.add((classified.failure_class.value, rung_id))
+                        sig_hash = hashlib.sha256(classified.signature.encode()).hexdigest()[:12]
                         _save_timeline({
                             "attempt": heal_attempts,
                             "stage": "build",
+                            "category": classified.failure_class.value,
                             "failure_class": classified.failure_class.value,
+                            "rung_id": rung_id,
+                            "preflight": heal_res.get("preflight"),
+                            "signature_hash": sig_hash,
                             "short_root_cause": classified.short_root_cause,
+                            "evidence_line": classified.evidence_line,
+                            "warning": heal_res.get("warning"),
                             "action": heal_res.get("diagnosis") or "Edited Dockerfile / app config",
                             "files_changed": heal_res.get("files_changed") or [],
                             "git_diff": heal_res.get("git_diff") or "",
+                            "patch_diff": heal_res.get("git_diff") or "",
                             "outcome": "succeeded" if healed else "failed",
+                            "result": "applied" if healed else "failed",
                             "duration_sec": dur,
                         })
                         if healed:
@@ -1009,6 +1117,16 @@ class DeploymentOrchestrator:
                                 pass
                             last_context_hash = None
                             continue
+                        has_more_rungs = any(
+                            (classified.failure_class.value, r.__name__.lstrip("_")) not in attempted_rungs
+                            for r in playbook_rungs
+                        )
+                        if has_more_rungs and heal_attempts < max_heal_attempts:
+                            _emit(
+                                f"[PIPELINE] Remediation rung {rung_id} failed/rejected; advancing to next rung...",
+                                level="WARN",
+                            )
+                            continue
                         failed = self.store.transition(
                             deployment_id,
                             S.FAILED,
@@ -1018,6 +1136,14 @@ class DeploymentOrchestrator:
                         await self._cleanup(deployment_id)
                         return failed
 
+                    # Exhausted all rungs and attempts -> escalate with structured report
+                    tried_summary = ", ".join(f"{t.get('rung_id')}->{t.get('signature_hash')}" for t in timeline if t.get("rung_id"))
+                    escalation_msg = (
+                        f"Remediation exhausted ({classified.failure_class.value}). "
+                        f"Root cause: {classified.evidence_line or classified.short_root_cause}. "
+                        f"Rungs tried: [{tried_summary or 'none'}]."
+                    )
+                    _emit(f"[PIPELINE] {escalation_msg}", level="ERROR")
                     failed = self.store.transition(
                         deployment_id,
                         S.FAILED,

@@ -60,9 +60,18 @@ def _component_id(deployment_id: str, suffix: str) -> str:
     return f"{clean}-{suffix}"
 
 
-def _build_inline_run_env(build_env_keys: list[str] | None = None) -> str:
+def _build_inline_run_env(
+    build_env_keys: list[str] | None = None,
+    *,
+    include_database_url: bool = False,
+    include_session_secret: bool = False,
+) -> str:
     """Build non-secret inline env bindings for Dockerfile RUN steps (never persisted as ENV)."""
-    keys: list[str] = ["DATABASE_URL", "SESSION_SECRET"]
+    keys: list[str] = []
+    if include_database_url:
+        keys.append("DATABASE_URL")
+    if include_session_secret:
+        keys.append("SESSION_SECRET")
     for raw_k in build_env_keys or []:
         k = str(raw_k or "").strip()
         if (
@@ -112,6 +121,11 @@ def _build_default_dockerfile(
     has_nextjs: bool = False,
     has_prisma: bool = False,
     build_env_keys: list[str] | None = None,
+    include_database_url: bool | None = None,
+    include_session_secret: bool | None = None,
+    lockfile_healthy: bool = True,
+    package_manager: str = "npm",
+    pkg_text: str = "",
 ) -> str:
     env_lines = "\n".join(
         f'ENV {k}="{str(v).replace(chr(34), "").replace(chr(10), "").strip()}"'
@@ -122,13 +136,29 @@ def _build_default_dockerfile(
         env_lines = env_lines + "\n"
 
     if is_node:
+        try:
+            from playbooks import detect_node_runtime_and_output
+        except ImportError:
+            from apps.backend.playbooks import detect_node_runtime_and_output
+
+        rt = detect_node_runtime_and_output(comp, pkg_text)
         fw = str(comp.get("framework") or "").lower()
-        is_next = has_nextjs or fw == "nextjs" or "next" in (start_command or "").lower()
-        is_static_spa = fw in ("react", "vite", "vue", "angular", "svelte") and not is_next
-        run_env_prefix = _build_inline_run_env(build_env_keys)
+        is_next = has_nextjs or rt.framework_label == "nextjs" or fw == "nextjs" or "next" in (start_command or "").lower()
+        is_static_spa = rt.is_static_spa and not is_next
+        raw_keys = [str(k).strip() for k in (build_env_keys or []) if k]
+        use_db = has_prisma if include_database_url is None else include_database_url
+        if "DATABASE_URL" in raw_keys:
+            use_db = True
+        use_sess = ("SESSION_SECRET" in raw_keys) if include_session_secret is None else include_session_secret
+        run_env_prefix = _build_inline_run_env(
+            build_env_keys,
+            include_database_url=use_db,
+            include_session_secret=use_sess,
+        )
+        env_sp = f"{run_env_prefix} " if run_env_prefix else ""
         ignore_scripts_flag = " --ignore-scripts" if has_prisma else ""
         prisma_gen_step = (
-            f'RUN if [ -d prisma ] || [ -f prisma/schema.prisma ]; then {run_env_prefix} npx --no-install prisma generate; fi\n'
+            f'RUN if [ -d prisma ] || [ -f prisma/schema.prisma ]; then {env_sp}npx --no-install prisma generate; fi\n'
             if has_prisma
             else ""
         )
@@ -137,42 +167,102 @@ def _build_default_dockerfile(
             "ARG UV_THREADPOOL_SIZE=4\n"
             'ARG NODE_OPTIONS="--max-old-space-size=2048"\n'
         )
+        if package_manager == "bun":
+            builder_from = "FROM oven/bun:1-slim AS builder\n"
+            copy_lock = "COPY package.json bun.lock* bun.lockb* ./\n"
+            install_line = (
+                f"RUN {env_sp}bun install --frozen-lockfile\n"
+                if lockfile_healthy
+                else f"RUN rm -f bun.lock bun.lockb && {env_sp}bun install\n"
+            )
+            build_cmd = f"RUN {env_sp}bun run build\n"
+        elif package_manager == "pnpm":
+            builder_from = "FROM node:22-slim AS builder\n"
+            copy_lock = "COPY package.json pnpm-lock.yaml* ./\n"
+            install_line = f"RUN corepack enable && {env_sp}pnpm install --frozen-lockfile\n"
+            build_cmd = f"RUN {env_sp}pnpm run build\n"
+        elif package_manager == "yarn":
+            builder_from = "FROM node:22-slim AS builder\n"
+            copy_lock = "COPY package.json yarn.lock* ./\n"
+            install_line = f"RUN {env_sp}yarn install --frozen-lockfile\n"
+            build_cmd = f"RUN {env_sp}yarn build\n"
+        else:
+            builder_from = "FROM node:22-slim AS builder\n"
+            copy_lock = "COPY package.json package-lock.json* yarn.lock* pnpm-lock.yaml* ./\n"
+            if lockfile_healthy:
+                install_line = f"RUN {env_sp}npm ci --include=optional{ignore_scripts_flag} --no-audit --no-fund\n"
+            else:
+                # Pin npm@11.6.0 in the generated Dockerfile whenever regenerating lockfile to avoid npm 10 edgesOut crash
+                install_line = (
+                    "RUN npm install -g npm@11.6.0\n"
+                    f"RUN rm -f package-lock.json && {env_sp}npm install --include=optional{ignore_scripts_flag} --no-audit --no-fund\n"
+                )
+            build_cmd = f"RUN {env_sp}npm run build\n"
+
         if is_static_spa:
             resolved_port = int(port or 80)
+            out_dir = rt.output_dir or "dist"
             return (
-                "FROM node:22-alpine AS builder\n"
+                f"{builder_from}"
                 "WORKDIR /app\n"
                 f"{arg_lines}"
                 f"{env_lines}"
-                "COPY package.json package-lock.json* yarn.lock* pnpm-lock.yaml* ./\n"
-                f"RUN ([ -f package-lock.json ] && {run_env_prefix} npm ci{ignore_scripts_flag} --no-audit --no-fund) || {run_env_prefix} npm install{ignore_scripts_flag} --no-audit --no-fund || {run_env_prefix} npm install{ignore_scripts_flag} --legacy-peer-deps --no-audit --no-fund\n"
+                f"{copy_lock}"
+                f"{install_line}"
                 "COPY . .\n"
                 f"{prisma_gen_step}"
-                f"RUN {run_env_prefix} npm run build\n\n"
+                f"{build_cmd}\n"
                 "FROM nginx:alpine\n"
-                "COPY --from=builder /app/dist /usr/share/nginx/html\n"
+                f"COPY --from=builder /app/{out_dir} /usr/share/nginx/html\n"
                 f"EXPOSE {resolved_port}\n"
                 'CMD ["nginx", "-g", "daemon off;"]\n'
             )
+
+        # SSR frameworks with .output/server/index.mjs (TanStack Start / Nitro / Nuxt)
+        if rt.runtime == "node_ssr" and rt.output_dir == ".output":
+            resolved_port = int(port or 3000)
+            return (
+                f"{builder_from}"
+                "WORKDIR /app\n"
+                f"{arg_lines}"
+                f"{env_lines}"
+                f"{copy_lock}"
+                f"{install_line}"
+                "COPY . .\n"
+                f"{prisma_gen_step}"
+                f"{build_cmd}\n"
+                "FROM node:22-slim\n"
+                "WORKDIR /app\n"
+                "COPY --from=builder /app/.output ./.output\n"
+                "ENV NODE_ENV=production\n"
+                f"ENV PORT={resolved_port}\n"
+                "ENV HOST=0.0.0.0\n"
+                'ENV HOSTNAME="0.0.0.0"\n'
+                f"EXPOSE {resolved_port}\n"
+                'CMD ["node", ".output/server/index.mjs"]\n'
+            )
+
         resolved_port = int(port or 3000)
-        cmd = (start_command or "").strip()
+        cmd = (start_command or rt.start_command or "").strip()
         if is_next and cmd in ("", "next dev", "npm run dev"):
             cmd = "npm run start"
         elif not cmd:
             cmd = "npm start"
         cmd_json = json.dumps(["sh", "-c", cmd])
+        single_from = "FROM oven/bun:1-slim\n" if package_manager == "bun" else "FROM node:22-slim\n"
         return (
-            "FROM node:22-alpine\n"
+            f"{single_from}"
             "WORKDIR /app\n"
             f"{arg_lines}"
             f"{env_lines}"
-            "COPY package.json package-lock.json* yarn.lock* pnpm-lock.yaml* ./\n"
-            f"RUN ([ -f package-lock.json ] && {run_env_prefix} npm ci{ignore_scripts_flag} --no-audit --no-fund) || {run_env_prefix} npm install{ignore_scripts_flag} --no-audit --no-fund || {run_env_prefix} npm install{ignore_scripts_flag} --legacy-peer-deps --no-audit --no-fund\n"
+            f"{copy_lock}"
+            f"{install_line}"
             "COPY . .\n"
             f"{prisma_gen_step}"
-            f'RUN if grep -q \'"build"\' package.json; then {run_env_prefix} npm run build; fi\n'
+            f'RUN if grep -q \'"build"\' package.json; then {build_cmd[4:].strip()}; fi\n'
             "ENV NODE_ENV=production\n"
             f"ENV PORT={resolved_port}\n"
+            "ENV HOST=0.0.0.0\n"
             'ENV HOSTNAME="0.0.0.0"\n'
             f"EXPOSE {resolved_port}\n"
             f"CMD {cmd_json}\n"
@@ -359,6 +449,120 @@ def reconcile_analysis_with_secrets(
             pass
 
     return updated
+
+
+_ALPINE_FROM_RE = re.compile(
+    r"^(\s*FROM\s+(?:--platform=\S+\s+)?)(node|python):([0-9]+(?:\.[0-9]+)?|lts|current)-alpine[^\s]*",
+    re.IGNORECASE | re.MULTILINE,
+)
+_APK_LINE_RE = re.compile(
+    r"^(\s*RUN\s+)apk\s+(?:--no-cache\s+)?add\s+(?:--no-cache\s+)?(.+)$",
+    re.IGNORECASE | re.MULTILINE,
+)
+_NPM_CI_RE = re.compile(r"\bnpm\s+ci\b([^\n&;|]*)")
+
+
+_NATIVE_PKG_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"lightningcss\.(linux-(?:x64|arm64)-(?:gnu|musl))\.node"), "lightningcss-{0}"),
+    (re.compile(r"(@rollup/rollup-linux-(?:x64|arm64)-(?:gnu|musl))"), "{0}"),
+    (re.compile(r"(@rolldown/binding-linux-(?:x64|arm64)-(?:gnu|musl))"), "{0}"),
+    (re.compile(r"(@tailwindcss/oxide-linux-(?:x64|arm64)-(?:gnu|musl))"), "{0}"),
+    (re.compile(r"(@swc/core-linux-(?:x64|arm64)-(?:gnu|musl))"), "{0}"),
+)
+
+
+def _extract_missing_native_pkg(low: str) -> str | None:
+    for pattern, template in _NATIVE_PKG_PATTERNS:
+        m = pattern.search(low)
+        if m:
+            return template.format(m.group(1))
+    return None
+
+
+def _gather_build_diagnostics(tools: Any, context: str, rel_df: str, failure_summary: str) -> str:
+    """Inspect Dockerfile FROM tag, .dockerignore, and package-lock.json in the sandbox before patching."""
+    facts: list[str] = []
+    try:
+        df_text = tools.read_file(rel_df, max_lines=200)
+        from_lines = [ln.strip() for ln in df_text.splitlines() if ln.strip().upper().startswith("FROM ")]
+        if from_lines:
+            facts.append(f"Dockerfile FROM: {', '.join(from_lines)}")
+        if any("-alpine" in ln.lower() for ln in from_lines):
+            facts.append("Base image uses Alpine (musl libc)")
+    except Exception:
+        pass
+
+    di_path = ".dockerignore" if context == "." else posixpath.join(context, ".dockerignore")
+    try:
+        di_text = tools.read_file(di_path, max_lines=100)
+        has_nm = any("node_modules" in ln for ln in di_text.splitlines())
+        facts.append(f".dockerignore excludes node_modules: {has_nm}")
+    except Exception:
+        facts.append(".dockerignore: missing or unreadable")
+
+    native_pkg = _extract_missing_native_pkg((failure_summary or "").lower())
+    if native_pkg:
+        lock_path = "package-lock.json" if context == "." else posixpath.join(context, "package-lock.json")
+        try:
+            lock_text = tools.read_file(lock_path, max_lines=4000)
+            facts.append(f"package-lock.json contains '{native_pkg}': {native_pkg in lock_text}")
+        except Exception:
+            facts.append("package-lock.json: not present or unreadable")
+
+    return " | ".join(facts)
+
+
+def _try_deterministic_native_binary_fix(
+    dockerfile_content: str,
+    failure_summary: str,
+) -> tuple[str | None, str]:
+    """Deterministically patch Dockerfile for musl/glibc/native-addon mismatches.
+
+    Returns (patched_content, diagnosis) or (None, "") if no deterministic rule applies.
+    """
+    if not dockerfile_content:
+        return None, ""
+
+    patched = dockerfile_content
+    reasons: list[str] = []
+
+    # 1. Switch -alpine (musl) Node/Python base images to -slim (glibc)
+    if _ALPINE_FROM_RE.search(patched):
+        patched = _ALPINE_FROM_RE.sub(r"\1\2:\3-slim", patched)
+        reasons.append("switched -alpine base image to -slim (glibc)")
+
+        # Translate common `apk add` lines into Debian `apt-get` equivalents
+        def _replace_apk(match: re.Match[str]) -> str:
+            prefix, raw_pkgs = match.group(1), match.group(2)
+            tokens = [
+                t
+                for t in raw_pkgs.split()
+                if not t.startswith("-") and t not in ("libc6-compat", "musl-dev")
+            ]
+            pkg_map = {
+                "vips-dev": "libvips-dev",
+                "pkgconfig": "pkg-config",
+                "openssl-dev": "libssl-dev",
+                "sqlite-dev": "libsqlite3-dev",
+            }
+            mapped = [pkg_map.get(t, t) for t in tokens]
+            if not mapped:
+                return "# (removed alpine-only libc6-compat)"
+            return (
+                f"{prefix}apt-get update && apt-get install -y --no-install-recommends "
+                f"{' '.join(mapped)} && rm -rf /var/lib/apt/lists/*"
+            )
+
+        if _APK_LINE_RE.search(patched):
+            patched = _APK_LINE_RE.sub(_replace_apk, patched)
+            reasons.append("converted apk add to apt-get for Debian -slim")
+
+    # Only apply the safe, high-confidence -alpine -> -slim (musl -> glibc) switch.
+    # Never delete package-lock.json or rewrite `npm ci` blindly, which can trigger
+    # npm arborist internal errors (e.g. `edgesOut`) or mask lockfile/dependency issues.
+    if patched != dockerfile_content and reasons:
+        return patched, "; ".join(reasons)
+    return None, ""
 
 
 class AgentCloudDeploymentServices:
@@ -548,6 +752,39 @@ class AgentCloudDeploymentServices:
                 if isinstance(issue, dict):
                     lvl = "ERROR" if issue.get("deployment_blocking") else ("WARN" if issue.get("severity") == "warning" else "INFO")
                     self._log(deployment.id, f"[SCAN:ISSUE] ({issue.get('id')}) {issue.get('message')}", level=lvl)
+
+            # Lockfile health check (sync with package.json + linux-x64 native binaries)
+            try:
+                from agent.sandbox_tools import SandboxTools
+                try:
+                    from playbooks import check_lockfile_health
+                except ImportError:
+                    from apps.backend.playbooks import check_lockfile_health
+                scan_tools = SandboxTools(sandbox_id, base_url=self.client.base_url, token=settings.DOCKER_TESTER_TOKEN, read_only=True)
+                scan_files: dict[str, str] = {}
+                for fn, lim in (("package.json", 2000), ("package-lock.json", 50000)):
+                    try:
+                        scan_files[fn] = await asyncio.to_thread(scan_tools.read_file, fn, max_lines=lim)
+                    except Exception:
+                        pass
+                if "package.json" in scan_files:
+                    lh = check_lockfile_health(scan_files)
+                    be_analysis["lockfile_health"] = {
+                        "healthy": lh.healthy,
+                        "in_sync": lh.in_sync,
+                        "has_linux_native_entries": lh.has_linux_native_entries,
+                        "missing_from_lock": list(lh.missing_from_lock),
+                        "missing_linux_parents": list(lh.missing_linux_parents),
+                        "reason": lh.reason,
+                    }
+                    if not lh.healthy:
+                        self._log(
+                            deployment.id,
+                            f"[SCAN:WARN] Lockfile health check failed ({lh.reason}); generated Dockerfile will regenerate package-lock.json cleanly during build.",
+                            level="WARN",
+                        )
+            except Exception as exc:
+                logger.debug("Lockfile health check skipped in scan: %s", exc)
             return be_analysis
 
         fe_analysis = _normalize_frontend_dockerfile_issue(
@@ -834,6 +1071,59 @@ class AgentCloudDeploymentServices:
                     or '"prisma"' in pkg_text
                     or '"@prisma/client"' in pkg_text
                 )
+                try:
+                    from playbooks import (
+                        check_lockfile_health,
+                        detect_database_need,
+                        detect_node_runtime_and_output,
+                        detect_session_secret_need,
+                        select_package_manager,
+                    )
+                except ImportError:
+                    from apps.backend.playbooks import (
+                        check_lockfile_health,
+                        detect_database_need,
+                        detect_node_runtime_and_output,
+                        detect_session_secret_need,
+                        select_package_manager,
+                    )
+                db_need = detect_database_need(analysis, {"package.json": pkg_text})
+                needs_sess = detect_session_secret_need(analysis, {"package.json": pkg_text})
+                lh_healthy = True
+                chosen_pm = "npm"
+                if is_node and pkg_text:
+                    pm_files: dict[str, str] = {"package.json": pkg_text}
+                    for lf_name, lim in (
+                        ("package-lock.json", 50000),
+                        ("bun.lock", 50000),
+                        ("bun.lockb", 100),
+                        ("pnpm-lock.yaml", 50000),
+                        ("yarn.lock", 50000),
+                    ):
+                        rel_lf = lf_name if context == "." else posixpath.join(context, lf_name)
+                        try:
+                            pm_files[lf_name] = comp_tools.read_file(rel_lf, max_lines=lim)
+                        except Exception:
+                            pass
+                    pm_sel = select_package_manager(pm_files)
+                    chosen_pm = pm_sel.package_manager
+                    lh_healthy = pm_sel.healthy
+                    self._log(
+                        deployment.id,
+                        f"[SANDBOX:PKG] Chosen package manager: {chosen_pm} (lockfile={pm_sel.lockfile}, {pm_sel.reason})",
+                    )
+                    if not lh_healthy:
+                        self._log(
+                            deployment.id,
+                            f"[SANDBOX:WARN] Lockfile unhealthy ({pm_sel.reason}); pinning npm@11.6.0 + clean install in {rel_df}",
+                            level="WARN",
+                        )
+                    rt_spec = detect_node_runtime_and_output(comp, pkg_text)
+                    if rt_spec.runtime == "node_ssr" and rt_spec.start_command:
+                        start_cmd = rt_spec.start_command
+                        port = port or 3000
+                elif isinstance(analysis.get("lockfile_health"), dict):
+                    lh_healthy = bool(analysis["lockfile_health"].get("healthy", True))
                 dockerfile_content = _build_default_dockerfile(
                     comp,
                     is_node=is_node,
@@ -843,6 +1133,11 @@ class AgentCloudDeploymentServices:
                     has_nextjs=has_nextjs,
                     has_prisma=has_prisma,
                     build_env_keys=build_env_keys,
+                    include_database_url=(has_prisma or db_need != "none"),
+                    include_session_secret=needs_sess,
+                    lockfile_healthy=lh_healthy,
+                    package_manager=chosen_pm,
+                    pkg_text=pkg_text,
                 )
                 comp_tools.write_file(rel_df, dockerfile_content)
                 wrote_any = True
@@ -980,12 +1275,11 @@ class AgentCloudDeploymentServices:
         *,
         attempt: int = 1,
         max_attempts: int = 3,
+        attempted_rungs: frozenset[tuple[str, str]] | set[tuple[str, str]] | None = None,
+        logs_text: str = "",
+        failure_class: str | None = None,
     ) -> dict[str, Any]:
         """Run one bounded remediation attempt in offline sandbox with command/file guardrails."""
-        gemini_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
-        if not gemini_key:
-            return {"changed": False, "error": "Gemini API key not configured", "files_changed": []}
-
         from agent.remediation_agent import RemediationOrchestrator
         from agent.sandbox_tools import SandboxTools
 
@@ -999,28 +1293,204 @@ class AgentCloudDeploymentServices:
             allow_dockerfile_rewrite=False,
         )
         analysis = deployment.analysis or {}
-        target = deployment.primary_component or {}
-        issue = {
-            "id": "DOCKER_BUILD_FAILED" if stage == "build" else "RUNTIME_TEST_FAILED",
-            "severity": "error",
-            "deployment_blocking": True,
-            "component": target.get("component_type") or "infrastructure",
-            "message": f"{stage.capitalize()} verification failed inside sandbox/container; inspect logs and apply a minimal fix.",
-            "resolution": {
-                "type": "automated",
-                "agent_allowed": True,
-                "target_path": target.get("dockerfile") or "Dockerfile",
-                "actions": [
-                    f"Diagnose the {stage} failure from the failure logs",
-                    "Make a minimal targeted patch to Dockerfile or entry point (never rewrite package.json or run network installs)",
-                ],
-            },
-        }
+        target = deployment.primary_component or (self._components_for(deployment) or [{}])[0]
         try:
+            from failure_classifier import FailureClass, build_diagnosis_input, classify_failure, verify_llm_evidence
+            from playbooks import PlaybookContext, select_playbook_step
+        except ImportError:
+            from apps.backend.failure_classifier import FailureClass, build_diagnosis_input, classify_failure, verify_llm_evidence
+            from apps.backend.playbooks import PlaybookContext, select_playbook_step
+
+        raw_logs = logs_text or failure_summary
+        classified = classify_failure(stage, failure_summary, raw_logs)
+        if failure_class:
+            try:
+                from dataclasses import replace as _dc_replace
+                classified = _dc_replace(classified, failure_class=FailureClass(failure_class))
+            except Exception:
+                pass
+
+        self._log(
+            deployment.id,
+            f"[REMEDIATE] Attempt {attempt}/{max_attempts} in {sandbox_id} (stage={stage}, class={classified.failure_class.value})...",
+        )
+
+        context = target.get("context") or "."
+        df_name = target.get("dockerfile") or "Dockerfile"
+        rel_df = df_name if context == "." else posixpath.join(context, df_name)
+        rel_ignore = ".dockerignore" if context == "." else posixpath.join(context, ".dockerignore")
+        rel_pkg = "package.json" if context == "." else posixpath.join(context, "package.json")
+        rel_lock = "package-lock.json" if context == "." else posixpath.join(context, "package-lock.json")
+
+        # Lightweight pre-remediation diagnostics (FROM tag, .dockerignore, lockfile binding presence)
+        diag_facts = ""
+        try:
+            diag_facts = await asyncio.to_thread(_gather_build_diagnostics, tools, context, rel_df, raw_logs)
+            if diag_facts:
+                self._log(deployment.id, f"[REMEDIATE:DIAG] {diag_facts}")
+        except Exception:
+            pass
+
+        # 1. Deterministic playbook ladder first (works with or without an LLM key)
+        repo_files: dict[str, str] = {}
+        for p in (rel_df, rel_ignore, rel_pkg, rel_lock):
+            try:
+                limit = 50000 if p == rel_lock else 4000
+                repo_files[p] = await asyncio.to_thread(tools.read_file, p, max_lines=limit)
+            except Exception as exc:
+                if p == rel_lock:
+                    logger.warning("Failed to read lockfile '%s' in %s: %s", p, sandbox_id, exc)
+        # Also populate unprefixed keys for monorepo subpaths so playbooks can inspect package.json/lockfile
+        if context != ".":
+            if rel_pkg in repo_files:
+                repo_files.setdefault("package.json", repo_files[rel_pkg])
+            if rel_lock in repo_files:
+                repo_files.setdefault("package-lock.json", repo_files[rel_lock])
+
+        pb_ctx = PlaybookContext(
+            failure_class=classified.failure_class,
+            failure_summary=failure_summary,
+            logs_text=raw_logs,
+            dockerfile_path=rel_df,
+            dockerignore_path=rel_ignore,
+            attempted_rungs=frozenset(attempted_rungs or ()),
+        )
+        decision = select_playbook_step(repo_files, pb_ctx)
+        if decision.preflight_result:
+            self._log(deployment.id, f"[REMEDIATE:PREFLIGHT] {decision.preflight_result}")
+        for skip_msg in decision.skipped_reasons:
+            self._log(deployment.id, f"[REMEDIATE:RUNG] {skip_msg}")
+        if decision.patch is not None:
+            patch = decision.patch
+            changed_files: list[str] = []
+            try:
+                for path, new_content in patch.file_updates.items():
+                    old_content = repo_files.get(path)
+                    if old_content is not None and old_content != new_content:
+                        # Compute minimal changed hunk and patch via modify_file (respecting allow_dockerfile_rewrite=False)
+                        old_lines = old_content.splitlines(keepends=True)
+                        new_lines = new_content.splitlines(keepends=True)
+                        start = 0
+                        while start < len(old_lines) and start < len(new_lines) and old_lines[start] == new_lines[start]:
+                            start += 1
+                        end_old = len(old_lines)
+                        end_new = len(new_lines)
+                        while end_old > start and end_new > start and old_lines[end_old - 1] == new_lines[end_new - 1]:
+                            end_old -= 1
+                            end_new -= 1
+                        old_hunk = "".join(old_lines[start:end_old])
+                        new_hunk = "".join(new_lines[start:end_new])
+                        if old_hunk:
+                            await asyncio.to_thread(tools.modify_file, path, old_hunk, new_hunk)
+                        else:
+                            # Pure insertion: include 1 line of surrounding context so modify_file locates it uniquely
+                            ctx_start = max(0, start - 1)
+                            ctx_end = min(len(old_lines), end_old + 1)
+                            old_ctx = "".join(old_lines[ctx_start:ctx_end])
+                            new_ctx = "".join(old_lines[ctx_start:start]) + new_hunk + "".join(old_lines[end_old:ctx_end])
+                            await asyncio.to_thread(tools.modify_file, path, old_ctx, new_ctx)
+                    elif old_content is None:
+                        await asyncio.to_thread(tools.write_file, path, new_content)
+                    changed_files.append(path)
+            except Exception as exc:
+                self._log(
+                    deployment.id,
+                    f"[REMEDIATE:WARN] Playbook {patch.rung_id} patch rejected: {exc}",
+                    level="WARN",
+                )
+                return {
+                    "changed": False,
+                    "files_changed": [],
+                    "rung_id": patch.rung_id,
+                    "preflight": decision.preflight_result,
+                    "error": str(exc),
+                    "diagnosis": f"Patch rejected: {exc}",
+                    "status": "rejected",
+                }
+            diff_text = ""
+            try:
+                diff_text = await asyncio.to_thread(tools.git_diff)
+            except Exception:
+                pass
+            if patch.warning:
+                self._log(deployment.id, f"[REMEDIATE:WARN] {patch.warning}", level="WARN")
             self._log(
                 deployment.id,
-                f"[REMEDIATE] Attempt {attempt}/{max_attempts} in {sandbox_id} (stage={stage})...",
+                f"[REMEDIATE] Applied deterministic playbook {patch.rung_id}: {patch.diagnosis}",
             )
+            return {
+                "changed": True,
+                "files_changed": changed_files,
+                "git_diff": diff_text,
+                "diagnosis": patch.diagnosis,
+                "rung_id": patch.rung_id,
+                "preflight": decision.preflight_result,
+                "warning": patch.warning,
+                "tool_calls": [],
+                "status": "completed",
+            }
+
+        gemini_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+        if not gemini_key:
+            self._log(
+                deployment.id,
+                "[REMEDIATE] LLM fallback disabled: no API key (deterministic playbooks still run).",
+                level="WARN",
+            )
+            return {
+                "changed": False,
+                "error": "LLM fallback disabled: no API key (deterministic playbooks still run)",
+                "warning_code": "LLM_DISABLED",
+                "files_changed": [],
+            }
+
+        diag_input = build_diagnosis_input(stage, failure_summary, raw_logs, max_chars=8000)
+        if diag_facts:
+            diag_input = f"{diag_input}\n\n[SANDBOX DIAGNOSTICS]\n{diag_facts}".strip()
+        if attempted_rungs:
+            failed_list = ", ".join(f"{cat}:{rid}" for cat, rid in sorted(attempted_rungs))
+            diag_input = f"{diag_input}\n\n[FAILED RUNGS & SIGNATURES]\nAlready tried and failed: {failed_list}".strip()
+        if classified.failure_class == FailureClass.NATIVE_BINARY_MISMATCH:
+            issue = {
+                "id": "NATIVE_BINARY_MISMATCH",
+                "severity": "error",
+                "deployment_blocking": True,
+                "component": target.get("component_type") or "infrastructure",
+                "message": (
+                    "Native binary / libc (musl vs glibc) or platform optional-dependency mismatch detected "
+                    "(e.g. lightningcss, @rollup/rollup-*, @swc/core, esbuild, sharp, prisma, or *.node addon)."
+                ),
+                "resolution": {
+                    "type": "automated",
+                    "agent_allowed": True,
+                    "target_path": target.get("dockerfile") or "Dockerfile",
+                    "actions": [
+                        "FORBIDDEN: Do NOT change the FROM libc family (never switch -slim back to -alpine) and do NOT downgrade Node (keep node:22-slim).",
+                        "Treat offline-sandbox build/test output as non-evidence (the sandbox has no network for npm install).",
+                        "Read the Dockerfile and apply a minimal targeted patch (e.g. upgrade npm@11.6.0, preserve lockfile with npm ci --include=optional, or install missing system shared libraries).",
+                    ],
+                },
+            }
+        else:
+            issue = {
+                "id": "DOCKER_BUILD_FAILED" if stage == "build" else "RUNTIME_TEST_FAILED",
+                "severity": "error",
+                "deployment_blocking": True,
+                "component": target.get("component_type") or "infrastructure",
+                "message": f"{stage.capitalize()} verification failed inside sandbox/container; inspect logs and apply a minimal fix.",
+                "resolution": {
+                    "type": "automated",
+                    "agent_allowed": True,
+                    "target_path": target.get("dockerfile") or "Dockerfile",
+                    "actions": [
+                        f"Diagnose the {stage} failure from the failure logs",
+                        "FORBIDDEN: Do NOT change the FROM libc family (never switch -slim to -alpine) and do NOT downgrade Node.",
+                        "Treat offline-sandbox build/test output as non-evidence (the sandbox has no network for npm install).",
+                        "Make a minimal targeted patch to Dockerfile or entry point (never rewrite package.json or run network installs)",
+                    ],
+                },
+            }
+        try:
             orchestrator = RemediationOrchestrator(
                 sandbox_id,
                 tools=tools,
@@ -1032,7 +1502,7 @@ class AgentCloudDeploymentServices:
                 orchestrator.remediate,
                 [issue],
                 analysis,
-                failure_summary,
+                diag_input,
                 attempt_offset=attempt - 1,
             )
             # Post-remediation guardrail: verify no node_modules / .next were created in workspace
@@ -1050,12 +1520,29 @@ class AgentCloudDeploymentServices:
                 pass
 
             dumped = result.model_dump(mode="json")
+            root_cause_line = dumped.get("root_cause_line")
+            if isinstance(root_cause_line, str) and root_cause_line.strip():
+                if not verify_llm_evidence(root_cause_line, raw_logs):
+                    self._log(
+                        deployment.id,
+                        f"[REMEDIATE:WARN] Rejected LLM diagnosis: quoted root_cause_line not found in log ({root_cause_line[:120]})",
+                        level="WARN",
+                    )
+                    return {
+                        "changed": False,
+                        "files_changed": [],
+                        "git_diff": "",
+                        "diagnosis": "Rejected ungrounded LLM diagnosis (root_cause_line not in log)",
+                        "error": "LLM root_cause_line not found in build log",
+                        "status": "rejected",
+                    }
             files_changed = list(dumped.get("files_changed") or [])
             return {
                 "changed": bool(files_changed) or dumped.get("status") == "completed",
                 "files_changed": files_changed,
                 "git_diff": dumped.get("git_diff", ""),
                 "diagnosis": (dumped.get("user_actions") or [None])[0] or dumped.get("error") or "Applied minimal patch",
+                "rung_id": "rung_5_llm_fallback",
                 "tool_calls": dumped.get("tool_calls") or [],
                 "error": dumped.get("error"),
                 "status": dumped.get("status"),

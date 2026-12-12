@@ -306,6 +306,23 @@ function ProjectDetailContent() {
       localhostWarnings.length > 0
   );
 
+  const errorLower = (deployment?.error || "").toLowerCase();
+  const isExplicitDbFailure =
+    deployment?.failure_class === "INFRA_DB_UNREACHABLE" ||
+    /p1001|pg_isready|cannot reach postgres|cannot reach database|econnrefused.*5432|database.*unreachable/.test(
+      errorLower
+    );
+  const isNonDbBuildFailure =
+    deployment?.failure_class === "NATIVE_BINARY_MISMATCH" ||
+    deployment?.failure_class === "PACKAGE_MANAGER_INTERNAL_ERROR" ||
+    deployment?.failure_class === "DEPENDENCY_CONFLICT" ||
+    deployment?.failure_class === "LOCKFILE_ERROR" ||
+    deployment?.failure_class === "BUILD_OOM" ||
+    deployment?.failure_class === "DOCKERFILE_ERROR";
+  const isDatabaseRelatedFailure = Boolean(
+    isExplicitDbFailure || (hasDetectedDatabase && !isNonDbBuildFailure)
+  );
+
   const visibleMissingSecrets = missingSecretDetails.filter(
     (item) => !(hasDetectedDatabase && dbMode === "provisioned" && item.key === "DATABASE_URL")
   );
@@ -880,10 +897,13 @@ function ProjectDetailContent() {
                   pipelineState={deployment.state}
                   failureClass={deployment.failure_class}
                   errorMessage={deployment.error}
+                  warnings={deployment.warnings}
                   hasGoodImage={deployment.has_good_image}
                   remediationResult={remediationResult}
                   onActionComplete={loadData}
-                  onFixDatabase={() => setShowFixDbPanel(true)}
+                  onFixDatabase={
+                    isDatabaseRelatedFailure ? () => setShowFixDbPanel(true) : undefined
+                  }
                 />
               )}
 

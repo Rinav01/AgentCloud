@@ -172,7 +172,7 @@ class GeminiProvider(ProviderAdapter):
         from google import genai
         from google.genai import types as genai_types
         self.client = genai.Client(api_key=api_key)
-        self.model_name = model_name or os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+        self.model_name = model_name or os.getenv("GEMINI_MODEL", "gemini-4-carbon")
         self.messages: List[Dict[str, Any]] = []
         
         logger.info("Active LLM Provider: GeminiProvider | Model: %s", self.model_name)

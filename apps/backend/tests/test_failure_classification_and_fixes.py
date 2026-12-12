@@ -32,6 +32,38 @@ def test_classifier_distinguishes_all_classes():
     assert df_c.failure_class == FailureClass.DOCKERFILE_ERROR
     assert df_c.is_code_fixable
 
+    nat_c1 = classify_failure("build", "Build failed", "Error: Cannot find module '../lightningcss.linux-x64-musl.node'")
+    assert nat_c1.failure_class == FailureClass.NATIVE_BINARY_MISMATCH
+    assert nat_c1.is_code_fixable
+
+    nat_c2 = classify_failure("build", "npm run build failed", "Error: Cannot find module @rollup/rollup-linux-x64-musl. npm has a bug related to optional dependencies")
+    assert nat_c2.failure_class == FailureClass.NATIVE_BINARY_MISMATCH
+    assert nat_c2.is_code_fixable
+
+    nat_c3 = classify_failure("build", "Build failed", "Error: Could not load the 'sharp' module using the linuxmusl-x64 runtime")
+    assert nat_c3.failure_class == FailureClass.NATIVE_BINARY_MISMATCH
+    assert nat_c3.is_code_fixable
+
+    nat_c4 = classify_failure("build", "Prisma error", "PrismaClientInitializationError: Query engine binary for current platform 'linux-musl' could not be found")
+    assert nat_c4.failure_class == FailureClass.NATIVE_BINARY_MISMATCH
+    assert nat_c4.is_code_fixable
+
+    nat_c5 = classify_failure("build", "Rolldown error", "Error: Cannot load @rolldown/binding-linux-x64-gnu (@emnapi/core)")
+    assert nat_c5.failure_class == FailureClass.NATIVE_BINARY_MISMATCH
+    assert nat_c5.is_code_fixable
+
+    pm_c = classify_failure("build", "npm install failed", "npm error Cannot read properties of null (reading 'edgesOut')")
+    assert pm_c.failure_class == FailureClass.PACKAGE_MANAGER_INTERNAL_ERROR
+    assert not pm_c.is_code_fixable
+
+    dep_c = classify_failure("build", "npm install failed", "npm ERR! ERESOLVE unable to resolve dependency tree")
+    assert dep_c.failure_class == FailureClass.DEPENDENCY_CONFLICT
+    assert not dep_c.is_code_fixable
+
+    lock_c = classify_failure("build", "npm ci failed", "npm error `npm ci` can only install packages when your package.json and package-lock.json are in sync")
+    assert lock_c.failure_class == FailureClass.LOCKFILE_ERROR
+    assert not lock_c.is_code_fixable
+
     app_c = classify_failure("test", "Container exited with code 1 during startup", "TypeError: Cannot read properties of undefined")
     assert app_c.failure_class == FailureClass.APP_RUNTIME_ERROR
     assert app_c.is_code_fixable
@@ -308,3 +340,31 @@ def test_reconcile_analysis_with_secrets_clears_provided_issues():
     assert reconciled["readiness"]["blocking_count"] == 0
     assert reconciled["readiness"]["deployment_ready"] is True
     assert reconciled["environment"]["missing_secrets"] == []
+
+
+def test_deterministic_native_binary_fix():
+    from deployment_services import _try_deterministic_native_binary_fix
+
+    # 1. Alpine -> slim + apk libc6-compat removal
+    df_alpine = (
+        "FROM node:22-alpine AS builder\n"
+        "RUN apk add --no-cache libc6-compat\n"
+        "WORKDIR /app\n"
+        "RUN npm ci\n"
+        "RUN npm run build\n"
+    )
+    patched, diag = _try_deterministic_native_binary_fix(
+        df_alpine, "Error: Cannot find module '../lightningcss.linux-x64-musl.node'"
+    )
+    assert patched is not None
+    assert "FROM node:22-slim AS builder" in patched
+    assert "apk add" not in patched
+    assert "switched -alpine base image to -slim" in diag
+
+    # 2. Already on slim -> does NOT blindly delete package-lock.json or rewrite npm ci
+    df_slim = "FROM node:20-slim\nWORKDIR /app\nRUN npm ci --legacy-peer-deps\nRUN npm run build\n"
+    patched2, diag2 = _try_deterministic_native_binary_fix(
+        df_slim, "Error: Cannot find module '../lightningcss.linux-x64-gnu.node'"
+    )
+    assert patched2 is None
+    assert diag2 == ""

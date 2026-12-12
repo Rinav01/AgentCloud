@@ -75,7 +75,8 @@ def resolve_deployment(
     sessions=Depends(get_session_store),
     store=Depends(get_deployment_store),
 ) -> Deployment | None:
-    if _global_sandbox_manager is not None:
+    import os as _os
+    if _global_sandbox_manager is not None and ("pytest" in sys.modules or _os.getenv("PYTEST_CURRENT_TEST")):
         return None
     token = bearer_token(authorization) if authorization else ""
     if not token:

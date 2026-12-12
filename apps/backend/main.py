@@ -69,16 +69,34 @@ CSRF_COOKIE = "__Host-agentcloud_csrf" if settings.is_production else "agentclou
 
 _CONTROL_PLANE_ORIGINS = {
     f"https://{settings.CONTROL_PLANE_HOST}",
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-    "http://localhost:8000",
-    "http://127.0.0.1:8000",
-    "http://localhost:8501",
-    "http://127.0.0.1:8501",
     *settings.CORS_ALLOWED_ORIGINS,
 }
+if not settings.is_production:
+    _CONTROL_PLANE_ORIGINS.update({
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:8000",
+        "http://127.0.0.1:8000",
+        "http://localhost:8501",
+        "http://127.0.0.1:8501",
+    })
 
-app = FastAPI(title="AgentCloud Backend")
+app = FastAPI(
+    title="AgentCloud Backend",
+    docs_url=None if settings.is_production else "/docs",
+    redoc_url=None if settings.is_production else "/redoc",
+    openapi_url=None if settings.is_production else "/openapi.json",
+)
+
+if settings.is_production:
+    from starlette.middleware.trustedhost import TrustedHostMiddleware
+    _allowed_hosts = [
+        settings.CONTROL_PLANE_HOST,
+        "backend",
+        "localhost",
+        "127.0.0.1",
+    ]
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=_allowed_hosts)
 
 app.add_middleware(
     CORSMiddleware,
@@ -98,7 +116,16 @@ def _is_app_host(hostname: str) -> bool:
 
 @app.middleware("http")
 async def control_plane_origin_and_csrf_guard(request: Request, call_next):
-    """Reject state-changing requests from app origins and enforce CSRF on cookie-auth requests."""
+    """Reject oversized bodies, state-changing requests from app origins, and enforce CSRF on cookie-auth requests."""
+    max_body = int(os.getenv("MAX_REQUEST_BODY_BYTES", str(2 * 1024 * 1024)))
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > max_body:
+                return JSONResponse(status_code=413, content={"detail": "Request payload too large"})
+        except ValueError:
+            return JSONResponse(status_code=400, content={"detail": "Invalid Content-Length header"})
+
     if request.method in {"POST", "PUT", "PATCH", "DELETE"} and not request.url.path.startswith("/webhooks"):
         from urllib.parse import urlsplit
         import hmac as _hmac

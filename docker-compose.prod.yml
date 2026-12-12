@@ -33,7 +33,7 @@ x-backend-env: &backend-env
   POSTGRES_USER: ${POSTGRES_USER:-agentcloud}
   POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
   POSTGRES_DB: ${POSTGRES_DB:-agentcloud}
-  REDIS_URL: redis://redis:6379/0
+  REDIS_URL: redis://:${REDIS_PASSWORD:-change-me-redis}@redis:6379/0
   DOCKER_TESTER_URL: http://docker-tester:9999
   BACKEND_URL: https://${PLATFORM_DOMAIN}/api
   FRONTEND_URL: https://${PLATFORM_DOMAIN}
@@ -73,11 +73,11 @@ services:
 
   redis:
     image: redis:7-alpine
-    command: ["redis-server", "--appendonly", "yes"]
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:-change-me-redis}"]
     volumes:
       - redisdata:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli -a \"${REDIS_PASSWORD:-change-me-redis}\" ping | grep -q PONG"]
       interval: 10s
       timeout: 3s
       retries: 30
