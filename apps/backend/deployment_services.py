@@ -399,6 +399,14 @@ def reconcile_analysis_with_secrets(
     provided = set(provided_keys or [])
     if db_mode == "provisioned":
         provided.add("DATABASE_URL")
+    elif db_mode == "none":
+        provided.update({"DATABASE_URL", "DB_URL"})
+        db_block = updated.get("database")
+        if isinstance(db_block, dict):
+            db_block["detected"] = False
+            db_block["skipped"] = True
+        else:
+            updated["database"] = {"detected": False, "skipped": True}
 
     try:
         from secret_catalog import is_internal_auto_secret
@@ -431,7 +439,7 @@ def reconcile_analysis_with_secrets(
                     continue
             if issue_id == "DATABASE_URL_MISSING" and "DATABASE_URL" in provided:
                 continue
-            if issue_id == "LOCALHOST_URL_DATABASE_URL" and db_mode == "provisioned":
+            if issue_id == "LOCALHOST_URL_DATABASE_URL" and db_mode in ("provisioned", "none"):
                 continue
             filtered_issues.append(issue)
 

@@ -52,6 +52,14 @@ test.describe("Responsive Deployment Flow UX & Animated SVG Telemetry", () => {
       await route.continue();
     });
 
+    await page.route(`**/deployments/${depId}/stream`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "text/event-stream",
+        body: `event: SNAPSHOT\ndata: ${JSON.stringify({ state: currentState })}\n\n`,
+      });
+    });
+
     await page.route(`**/deployments/${depId}`, async (route) => {
       await route.fulfill({
         status: 200,

@@ -132,7 +132,7 @@ class OrchestrationRequest(BaseModel):
 
 
 class DatabaseChoiceRequest(BaseModel):
-    mode: str = Field(..., pattern=r"^(provisioned|external)$")
+    mode: str = Field(..., pattern=r"^(provisioned|external|none)$")
     database_url: Optional[str] = Field(default=None, repr=False)
 
 
@@ -633,6 +633,58 @@ def _seed_repo_secrets(
     return []
 
 
+def _normalize_github_repo_dict(raw_repo: dict[str, Any]) -> tuple[dict[str, Any], Optional[str]]:
+    """Normalize pasted GitHub URLs (HTTPS, trailing slash, /tree/<branch>, SSH) into canonical owner/repo."""
+    import re as _re
+    from urllib.parse import urlparse
+
+    repo = dict(raw_repo or {})
+    extracted_branch: Optional[str] = None
+    raw_ref = str(repo.get("full_name") or repo.get("clone_url") or repo.get("name") or "").strip()
+
+    if raw_ref and not _is_demo_repo(repo):
+        candidate = raw_ref
+        # Handle SSH URL: git@github.com:owner/repo.git
+        ssh_match = _re.match(r"^git@github\.com:([^/\s]+/[^/\s#?]+?)(?:\.git)?/?$", candidate, _re.IGNORECASE)
+        if ssh_match:
+            candidate = ssh_match.group(1)
+        else:
+            if candidate.startswith(("http://", "https://")):
+                parsed = urlparse(candidate)
+                if (parsed.hostname or "").lower() in {"github.com", "www.github.com"}:
+                    candidate = parsed.path.lstrip("/")
+            elif candidate.lower().startswith(("github.com/", "www.github.com/")):
+                candidate = candidate.split("/", 1)[1]
+            # Strip query/fragment if raw string wasn't a full URL
+            candidate = candidate.split("?", 1)[0].split("#", 1)[0].strip("/")
+
+            # Handle /owner/repo/tree/<branch> or /owner/repo/blob/<branch>/...
+            tree_match = _re.match(r"^([^/]+/[^/]+)/(?:tree|blob)/([^/]+)(?:/.*)?$", candidate)
+            if tree_match:
+                candidate = tree_match.group(1)
+                extracted_branch = tree_match.group(2)
+
+        if candidate.endswith(".git"):
+            candidate = candidate[:-4]
+        candidate = candidate.strip("/")
+
+        if "/" in candidate:
+            owner, name = candidate.split("/", 1)
+            owner = owner.strip()
+            name = name.split("/", 1)[0].strip()
+            if owner and name:
+                repo["full_name"] = f"{owner}/{name}"
+                repo["name"] = name
+                repo["clone_url"] = f"https://github.com/{owner}/{name}.git"
+
+    full_name = repo.get("full_name") or repo.get("name") or "repo"
+    if not repo.get("clone_url"):
+        repo["clone_url"] = f"https://github.com/{full_name}.git"
+    if not repo.get("name"):
+        repo["name"] = full_name.split("/")[-1] if "/" in full_name else full_name
+    return repo, extracted_branch
+
+
 @router.post(
     "/orchestrate",
     status_code=status.HTTP_202_ACCEPTED,
@@ -647,12 +699,9 @@ async def start_orchestration(
 ) -> dict[str, Any]:
     active_sql_store = sql_store or get_deployment_store()
 
-    repo = dict(request.repository)
+    repo, extracted_branch = _normalize_github_repo_dict(request.repository)
     full_name = repo.get("full_name") or repo.get("name") or "repo"
-    if not repo.get("clone_url"):
-        repo["clone_url"] = f"https://github.com/{full_name}.git"
-    if not repo.get("name"):
-        repo["name"] = full_name.split("/")[-1] if "/" in full_name else full_name
+    effective_revision = request.target_revision or extracted_branch
     if request.architecture:
         repo["architecture"] = request.architecture
     if request.backend_dir:
@@ -660,14 +709,9 @@ async def start_orchestration(
     if request.frontend_dir:
         repo["frontend_dir"] = request.frontend_dir
     if request.frontend_repository:
-        fe_repo = dict(request.frontend_repository)
-        fe_full = fe_repo.get("full_name") or fe_repo.get("name") or "frontend"
-        if not fe_repo.get("clone_url"):
-            fe_repo["clone_url"] = f"https://github.com/{fe_full}.git"
-        if not fe_repo.get("name"):
-            fe_repo["name"] = fe_full.split("/")[-1] if "/" in fe_full else fe_full
-        if request.frontend_revision:
-            fe_repo["branch"] = request.frontend_revision
+        fe_repo, fe_extracted_branch = _normalize_github_repo_dict(request.frontend_repository)
+        if request.frontend_revision or fe_extracted_branch:
+            fe_repo["branch"] = request.frontend_revision or fe_extracted_branch
         repo["frontend_repository"] = fe_repo
 
     if _is_demo_repo(repo):
@@ -719,6 +763,10 @@ async def start_orchestration(
         except Exception as e:
             logger.warning("Could not mint installation token: %s", e)
 
+    # Never pass placeholder "dummy-token" as a real GitHub Basic Auth header on public repos
+    if access_token == "dummy-token":
+        access_token = ""
+
     effective_manual_approval = False if _is_demo_repo(repo) else request.require_manual_approval
 
     sql_dep = active_sql_store.create(
@@ -726,8 +774,8 @@ async def start_orchestration(
         owner_key=session.owner_key,
         installation_id=int(inst_id) if inst_id else None,
     )
-    init_analysis = {"_db_mode": request.db_mode} if request.db_mode in ("provisioned", "external") else None
-    update_kwargs: dict[str, Any] = {"commit_sha": request.target_revision or "HEAD"}
+    init_analysis = {"_db_mode": request.db_mode} if request.db_mode in ("provisioned", "external", "none") else None
+    update_kwargs: dict[str, Any] = {"commit_sha": effective_revision or "HEAD"}
     if init_analysis is not None:
         update_kwargs["analysis"] = init_analysis
     active_sql_store.update(sql_dep.id, **update_kwargs)
@@ -1410,8 +1458,8 @@ async def list_secret_keys(deployment: Deployment = Depends(get_owned_deployment
         except Exception:
             pass
     missing = missing_secret_keys(analysis, keys)
-    if eff_db_mode == "provisioned":
-        missing = [k for k in missing if k != "DATABASE_URL"]
+    if eff_db_mode in ("provisioned", "none"):
+        missing = [k for k in missing if k not in ("DATABASE_URL", "DB_URL")]
     elif eff_db_mode == "external" and "DATABASE_URL" in (keys or []):
         missing = [k for k in missing if k != "DATABASE_URL"]
     masked_entries = (
@@ -1682,6 +1730,8 @@ async def configure_database_mode(
         )
         for lw in detect_localhost_url_issues({"DATABASE_URL": body.database_url}):
             event_broker.record_log(deployment.id, f"[DB:WARN] {lw['message']}", level="WARN")
+    elif body.mode == "none":
+        event_broker.record_log(deployment.id, "[DB] Database skipped by user (db_mode=none)")
     else:
         event_broker.record_log(deployment.id, f"[DB] Selected database mode: {body.mode}")
 

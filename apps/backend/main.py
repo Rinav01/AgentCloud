@@ -293,12 +293,13 @@ def _bound_user_id_from_request(request: Request) -> str | None:
 @app.get("/github/install")
 def github_install(request: Request):
     """Start the install flow with a signed, single-use CSRF state persisted in Postgres."""
-    if not settings.GITHUB_APP_INSTALL_URL:
-        raise HTTPException(status_code=503, detail="GITHUB_APP_INSTALL_URL / GITHUB_APP_NAME not configured")
+    install_url = (settings.GITHUB_APP_INSTALL_URL or "").strip()
+    if not install_url or "your-app-slug" in install_url:
+        return _frontend_redirect(github_connected="false", reason="github_app_not_configured")
     from github_linking import create_oauth_state
 
     state = create_oauth_state(get_database(), user_id=_bound_user_id_from_request(request))
-    return _with_state_cookie(f"{settings.GITHUB_APP_INSTALL_URL}?{urlencode({'state': state})}", state)
+    return _with_state_cookie(f"{install_url}?{urlencode({'state': state})}", state)
 
 
 @app.get("/github/login")

@@ -27,6 +27,7 @@ import WizardTopologySvg from "@/components/projects/new/WizardTopologySvg";
 import { projectsApi } from "@/lib/api/projectsApi";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
 import { servicesApi } from "@/lib/api/servicesApi";
+import { parseGitHubRepoInput } from "@/lib/githubUrl";
 import { DEMO_REPOS, DemoRepoItem } from "@/lib/services/serviceSimStore";
 import { RepositoryOption } from "@/lib/api/types";
 
@@ -294,56 +295,82 @@ function NewProjectContent() {
       return;
     }
 
-    const normalizeSlug = (raw: string) =>
-      raw
-        .trim()
-        .replace(/^https?:\/\/github\.com\//, "")
-        .replace(/\.git$/, "");
+    const parsedPrimary =
+      inputMode === "MANUAL" ? parseGitHubRepoInput(manualRepoUrl) : null;
+    if (inputMode === "MANUAL" && !parsedPrimary) {
+      setError(
+        "Please enter a valid GitHub repository URL (e.g. https://github.com/owner/repo or owner/repo)."
+      );
+      return;
+    }
+    const parsedFrontend =
+      archMode === "DUAL" && frontendInputMode === "MANUAL"
+        ? parseGitHubRepoInput(manualFrontendUrl)
+        : null;
+    if (archMode === "DUAL" && frontendInputMode === "MANUAL" && !parsedFrontend) {
+      setError(
+        "Please enter a valid Frontend GitHub repository URL (e.g. https://github.com/owner/frontend)."
+      );
+      return;
+    }
+
+    const primaryFullName =
+      inputMode === "SELECT"
+        ? selectedRepo?.full_name || ""
+        : parsedPrimary!.fullName;
+    const primaryCloneUrl =
+      inputMode === "MANUAL" && parsedPrimary
+        ? parsedPrimary.cloneUrl
+        : undefined;
+    const effectiveBranch =
+      inputMode === "MANUAL"
+        ? parsedPrimary?.branch || (branch && branch !== "main" ? branch : undefined)
+        : branch || undefined;
 
     setIsSubmitting(true);
     try {
-      try {
-        const effectiveBackendDir =
-          backendDir.trim() ||
-          (rootDir.trim() && rootDir.trim() !== "./"
-            ? rootDir.trim()
-            : undefined);
-        const record = await deploymentsApi.orchestrate({
-          repository: {
-            full_name: normalizeSlug(targetRepo),
-            ...(selectedRepo?.id ? { id: selectedRepo.id } : {}),
-          },
-          target_revision: branch,
-          require_manual_approval: requireManualGate,
-          architecture: archMode === "DUAL" ? "dual_repo" : "monorepo",
-          ...(archMode === "DUAL" && targetFrontendRepo
-            ? {
-                frontend_repository: {
-                  full_name: normalizeSlug(targetFrontendRepo),
-                  ...(selectedFrontendRepo?.id
-                    ? { id: selectedFrontendRepo.id }
-                    : {}),
-                },
-                frontend_revision: frontendBranch || "main",
-              }
-            : {}),
-          ...(archMode === "MONO" && effectiveBackendDir
-            ? { backend_dir: effectiveBackendDir }
-            : {}),
-          ...(archMode === "MONO" && frontendDir.trim()
-            ? { frontend_dir: frontendDir.trim() }
-            : {}),
-        });
-        router.push(`/projects/${record.deployment_id}`);
-        return;
-      } catch {
-        const created = await projectsApi.create({
-          name: projectName.trim(),
-          description: description.trim() || "Cloud deployment project",
-          repo_url: targetRepo,
-        });
-        router.push(`/projects/${created.id}`);
-      }
+      const effectiveBackendDir =
+        backendDir.trim() ||
+        (rootDir.trim() && rootDir.trim() !== "./"
+          ? rootDir.trim()
+          : undefined);
+      const record = await deploymentsApi.orchestrate({
+        repository: {
+          full_name: primaryFullName,
+          ...(primaryCloneUrl ? { clone_url: primaryCloneUrl } : {}),
+          ...(inputMode === "SELECT" && selectedRepo?.id ? { id: selectedRepo.id } : {}),
+        },
+        ...(effectiveBranch ? { target_revision: effectiveBranch } : {}),
+        require_manual_approval: requireManualGate,
+        architecture: archMode === "DUAL" ? "dual_repo" : "monorepo",
+        ...(archMode === "DUAL" && targetFrontendRepo
+          ? {
+              frontend_repository: {
+                full_name:
+                  frontendInputMode === "SELECT"
+                    ? selectedFrontendRepo?.full_name || ""
+                    : parsedFrontend!.fullName,
+                ...(frontendInputMode === "MANUAL" && parsedFrontend
+                  ? { clone_url: parsedFrontend.cloneUrl }
+                  : {}),
+                ...(frontendInputMode === "SELECT" && selectedFrontendRepo?.id
+                  ? { id: selectedFrontendRepo.id }
+                  : {}),
+              },
+              ...(parsedFrontend?.branch || frontendBranch
+                ? { frontend_revision: parsedFrontend?.branch || frontendBranch }
+                : {}),
+            }
+          : {}),
+        ...(archMode === "MONO" && effectiveBackendDir
+          ? { backend_dir: effectiveBackendDir }
+          : {}),
+        ...(archMode === "MONO" && frontendDir.trim()
+          ? { frontend_dir: frontendDir.trim() }
+          : {}),
+      });
+      router.push(`/projects/${record.deployment_id}`);
+      return;
     } catch (err: unknown) {
       setError(
         err instanceof Error ? err.message : "Failed to initialize deployment."
@@ -527,11 +554,19 @@ function NewProjectContent() {
                   manualUrl={manualRepoUrl}
                   onManualUrlChange={(value) => {
                     setManualRepoUrl(value);
-                    const parts = value.split("/").filter(Boolean);
-                    if (parts.length > 0) {
-                      setProjectName(
-                        parts[parts.length - 1].replace(".git", "")
-                      );
+                    const parsed = parseGitHubRepoInput(value);
+                    if (parsed) {
+                      setProjectName(parsed.repoName);
+                      if (parsed.branch) {
+                        setBranch(parsed.branch);
+                      }
+                    } else {
+                      const parts = value.split("/").filter(Boolean);
+                      if (parts.length > 0) {
+                        setProjectName(
+                          parts[parts.length - 1].replace(".git", "")
+                        );
+                      }
                     }
                   }}
                   search={search}

@@ -64,7 +64,7 @@ function ProjectDetailContent() {
   const guidedEnvInputRef = useRef<HTMLInputElement>(null);
   const [remediationResult, setRemediationResult] = useState<RemediationJobResult | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const [dbMode, setDbMode] = useState<"provisioned" | "external">("provisioned");
+  const [dbMode, setDbMode] = useState<"provisioned" | "external" | "none">("provisioned");
   const [externalDbUrl, setExternalDbUrl] = useState("");
   const [showFixDbPanel, setShowFixDbPanel] = useState(false);
   const [showRawConsole, setShowRawConsole] = useState(false);
@@ -212,7 +212,7 @@ function ProjectDetailContent() {
               }));
         setMissingSecretDetails(details);
         setLocalhostWarnings(res.warnings || []);
-        if (res.db_mode === "external" || res.db_mode === "provisioned") {
+        if (res.db_mode === "external" || res.db_mode === "provisioned" || res.db_mode === "none") {
           setDbMode(res.db_mode);
         }
       })
@@ -324,8 +324,40 @@ function ProjectDetailContent() {
   );
 
   const visibleMissingSecrets = missingSecretDetails.filter(
-    (item) => !(hasDetectedDatabase && dbMode === "provisioned" && item.key === "DATABASE_URL")
+    (item) =>
+      !(
+        (dbMode === "provisioned" || dbMode === "none") &&
+        (item.key === "DATABASE_URL" || item.key === "DB_URL")
+      )
   );
+
+  const handleSkipDatabase = async () => {
+    setSubmittingSecrets(true);
+    setSecretsError(null);
+    setSecretsNotice(null);
+    try {
+      setDbMode("none");
+      const dbRes = await deploymentsApi.configureDatabase(id, "none");
+      if (dbRes.scan_report) {
+        setDeployment((prev) =>
+          prev ? { ...prev, scan_report: dbRes.scan_report } : prev
+        );
+      }
+      if (dbRes.state && dbRes.state !== "AWAITING_SECRETS") {
+        setDeployment((prev) =>
+          prev ? { ...prev, state: dbRes.state as DeploymentRecord["state"] } : prev
+        );
+      }
+      setSecretsNotice("Database skipped — continuing deployment without a database.");
+      await loadData();
+    } catch (err: unknown) {
+      setSecretsError(
+        err instanceof Error ? err.message : "Failed to skip database configuration."
+      );
+    } finally {
+      setSubmittingSecrets(false);
+    }
+  };
 
   const handleSaveGuidedSecrets = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -364,6 +396,8 @@ function ProjectDetailContent() {
         setSecretsNotice(
           dbMode === "provisioned"
             ? "Database provisioning enabled & pipeline resumed."
+            : dbMode === "none"
+            ? "Database skipped & pipeline resumed."
             : "Database configuration saved & pipeline resumed."
         );
       } else if (Object.keys(payload).length === 0) {
@@ -710,7 +744,7 @@ function ProjectDetailContent() {
                           <Database className="h-4 w-4 text-indigo-400" />
                           <span>PostgreSQL Database Configuration</span>
                         </div>
-                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                           <label
                             className={`flex cursor-pointer items-start gap-2.5 rounded-md border p-3 text-xs ${
                               dbMode === "provisioned"
@@ -755,7 +789,31 @@ function ProjectDetailContent() {
                                 Use my own reachable database URL
                               </div>
                               <div className="mt-0.5 text-[11px] text-zinc-400">
-                                Connect to an external Postgres/Neon/RDS URL (localhost rewritten via host-gateway).
+                                Connect to an external Postgres/Neon/RDS URL reachable from the container.
+                              </div>
+                            </div>
+                          </label>
+                          <label
+                            className={`flex cursor-pointer items-start gap-2.5 rounded-md border p-3 text-xs ${
+                              dbMode === "none"
+                                ? "border-amber-500/50 bg-amber-950/20 text-zinc-100"
+                                : "border-zinc-800 bg-[#121215] text-zinc-400"
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="db-mode"
+                              value="none"
+                              checked={dbMode === "none"}
+                              onChange={() => setDbMode("none")}
+                              className="mt-0.5"
+                            />
+                            <div>
+                              <div className="font-semibold text-zinc-100">
+                                No database needed (Skip)
+                              </div>
+                              <div className="mt-0.5 text-[11px] text-zinc-400">
+                                Skip database provisioning and DATABASE_URL checks for stateless apps.
                               </div>
                             </div>
                           </label>
@@ -812,6 +870,15 @@ function ProjectDetailContent() {
                     ))}
 
                     <div className="flex flex-wrap items-center justify-end gap-3">
+                      <button
+                        type="button"
+                        data-testid="skip-database-btn"
+                        disabled={submittingSecrets}
+                        onClick={() => void handleSkipDatabase()}
+                        className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-medium text-amber-200 hover:bg-amber-500/20 disabled:opacity-50"
+                      >
+                        Skip Database &amp; Continue
+                      </button>
                       <Link
                         href={`/projects/${id}/settings`}
                         className="rounded-md border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800"

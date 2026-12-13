@@ -650,8 +650,8 @@ class DeploymentOrchestrator:
 
         missing = missing_secret_keys(analysis, self.secrets.keys(deployment_id))
         eff_db_mode = deployment.db_mode or (analysis.get("_db_mode") if isinstance(analysis, dict) else None)
-        if eff_db_mode == "provisioned":
-            missing = [k for k in missing if k != "DATABASE_URL"]
+        if eff_db_mode in ("provisioned", "none"):
+            missing = [k for k in missing if k not in ("DATABASE_URL", "DB_URL")]
         if eff_db_mode == "external" and "DATABASE_URL" in (self.secrets.keys(deployment_id) or []):
             missing = [k for k in missing if k != "DATABASE_URL"]
         if missing:
@@ -1433,10 +1433,11 @@ class DeploymentOrchestrator:
             except Exception:
                 pass
         if deployment.state == S.AWAITING_SECRETS:
+            eff_db_mode = deployment.db_mode or (analysis.get("_db_mode") if isinstance(analysis, dict) else None)
             missing = missing_secret_keys(analysis, keys)
-            if deployment.db_mode == "provisioned":
-                missing = [k for k in missing if k != "DATABASE_URL"]
-            if deployment.db_mode == "external" and "DATABASE_URL" in (keys or []):
+            if eff_db_mode in ("provisioned", "none"):
+                missing = [k for k in missing if k not in ("DATABASE_URL", "DB_URL")]
+            if eff_db_mode == "external" and "DATABASE_URL" in (keys or []):
                 missing = [k for k in missing if k != "DATABASE_URL"]
             if not missing:
                 return self.store.transition(deployment_id, S.CONFIGURATION_READY)

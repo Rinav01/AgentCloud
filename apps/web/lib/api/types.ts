@@ -230,7 +230,7 @@ export interface DeploymentRecord {
   error?: string | null;
   failure_class?: string | null;
   has_good_image?: boolean;
-  db_mode?: "provisioned" | "external" | string | null;
+  db_mode?: "provisioned" | "external" | "none" | string | null;
   db_config?: {
     container_name?: string;
     network_name?: string;
