@@ -25,6 +25,8 @@ import AstScannerGraphic from "@/components/graphics/AstScannerGraphic";
 import { describeDeploymentState } from "@/lib/deployment/stateCopy";
 import { Project } from "@/lib/api/types";
 import { projectsApi } from "@/lib/api/projectsApi";
+import { authApi } from "@/lib/api/authApi";
+import { ApiError } from "@/lib/api/client";
 
 const statusStyles: Record<
   string,
@@ -362,14 +364,27 @@ export default function ProjectsPage() {
     useState<Project | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadProjects = async () => {
     setIsLoading(true);
+    setLoadError(null);
     try {
       const list = await projectsApi.list();
       setProjects(list || []);
-    } catch {
-      setProjects([]);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        authApi.logout();
+        if (typeof window !== "undefined") {
+          window.location.assign("/login?next=/projects");
+        }
+        return;
+      }
+      setLoadError(
+        err instanceof Error
+          ? err.message
+          : "Unable to load projects. Please check your connection and retry."
+      );
     } finally {
       setIsLoading(false);
     }
@@ -757,6 +772,22 @@ export default function ProjectsPage() {
             </div>
           )}
 
+          {loadError && !isLoading && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 font-mono text-xs text-rose-300"
+            >
+              <span>Could not load projects: {loadError}</span>
+              <button
+                type="button"
+                onClick={() => void loadProjects()}
+                className="rounded-lg border border-rose-500/40 bg-rose-500/20 px-3 py-1 font-semibold text-rose-100 hover:bg-rose-500/30 cursor-pointer"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
           {deleteError && (
             <div className="rounded-xl border border-rose-500/20 bg-rose-500/10 px-4 py-3 font-mono text-xs text-rose-400">
               {deleteError}
@@ -777,7 +808,7 @@ export default function ProjectsPage() {
           )}
 
           {/* Animated SVG Empty Workspace State */}
-          {!isLoading && projects.length === 0 && (
+          {!isLoading && !loadError && projects.length === 0 && (
             <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-800 bg-[#121215]/60 px-6 py-12 text-center">
               <div className="w-full max-w-[260px] rounded-xl border border-zinc-800/80 bg-[#09090b] px-3 py-1">
                 <AstScannerGraphic />

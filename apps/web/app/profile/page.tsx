@@ -19,6 +19,7 @@ import Navbar from "@/components/layout/Navbar";
 import AgentCloudLogo from "@/components/ui/AgentCloudLogo";
 import { authApi, type UserResponse } from "@/lib/api/authApi";
 import { projectsApi } from "@/lib/api/projectsApi";
+import { servicesApi } from "@/lib/api/servicesApi";
 
 export default function ProfilePage() {
   const router = useRouter();
@@ -32,6 +33,8 @@ export default function ProfilePage() {
   const [showPassword, setShowPassword] = useState<boolean>(false);
 
   const [saving, setSaving] = useState<boolean>(false);
+  const [unlinkingGithub, setUnlinkingGithub] = useState<boolean>(false);
+  const [githubNotice, setGithubNotice] = useState<string>("");
   const [error, setError] = useState<string>("");
   const [message, setMessage] = useState<string>("");
 
@@ -68,6 +71,26 @@ export default function ProfilePage() {
   const handleLogout = () => {
     authApi.logout();
     router.push("/login");
+  };
+
+  const handleDisconnectGithub = async () => {
+    setUnlinkingGithub(true);
+    setGithubNotice("");
+    setError("");
+    try {
+      const res = await servicesApi.disconnectGithub();
+      setGithubNotice(
+        res.removed_connections > 0
+          ? `Disconnected GitHub (${res.removed_connections} connection${res.removed_connections === 1 ? "" : "s"} removed). You can reconnect anytime.`
+          : "GitHub account unlinked. You can reconnect anytime."
+      );
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error ? err.message : "Failed to disconnect GitHub account."
+      );
+    } finally {
+      setUnlinkingGithub(false);
+    }
   };
 
   async function handleSaveProfile(e: FormEvent<HTMLFormElement>) {
@@ -319,6 +342,40 @@ export default function ProfilePage() {
                   <Plus className="h-3.5 w-3.5" />
                   <span>Deploy New</span>
                 </Link>
+              </div>
+            </section>
+
+            <section className="rounded-2xl border border-[#22242e] bg-[#111216] p-6">
+              <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-[#60a5fa]">
+                <FolderGit2 className="h-4 w-4" />
+                <span>GitHub Connection</span>
+              </div>
+              <h3 className="mt-2 font-heading text-base font-semibold text-[#fafafa]">
+                Manage GitHub App Link
+              </h3>
+              <p className="mt-1 text-xs text-zinc-400 leading-relaxed">
+                Unlink your GitHub identity and installation tokens from this account without signing out.
+              </p>
+              {githubNotice && (
+                <p className="mt-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
+                  {githubNotice}
+                </p>
+              )}
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={handleDisconnectGithub}
+                  disabled={unlinkingGithub}
+                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-xs font-semibold text-rose-300 transition-colors hover:bg-rose-500/20 disabled:opacity-50 cursor-pointer"
+                >
+                  <span>{unlinkingGithub ? "Disconnecting..." : "Disconnect GitHub"}</span>
+                </button>
+                <a
+                  href={servicesApi.getGithubInstallUrl(false)}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#22242e] bg-[#09090b] px-3.5 py-2 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:text-white"
+                >
+                  <span>Reconnect</span>
+                </a>
               </div>
             </section>
 

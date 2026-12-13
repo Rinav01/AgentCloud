@@ -291,25 +291,33 @@ def _bound_user_id_from_request(request: Request) -> str | None:
 
 
 @app.get("/github/install")
-def github_install(request: Request):
+def github_install(request: Request, reclaim: bool = False):
     """Start the install flow with a signed, single-use CSRF state persisted in Postgres."""
     install_url = (settings.GITHUB_APP_INSTALL_URL or "").strip()
     if not install_url or "your-app-slug" in install_url:
         return _frontend_redirect(github_connected="false", reason="github_app_not_configured")
     from github_linking import create_oauth_state
 
-    state = create_oauth_state(get_database(), user_id=_bound_user_id_from_request(request))
+    state = create_oauth_state(
+        get_database(),
+        user_id=_bound_user_id_from_request(request),
+        reclaim=bool(reclaim),
+    )
     return _with_state_cookie(f"{install_url}?{urlencode({'state': state})}", state)
 
 
 @app.get("/github/login")
-def github_login(request: Request):
+def github_login(request: Request, reclaim: bool = False):
     """For users whose account already has the app installed: plain OAuth sign-in."""
     if not settings.oauth_enabled:
         raise HTTPException(status_code=503, detail="GitHub OAuth is not configured")
     from github_linking import create_oauth_state
 
-    state = create_oauth_state(get_database(), user_id=_bound_user_id_from_request(request))
+    state = create_oauth_state(
+        get_database(),
+        user_id=_bound_user_id_from_request(request),
+        reclaim=bool(reclaim),
+    )
     query = urlencode({
         "client_id": settings.GITHUB_CLIENT_ID,
         "state": state,
@@ -336,6 +344,7 @@ async def github_setup(
     from github_linking import (
         consume_oauth_state,
         create_oauth_state,
+        is_reclaim_state,
         resolve_or_link_github_user,
         upsert_github_connections,
     )
@@ -349,6 +358,7 @@ async def github_setup(
         if not state_ok:
             logger.warning("github setup rejected: bad or replayed state")
             return _frontend_redirect(github_connected="false", reason="state_mismatch")
+        reclaim_requested = is_reclaim_state(state)
 
         if not code:
             if request.cookies.get("agentcloud_oauth_retry") == "1":
@@ -358,6 +368,7 @@ async def github_setup(
             fresh_state = create_oauth_state(
                 get_database(),
                 user_id=bound_user_id or _bound_user_id_from_request(request),
+                reclaim=reclaim_requested,
             )
             query = urlencode({
                 "client_id": settings.GITHUB_CLIENT_ID,
@@ -401,6 +412,7 @@ async def github_setup(
             github_login=gh_login,
             github_verified_email=gh_verified_email,
             bound_user_id=bound_user_id,
+            allow_reclaim=reclaim_requested,
         )
         if needs_password_link or linked_user is None:
             return _frontend_redirect(github_connected="false", reason="link_confirmation_required")
@@ -465,8 +477,33 @@ def create_session(
         )
     except Exception:
         pass
+    access_token: str | None = None
+    if record.owner_key.startswith("user:") and "-" in record.owner_key:
+        try:
+            from sqlalchemy import select as _sa_select
+            from core.security import create_access_token
+            from models.user import User as _UserModel
+
+            user_sub = record.owner_key.split(":", 1)[1]
+            role = getattr(record, "role", "user")
+            try:
+                with get_database().session() as _s:
+                    _u = _s.execute(
+                        _sa_select(_UserModel).where(_UserModel.id == uuid.UUID(user_sub))
+                    ).scalar_one_or_none()
+                    if _u is not None and getattr(_u, "is_superuser", False):
+                        role = "admin"
+            except Exception:
+                pass
+            access_token = create_access_token(
+                subject=user_sub,
+                extra_claims={"role": role, "sid": record.id},
+            )
+        except Exception:
+            access_token = None
     return {
         "session_token": token,
+        "access_token": access_token,
         "token_type": "bearer",
         "session_id": record.id,
         "expires_at": record.expires_at,

@@ -154,7 +154,13 @@ function NewProjectContent() {
 
     const initTimer = setTimeout(() => {
       if (reason) {
-        setError(`GitHub connection failed: ${reason.replace(/_/g, " ")}`);
+        if (reason === "github_already_linked") {
+          setError(
+            "This GitHub account is currently linked to another AgentCloud user. If you own this GitHub account, you can transfer the link to your current account."
+          );
+        } else {
+          setError(`GitHub connection failed: ${reason.replace(/_/g, " ")}`);
+        }
       }
 
       if (loginCode) {
@@ -167,12 +173,15 @@ function NewProjectContent() {
         servicesApi
           .exchangeLoginCode(loginCode)
           .then((res) => {
-            if (res?.session_token) {
-              localStorage.setItem(
-                "agentcloud_session_token",
-                res.session_token
-              );
-              document.cookie = `agentcloud_session_token=${res.session_token}; path=/; max-age=86400; SameSite=Lax`;
+            const authToken = res?.access_token || res?.session_token;
+            if (authToken) {
+              const secureFlag =
+                typeof window !== "undefined" &&
+                window.location.protocol === "https:"
+                  ? "; Secure"
+                  : "";
+              localStorage.setItem("agentcloud_session_token", authToken);
+              document.cookie = `agentcloud_session_token=${encodeURIComponent(authToken)}; path=/; max-age=86400; SameSite=Lax${secureFlag}`;
               setIsConnectedGithub(true);
               setGithubLogin(res.github_login || null);
               setInstallationId(res.installation_id || null);
@@ -252,20 +261,26 @@ function NewProjectContent() {
   };
 
   const handleConnectGithub = () => {
-    window.location.href = servicesApi.getGithubInstallUrl();
+    window.location.href = servicesApi.getGithubInstallUrl(false);
   };
 
-  const handleDisconnect = () => {
-    localStorage.removeItem("agentcloud_session_token");
-    document.cookie =
-      "agentcloud_session_token=; path=/; max-age=0; SameSite=Lax";
+  const handleTransferGithub = () => {
+    window.location.href = servicesApi.getGithubInstallUrl(true);
+  };
+
+  const handleDisconnect = async () => {
+    try {
+      await servicesApi.disconnectGithub();
+    } catch {
+      // Even if already unlinked server-side, reset local GitHub UI state
+    }
     setIsConnectedGithub(false);
     setGithubLogin(null);
     setInstallationId(null);
     setRepositories([]);
     setSelectedRepo(null);
     setSelectedFrontendRepo(null);
-    setConnectSuccessNotice(null);
+    setConnectSuccessNotice("GitHub disconnected from this account.");
   };
 
   const targetRepo =
@@ -424,9 +439,20 @@ function NewProjectContent() {
         )}
 
         {error && (
-          <div className="mt-4 flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-950/20 p-3 text-xs text-rose-300">
-            <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
-            <span>{error}</span>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-950/20 p-3 text-xs text-rose-300">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
+              <span>{error}</span>
+            </div>
+            {searchParams.get("reason") === "github_already_linked" && (
+              <button
+                type="button"
+                onClick={handleTransferGithub}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-400/40 bg-rose-500/20 px-3 py-1.5 font-mono text-[11px] font-semibold text-rose-100 transition-colors hover:bg-rose-500/30 cursor-pointer"
+              >
+                <span>Transfer GitHub to This Account</span>
+              </button>
+            )}
           </div>
         )}
 
