@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useState, useRef } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -29,9 +29,13 @@ import AnsiTerminal from "@/components/sandbox/AnsiTerminal";
 import FinalDeploymentView from "@/components/deployment/FinalDeploymentView";
 import { parseDotEnvText } from "@/components/settings/SecretsTable";
 import WorkspaceCockpitSkeleton from "@/components/skeletons/WorkspaceCockpitSkeleton";
+import BrandedLoader from "@/components/ui/BrandedLoader";
+import HelpTip from "@/components/ui/HelpTip";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
 import { projectsApi } from "@/lib/api/projectsApi";
 import { useDeploymentStream } from "@/lib/hooks/useDeploymentStream";
+import { describeDeploymentState } from "@/lib/deployment/stateCopy";
+import { recordRecentProject } from "@/lib/recentProjects";
 import {
   DeploymentRecord,
   Project,
@@ -41,6 +45,7 @@ import {
 
 function ProjectDetailContent() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const id = params?.id || "";
 
   const [project, setProject] = useState<Project | null>(null);
@@ -88,14 +93,16 @@ function ProjectDetailContent() {
         liveDeployment = await deploymentsApi.getDeployment(id);
         if (liveDeployment && liveDeployment.id) {
           deploymentFound = true;
+          const resolvedName =
+            liveDeployment.repository?.name ||
+            liveDeployment.repository?.full_name?.split("/")[1] ||
+            liveDeployment.slug ||
+            `Project ${liveDeployment.id.slice(0, 8)}`;
+          recordRecentProject(id, resolvedName);
           setDeployment(liveDeployment);
           setProject({
             id: liveDeployment.id,
-            name:
-              liveDeployment.repository?.name ||
-              liveDeployment.repository?.full_name?.split("/")[1] ||
-              liveDeployment.slug ||
-              `Project ${liveDeployment.id.slice(0, 8)}`,
+            name: resolvedName,
             description: `Cloud-native deployment for ${
               liveDeployment.repository?.full_name || liveDeployment.slug || liveDeployment.id
             }`,
@@ -459,7 +466,7 @@ function ProjectDetailContent() {
   };
 
   return (
-    <main className="min-h-screen bg-[#09090b] text-zinc-100">
+    <main id="main-content" className="min-h-screen bg-[#09090b] text-zinc-100">
       <Navbar />
 
       <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6">
@@ -518,6 +525,46 @@ function ProjectDetailContent() {
                   </Link>
                 </div>
               )}
+
+              {/* Sticky Next-Action Bar when human action or triage is needed */}
+              {deployment && (() => {
+                const desc = describeDeploymentState(deployment.state);
+                if (!desc.isActionRequired && deployment.state !== "FAILED" && deployment.state !== "BLOCKED") {
+                  return null;
+                }
+                return (
+                  <div
+                    role="region"
+                    aria-label="Required next action"
+                    className="sticky top-14 z-30 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-500/35 bg-[#12131d]/95 px-4 py-2.5 shadow-lg backdrop-blur-md"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span className="h-2 w-2 rounded-full bg-indigo-400 animate-pulse" />
+                      <span className="text-xs font-semibold text-zinc-100">{desc.headline}</span>
+                      <HelpTip
+                        title="Why is this paused?"
+                        body={desc.explanation}
+                        docsHref={deployment.state === "AWAITING_SECRETS" ? "/docs#secrets" : "/docs#fix-build"}
+                        docsLabel="Read troubleshooting guide"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (deployment.state === "AWAITING_APPROVAL") setGateModalOpen(true);
+                        else if (deployment.state === "AWAITING_SECRETS") {
+                          document.getElementById("guided-secrets")?.scrollIntoView({ behavior: "smooth" });
+                        } else {
+                          router.push(`/projects/${id}/fixes`);
+                        }
+                      }}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-indigo-500 px-3.5 text-xs font-semibold text-white hover:bg-indigo-400 cursor-pointer"
+                    >
+                      <span>{desc.primaryAction?.label || "Take Action"}</span>
+                    </button>
+                  </div>
+                );
+              })()}
 
               {/* State-Reactive Animated SVG Hero & Single Primary Next-Action Guide */}
               {deployment && (
@@ -1092,11 +1139,7 @@ function ProjectDetailContent() {
 export default function ProjectDetailPage() {
   return (
     <Suspense
-      fallback={
-        <div className="min-h-screen bg-[#09090b] p-8 text-xs text-zinc-400">
-          Loading workspace...
-        </div>
-      }
+      fallback={<BrandedLoader message="Loading workspace" hint="Fetching deployment status" />}
     >
       <ProjectDetailContent />
     </Suspense>

@@ -25,6 +25,8 @@ import RepoPickerCard from "@/components/projects/new/RepoPickerCard";
 import WizardStepper from "@/components/projects/new/WizardStepper";
 import WizardTopologySvg from "@/components/projects/new/WizardTopologySvg";
 import { projectsApi } from "@/lib/api/projectsApi";
+import BrandedLoader from "@/components/ui/BrandedLoader";
+import HelpTip from "@/components/ui/HelpTip";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
 import { servicesApi } from "@/lib/api/servicesApi";
 import { parseGitHubRepoInput } from "@/lib/githubUrl";
@@ -465,6 +467,31 @@ function NewProjectContent() {
           </div>
         )}
 
+        {/* Student-Friendly How Deployment Works Strip */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800/90 bg-[#121215]/80 px-4 py-2.5 text-[11px] text-zinc-400">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span>
+              <strong className="text-zinc-200">1. Scan:</strong> Auto-detects language &amp; start command
+            </span>
+            <span>
+              <strong className="text-zinc-200">2. Sandbox:</strong> Safe 512 MB test build
+            </span>
+            <span>
+              <strong className="text-zinc-200">3. Gate:</strong> You approve before launch
+            </span>
+            <span>
+              <strong className="text-zinc-200">4. Live:</strong> Instant HTTPS URL
+            </span>
+          </div>
+          <HelpTip
+            title="Deploying a student or hackathon repo?"
+            body="You can paste any public GitHub URL or pick a 1-click demo repository. If your project doesn't use a database, simply click 'Skip Database' after the scan step."
+            docsHref="/docs#deploy-repo"
+            docsLabel="Quickstart guide"
+            align="right"
+          />
+        </div>
+
         {/* Responsive 4-Step Progress Bar */}
         <WizardStepper
           step={step}
@@ -805,6 +832,19 @@ function NewProjectContent() {
                   />
                 </div>
 
+                {/* Plain-language What Happens Next Summary */}
+                <div className="rounded-xl border border-indigo-500/25 bg-indigo-950/15 p-3.5 text-xs text-zinc-300">
+                  <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
+                    What happens when you click Initialize
+                  </p>
+                  <ul className="mt-2 grid grid-cols-1 gap-1.5 text-[11px] text-zinc-300 sm:grid-cols-2">
+                    <li>1. Clones your repo &amp; detects framework automatically</li>
+                    <li>2. Builds and verifies HTTP health in an isolated sandbox</li>
+                    <li>3. Lets you add env secrets or skip DB if not needed</li>
+                    <li>4. Waits for your final approval before going live</li>
+                  </ul>
+                </div>
+
                 <div className="flex flex-col-reverse gap-2.5 border-t border-zinc-800 pt-4 sm:flex-row sm:items-center sm:justify-between">
                   <button
                     type="button"
@@ -919,6 +959,19 @@ function NewProjectContent() {
                       className="mt-1 h-4 w-4 shrink-0 accent-emerald-400"
                     />
                   </label>
+                </div>
+
+                {/* Plain-language What Happens Next Summary */}
+                <div className="rounded-xl border border-indigo-500/25 bg-indigo-950/15 p-3.5 text-xs text-zinc-300">
+                  <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
+                    What happens when you click Initialize
+                  </p>
+                  <ul className="mt-2 grid grid-cols-1 gap-1.5 text-[11px] text-zinc-300 sm:grid-cols-2">
+                    <li>1. Clones your repo &amp; detects framework automatically</li>
+                    <li>2. Builds and verifies HTTP health in an isolated sandbox</li>
+                    <li>3. Lets you add env secrets or skip DB if not needed</li>
+                    <li>4. Waits for your final approval before going live</li>
+                  </ul>
                 </div>
 
                 <div className="flex flex-col-reverse gap-2.5 border-t border-zinc-800 pt-4 sm:flex-row sm:items-center sm:justify-between">
@@ -1040,6 +1093,19 @@ function NewProjectContent() {
                   </div>
                 </div>
 
+                {/* Plain-language What Happens Next Summary */}
+                <div className="rounded-xl border border-indigo-500/25 bg-indigo-950/15 p-3.5 text-xs text-zinc-300">
+                  <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
+                    What happens when you click Initialize
+                  </p>
+                  <ul className="mt-2 grid grid-cols-1 gap-1.5 text-[11px] text-zinc-300 sm:grid-cols-2">
+                    <li>1. Clones your repo &amp; detects framework automatically</li>
+                    <li>2. Builds and verifies HTTP health in an isolated sandbox</li>
+                    <li>3. Lets you add env secrets or skip DB if not needed</li>
+                    <li>4. Waits for your final approval before going live</li>
+                  </ul>
+                </div>
+
                 <div className="flex flex-col-reverse gap-2.5 border-t border-zinc-800 pt-4 sm:flex-row sm:items-center sm:justify-between">
                   <button
                     type="button"
@@ -1092,9 +1158,10 @@ export default function NewProjectPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-screen items-center justify-center bg-[#09090b]">
-          <RefreshCw className="h-6 w-6 animate-spin text-zinc-500" />
-        </div>
+        <BrandedLoader
+          message="Preparing deployment wizard"
+          hint="Checking your GitHub connection and available repositories"
+        />
       }
     >
       <NewProjectContent />

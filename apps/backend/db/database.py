@@ -104,6 +104,7 @@ class Database:
             "users": {
                 "github_user_id": "BIGINT",
                 "email_verified": "BOOLEAN NOT NULL DEFAULT 0",
+                "preferences": "JSON",
             },
         }
         with self.engine.begin() as conn:
@@ -127,6 +128,7 @@ class Database:
             "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS owner_key VARCHAR(64)",
             "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE'",
             "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS closed_at TIMESTAMPTZ",
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS preferences JSONB DEFAULT '{}'::jsonb",
         ]
         try:
             with self.engine.begin() as conn:

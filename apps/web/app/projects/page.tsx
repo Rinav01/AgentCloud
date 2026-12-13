@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "motion/react";
 import {
   FolderGit2,
@@ -18,15 +19,24 @@ import {
   ExternalLink,
   HeartPulse,
   Network,
+  Terminal,
+  RotateCw,
 } from "lucide-react";
 import Navbar from "@/components/layout/Navbar";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import GettingStartedCard from "@/components/onboarding/GettingStartedCard";
+import { useToast } from "@/components/ui/ToastProvider";
+import ProjectCardGridSkeleton from "@/components/skeletons/ProjectCardGridSkeleton";
 import AstScannerGraphic from "@/components/graphics/AstScannerGraphic";
 import { describeDeploymentState } from "@/lib/deployment/stateCopy";
 import { Project } from "@/lib/api/types";
 import { projectsApi } from "@/lib/api/projectsApi";
+import { deploymentsApi } from "@/lib/api/deploymentsApi";
+import { preferencesApi } from "@/lib/api/preferencesApi";
 import { authApi } from "@/lib/api/authApi";
 import { ApiError } from "@/lib/api/client";
+import { toFriendlyError } from "@/lib/errors/friendlyError";
+import { useHotkeys } from "@/hooks/useHotkeys";
 
 const statusStyles: Record<
   string,
@@ -250,17 +260,22 @@ function StatCard({
 function ProjectCard({
   project,
   onRequestDelete,
+  onRedeploy,
   isDeleting = false,
+  isRedeploying = false,
 }: {
   project: Project;
   onRequestDelete: (project: Project) => void;
+  onRedeploy: (project: Project) => void;
   isDeleting?: boolean;
+  isRedeploying?: boolean;
 }) {
   const style = statusStyles[project.status] || statusStyles.Processing;
   const stateDescriptor = project.state
     ? describeDeploymentState(project.state)
     : null;
   const projectHref = `/projects/${project.deployment_id || project.id}`;
+  const logsHref = `/projects/${project.deployment_id || project.id}/deploy`;
 
   return (
     <div className="group relative flex min-h-[224px] flex-col justify-between overflow-hidden rounded-2xl border border-zinc-800 bg-[#121215] p-5 transition-all duration-300 hover:border-zinc-700 hover:bg-[#151519] sm:p-6">
@@ -328,7 +343,34 @@ function ProjectCard({
         <span className="truncate text-zinc-500">
           Updated {project.updated}
         </span>
-        <div className="flex shrink-0 items-center gap-2.5">
+        <div className="flex shrink-0 items-center gap-2">
+          {project.deployment_id && (
+            <>
+              <Link
+                href={logsHref}
+                aria-label={`Logs for ${project.name}`}
+                title="View pipeline & runtime logs"
+                className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-300 transition-colors hover:border-zinc-700 hover:text-white"
+              >
+                <Terminal className="h-3 w-3" />
+                <span>Logs</span>
+              </Link>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRedeploy(project);
+                }}
+                disabled={isRedeploying}
+                aria-label={`Redeploy ${project.name}`}
+                title="Rebuild and redeploy"
+                className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-300 transition-colors hover:border-indigo-500/40 hover:text-indigo-200 disabled:opacity-50 cursor-pointer"
+              >
+                <RotateCw className={`h-3 w-3 ${isRedeploying ? "animate-spin" : ""}`} />
+                <span className="hidden xl:inline">{isRedeploying ? "..." : "Redeploy"}</span>
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={(e) => {
@@ -356,37 +398,92 @@ function ProjectCard({
 }
 
 export default function ProjectsPage() {
+  const router = useRouter();
+  const { toast } = useToast();
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedStatus, setSelectedStatus] = useState<string>("All");
+  const [sortBy, setSortBy] = useState<"updated" | "name" | "status">("updated");
+  const [onboardingDismissed, setOnboardingDismissed] = useState(true);
   const [projectPendingDelete, setProjectPendingDelete] =
     useState<Project | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [redeployingId, setRedeployingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+
+  useHotkeys({
+    onSearch: () => searchInputRef.current?.focus(),
+  });
 
   const loadProjects = async () => {
     setIsLoading(true);
     setLoadError(null);
     try {
-      const list = await projectsApi.list();
+      const [list, prefs] = await Promise.all([
+        projectsApi.list(),
+        preferencesApi.getPreferences(),
+      ]);
       setProjects(list || []);
+      setOnboardingDismissed(Boolean(prefs.onboarding_dismissed));
+      if (prefs.projects_filter) setSelectedStatus(prefs.projects_filter);
+      if (prefs.projects_sort === "name" || prefs.projects_sort === "status" || prefs.projects_sort === "updated") {
+        setSortBy(prefs.projects_sort);
+      }
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         authApi.logout();
-        if (typeof window !== "undefined") {
-          window.location.assign("/login?next=/projects");
-        }
+        router.push("/login?next=/projects");
         return;
       }
-      setLoadError(
-        err instanceof Error
-          ? err.message
-          : "Unable to load projects. Please check your connection and retry."
-      );
+      const friendly = toFriendlyError(err);
+      setLoadError(`${friendly.title}: ${friendly.message}`);
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleStatusChange = (status: string) => {
+    setSelectedStatus(status);
+    preferencesApi.updatePreferences({ projects_filter: status }).catch(() => {});
+  };
+
+  const handleSortChange = (nextSort: "updated" | "name" | "status") => {
+    setSortBy(nextSort);
+    preferencesApi.updatePreferences({ projects_sort: nextSort }).catch(() => {});
+  };
+
+  const handleDismissOnboarding = () => {
+    setOnboardingDismissed(true);
+    preferencesApi.updatePreferences({ onboarding_dismissed: true }).catch(() => {});
+  };
+
+  const handleRedeployProject = async (project: Project) => {
+    if (!project.deployment_id) return;
+    setRedeployingId(project.id);
+    try {
+      await deploymentsApi.redeploy(project.deployment_id);
+      toast({
+        tone: "success",
+        title: `Redeploying ${project.name}`,
+        description: "Fresh sandbox build queued. Previous live container stays protected until health passes.",
+        action: {
+          label: "View Pipeline",
+          onClick: () => router.push(`/projects/${project.deployment_id}`),
+        },
+      });
+      await loadProjects();
+    } catch (err) {
+      const friendly = toFriendlyError(err);
+      toast({
+        tone: "error",
+        title: friendly.title,
+        description: friendly.message,
+      });
+    } finally {
+      setRedeployingId(null);
     }
   };
 
@@ -399,10 +496,19 @@ export default function ProjectsPage() {
       await projectsApi.delete(target.id, target.deployment_id);
       setProjects((prev) => prev.filter((p) => p.id !== target.id));
       setProjectPendingDelete(null);
+      toast({
+        tone: "success",
+        title: `Deleted ${target.name}`,
+        description: "Containers, ingress routes, and encrypted secrets were removed.",
+      });
     } catch (err) {
-      setDeleteError(
-        err instanceof Error ? err.message : `Failed to delete ${target.name}`
-      );
+      const friendly = toFriendlyError(err);
+      setDeleteError(`${friendly.title}: ${friendly.message}`);
+      toast({
+        tone: "error",
+        title: friendly.title,
+        description: friendly.message,
+      });
     } finally {
       setDeletingId(null);
     }
@@ -428,19 +534,38 @@ export default function ProjectsPage() {
   }, [projects]);
 
   const filteredProjects = useMemo(() => {
-    return projects.filter((p) => {
+    const filtered = projects.filter((p) => {
       const matchesSearch =
         p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
         p.description.toLowerCase().includes(searchTerm.toLowerCase()) ||
         (p.repo && p.repo.toLowerCase().includes(searchTerm.toLowerCase()));
+      const needsAttention =
+        p.status === "Failed" ||
+        p.state === "AWAITING_SECRETS" ||
+        p.state === "AWAITING_APPROVAL" ||
+        p.state === "BLOCKED";
       const matchesStatus =
-        selectedStatus === "All" || p.status === selectedStatus;
+        selectedStatus === "All"
+          ? true
+          : selectedStatus === "NeedsAttention"
+            ? needsAttention
+            : p.status === selectedStatus;
       return matchesSearch && matchesStatus;
     });
-  }, [projects, searchTerm, selectedStatus]);
+    if (sortBy === "name") {
+      return [...filtered].sort((a, b) => a.name.localeCompare(b.name));
+    }
+    if (sortBy === "status") {
+      const rank: Record<string, number> = { Failed: 0, Processing: 1, Deployed: 2 };
+      return [...filtered].sort(
+        (a, b) => (rank[a.status] ?? 3) - (rank[b.status] ?? 3)
+      );
+    }
+    return filtered;
+  }, [projects, searchTerm, selectedStatus, sortBy]);
 
   return (
-    <main className="relative min-h-screen bg-[#09090b] text-zinc-100 selection:bg-zinc-800 selection:text-white">
+    <main id="main-content" className="relative min-h-screen bg-[#09090b] text-zinc-100 selection:bg-zinc-800 selection:text-white">
       <Navbar />
 
       <div className="relative z-10 mx-auto max-w-[1380px] px-4 pb-20 sm:px-6 lg:px-10">
@@ -715,8 +840,10 @@ export default function ProjectsPage() {
               <div className="relative w-full sm:w-60">
                 <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
                 <input
+                  ref={searchInputRef}
+                  id="projects-search-input"
                   type="text"
-                  placeholder="Filter projects..."
+                  placeholder="Filter projects (press /)..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   className="h-9 w-full rounded-xl border border-zinc-800 bg-[#121215] pl-9 pr-3 font-mono text-xs text-zinc-200 placeholder:text-zinc-500 focus:border-zinc-700 focus:outline-none"
@@ -724,21 +851,40 @@ export default function ProjectsPage() {
               </div>
 
               <div className="flex items-center gap-1 overflow-x-auto rounded-xl border border-zinc-800 bg-[#121215] p-1 font-mono text-xs">
-                {["All", "Deployed", "Processing", "Failed"].map((status) => (
+                {[
+                  { key: "All", label: "All" },
+                  { key: "NeedsAttention", label: "Needs attention" },
+                  { key: "Deployed", label: "Deployed" },
+                  { key: "Processing", label: "Processing" },
+                  { key: "Failed", label: "Failed" },
+                ].map((opt) => (
                   <button
-                    key={status}
+                    key={opt.key}
                     type="button"
-                    onClick={() => setSelectedStatus(status)}
+                    onClick={() => handleStatusChange(opt.key)}
                     className={`shrink-0 rounded-lg px-3 py-1.5 transition-colors cursor-pointer ${
-                      selectedStatus === status
+                      selectedStatus === opt.key
                         ? "bg-zinc-800 font-bold text-white"
                         : "text-zinc-400 hover:text-zinc-200"
                     }`}
                   >
-                    {status}
+                    {opt.label}
                   </button>
                 ))}
               </div>
+
+              <select
+                aria-label="Sort projects"
+                value={sortBy}
+                onChange={(e) =>
+                  handleSortChange(e.target.value as "updated" | "name" | "status")
+                }
+                className="h-9 rounded-xl border border-zinc-800 bg-[#121215] px-3 font-mono text-xs text-zinc-200 focus:border-zinc-700 focus:outline-none"
+              >
+                <option value="updated">Sort: Recently updated</option>
+                <option value="name">Sort: Name (A–Z)</option>
+                <option value="status">Sort: Attention first</option>
+              </select>
 
               <span className="self-start rounded-full border border-zinc-800 bg-[#121215] px-3.5 py-1.5 font-mono text-xs text-zinc-400 sm:self-auto">
                 {filteredProjects.length}{" "}
@@ -747,28 +893,18 @@ export default function ProjectsPage() {
             </div>
           </div>
 
+          {!isLoading && !onboardingDismissed && !loadError && (
+            <GettingStartedCard
+              projects={projects}
+              githubConnected={projects.some((p) => Boolean(p.repo))}
+              onDismiss={handleDismissOnboarding}
+            />
+          )}
+
           {isLoading && (
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
-              {[1, 2, 3].map((i) => (
-                <div
-                  key={i}
-                  className="flex min-h-[224px] animate-pulse flex-col justify-between rounded-2xl border border-zinc-800 bg-[#121215] p-6"
-                >
-                  <div>
-                    <div className="flex items-center justify-between">
-                      <div className="h-10 w-10 rounded-xl bg-zinc-800" />
-                      <div className="h-6 w-20 rounded-full bg-zinc-800" />
-                    </div>
-                    <div className="mt-5 h-5 w-36 rounded bg-zinc-800" />
-                    <div className="mt-3 h-3 w-4/5 rounded bg-zinc-800" />
-                    <div className="mt-1.5 h-3 w-3/5 rounded bg-zinc-800" />
-                  </div>
-                  <div className="mt-6 flex items-center justify-between border-t border-zinc-800/80 pt-4">
-                    <div className="h-3 w-20 rounded bg-zinc-800" />
-                    <div className="h-3 w-24 rounded bg-zinc-800" />
-                  </div>
-                </div>
-              ))}
+            <div role="status" aria-live="polite" aria-busy="true">
+              <span className="sr-only">Loading your projects</span>
+              <ProjectCardGridSkeleton count={6} />
             </div>
           )}
 
@@ -801,7 +937,9 @@ export default function ProjectsPage() {
                   key={project.id}
                   project={project}
                   onRequestDelete={setProjectPendingDelete}
+                  onRedeploy={handleRedeployProject}
                   isDeleting={deletingId === project.id}
+                  isRedeploying={redeployingId === project.id}
                 />
               ))}
             </div>

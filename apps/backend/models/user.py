@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
-from sqlalchemy import BigInteger, Boolean, DateTime, Index, String, Uuid, text
+from sqlalchemy import JSON, BigInteger, Boolean, DateTime, Index, String, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 _sys.modules.setdefault("apps.backend.models.user", _sys.modules[__name__])
@@ -68,6 +68,11 @@ class User(Base):
         Boolean,
         default=False,
         nullable=False,
+    )
+    preferences: Mapped[dict | None] = mapped_column(
+        JSON,
+        nullable=True,
+        default=dict,
     )
 
     @property

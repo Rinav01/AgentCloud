@@ -1,10 +1,69 @@
 import Link from "next/link";
-import { BookOpen, Shield, Terminal, Cpu, GitBranch, Database } from "lucide-react";
+import {
+  BookOpen,
+  Shield,
+  Terminal,
+  Cpu,
+  GitBranch,
+  Database,
+  Rocket,
+  Wrench,
+  RotateCcw,
+  KeyRound,
+} from "lucide-react";
 import Navbar from "@/components/layout/Navbar";
+
+const QUICK_TASKS = [
+  {
+    id: "deploy-repo",
+    title: "Deploy my first repository",
+    summary:
+      "Use New Project → pick a demo repo, connect GitHub, or paste any public Git URL. AgentCloud detects your framework, builds in an isolated sandbox, and runs a real HTTP check.",
+    icon: Rocket,
+    href: "/projects/new",
+    cta: "Start Deployment Wizard",
+  },
+  {
+    id: "secrets",
+    title: "Add env vars or skip database",
+    summary:
+      "Only add secrets your app actually reads (like OPENAI_API_KEY or DATABASE_URL). If your app is stateless or uses SQLite/in-memory storage, choose Skip Database during scan.",
+    icon: KeyRound,
+    href: "/projects",
+    cta: "Open Projects",
+  },
+  {
+    id: "fix-build",
+    title: "Fix a failed build or startup error",
+    summary:
+      "Open your project and check the AI Fixes tab. AgentCloud classifies container exit codes, missing packages, or port mismatches and proposes reviewable diffs.",
+    icon: Wrench,
+    href: "/projects",
+    cta: "Inspect Deployments",
+  },
+  {
+    id: "github",
+    title: "Connect or transfer GitHub",
+    summary:
+      "If GitHub says your account is already linked elsewhere, use Transfer GitHub on the New Project page or manage your link in Account Profile.",
+    icon: GitBranch,
+    href: "/profile",
+    cta: "Manage GitHub Link",
+  },
+  {
+    id: "rollback",
+    title: "Roll back or redeploy safely",
+    summary:
+      "Redeploys build a fresh verified image first. If a new artifact fails verification, AgentCloud preserves and rolls back to your previous healthy runtime.",
+    icon: RotateCcw,
+    href: "/projects",
+    cta: "View Live Projects",
+  },
+];
 
 export default function DeveloperDocsPage() {
   return (
-    <main className="min-h-screen bg-[#09090b] text-zinc-100">
+    <main id="main-content" className="min-h-screen bg-[#09090b] text-zinc-100">
       <Navbar />
 
       <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 space-y-10">
@@ -17,9 +76,50 @@ export default function DeveloperDocsPage() {
             Deploying Applications on AgentCloud
           </h1>
           <p className="mt-2 text-sm text-zinc-400">
-            Supported runtimes, security isolation guarantees, database configuration, and webhook automation.
+            Step-by-step guides for launching projects, adding environment variables, fixing build errors, and understanding sandbox isolation.
           </p>
         </header>
+
+        {/* Task-based "I want to..." Quick Index */}
+        <section aria-label="Task guides" className="space-y-4">
+          <div>
+            <p className="font-mono text-[11px] uppercase tracking-wider text-indigo-300">
+              Quick Task Index
+            </p>
+            <h2 className="mt-1 text-lg font-semibold text-zinc-100">
+              I want to&hellip;
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {QUICK_TASKS.map((task) => {
+              const Icon = task.icon;
+              return (
+                <div
+                  key={task.id}
+                  id={task.id}
+                  className="flex flex-col justify-between rounded-xl border border-zinc-800 bg-[#121215] p-4 scroll-mt-16"
+                >
+                  <div>
+                    <div className="flex items-center gap-2 text-xs font-semibold text-zinc-100">
+                      <Icon className="h-4 w-4 text-indigo-400 shrink-0" />
+                      <span>{task.title}</span>
+                    </div>
+                    <p className="mt-2 text-xs leading-relaxed text-zinc-400">
+                      {task.summary}
+                    </p>
+                  </div>
+                  <Link
+                    href={task.href}
+                    className="mt-3 inline-flex items-center font-mono text-[11px] font-medium text-indigo-300 hover:text-indigo-200"
+                  >
+                    {task.cta} &rarr;
+                  </Link>
+                </div>
+              );
+            })}
+          </div>
+        </section>
 
         <section className="grid grid-cols-1 gap-5 md:grid-cols-2">
           <div className="rounded-lg border border-zinc-800 bg-[#121215] p-5 space-y-3">
