@@ -25,7 +25,7 @@ if str(repo_scanner_path) not in sys.path:
     sys.path.insert(0, str(repo_scanner_path))
 
 from config import settings
-from deployment import Deployment, make_slug, select_monorepo_components
+from deployment import Deployment, DeploymentState, make_slug, select_monorepo_components
 from docker_tester_client import DockerTesterClient, DockerTesterError
 
 logger = logging.getLogger("agentcloud.backend.deployment_services")
@@ -2010,7 +2010,18 @@ class AgentCloudDeploymentServices:
 
     async def remove_app(self, deployment: Deployment) -> dict[str, Any]:
         await self.cleanup_database(deployment)
-        res = await asyncio.to_thread(self.client.remove_app, deployment.slug)
+        has_runtime = bool(deployment.deployment_result) or deployment.state in {
+            DeploymentState.DEPLOYING,
+            DeploymentState.RUNNING,
+            DeploymentState.LIVE,
+            DeploymentState.STOPPED,
+        }
+        try:
+            res = await asyncio.to_thread(self.client.remove_app, deployment.slug)
+        except Exception:
+            if not has_runtime:
+                return {"removed": False, "skipped": "no_runtime_container"}
+            raise
         be_slug = (deployment.deployment_result or {}).get("backend_slug")
         if be_slug:
             try:

@@ -19,12 +19,23 @@ export const servicesApi = {
   /* ------------------------------------------------------------------------
    * Service 1: GitHub App Auth & Repository Discovery
    * ------------------------------------------------------------------------ */
-  getGithubInstallUrl: () => `${API_BASE_URL}/github/install`,
-  getGithubLoginUrl: () => `${API_BASE_URL}/github/login`,
+  getGithubInstallUrl: (reclaim = false) =>
+    `${API_BASE_URL}/github/install${reclaim ? '?reclaim=1' : ''}`,
+  getGithubLoginUrl: (reclaim = false) =>
+    `${API_BASE_URL}/github/login${reclaim ? '?reclaim=1' : ''}`,
+
+  disconnectGithub: () =>
+    apiRequest<{
+      unlinked: boolean;
+      user_id: string;
+      previous_github_user_id?: number | null;
+      removed_connections: number;
+    }>('/api/auth/github', { method: 'DELETE' }),
 
   exchangeLoginCode: (login_code: string) =>
     apiRequest<{
       session_token: string;
+      access_token?: string | null;
       token_type: string;
       expires_at: string;
       github_login: string | null;

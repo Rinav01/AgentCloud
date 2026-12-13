@@ -28,15 +28,30 @@ def _sign_nonce(nonce: str) -> str:
     ).hexdigest()
 
 
-def create_oauth_state(db: Any, user_id: str | None = None, ttl_seconds: int = 600) -> str:
+def create_oauth_state(
+    db: Any,
+    user_id: str | None = None,
+    ttl_seconds: int = 600,
+    *,
+    reclaim: bool = False,
+) -> str:
     """Create a signed, single-use OAuth state token persisted in Postgres."""
-    nonce = secrets.token_urlsafe(24)
+    raw_nonce = secrets.token_urlsafe(24)
+    nonce = f"r1_{raw_nonce}" if reclaim else raw_nonce
     now = _utcnow()
     expires = now + timedelta(seconds=ttl_seconds)
     with db.session() as s:
         s.add(OAuthStateRow(nonce=nonce, user_id=user_id, expires_at=expires, created_at=now))
         s.commit()
     return f"{nonce}.{_sign_nonce(nonce)}"
+
+
+def is_reclaim_state(state: str | None) -> bool:
+    """Return True if a verified OAuth state nonce carried explicit reclaim intent."""
+    if not state or "." not in state:
+        return False
+    nonce, _, _ = state.partition(".")
+    return nonce.startswith("r1_")
 
 
 def consume_oauth_state(
@@ -76,17 +91,22 @@ def resolve_or_link_github_user(
     github_login: str,
     github_verified_email: str | None,
     bound_user_id: str | None,
+    allow_reclaim: bool = False,
 ) -> tuple[Any | None, bool]:
     """Resolve or safely link a local User for a GitHub identity keyed by numeric github_user_id.
 
     Returns ``(user, needs_password_link)``.
     - Never auto-links by email unless BOTH GitHub email is verified AND ``users.email_verified`` is True.
     - GitHub-only sign-in finds/creates by ``github_user_id`` without creating duplicates.
+    - Auto-reclaims ``github_user_id`` from inactive or synthetic ``@session.agentcloud.local`` users;
+      reclaims from another active user only when ``allow_reclaim=True`` (explicit OAuth-verified transfer).
     """
     try:
         from apps.backend.models.user import User
+        from apps.backend.models.github_connection import GitHubConnection
     except ImportError:
         from models.user import User
+        from models.github_connection import GitHubConnection
 
     with db.session() as s:
         if bound_user_id:
@@ -101,7 +121,37 @@ def resolve_or_link_github_user(
                 select(User).where(User.github_user_id == github_user_id)
             ).scalar_one_or_none()
             if existing_owner is not None and existing_owner.id != user.id:
-                raise ValueError("GitHub account is already linked to another user")
+                existing_email = str(getattr(existing_owner, "email", "") or "").lower()
+                auto_reclaim = (not getattr(existing_owner, "is_active", True)) or existing_email.endswith(
+                    "@session.agentcloud.local"
+                )
+                if not (auto_reclaim or allow_reclaim):
+                    raise ValueError("GitHub account is already linked to another user")
+                existing_owner.github_user_id = None
+                s.add(existing_owner)
+                s.execute(
+                    delete(GitHubConnection).where(
+                        GitHubConnection.user_id == existing_owner.id,
+                        GitHubConnection.github_user_id == github_user_id,
+                    )
+                )
+                s.flush()
+                try:
+                    from access_control import record_audit_event
+                    record_audit_event(
+                        s,
+                        actor_user_id=user.id,
+                        event_type="connection.reclaimed",
+                        target_type="user",
+                        target_id=str(existing_owner.id),
+                        meta={
+                            "github_user_id": github_user_id,
+                            "github_login": github_login,
+                            "auto_reclaimed": auto_reclaim,
+                        },
+                    )
+                except Exception:
+                    pass
             user.github_user_id = github_user_id
             s.add(user)
             try:
@@ -246,3 +296,49 @@ def upsert_github_connections(
         s.commit()
 
     return inst_ids
+
+
+def unlink_github_for_user(
+    db: Any,
+    user_id: uuid.UUID | str,
+    *,
+    actor_user_id: uuid.UUID | str | None = None,
+) -> dict[str, Any]:
+    """Unlink GitHub identity and remove active github_connections rows for a user."""
+    try:
+        from apps.backend.models.user import User
+        from apps.backend.models.github_connection import GitHubConnection
+    except ImportError:
+        from models.user import User
+        from models.github_connection import GitHubConnection
+
+    uid = uuid.UUID(str(user_id))
+    actor_uid = uuid.UUID(str(actor_user_id)) if actor_user_id else uid
+    with db.session() as s:
+        user = s.execute(select(User).where(User.id == uid)).scalar_one_or_none()
+        if user is None:
+            raise LookupError("User not found")
+        prev_github_id = getattr(user, "github_user_id", None)
+        user.github_user_id = None
+        s.add(user)
+        res = s.execute(delete(GitHubConnection).where(GitHubConnection.user_id == uid))
+        removed = int(res.rowcount or 0)
+        try:
+            from access_control import record_audit_event
+            record_audit_event(
+                s,
+                actor_user_id=actor_uid,
+                event_type="connection.unlinked",
+                target_type="user",
+                target_id=str(uid),
+                meta={"previous_github_user_id": prev_github_id, "removed_connections": removed},
+            )
+        except Exception:
+            pass
+        s.commit()
+    return {
+        "unlinked": True,
+        "user_id": str(uid),
+        "previous_github_user_id": prev_github_id,
+        "removed_connections": removed,
+    }

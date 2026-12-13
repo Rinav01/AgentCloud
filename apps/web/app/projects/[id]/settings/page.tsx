@@ -35,6 +35,8 @@ function ProjectSettingsContent() {
   const [autoDeployPush, setAutoDeployPush] = useState(true);
   const [requireManualGate, setRequireManualGate] = useState(true);
   const [confirmDeleteText, setConfirmDeleteText] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [deploying, setDeploying] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
@@ -255,15 +257,24 @@ function ProjectSettingsContent() {
   };
 
   const handleDelete = async () => {
-    if (confirmDeleteText !== id && confirmDeleteText !== project?.name) {
-      alert(`Please type "${id}" to confirm permanent deletion.`);
+    const typed = confirmDeleteText.trim();
+    const acceptedTargets = [id, project?.id, project?.name, deployment?.slug].filter(
+      (v): v is string => Boolean(v && v.trim())
+    );
+    if (!typed || !acceptedTargets.includes(typed)) {
+      setDeleteError(`Please type "${id}"${project?.name ? ` or "${project.name}"` : ""} to confirm permanent deletion.`);
       return;
     }
+    setDeleting(true);
+    setDeleteError(null);
     try {
-      await projectsApi.delete(id, deployment?.id);
+      await projectsApi.delete(project?.id || id, deployment?.id || id);
       router.push("/projects");
-    } catch {
-      router.push("/projects");
+    } catch (err) {
+      setDeleteError(
+        err instanceof Error ? err.message : "Failed to delete project or deployment. Please try again."
+      );
+      setDeleting(false);
     }
   };
 
@@ -569,12 +580,18 @@ function ProjectSettingsContent() {
               <button
                 type="button"
                 onClick={handleDelete}
-                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3.5 text-xs font-medium text-rose-300 hover:bg-rose-500/20 cursor-pointer"
+                disabled={deleting}
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3.5 text-xs font-medium text-rose-300 hover:bg-rose-500/20 disabled:opacity-50 cursor-pointer"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                <span>Delete Project</span>
+                <span>{deleting ? "Deleting..." : "Delete Project"}</span>
               </button>
             </div>
+            {deleteError && (
+              <p role="alert" className="mt-2.5 font-mono text-xs text-rose-300">
+                {deleteError}
+              </p>
+            )}
           </div>
         </section>
       </div>

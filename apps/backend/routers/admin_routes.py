@@ -263,6 +263,27 @@ async def admin_delete_route(
         return resp.json() if resp.status_code == 200 else {"deleted": True, "slug": slug}
 
 
+@router.delete("/users/{user_id}/github")
+async def admin_unlink_user_github(
+    user_id: str,
+    admin_user: Annotated[User, Depends(require_admin_user)],
+) -> dict[str, Any]:
+    """Unlink a stale GitHub identity and its connections from any user account (admin only)."""
+    try:
+        from apps.backend.dependencies import get_database
+        from apps.backend.github_linking import unlink_github_for_user
+    except ImportError:
+        from dependencies import get_database
+        from github_linking import unlink_github_for_user
+
+    try:
+        return unlink_github_for_user(get_database(), user_id, actor_user_id=admin_user.id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid user_id")
+    except LookupError:
+        raise HTTPException(status_code=404, detail="User not found")
+
+
 @router.get("/security-audit")
 async def list_security_audit_events(
     _admin: Annotated[User, Depends(require_admin_user)],

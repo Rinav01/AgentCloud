@@ -205,6 +205,25 @@ async def get_me(
     return current_user
 
 
+@router.delete(
+    "/github",
+    status_code=status.HTTP_200_OK,
+    summary="Disconnect GitHub account from the current user",
+)
+async def disconnect_github(
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> dict[str, object]:
+    """Unlink GitHub identity and remove active GitHub App connections for the authenticated user."""
+    try:
+        from apps.backend.dependencies import get_database
+        from apps.backend.github_linking import unlink_github_for_user
+    except ImportError:
+        from dependencies import get_database
+        from github_linking import unlink_github_for_user
+
+    return unlink_github_for_user(get_database(), current_user.id, actor_user_id=current_user.id)
+
+
 @router.post(
     "/forgot-password",
     response_model=PasswordResetResponse,
