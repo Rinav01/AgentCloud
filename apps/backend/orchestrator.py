@@ -13,6 +13,7 @@ Core workflow orchestrator for Member 4:
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timezone, timedelta
 import hashlib
 import logging
 from dataclasses import dataclass
@@ -150,6 +151,8 @@ class PipelineOrchestrator:
             while not test_passed:
                 test_result = await self.tester.run_tests(active_sandbox, scan_report)
                 record.last_test_result = test_result
+                if hasattr(self.store, "update_fields"):
+                    self.store.update_fields(deployment_id, last_test_result=test_result)
 
                 # Check if test passed and no active blockers
                 if test_result.passed:
@@ -192,13 +195,15 @@ class PipelineOrchestrator:
                 )
 
                 # Record the remediation diff into immutable audit history
-                record.remediation_history.append(
-                    RemediationAttemptRecord(
-                        attempt_number=remediation_attempt,
-                        git_diff=remediation_outcome.git_diff,
-                        files_modified=remediation_outcome.files_modified,
-                    )
+                attempt_record = RemediationAttemptRecord(
+                    attempt_number=remediation_attempt,
+                    git_diff=remediation_outcome.git_diff,
+                    files_modified=remediation_outcome.files_modified,
                 )
+                if hasattr(self.store, "record_remediation_attempt"):
+                    self.store.record_remediation_attempt(deployment_id, attempt_record)
+                if attempt_record not in record.remediation_history:
+                    record.remediation_history.append(attempt_record)
 
                 if remediation_outcome.status == "FAILED":
                     reason = f"AI agent failed to resolve defects on attempt {remediation_attempt}: {remediation_outcome.error}"
@@ -219,15 +224,25 @@ class PipelineOrchestrator:
             # -------------------------------------------------------------
             # Stage 4: Freeze Workspace & Compute Immutable Artifact Hash
             # -------------------------------------------------------------
-            # Simulate snapshotting approved workspace content (e.g. tarball / tree hash)
-            workspace_content = f"{active_sandbox.sandbox_id}:{remediation_attempt}:{scan_report.commit_sha}".encode()
-            approved_artifact_hash = hashlib.sha256(workspace_content).hexdigest()
+            from deployment_state import compute_workspace_artifact_hash
+
+            combined_diff = "\n".join(
+                getattr(attempt, "git_diff", "") or ""
+                for attempt in (record.remediation_history or [])
+            )
+            approved_artifact_hash = compute_workspace_artifact_hash(
+                active_sandbox.sandbox_id,
+                scan_report.commit_sha,
+                remediation_attempt,
+                combined_diff,
+            )
 
             record = self.store.transition(
                 deployment_id,
                 DeploymentState.PASSED,
                 expected_version=record.version,
                 approved_artifact_hash=approved_artifact_hash,
+                last_test_result=record.last_test_result,
             )
 
             # -------------------------------------------------------------
@@ -235,16 +250,37 @@ class PipelineOrchestrator:
             # -------------------------------------------------------------
             gate_error = self._evaluate_deployment_gates(record)
             if gate_error:
+                approval_expires_at = datetime.now(timezone.utc) + timedelta(minutes=15)
                 return self.store.transition(
                     deployment_id,
                     DeploymentState.BLOCKED,
                     expected_version=record.version,
                     error=gate_error,
+                    approval_expires_at=approval_expires_at,
                 )
 
             # -------------------------------------------------------------
-            # Stage 6: Approved Deployment Execution & Health Checks
+            # Stage 6: Approved Deployment Execution, Integrity Check & Rollback
             # -------------------------------------------------------------
+            import hmac as _hmac
+
+            recomputed_diff = "\n".join(
+                getattr(attempt, "git_diff", "") or ""
+                for attempt in (record.remediation_history or [])
+            )
+            recomputed_hash = compute_workspace_artifact_hash(
+                active_sandbox.sandbox_id,
+                scan_report.commit_sha,
+                remediation_attempt,
+                recomputed_diff,
+            )
+            if not record.approved_artifact_hash or not _hmac.compare_digest(
+                recomputed_hash, record.approved_artifact_hash
+            ):
+                raise GateValidationError(
+                    "Artifact hash mismatch detected prior to deployment; re-review required"
+                )
+
             record = self.store.transition(
                 deployment_id,
                 DeploymentState.DEPLOYING,
@@ -257,9 +293,28 @@ class PipelineOrchestrator:
                 analysis=scan_report,
             )
 
-            # Verify health status
+            # Verify live health status; automatically roll back if probe fails
             healthy = await self.deployer.verify_health(deployment_handle)
             if not healthy:
+                rollback_fn = getattr(self.deployer, "rollback", None)
+                if callable(rollback_fn):
+                    try:
+                        await rollback_fn(
+                            deployment_handle,
+                            previous_image=record.previous_stable_image,
+                        )
+                        return self.store.transition(
+                            deployment_id,
+                            DeploymentState.FAILED_ROLLED_BACK,
+                            expected_version=record.version,
+                            deployment_handle=deployment_handle,
+                            error=(
+                                "Live verification probe failed; automatically rolled back to previous stable image"
+                                + (f" ({record.previous_stable_image})" if record.previous_stable_image else "")
+                            ),
+                        )
+                    except Exception as rb_exc:
+                        logger.error("Automated rollback failed for %s: %s", deployment_id, rb_exc)
                 raise HealthCheckTimeoutError("Deployment health checks failed or timed out")
 
             return self.store.transition(

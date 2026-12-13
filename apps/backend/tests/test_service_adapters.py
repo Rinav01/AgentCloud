@@ -85,6 +85,63 @@ class ServiceAdaptersTests(unittest.TestCase):
         with self.assertRaises(TransientInfrastructureError):
             asyncio.run(adapter.create_sandbox(workspace_path="/tmp/test"))
 
+    @patch("adapters.service_adapters.urlopen")
+    def test_docker_tester_adapter_sends_bearer_token(self, mock_urlopen):
+        mock_resp = MagicMock()
+        mock_resp.read.return_value = b'{"sandbox_id": "sbx-1", "status": "CREATED"}'
+        mock_urlopen.return_value = mock_resp
+
+        adapter = RealDockerTesterAdapter(docker_tester_url="http://localhost:9999", token="secret-dt-token")
+        handle = asyncio.run(adapter.create_sandbox(workspace_path="/tmp/test"))
+        self.assertEqual(handle.sandbox_id, "sbx-1")
+
+        req = mock_urlopen.call_args[0][0]
+        self.assertEqual(req.get_header("Authorization"), "Bearer secret-dt-token")
+
+    @patch("agent.remediation_agent.RemediationOrchestrator")
+    @patch("agent.sandbox_tools.SandboxTools")
+    def test_agent_adapter_passes_failure_context_and_tools(self, mock_tools_cls, mock_orch_cls):
+        from adapters.contracts import NormalizedIssue, SandboxHandle, ValidatedScanReport
+        from adapters.service_adapters import RealAgentAdapter
+
+        mock_orch_instance = MagicMock()
+        mock_orch_instance.remediate.return_value = MagicMock(
+            status="COMPLETED",
+            files_changed=["Dockerfile"],
+            git_diff="+FROM node:20-alpine",
+            tool_calls=[1, 2],
+            issues_resolved=["DOCKERFILE_MISSING"],
+            issues_skipped=[],
+            error=None,
+        )
+        mock_orch_cls.return_value = mock_orch_instance
+
+        adapter = RealAgentAdapter()
+        sandbox = SandboxHandle(sandbox_id="sbx-99", workspace_path="/tmp/ws", status="RUNNING")
+        issue = NormalizedIssue(
+            id="DOCKERFILE_MISSING",
+            severity=IssueSeverity.BLOCKER,
+            deployment_blocking=True,
+            component="backend",
+            message="Missing Dockerfile",
+            remediable_by_agent=True,
+        )
+        scan = ValidatedScanReport(
+            repository_name="demo",
+            commit_sha="abc",
+            deployment_ready=False,
+            blocking_count=1,
+            warning_count=0,
+            issues=[issue],
+            raw_analysis={"components": []},
+        )
+        res = asyncio.run(adapter.remediate_issues(sandbox, [issue], scan, test_failure_summary="npm ERR!", attempt=2))
+        self.assertEqual(res.status, "COMPLETED")
+        self.assertEqual(res.files_modified, ["Dockerfile"])
+        self.assertEqual(res.resolved_issues, ["DOCKERFILE_MISSING"])
+        mock_orch_instance.remediate.assert_called_once()
+        self.assertEqual(mock_orch_instance.remediate.call_args[0][2], "npm ERR!")
+
 
 if __name__ == "__main__":
     unittest.main()

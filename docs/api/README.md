@@ -262,6 +262,12 @@ Returns container security posture report (non-privileged status, network policy
 ### `GET /sandboxes/{sandbox_id}/events`
 Server-Sent Events (SSE) stream emitting real-time telemetry updates.
 
+> `{sandbox_id}` also accepts a deployment ID or a `ctr-<container_id>` value. For a running
+> deployment the backend answers from the live container (`live_container_inspector.py`):
+> `/metrics?history=true&limit=N` returns `[{t, state, cpu, mem_mb, mem_pct, pids, net_rx_kb, net_tx_kb}]`,
+> `/processes` returns `{processes: [{pid, name, cmd, cpu, mem_mb, state}]}`,
+> `/security` returns `{controls: [{key, label, detail, active}]}`, and `/logs` returns `{logs: [...]}`.
+
 ---
 
 ## 8. Deployment Management (`/deployments`)
@@ -278,4 +284,59 @@ Queue an asynchronous deployment task.
 ```
 
 ### `GET /deployments/{deployment_id}`
-Get deployment state (`QUEUED`, `RUNNING`, `SUCCESS`, `FAILED`) and step logs.
+Get deployment state (for example `QUEUED`, `SCANNING`, `AWAITING_SECRETS`, `RUNNING`, `FAILED`) and step logs.
+For a running container the response is enriched with live data: `state` becomes `RUNNING`,
+`sandbox_id` is `ctr-<container_id>`, `last_test_result` includes `port`, `probe_status`,
+`probe_latency_ms`, `probe_target`, `bind_address` and recent container logs, and
+`deployment_handle` includes `container_id`, `container_name`, `port` and `url`.
+The response also contains `scan_report.raw_analysis` (components, database, environment).
+
+### `POST /deployments/{deployment_id}/secrets`
+Body `{"values": {"KEY": "value"}}`. Returns key names only: `{keys, missing, state}`.
+When the app is already running, `url` (the public link) is also returned.
+Requires `SECRETS_ENCRYPTION_KEY` to be configured, otherwise it returns 503.
+
+---
+
+## 9. Platform Observability (`/observability`)
+
+Intended for platform administrators. These routes proxy docker-tester.
+
+### `GET /observability/server?history=true&limit=60`
+Returns `{timestamp, host_history[], components_history{}, latest_components{}}`. Host samples have
+`cpu_percent`, `cpu_cores`, `memory_*`, `disk_*` and `load_*`. Component samples have `role`, `status`,
+`cpu_percent`, `memory_mb`, `pids`, `net_rx_kb` and `net_tx_kb`.
+
+### `GET /observability/components/{name}/processes`
+Returns `{name, processes: [{pid, command, cpu_percent, status}]}` for one container.
+
+> **Security note:** `/observability/*` and `/api/admin/*` routes strictly require a DB-backed administrator session (`User.is_superuser = true`). See [Observability Guide](../guides/observability.md).
+
+---
+
+## 10. Administration & Security Audit (`/api/admin`)
+
+All endpoints require an authenticated administrator (`require_admin_user`).
+
+| Method & Path | Query / Body | Description |
+| :--- | :--- | :--- |
+| `GET /api/admin/users` | — | List registered users with project counts and active status. |
+| `PATCH /api/admin/users/{user_id}/status` | `{"is_active": bool}` | Activate or deactivate a user account (admins cannot deactivate themselves). |
+| `GET /api/admin/sandboxes` | — | Aggregate live Docker container metrics and active deployments. |
+| `GET /api/admin/llm-usage` | — | AI remediation call counts, token totals, and estimated cost. |
+| `GET /api/admin/security-audit` | `?limit=100&decision=BLOCK&action=...` | List hash-chained `security_audit_events` rows. |
+| `GET /api/admin/security-audit/verify` | — | Recompute SHA-256 chain integrity (`{intact, checked_count, error}`). |
+
+### Auth & Profile Security Notes
+
+- `POST /api/auth/forgot-password` never returns `reset_token` or `reset_url` in HTTP JSON; reset tokens are single-use (bound to current password-hash fingerprint `pwh`) and `POST /api/auth/reset-password` revokes all prior JWTs for that user.
+- `PATCH /api/users/me` requires `current_password` when changing `email` or `password` (minimum 8 characters) and revokes prior JWTs on password change.
+
+---
+
+## Related Documentation
+
+- [README](../../README.md)
+- [Production Security Hardening](../security/hardening.md)
+- [Observability Guide](../guides/observability.md)
+- [System Architecture Overview](../architecture/overview.md)

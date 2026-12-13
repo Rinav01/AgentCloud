@@ -83,14 +83,50 @@ async def create_project(
 async def list_projects(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
-) -> list[Project]:
-    """Retrieve all projects belonging to the authenticated user."""
-    result = await db.execute(
-        select(Project)
-        .where(Project.user_id == current_user.id)
-        .order_by(Project.created_at.desc())
+) -> list[ProjectResponse]:
+    """Retrieve all projects accessible to the authenticated user via access_control."""
+    from access_control import accessible_projects_async
+    from db_models import DeploymentRow
+
+    projects = await accessible_projects_async(current_user, db)
+    if not projects:
+        return []
+
+    proj_ids = [str(p.id) for p in projects]
+    dep_res = await db.execute(
+        select(DeploymentRow)
+        .where(DeploymentRow.project_id.in_(proj_ids))
+        .order_by(DeploymentRow.updated_at.desc())
     )
-    return list(result.scalars().all())
+    latest_by_proj: dict[str, DeploymentRow] = {}
+    for dep in dep_res.scalars().all():
+        pid = str(dep.project_id)
+        if pid not in latest_by_proj:
+            latest_by_proj[pid] = dep
+
+    out: list[ProjectResponse] = []
+    for p in projects:
+        dep = latest_by_proj.get(str(p.id))
+        repo_full = (dep.repository or {}).get("full_name") if dep and isinstance(dep.repository, dict) else None
+        out.append(
+            ProjectResponse(
+                id=p.id,
+                user_id=p.user_id,
+                github_installation_id=getattr(p, "github_installation_id", None),
+                github_repo_id=getattr(p, "github_repo_id", None),
+                name=p.name,
+                slug=dep.slug if dep else p.slug,
+                description=p.description,
+                status=p.status,
+                deployment_id=str(dep.id) if dep else None,
+                deployment_state=dep.state if dep else None,
+                url=dep.url if dep else None,
+                repo_full_name=repo_full,
+                created_at=p.created_at,
+                updated_at=p.updated_at,
+            )
+        )
+    return out
 
 
 @router.get(
@@ -103,15 +139,12 @@ async def get_project(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> Project:
-    """Retrieve a project by ID ensuring ownership."""
-    result = await db.execute(
-        select(Project).where(
-            Project.id == project_id,
-            Project.user_id == current_user.id,
-        )
-    )
+    """Retrieve a project by ID ensuring access via can_access_project (returns 404 otherwise)."""
+    from access_control import can_access_project_async
+
+    result = await db.execute(select(Project).where(Project.id == project_id))
     project = result.scalar_one_or_none()
-    if project is None:
+    if project is None or not await can_access_project_async(current_user, project, db):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Project not found",
@@ -130,15 +163,12 @@ async def update_project(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> Project:
-    """Update project metadata or status for an owned project."""
-    result = await db.execute(
-        select(Project).where(
-            Project.id == project_id,
-            Project.user_id == current_user.id,
-        )
-    )
+    """Update project metadata or status for an accessible project."""
+    from access_control import can_access_project_async
+
+    result = await db.execute(select(Project).where(Project.id == project_id))
     project = result.scalar_one_or_none()
-    if project is None:
+    if project is None or not await can_access_project_async(current_user, project, db):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Project not found",
@@ -182,21 +212,57 @@ async def delete_project(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> Response:
-    """Delete an owned project and cascade delete associated repositories."""
-    result = await db.execute(
-        select(Project).where(
-            Project.id == project_id,
-            Project.user_id == current_user.id,
-        )
-    )
+    """Delete an accessible project, tear down its containers/deployments, and remove all records."""
+    from sqlalchemy import delete as sa_delete, text
+    from access_control import can_access_project_async
+    from db_models import DeploymentRow
+    from dependencies import build_orchestrator
+    from deployment_routes import teardown_deployment_by_id
+    from models.repository import Repository
+
+    result = await db.execute(select(Project).where(Project.id == project_id))
     project = result.scalar_one_or_none()
-    if project is None:
+    if project is None or not await can_access_project_async(current_user, project, db):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Project not found",
         )
 
-    await db.delete(project)
+    dep_rows = (
+        await db.execute(
+            select(DeploymentRow.id, DeploymentRow.slug).where(
+                DeploymentRow.project_id == str(project_id)
+            )
+        )
+    ).all()
+
+    orchestrator = build_orchestrator()
+    dep_ids: list[str] = []
+    for dep_id, dep_slug in dep_rows:
+        dep_id_str = str(dep_id)
+        dep_ids.append(dep_id_str)
+        await teardown_deployment_by_id(dep_id_str, dep_slug, orchestrator, is_durable=True)
+
+    for dep_id_str in dep_ids:
+        for tbl in ("metric_samples", "alert_events", "llm_usage_logs"):
+            try:
+                async with db.begin_nested():
+                    await db.execute(
+                        text(f"DELETE FROM {tbl} WHERE deployment_id = :did"),
+                        {"did": dep_id_str},
+                    )
+            except Exception:
+                pass
+
+    await db.execute(
+        sa_delete(DeploymentRow).where(DeploymentRow.project_id == str(project_id))
+    )
+    await db.execute(
+        sa_delete(Repository).where(Repository.project_id == project_id)
+    )
+    await db.execute(
+        sa_delete(Project).where(Project.id == project_id)
+    )
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -227,6 +293,23 @@ async def create_project_repository(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Project not found",
         )
+
+    if repo_in.github_connection_id is not None:
+        try:
+            from apps.backend.models.github_connection import GitHubConnection
+        except ImportError:
+            from models.github_connection import GitHubConnection
+        conn_result = await db.execute(
+            select(GitHubConnection).where(
+                GitHubConnection.id == repo_in.github_connection_id,
+                GitHubConnection.user_id == current_user.id,
+            )
+        )
+        if conn_result.scalar_one_or_none() is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="GitHub connection does not belong to the authenticated user",
+            )
 
     existing_repo = await db.execute(
         select(Repository).where(

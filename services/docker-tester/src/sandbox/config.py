@@ -77,6 +77,20 @@ class SandboxConfig(BaseModel):
         default="restricted_egress",
         description="Network isolation policy for the sandbox container."
     )
+    egress_allowlist: list[str] = Field(
+        default_factory=lambda: [
+            "pypi.org",
+            "files.pythonhosted.org",
+            "registry.npmjs.org",
+            "github.com",
+            "objects.githubusercontent.com",
+        ],
+        description="Domains allowed when network_policy is restricted_egress.",
+    )
+    egress_proxy_url: str | None = Field(
+        default=None,
+        description="Optional egress allowlist HTTP proxy URL; enforces internal=True Docker network when configured.",
+    )
     max_concurrent_sandboxes: int = Field(
         default=5,
         gt=0,

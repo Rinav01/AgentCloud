@@ -1,3 +1,4 @@
+import sys as _sys
 import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
@@ -13,6 +14,9 @@ from sqlalchemy import (
     Uuid,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+_sys.modules.setdefault("apps.backend.models.deployment", _sys.modules[__name__])
+_sys.modules.setdefault("models.deployment", _sys.modules[__name__])
 
 try:
     from apps.backend.db.base import Base
@@ -44,6 +48,14 @@ class Deployment(Base):
         ForeignKey("repositories.id", ondelete="SET NULL"),
         nullable=True,
         index=True,
+    )
+    slug: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+    )
+    url: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
     )
     repository_info: Mapped[dict[str, Any]] = mapped_column(
         JSON,
@@ -100,6 +112,10 @@ class Deployment(Base):
     )
     approved_by: Mapped[str | None] = mapped_column(
         String(100),
+        nullable=True,
+    )
+    approval_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
         nullable=True,
     )
     created_at: Mapped[datetime] = mapped_column(

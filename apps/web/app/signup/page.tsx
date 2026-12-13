@@ -2,39 +2,27 @@
 
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { ArrowRight, Check, Eye, EyeOff, AlertCircle } from "lucide-react";
 import { authApi } from "@/lib/api/authApi";
-import { ArrowRight, Sparkles, Loader2, AlertCircle } from "lucide-react";
+import AgentCloudLogo from "@/components/ui/AgentCloudLogo";
 
 export default function SignupPage() {
-  const router = useRouter();
-
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
     setMessage("");
 
-    if (!name.trim()) {
-      setError("Please enter your name or username.");
-      return;
-    }
-
-    if (!email.trim()) {
-      setError("Please enter a valid email address.");
-      return;
-    }
-
-    if (password.length < 6) {
-      setError("Password must contain at least 6 characters.");
+    if (password.length < 8) {
+      setError("Password must contain at least 8 characters.");
       return;
     }
 
@@ -44,289 +32,230 @@ export default function SignupPage() {
     }
 
     setLoading(true);
-
     try {
-      const username =
-        name.trim().toLowerCase().replace(/[^a-z0-9_]/g, "_").slice(0, 30) ||
-        email.split("@")[0];
+      // Build safe unique username from name or email prefix so duplicate display names succeed
+      const cleanName = name.trim().toLowerCase().replace(/[^a-z0-9_]/g, "_") || email.split("@")[0];
+      const baseSlug = cleanName.length >= 3 ? cleanName : `${cleanName}_dev`;
+      const suffix = Math.random().toString(36).slice(2, 6);
+      const username = `${baseSlug.slice(0, 24)}_${suffix}`;
 
       await authApi.register({
-        email,
-        username: username.length >= 3 ? username : `${username}123`,
+        email: email.trim(),
+        username,
         password,
       });
 
-      setMessage("Account created successfully! Entering workspace...");
+      // Automatically sign in upon registration
+      await authApi.login({
+        email: email.trim(),
+        password,
+      });
+
+      setMessage("Account created successfully. Directing to your projects dashboard...");
       setTimeout(() => {
-        router.push("/projects");
-      }, 500);
+        window.location.href = "/projects";
+      }, 400);
     } catch (err: unknown) {
-      const errMsg = err instanceof Error ? err.message : "Account registration failed.";
-      setError(errMsg);
-    } finally {
+      const msg = err instanceof Error ? err.message : "Registration failed. This email or username may already exist.";
+      setError(msg);
       setLoading(false);
     }
   }
 
-  function handleGuestAccess() {
-    authApi.loginGuest();
-    router.push("/projects");
-  }
-
   return (
-    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#080a0d] px-5 py-12 text-white">
-      {/* Ambient background */}
-      <div className="pointer-events-none absolute -left-40 top-10 h-[450px] w-[450px] rounded-full bg-[#102b38]/25 blur-[140px]" />
-      <div className="pointer-events-none absolute -right-32 bottom-0 h-[450px] w-[450px] rounded-full bg-[#26346c]/20 blur-[140px]" />
-
-      <div className="relative z-10 w-full max-w-[1100px]">
-        {/* Logo */}
-        <div className="mb-10 flex justify-center">
-          <Link href="/" className="flex items-center gap-3">
-            <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-xl text-[#a5b4fc]">
-              ◈
-            </span>
-            <span className="font-serif text-2xl font-bold tracking-tight">
-              Agent<span className="text-[#a5b4fc]">Cloud</span>
-            </span>
-          </Link>
+    <main className="grid min-h-screen w-full bg-[#09090b] text-zinc-100 selection:bg-indigo-500/30 selection:text-white lg:grid-cols-2">
+      {/* Left 50% Window Pane: Animated Brand Logo Stage */}
+      <section className="relative flex flex-col items-center justify-center overflow-hidden border-b border-[#22242e] bg-[#09090b] p-8 sm:p-12 lg:min-h-screen lg:border-b-0 lg:border-r">
+        {/* Subtle Architectural Grid */}
+        <div
+          className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,#18181b_1px,transparent_1px),linear-gradient(to_bottom,#18181b_1px,transparent_1px)] bg-[size:3.5rem_3.5rem] opacity-30"
+          aria-hidden="true"
+        />
+        {/* Large Pulsating Backdrop Watermark */}
+        <div
+          className="pointer-events-none select-none absolute inset-0 flex items-center justify-center"
+          aria-hidden="true"
+        >
+          <AgentCloudLogo
+            size={520}
+            variant="backdrop"
+            animation={loading ? "loading" : "backdrop"}
+          />
         </div>
 
-        {/* Signup container */}
-        <div className="grid overflow-hidden rounded-[28px] border border-white/[0.09] bg-[#0e1014]/95 shadow-2xl lg:grid-cols-2">
-          {/* Left panel */}
-          <section className="relative flex min-h-[560px] flex-col justify-between overflow-hidden border-b border-white/[0.08] p-8 sm:p-12 lg:border-b-0 lg:border-r">
-            <div className="pointer-events-none absolute -right-20 top-20 h-64 w-64 rounded-full bg-[#536dfe]/10 blur-[100px]" />
+        {/* Centerpiece Interactive Animated Logo */}
+        <Link
+          href="/"
+          className="group relative z-10 flex flex-col items-center justify-center text-center focus:outline-none"
+        >
+          <AgentCloudLogo
+            size={220}
+            animation={loading ? "loading" : "ambient"}
+          />
+          <span className="mt-6 font-heading text-3xl font-extrabold tracking-tight text-[#fafafa] sm:text-4xl">
+            Agent<span className="text-[#818cf8]">Cloud</span>
+          </span>
+          <span className="mt-2 font-mono text-xs uppercase tracking-[0.28em] text-zinc-400">
+            FROM CODE TO DEPLOYED
+          </span>
+        </Link>
+      </section>
 
-            <div className="relative">
-              <div className="inline-flex items-center gap-3 rounded-full border border-white/10 bg-white/[0.035] px-4 py-2.5 font-serif text-xs tracking-[0.14em] text-[#c3c9d8]">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#a5b4fc]" />
-                BUILD / ANALYZE / DEPLOY
-              </div>
+      {/* Right 50% Window Pane: Account Creation Fields */}
+      <section className="flex flex-col items-center justify-center bg-[#111216] p-8 sm:p-12 lg:min-h-screen">
+        <div className="w-full max-w-md">
+          <div className="mb-6">
+            <p className="font-mono text-xs uppercase tracking-wider text-[#60a5fa]">
+              Create Your Account
+            </p>
+            <h1 className="mt-2 font-heading text-2xl font-bold tracking-tight text-[#fafafa] sm:text-3xl">
+              Get started
+            </h1>
+            <p className="mt-1.5 text-xs text-zinc-400">
+              Set up your account to enter AgentCloud.
+            </p>
+          </div>
 
-              <h1
-                className="mt-12 text-xl font-bold uppercase leading-[1.9] sm:text-2xl"
-                style={{ fontFamily: "'Press Start 2P', monospace" }}
+          {error && (
+            <div className="mb-5 flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300">
+              <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {message && (
+            <div className="mb-5 flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-200">
+              <Check className="h-4 w-4 shrink-0 text-[#34d399]" />
+              <span>{message}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {/* Full Name */}
+            <div className="space-y-1.5">
+              <label
+                htmlFor="name"
+                className="block font-mono text-xs font-medium uppercase tracking-wider text-zinc-300"
               >
-                START
-                <br />
-                <span className="text-[#a5b4fc]">BUILDING.</span>
-              </h1>
-
-              <p className="mt-7 max-w-sm font-serif text-base leading-8 text-[#a0a7b5]">
-                Create your workspace and bring your repositories,
-                code analysis, and development workflow together.
-              </p>
+                Full name
+              </label>
+              <input
+                id="name"
+                type="text"
+                autoComplete="name"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Your name"
+                className="w-full rounded-xl border border-[#22242e] bg-[#09090b] px-4 py-2.5 text-sm text-white placeholder:text-zinc-600 outline-none transition-all focus:border-[#6366f1] focus:ring-1 focus:ring-[#6366f1]"
+              />
             </div>
 
-            <div className="relative mt-16">
-              <div className="mb-5 h-px w-full bg-white/[0.08]" />
-
-              <div className="flex flex-wrap gap-x-6 gap-y-3 font-serif text-xs text-[#8992a2]">
-                <span>✓ Connect repositories</span>
-                <span>✓ Analyze code</span>
-                <span>✓ Manage deployments</span>
-              </div>
-            </div>
-          </section>
-
-          {/* Right panel */}
-          <section className="flex flex-col justify-center p-8 sm:p-12">
-            <div className="mb-7">
-              <p className="font-mono text-[10px] tracking-[0.22em] text-[#899bff]">
-                CREATE YOUR ACCOUNT
-              </p>
-
-              <h2 className="mt-3 font-serif text-3xl font-semibold text-white">
-                Get started
-              </h2>
-
-              <p className="mt-2 font-serif text-sm text-[#929aaa]">
-                Set up your account to enter AgentCloud.
-              </p>
+            {/* Email Address */}
+            <div className="space-y-1.5">
+              <label
+                htmlFor="email"
+                className="block font-mono text-xs font-medium uppercase tracking-wider text-zinc-300"
+              >
+                Email address
+              </label>
+              <input
+                id="email"
+                type="email"
+                autoComplete="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="name@company.com"
+                className="w-full rounded-xl border border-[#22242e] bg-[#09090b] px-4 py-2.5 text-sm text-white placeholder:text-zinc-600 outline-none transition-all focus:border-[#6366f1] focus:ring-1 focus:ring-[#6366f1]"
+              />
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-4">
-              {/* Error Alert */}
-              {error && (
-                <div className="rounded-xl border border-rose-500/30 bg-rose-950/20 p-3.5 text-xs text-rose-300 flex items-start gap-2.5">
-                  <AlertCircle className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" />
-                  <div className="space-y-1">
-                    <p>{error}</p>
-                    <button
-                      type="button"
-                      onClick={handleGuestAccess}
-                      className="font-semibold text-cyan-300 underline underline-offset-2 hover:text-white"
-                    >
-                      Bypass and continue in Guest / Demo mode →
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Success Message */}
-              {message && (
-                <p className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 p-3 text-xs text-emerald-300">
-                  {message}
-                </p>
-              )}
-
-              {/* Name */}
-              <div>
-                <label
-                  htmlFor="name"
-                  className="font-serif text-sm text-[#dce0e9]"
-                >
-                  Full name / Username
-                </label>
-
+            {/* Password */}
+            <div className="space-y-1.5">
+              <label
+                htmlFor="password"
+                className="block font-mono text-xs font-medium uppercase tracking-wider text-zinc-300"
+              >
+                Password
+              </label>
+              <div className="relative">
                 <input
-                  id="name"
-                  type="text"
-                  autoComplete="name"
-                  required
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  placeholder="e.g. Alex Dev"
-                  className="mt-1.5 w-full rounded-xl border border-white/[0.10] bg-[#090c11] px-4 py-3 font-serif text-sm text-white outline-none transition placeholder:text-[#596273] focus:border-[#899bff]/60 focus:bg-[#10141c]"
-                />
-              </div>
-
-              {/* Email */}
-              <div>
-                <label
-                  htmlFor="email"
-                  className="font-serif text-sm text-[#dce0e9]"
-                >
-                  Email address
-                </label>
-
-                <input
-                  id="email"
-                  type="email"
-                  autoComplete="email"
-                  required
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  placeholder="you@example.com"
-                  className="mt-1.5 w-full rounded-xl border border-white/[0.10] bg-[#090c11] px-4 py-3 font-serif text-sm text-white outline-none transition placeholder:text-[#596273] focus:border-[#899bff]/60 focus:bg-[#10141c]"
-                />
-              </div>
-
-              {/* Password */}
-              <div>
-                <label
-                  htmlFor="password"
-                  className="font-serif text-sm text-[#dce0e9]"
-                >
-                  Password
-                </label>
-
-                <div className="relative mt-1.5">
-                  <input
-                    id="password"
-                    type={showPassword ? "text" : "password"}
-                    autoComplete="new-password"
-                    required
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                    placeholder="Create a password (min. 6 characters)"
-                    className="w-full rounded-xl border border-white/[0.10] bg-[#090c11] px-4 py-3 pr-20 font-serif text-sm text-white outline-none transition placeholder:text-[#596273] focus:border-[#899bff]/60 focus:bg-[#10141c]"
-                  />
-
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-4 top-1/2 -translate-y-1/2 font-serif text-xs text-[#a5b4fc] transition hover:text-white"
-                  >
-                    {showPassword ? "Hide" : "Show"}
-                  </button>
-                </div>
-              </div>
-
-              {/* Confirm Password */}
-              <div>
-                <label
-                  htmlFor="confirmPassword"
-                  className="font-serif text-sm text-[#dce0e9]"
-                >
-                  Confirm password
-                </label>
-
-                <input
-                  id="confirmPassword"
+                  id="password"
                   type={showPassword ? "text" : "password"}
                   autoComplete="new-password"
                   required
-                  value={confirmPassword}
-                  onChange={(event) => setConfirmPassword(event.target.value)}
-                  placeholder="Repeat your password"
-                  className="mt-1.5 w-full rounded-xl border border-white/[0.10] bg-[#090c11] px-4 py-3 font-serif text-sm text-white outline-none transition placeholder:text-[#596273] focus:border-[#899bff]/60 focus:bg-[#10141c]"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="At least 8 characters"
+                  className="w-full rounded-xl border border-[#22242e] bg-[#09090b] px-4 py-2.5 pr-12 text-sm text-white placeholder:text-zinc-600 outline-none transition-all focus:border-[#6366f1] focus:ring-1 focus:ring-[#6366f1]"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-zinc-500 transition-colors hover:text-zinc-300"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                >
+                  {showPassword ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </button>
               </div>
-
-              {/* Submit */}
-              <button
-                type="submit"
-                disabled={loading}
-                className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-white px-6 py-3.5 font-serif text-sm font-semibold text-black transition hover:bg-[#dce3ff] disabled:opacity-50"
-              >
-                {loading ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin text-black" />
-                    <span>Creating account...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>Create workspace account</span>
-                    <ArrowRight className="h-4 w-4" />
-                  </>
-                )}
-              </button>
-
-              {/* Guest / Demo Mode Button */}
-              <button
-                type="button"
-                onClick={handleGuestAccess}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-6 py-3 font-serif text-xs font-medium text-gray-300 transition hover:bg-white/[0.08] hover:text-white"
-              >
-                <Sparkles className="h-3.5 w-3.5 text-cyan-400" />
-                <span>Instant Access (Guest / Demo Mode)</span>
-              </button>
-            </form>
-
-            {/* Login link */}
-            <p className="mt-5 text-center font-serif text-sm text-[#929aaa]">
-              Already have an account?{" "}
-              <Link
-                href="/login"
-                className="font-semibold text-[#a5b4fc] transition hover:text-white"
-              >
-                Log in
-              </Link>
-            </p>
-
-            <div className="mt-5 flex items-center justify-center gap-2">
-              <span className="h-px flex-1 bg-white/[0.08]" />
-              <span className="font-mono text-[9px] tracking-widest text-[#596273]">
-                AGENTCLOUD
-              </span>
-              <span className="h-px flex-1 bg-white/[0.08]" />
             </div>
 
+            {/* Confirm Password */}
+            <div className="space-y-1.5">
+              <label
+                htmlFor="confirmPassword"
+                className="block font-mono text-xs font-medium uppercase tracking-wider text-zinc-300"
+              >
+                Confirm password
+              </label>
+              <input
+                id="confirmPassword"
+                type={showPassword ? "text" : "password"}
+                autoComplete="new-password"
+                required
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Re-enter your password"
+                className="w-full rounded-xl border border-[#22242e] bg-[#09090b] px-4 py-2.5 text-sm text-white placeholder:text-zinc-600 outline-none transition-all focus:border-[#6366f1] focus:ring-1 focus:ring-[#6366f1]"
+              />
+            </div>
+
+            {/* Submit Button */}
+            <button
+              type="submit"
+              disabled={loading}
+              className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#4f46e5] px-5 py-3 text-sm font-semibold text-white transition-all hover:bg-[#6366f1] active:scale-[0.99] disabled:opacity-70"
+            >
+              <span>{loading ? "Creating account..." : "Create account"}</span>
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </form>
+
+          <div className="mt-6 text-center text-xs text-zinc-400">
+            Already have an account?{" "}
+            <Link
+              href="/login"
+              className="font-medium text-[#818cf8] transition-colors underline-offset-4 hover:text-[#a5b4fc] hover:underline"
+            >
+              Log in
+            </Link>
+          </div>
+
+          <div className="mt-4 text-center">
             <Link
               href="/"
-              className="mt-4 text-center font-serif text-xs text-[#737d90] transition hover:text-white"
+              className="font-mono text-[11px] text-zinc-500 transition-colors hover:text-zinc-300"
             >
               ← Back to home
             </Link>
-          </section>
+          </div>
         </div>
-
-        <p className="mt-7 text-center font-serif text-xs text-[#596273]">
-          Build. Analyze. Deploy. All in one place.
-        </p>
-      </div>
+      </section>
     </main>
   );
 }

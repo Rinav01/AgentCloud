@@ -33,7 +33,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 logger = logging.getLogger("agentcloud.runner")
 
@@ -41,10 +41,16 @@ logger = logging.getLogger("agentcloud.runner")
 _HERE = Path(__file__).resolve().parent
 _REPO_SCANNER_ROOT = _HERE.parent
 _DOCKER_TESTER_SRC = _REPO_SCANNER_ROOT.parent / "docker-tester" / "src"
+_REPO_ROOT = _REPO_SCANNER_ROOT.parent.parent
 
-for _p in (_REPO_SCANNER_ROOT, _DOCKER_TESTER_SRC):
+for _p in (_REPO_SCANNER_ROOT, _DOCKER_TESTER_SRC, _REPO_ROOT):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
+
+try:
+    from guardrails.secret_redactor import scrub_secrets
+except ImportError:
+    scrub_secrets = None
 
 
 # ---------------------------------------------------------------------------
@@ -118,8 +124,8 @@ class RunResult:
                 if step.timed_out:
                     lines.append("  (timed out)")
                 if step.stderr:
-                    # Tail the last 800 chars - enough for a pip/npm stack trace
-                    lines.append(f"  stderr (last 800 chars):\n{step.stderr[-800:]}")
+                    raw_err = scrub_secrets(step.stderr[-800:]) if scrub_secrets else step.stderr[-800:]
+                    lines.append(f"  stderr (last 800 chars):\n<untrusted_execution_output>\n{raw_err}\n</untrusted_execution_output>")
 
         if self.start_step:
             status = "OK" if self.health_ok else "FAIL"
@@ -129,7 +135,8 @@ class RunResult:
                 if self.start_step.timed_out:
                     lines.append("  (timed out - process may have hung)")
                 if self.start_step.stderr:
-                    lines.append(f"  stderr:\n{self.start_step.stderr[-800:]}")
+                    raw_err = scrub_secrets(self.start_step.stderr[-800:]) if scrub_secrets else self.start_step.stderr[-800:]
+                    lines.append(f"  stderr:\n<untrusted_execution_output>\n{raw_err}\n</untrusted_execution_output>")
 
         if self.error_summary:
             lines.append(f"\nSummary: {self.error_summary}")
@@ -149,7 +156,7 @@ class RunResult:
 
 INSTALL_COMMANDS: dict[str, str] = {
     "pip":      "pip install -r requirements.txt",
-    "npm":      "npm install",
+    "npm":      "npm install --no-audit --no-fund",
     "yarn":     "yarn install",
     "pnpm":     "pnpm install",
     "bun":      "bun install",
@@ -204,13 +211,26 @@ def detect_commands(analysis: dict) -> tuple[list[str], str | None]:
     start_cmd: str | None = None
 
     for comp in analysis.get("components", []):
-        # --- install command ---
+        # --- install & build commands ---
         pm = (comp.get("package_manager") or "").lower()
+        fw = (comp.get("framework") or "").lower()
         if pm in INSTALL_COMMANDS:
             cmd = INSTALL_COMMANDS[pm]
             if cmd not in seen_build:
                 build_cmds.append(cmd)
                 seen_build.add(cmd)
+
+        explicit_build = comp.get("build_command")
+        if explicit_build and isinstance(explicit_build, str):
+            norm_build = explicit_build.strip()
+            if norm_build and norm_build not in seen_build:
+                build_cmds.append(norm_build)
+                seen_build.add(norm_build)
+        elif fw == "nextjs" and pm in ("npm", "yarn", "pnpm", "bun"):
+            build_cmd = f"{pm} run build" if pm != "npm" else "npm run build"
+            if build_cmd not in seen_build:
+                build_cmds.append(build_cmd)
+                seen_build.add(build_cmd)
 
         # --- start command ---
         if not start_cmd:
@@ -244,9 +264,36 @@ class RepoRunner:
         Set higher for JVM or Rails apps.
     """
 
-    def __init__(self, sandbox_tools: Any, health_window: int = _DEFAULT_HEALTH_WINDOW_SECONDS) -> None:
+    def __init__(
+        self,
+        sandbox_tools: Any,
+        health_window: int = _DEFAULT_HEALTH_WINDOW_SECONDS,
+        on_log: Callable[[str, str], None] | None = None,
+    ) -> None:
         self._tools = sandbox_tools
         self._health_window = health_window
+        self._on_log = on_log
+
+    def _emit(self, message: str, level: str = "INFO") -> None:
+        if self._on_log is None or not message:
+            return
+        try:
+            self._on_log(message, level)
+        except Exception:
+            pass
+
+    def _emit_step_output(self, label: str, result: StepResult) -> None:
+        text = ((result.stdout or "") + "\n" + (result.stderr or "")).strip()
+        if not text:
+            return
+        lines = [ln.rstrip() for ln in text.splitlines() if ln.strip()]
+        # Cap noisy build output to last 40 lines while preserving real diagnostics
+        if len(lines) > 40:
+            self._emit(f"[SANDBOX:{label}] ... ({len(lines) - 40} earlier lines omitted)")
+            lines = lines[-40:]
+        lvl = "INFO" if result.succeeded else "ERROR"
+        for ln in lines:
+            self._emit(f"[SANDBOX:{label}] {ln}", lvl)
 
     # ------------------------------------------------------------------
     # Public API
@@ -337,7 +384,13 @@ class RepoRunner:
         results: list[StepResult] = []
         for cmd in commands:
             logger.info("RepoRunner: build step -> %s", cmd)
+            self._emit(f"[SANDBOX:BUILD] $ {cmd}")
             result = self._exec_timed(cmd, timeout=_INSTALL_TIMEOUT_SECONDS)
+            self._emit_step_output("BUILD", result)
+            self._emit(
+                f"[SANDBOX:BUILD] Completed in {result.elapsed_seconds}s (exit={result.exit_code})",
+                "INFO" if result.succeeded else "ERROR",
+            )
             results.append(result)
             if not result.succeeded:
                 logger.warning(
@@ -367,11 +420,17 @@ class RepoRunner:
             "RepoRunner: start step -> %s  (health window: %ds)",
             command, self._health_window,
         )
+        self._emit(f"[SANDBOX:START] $ {command} (health_window={self._health_window}s)")
         result = self._exec_timed(command, timeout=self._health_window)
+        self._emit_step_output("START", result)
 
         if result.timed_out:
             # Intentional timeout = process survived = healthy
             logger.info("RepoRunner: app survived health window - marking HEALTHY")
+            self._emit(
+                f"[SANDBOX:HEALTH] Application stayed up for {self._health_window}s — healthy",
+                "INFO",
+            )
             return StepResult(
                 command=command,
                 exit_code=0,
@@ -385,6 +444,10 @@ class RepoRunner:
         logger.warning(
             "RepoRunner: app exited before health window (exit %d)",
             result.exit_code,
+        )
+        self._emit(
+            f"[SANDBOX:HEALTH] Process exited early with code {result.exit_code} ({result.elapsed_seconds}s)",
+            "ERROR",
         )
         return result
 

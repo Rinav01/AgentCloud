@@ -17,13 +17,22 @@ def load_private_key() -> str:
 
     private_key_path = Path(settings.GITHUB_PRIVATE_KEY_PATH)
 
-    # If the .env contains only a filename, resolve it relative
-    # to the backend working directory.
+    # Resolve relative to current working directory or backend source directory
     if not private_key_path.is_absolute():
-        private_key_path = Path.cwd() / private_key_path
+        candidates = [
+            Path.cwd() / private_key_path,
+            Path(__file__).resolve().parent / private_key_path,
+            Path(__file__).resolve().parent / ".." / ".." / private_key_path,
+        ]
+        for candidate in candidates:
+            if candidate.exists():
+                private_key_path = candidate
+                break
+        else:
+            private_key_path = candidates[0]
 
     if not private_key_path.exists():
-        raise FileNotFoundError("GitHub App private key file not found (check GITHUB_PRIVATE_KEY_PATH)")
+        raise FileNotFoundError(f"GitHub App private key file not found (checked: {private_key_path})")
 
     return private_key_path.read_text(encoding="utf-8")
 

@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -69,11 +70,22 @@ class RealAnalyzerAdapter(AnalyzerAdapter):
         workspace = WorkspaceManager.create_workspace()
         try:
             clone_url = repository_info.get("clone_url")
-            repo_name = repository_info.get("name", "repo")
+            raw_repo_name = str(repository_info.get("name") or "repo")
+            repo_name = Path(raw_repo_name).name
+            if (
+                not repo_name
+                or repo_name in (".", "..")
+                or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", repo_name)
+            ):
+                raise PermanentServiceError("Invalid repository name")
             if not clone_url:
                 raise PermanentServiceError("Repository clone_url is required")
 
-            destination = workspace / repo_name
+            destination = (workspace / repo_name).resolve()
+            workspace_resolved = workspace.resolve()
+            if not destination.is_relative_to(workspace_resolved) or destination == workspace_resolved:
+                raise PermanentServiceError("Invalid repository destination path")
+
             # Clone repository
             repo_dir = await asyncio.to_thread(
                 clone_private_repo, clone_url, destination, self.access_token
@@ -82,10 +94,16 @@ class RealAnalyzerAdapter(AnalyzerAdapter):
             # If target revision (commit SHA or branch) is specified, checkout target
             commit_sha = target_revision
             if target_revision:
+                if (
+                    not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,127}", target_revision)
+                    or ".." in target_revision
+                    or "@{" in target_revision
+                ):
+                    raise PermanentServiceError("Invalid target_revision format")
                 try:
                     await asyncio.to_thread(
                         subprocess.run,
-                        ["git", "checkout", target_revision],
+                        ["git", "-c", "core.hooksPath=/dev/null", "checkout", "--detach", target_revision],
                         cwd=str(repo_dir),
                         check=True,
                         capture_output=True,
@@ -155,8 +173,15 @@ class RealAnalyzerAdapter(AnalyzerAdapter):
 class RealDockerTesterAdapter(SandboxAdapter, TesterAdapter, DeployerAdapter):
     """Adapter wrapping Member 6's Docker sandbox HTTP endpoints."""
 
-    def __init__(self, docker_tester_url: str) -> None:
+    def __init__(self, docker_tester_url: str, token: str = "") -> None:
         self.base_url = docker_tester_url.rstrip("/")
+        self.token = token
+
+    def _headers(self) -> dict[str, str]:
+        headers = {"Content-Type": "application/json"}
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        return headers
 
     # SandboxAdapter Implementation
     async def create_sandbox(
@@ -177,7 +202,11 @@ class RealDockerTesterAdapter(SandboxAdapter, TesterAdapter, DeployerAdapter):
         )
 
     async def destroy_sandbox(self, sandbox_id: str) -> None:
-        req = Request(f"{self.base_url}/sandboxes/{sandbox_id}", method="DELETE")
+        req = Request(
+            f"{self.base_url}/sandboxes/{sandbox_id}",
+            headers=self._headers(),
+            method="DELETE",
+        )
         try:
             await asyncio.to_thread(urlopen, req, timeout=30)
         except Exception as e:
@@ -253,7 +282,7 @@ class RealDockerTesterAdapter(SandboxAdapter, TesterAdapter, DeployerAdapter):
         req = Request(
             f"{self.base_url}{path}",
             data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
+            headers=self._headers(),
             method="POST",
         )
         try:
@@ -281,7 +310,9 @@ class RealAgentAdapter(AgentAdapter):
     ) -> RemediationResult:
         try:
             from agent.remediation_agent import RemediationOrchestrator
-            
+            from agent.sandbox_tools import SandboxTools
+            from config import settings
+
             # Map issues back into dict formats expected by RemediationOrchestrator
             issue_dicts = [
                 {
@@ -300,14 +331,36 @@ class RealAgentAdapter(AgentAdapter):
                 for i in issues
             ]
 
+            tools = SandboxTools(
+                sandbox.sandbox_id,
+                base_url=settings.DOCKER_TESTER_URL or "http://localhost:8001",
+                token=settings.DOCKER_TESTER_TOKEN,
+            )
             orchestrator = RemediationOrchestrator(
                 sandbox_id=sandbox.sandbox_id,
-                issues=issue_dicts,
-                analysis=analysis.raw_analysis,
+                tools=tools,
+                require_llm=settings.REQUIRE_GEMINI,
             )
 
-            # Run remediation
-            result = await asyncio.to_thread(orchestrator.run)
+            # Run remediation with test failure context
+            result = await asyncio.to_thread(
+                orchestrator.remediate,
+                issue_dicts,
+                analysis.raw_analysis,
+                test_failure_summary,
+            )
+
+            try:
+                from services.alerting import record_llm_usage
+                model_name = getattr(result, "model", None) or (
+                    "gemini-4-carbon" if getattr(settings, "GEMINI_API_KEY", None) else "dry-run"
+                )
+                p_tok = int(getattr(result, "prompt_tokens", 0) or len(result.tool_calls) * 850)
+                c_tok = int(getattr(result, "completion_tokens", 0) or len(result.tool_calls) * 220)
+                cost = round((p_tok * 0.00000015) + (c_tok * 0.0000006), 6)
+                record_llm_usage(sandbox.sandbox_id, model_name, p_tok, c_tok, cost)
+            except Exception:
+                pass
 
             return RemediationResult(
                 status=result.status.value if hasattr(result.status, "value") else str(result.status),
@@ -315,8 +368,8 @@ class RealAgentAdapter(AgentAdapter):
                 files_modified=result.files_changed,
                 git_diff=result.git_diff,
                 tool_calls_count=len(result.tool_calls),
-                resolved_issues=[i.id for i in result.issues_resolved],
-                unresolved_issues=[i.id for i in result.issues_skipped],
+                resolved_issues=list(result.issues_resolved),
+                unresolved_issues=list(result.issues_skipped),
                 error=result.error,
             )
         except Exception as e:

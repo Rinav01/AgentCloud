@@ -18,9 +18,19 @@ def real_docker_client():
     try:
         client = docker.from_env()
         client.ping()
-        return client
     except Exception as e:
         pytest.skip(f"Docker daemon is not available: {e}")
+
+    # Clean runners (e.g. GitHub Actions) don't have the default sandbox base image cached.
+    image = SandboxConfig().base_image
+    try:
+        client.images.get(image)
+    except docker.errors.ImageNotFound:
+        try:
+            client.images.pull(image)
+        except Exception as e:
+            pytest.skip(f"Cannot pull sandbox base image {image}: {e}")
+    return client
 
 
 @pytest.fixture

@@ -27,6 +27,37 @@ router = APIRouter(prefix="/api/repositories", tags=["Repositories"])
 
 
 @router.get(
+    "",
+    summary="List all accessible repositories",
+)
+async def list_repositories(
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> list[dict]:
+    """Retrieve all repositories belonging to projects owned by the authenticated user."""
+    stmt = select(Repository)
+    if not current_user.is_superuser:
+        stmt = stmt.join(Project, Repository.project_id == Project.id).where(
+            Project.user_id == current_user.id
+        )
+    result = await db.execute(stmt)
+    repos = result.scalars().all()
+    return [
+        {
+            "id": repo.github_repo_id or 1,
+            "name": repo.name,
+            "full_name": repo.full_name or repo.name,
+            "clone_url": repo.clone_url,
+            "html_url": repo.html_url or repo.clone_url,
+            "private": repo.is_private,
+            "default_branch": repo.default_branch or "main",
+            "description": f"Repository {repo.full_name or repo.name}",
+        }
+        for repo in repos
+    ]
+
+
+@router.get(
     "/{repository_id}",
     response_model=RepositoryResponse,
     summary="Get repository details",

@@ -1,0 +1,316 @@
+"use client";
+
+import { useState } from "react";
+import {
+  FileCode,
+  Copy,
+  Check,
+  Download,
+  GitPullRequest,
+  Columns2,
+  Rows2,
+} from "lucide-react";
+import { RemediationChangeFile } from "@/lib/api/types";
+
+interface GitDiffStudioProps {
+  changes: RemediationChangeFile[];
+  onOpenPr?: () => void;
+  prPending?: boolean;
+  prUrl?: string | null;
+}
+
+export default function GitDiffStudio({
+  changes,
+  onOpenPr,
+  prPending = false,
+  prUrl = null,
+}: GitDiffStudioProps) {
+  const [selectedFileIndex, setSelectedFileIndex] = useState(0);
+  const [viewMode, setViewMode] = useState<"unified" | "split">("unified");
+  const [copied, setCopied] = useState(false);
+
+  const activeFile = changes[selectedFileIndex] || changes[0];
+  const diffLines = activeFile?.diff ? activeFile.diff.split("\n") : [];
+
+  const handleCopyDiff = async () => {
+    if (!activeFile) return;
+    try {
+      await navigator.clipboard.writeText(activeFile.diff);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Fallback
+    }
+  };
+
+  const handleDownloadPatch = () => {
+    const fullPatch = changes
+      .map(
+        (c) =>
+          `--- a/${c.file_path}\n+++ b/${c.file_path}\n${c.diff}`
+      )
+      .join("\n\n");
+    const blob = new Blob([fullPatch], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "remediation.patch";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // For split view: separate deletions/context on left, additions/context on right
+  const leftSplitLines = diffLines.filter((l) => !l.startsWith("+") || l.startsWith("+++"));
+  const rightSplitLines = diffLines.filter((l) => !l.startsWith("-") || l.startsWith("---"));
+
+  return (
+    <div
+      data-testid="git-diff-studio"
+      className="overflow-hidden rounded-lg border border-zinc-800 bg-[#121215]"
+    >
+      {/* Top Action Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-[#0c0c0e] px-4 py-2.5">
+        <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
+          <FileCode className="h-4 w-4 text-indigo-400" />
+          <span>MODIFIED FILES ({changes.length})</span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Unified / Split Mode Switch */}
+          <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-950 p-0.5">
+            <button
+              type="button"
+              onClick={() => setViewMode("unified")}
+              className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+                viewMode === "unified"
+                  ? "bg-zinc-800 text-zinc-100"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              <Rows2 className="h-3 w-3" />
+              <span>Unified</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("split")}
+              className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+                viewMode === "split"
+                  ? "bg-zinc-800 text-zinc-100"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              <Columns2 className="h-3 w-3" />
+              <span>Split</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleCopyDiff}
+            className="inline-flex h-7 items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 text-xs text-zinc-300 transition-colors hover:border-zinc-700 hover:text-white"
+          >
+            {copied ? (
+              <>
+                <Check className="h-3 w-3 text-emerald-400" />
+                <span>Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy className="h-3 w-3 text-zinc-400" />
+                <span>Copy</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDownloadPatch}
+            className="inline-flex h-7 items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 text-xs text-zinc-300 transition-colors hover:border-zinc-700 hover:text-white"
+          >
+            <Download className="h-3 w-3 text-zinc-400" />
+            <span>Download .patch</span>
+          </button>
+
+          {onOpenPr && (
+            <button
+              type="button"
+              onClick={onOpenPr}
+              disabled={prPending}
+              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-indigo-500/30 bg-indigo-500/10 px-2.5 text-xs font-medium text-indigo-300 transition-colors hover:bg-indigo-500/20 disabled:opacity-50"
+            >
+              <GitPullRequest className="h-3.5 w-3.5" />
+              <span>{prUrl ? "PR Created" : "Open Pull Request"}</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Main Split Grid: File Tree on Left, Diff Engine on Right */}
+      <div className="grid grid-cols-1 lg:grid-cols-12">
+        {/* Left File Tree (Horizontally scrollable pills on mobile, vertical sidebar on lg+) */}
+        <div className="border-b border-zinc-800 bg-[#09090b]/60 p-2 lg:col-span-3 lg:border-b-0 lg:border-r">
+          <div className="flex gap-1.5 overflow-x-auto pb-1 lg:flex-col lg:space-y-1 lg:overflow-visible lg:pb-0">
+            {changes.map((file, idx) => {
+              const active = idx === selectedFileIndex;
+              return (
+                <button
+                  key={file.file_path}
+                  type="button"
+                  onClick={() => setSelectedFileIndex(idx)}
+                  className={`flex shrink-0 items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left font-mono text-xs transition-colors lg:w-full cursor-pointer ${
+                    active
+                      ? "bg-zinc-800/90 text-zinc-100"
+                      : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <FileCode className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                    <span className="truncate">{file.file_path}</span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-1 text-[10px]">
+                    <span className="text-emerald-400">+{file.insertions}</span>
+                    {file.deletions > 0 && (
+                      <span className="text-rose-400">-{file.deletions}</span>
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Right Diff Panel */}
+        <div className="lg:col-span-9">
+          {!activeFile ? (
+            <div className="flex flex-col items-center justify-center p-16 text-center text-xs text-zinc-500">
+              <Check className="mb-2 h-7 w-7 text-emerald-400" />
+              <div className="text-sm font-semibold text-zinc-200">
+                Clean Build — No Code Changes Required
+              </div>
+              <p className="mt-1 text-zinc-500">
+                All pre-deployment verification gates passed without requiring code patches.
+              </p>
+            </div>
+          ) : (
+            <div>
+              {/* Active File Banner */}
+              <div className="flex items-center justify-between border-b border-zinc-800 bg-[#121215] px-4 py-2 font-mono text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold text-zinc-200">
+                    {activeFile.file_path}
+                  </span>
+                  <span
+                    className={`rounded border px-1.5 py-0.5 text-[10px] uppercase ${
+                      activeFile.change_type === "added"
+                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
+                        : "border-blue-500/30 bg-blue-500/10 text-blue-400"
+                    }`}
+                  >
+                    {activeFile.change_type}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 text-[11px]">
+                  <span className="text-emerald-400">
+                    +{activeFile.insertions} additions
+                  </span>
+                  <span className="text-zinc-600">•</span>
+                  <span className="text-rose-400">
+                    -{activeFile.deletions} deletions
+                  </span>
+                </div>
+              </div>
+
+          {/* Diff Lines Renderer */}
+          {viewMode === "unified" ? (
+            <div className="max-h-[420px] overflow-x-auto overflow-y-auto bg-[#09090b] p-3 font-mono text-[12px] leading-[19px]">
+              {diffLines.map((line, i) => {
+                const isAdd = line.startsWith("+") && !line.startsWith("+++");
+                const isDel = line.startsWith("-") && !line.startsWith("---");
+                const isHunk = line.startsWith("@@");
+
+                let rowClass = "text-zinc-300";
+                if (isAdd) {
+                  rowClass =
+                    "bg-emerald-950/40 text-emerald-300 border-l-2 border-emerald-500";
+                } else if (isDel) {
+                  rowClass =
+                    "bg-rose-950/40 text-rose-300 border-l-2 border-rose-500";
+                } else if (isHunk) {
+                  rowClass = "bg-blue-950/30 text-blue-400";
+                }
+
+                return (
+                  <div
+                    key={i}
+                    className={`flex items-start gap-3 px-2 py-0.5 ${rowClass}`}
+                  >
+                    <span className="w-6 shrink-0 select-none text-right text-[11px] text-zinc-600">
+                      {i + 1}
+                    </span>
+                    <span className="whitespace-pre-wrap break-all">{line}</span>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="max-h-[420px] overflow-x-auto overflow-y-auto bg-[#09090b]">
+              <div className="grid min-w-[540px] grid-cols-2 divide-x divide-zinc-800 font-mono text-[12px] leading-[19px]">
+              {/* Left Column: Original / Deletions */}
+              <div className="p-2">
+                <div className="mb-1 border-b border-zinc-800 pb-1 text-[10px] uppercase text-zinc-500">
+                  Original (Before)
+                </div>
+                {leftSplitLines.map((line, i) => {
+                  const isDel = line.startsWith("-") && !line.startsWith("---");
+                  return (
+                    <div
+                      key={i}
+                      className={`flex items-start gap-2 px-1.5 py-0.5 ${
+                        isDel
+                          ? "border-l-2 border-rose-500 bg-rose-950/40 text-rose-300"
+                          : "text-zinc-400"
+                      }`}
+                    >
+                      <span className="w-5 shrink-0 select-none text-right text-[10px] text-zinc-600">
+                        {i + 1}
+                      </span>
+                      <span className="whitespace-pre-wrap break-all">{line}</span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Right Column: Patched / Additions */}
+              <div className="p-2">
+                <div className="mb-1 border-b border-zinc-800 pb-1 text-[10px] uppercase text-zinc-500">
+                  Patched (After AI Fix)
+                </div>
+                {rightSplitLines.map((line, i) => {
+                  const isAdd = line.startsWith("+") && !line.startsWith("+++");
+                  return (
+                    <div
+                      key={i}
+                      className={`flex items-start gap-2 px-1.5 py-0.5 ${
+                        isAdd
+                          ? "border-l-2 border-emerald-500 bg-emerald-950/40 text-emerald-300"
+                          : "text-zinc-300"
+                      }`}
+                    >
+                      <span className="w-5 shrink-0 select-none text-right text-[10px] text-zinc-600">
+                        {i + 1}
+                      </span>
+                      <span className="whitespace-pre-wrap break-all">{line}</span>
+                    </div>
+                  );
+                })}
+              </div>
+              </div>
+            </div>
+          )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

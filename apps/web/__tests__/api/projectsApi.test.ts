@@ -38,13 +38,10 @@ describe("Projects API (projectsApi.ts)", () => {
     expect(list[0].repo).toBe("github.com/org/repo");
   });
 
-  it("list() falls back gracefully to deployment list or default demo projects when API fails", async () => {
+  it("list() propagates API errors without injecting mock demo projects", async () => {
     global.fetch = vi.fn().mockRejectedValue(new Error("Network Error"));
 
-    const list = await projectsApi.list();
-    expect(list.length).toBeGreaterThanOrEqual(1);
-    expect(list[0].id).toBe("agentcloud-demo");
-    expect(list[0].name).toBe("FastAPI Production Service");
+    await expect(projectsApi.list()).rejects.toThrow("Network Error");
   });
 
   it("listRepositories() returns repository list or fallback defaults", async () => {
@@ -59,6 +56,74 @@ describe("Projects API (projectsApi.ts)", () => {
     const repos = await projectsApi.listRepositories();
     expect(repos).toHaveLength(1);
     expect(repos[0].full_name).toBe("custom/repo");
+  });
+
+  it("delete() calls /api/projects first when deploymentId is provided and skips /deployments on 204", async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 204,
+      json: async () => ({}),
+    });
+
+    await expect(projectsApi.delete("proj-1", "dep-123")).resolves.toBeUndefined();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(global.fetch).toHaveBeenCalledWith(
+      expect.stringContaining("/api/projects/proj-1"),
+      expect.objectContaining({ method: "DELETE" })
+    );
+  });
+
+  it("delete() falls back to /deployments when /api/projects returns 404", async () => {
+    global.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/projects/proj-1")) {
+        return {
+          ok: false,
+          status: 404,
+          json: async () => ({ detail: "Project not found" }),
+        };
+      }
+      return { ok: true, status: 204, json: async () => ({}) };
+    });
+
+    await expect(projectsApi.delete("proj-1", "dep-123")).resolves.toBeUndefined();
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(global.fetch).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining("/api/projects/proj-1"),
+      expect.objectContaining({ method: "DELETE" })
+    );
+    expect(global.fetch).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining("/deployments/dep-123"),
+      expect.objectContaining({ method: "DELETE" })
+    );
+  });
+
+  it("delete() calls /api/projects first when deploymentId is omitted", async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 204,
+      json: async () => ({}),
+    });
+
+    await expect(projectsApi.delete("proj-1")).resolves.toBeUndefined();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(global.fetch).toHaveBeenCalledWith(
+      expect.stringContaining("/api/projects/proj-1"),
+      expect.objectContaining({ method: "DELETE" })
+    );
+  });
+
+  it("delete() throws when both /api/projects and /deployments fail", async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 500,
+      json: async () => ({ detail: "Internal server error" }),
+    });
+
+    await expect(projectsApi.delete("dep-missing")).rejects.toThrow("Internal server error");
+    expect(global.fetch).toHaveBeenCalledTimes(2);
   });
 });
 

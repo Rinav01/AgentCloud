@@ -85,7 +85,8 @@ def test_client():
     manager = SandboxManager(provider_factory=lambda: MockProvider())
     set_sandbox_manager(manager)
     client = TestClient(app)
-    return client, manager
+    yield client, manager
+    set_sandbox_manager(None)
 
 
 class TestSandboxAPI:

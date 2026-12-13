@@ -19,6 +19,7 @@ from sandbox.exceptions import (
     SandboxResourceError,
     SandboxExecutionError,
     SandboxSecurityError,
+    SandboxNotFoundError,
 )
 
 
@@ -73,6 +74,20 @@ class DockerSandboxProvider(SandboxProvider):
         """Underlying Docker network instance (if created)."""
         return self._network
 
+    def attach(self, sandbox_id: str) -> None:
+        """Attach to an existing active container for this sandbox."""
+        self._sandbox_id = sandbox_id
+        cnt_name = sandbox_id if sandbox_id.startswith("sbx-cnt-") else f"sbx-cnt-{sandbox_id}"
+        try:
+            self._container = self.client.containers.get(cnt_name)
+            self._is_active = True
+        except Exception:
+            try:
+                self._container = self.client.containers.get(sandbox_id)
+                self._is_active = True
+            except Exception as e:
+                raise SandboxNotFoundError(f"Sandbox container for '{sandbox_id}' not found") from e
+
     def create(self, config: SandboxConfig) -> str:
         """Provision the isolated Docker sandbox environment.
         
@@ -100,10 +115,13 @@ class DockerSandboxProvider(SandboxProvider):
             self._workspace_path.mkdir(parents=True, exist_ok=True)
 
             # 2. Create isolated Docker network
-            is_internal = config.network_policy == "none"
+            is_internal = config.network_policy == "none" or (
+                config.network_policy == "restricted_egress" and bool(config.egress_proxy_url)
+            )
             network_driver_opts = {
                 "com.docker.network.bridge.enable_icc": "false"  # Prevent inter-container chatter
             }
+            allowlist_csv = ",".join(config.egress_allowlist)
             self._network = self.client.networks.create(
                 name=network_name,
                 driver="bridge",
@@ -112,7 +130,8 @@ class DockerSandboxProvider(SandboxProvider):
                 labels={
                     "agentcloud.sandbox.id": self._sandbox_id,
                     "agentcloud.managed": "true",
-                    "agentcloud.network_policy": config.network_policy
+                    "agentcloud.network_policy": config.network_policy,
+                    "agentcloud.egress.allowlist": allowlist_csv,
                 }
             )
 
@@ -127,6 +146,14 @@ class DockerSandboxProvider(SandboxProvider):
             for host_source in volumes.keys():
                 if "docker.sock" in host_source.lower():
                     raise SandboxSecurityError("Mounting docker.sock into sandbox containers is strictly forbidden.")
+
+            sandbox_env = {"HOME": "/tmp"}
+            if config.network_policy == "restricted_egress":
+                sandbox_env["AGENTCLOUD_EGRESS_ALLOWLIST"] = allowlist_csv
+                if config.egress_proxy_url:
+                    sandbox_env["HTTP_PROXY"] = config.egress_proxy_url
+                    sandbox_env["HTTPS_PROXY"] = config.egress_proxy_url
+                    sandbox_env["NO_PROXY"] = "localhost,127.0.0.1"
 
             # 4. Create and start container with explicit resource limits from SandboxConfig
             optional_kwargs = {"user": config.run_as_user} if config.run_as_user else {}
@@ -143,12 +170,15 @@ class DockerSandboxProvider(SandboxProvider):
                 mem_limit=config.memory_limit_bytes,
                 pids_limit=config.pids_limit,
                 privileged=False,
+                cap_drop=["ALL"],
                 security_opt=["no-new-privileges:true"],
                 labels={
                     "agentcloud.sandbox.id": self._sandbox_id,
-                    "agentcloud.managed": "true"
+                    "agentcloud.managed": "true",
+                    "agentcloud.network_policy": config.network_policy,
+                    "agentcloud.egress.allowlist": allowlist_csv,
                 },
-                environment={"HOME": "/tmp"},
+                environment=sandbox_env,
                 detach=True,
                 **optional_kwargs,
             )

@@ -13,10 +13,11 @@ __pycache__/
 *.sqlite
 *.sqlite3
 
-# Environment variables
+# Environment variables & private keys
 .env
 .env.*
 !.env.example
+*.pem
 
 # Node / Frontend build outputs
 node_modules/
@@ -33,3 +34,7 @@ next-env.d.ts
 *.db
 backups/
 ci.env
+.agentcloud.runtime.secrets.json
+logs/
+apps/web/test-results/
+apps/web/playwright-report/

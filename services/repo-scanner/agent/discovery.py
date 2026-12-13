@@ -191,7 +191,7 @@ def gather_repository_evidence(tools: Any) -> tuple[str, list[str]]:
             content = tools.read_file(path, max_lines=max_lines)
         except Exception:  # noqa: BLE001
             continue
-        lines.append(f"\n## {path}\n{content.rstrip()}")
+        lines.append(f"\n## {path}\n<untrusted_repository_content path=\"{path}\">\n{content.rstrip()}\n</untrusted_repository_content>")
         injected.append(path)
 
     # Likely entry points, ranked by how many entry-point markers they contain
@@ -212,7 +212,7 @@ def gather_repository_evidence(tools: Any) -> tuple[str, list[str]]:
             content = tools.read_file(path, max_lines=_SOURCE_LINES)
         except Exception:  # noqa: BLE001
             continue
-        lines.append(f"\n## {path} (likely entry point)\n{content.rstrip()}")
+        lines.append(f"\n## {path} (likely entry point)\n<untrusted_repository_content path=\"{path}\">\n{content.rstrip()}\n</untrusted_repository_content>")
         injected.append(path)
 
     return "\n".join(lines), injected

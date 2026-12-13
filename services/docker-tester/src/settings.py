@@ -45,17 +45,19 @@ class TesterSettings:
     git_host: str = "github.com"
 
     build_timeout_seconds: int = 900
-    build_memory_limit: str = "2g"
+    build_memory_limit: str = "4g"
     test_timeout_seconds: int = 90
 
     apps_domain: str = "localhost"
+    control_plane_host: str = "agentcloud.kiitroboticsociety.in"
+    apps_router_bind: str = "127.0.0.1:8081"
     apps_network: str = "agentcloud-apps"
     apps_scheme: str = "http"
     apps_public_port: str = ""
     apps_entrypoint: str = "web"
     apps_cert_resolver: str = ""
-    app_cpu_limit: float = 0.5
-    app_memory_limit: str = "512m"
+    app_cpu_limit: float = 1.0
+    app_memory_limit: str = "1g"
     app_pids_limit: int = 256
     app_run_as_user: str | None = "10001:10001"
     probe_ports: tuple[int, ...] = field(default=(8000, 3000, 80, 8080, 5000))
@@ -78,16 +80,18 @@ class TesterSettings:
             clone_timeout_seconds=int(env.get("CLONE_TIMEOUT_SECONDS", "180")),
             git_host=env.get("GIT_HOST", "github.com"),
             build_timeout_seconds=int(env.get("BUILD_TIMEOUT_SECONDS", "900")),
-            build_memory_limit=env.get("BUILD_MEMORY_LIMIT", "2g"),
+            build_memory_limit=env.get("BUILD_MEMORY_LIMIT", "4g"),
             test_timeout_seconds=int(env.get("TEST_TIMEOUT_SECONDS", "90")),
             apps_domain=env.get("APPS_DOMAIN", "localhost"),
+            control_plane_host=env.get("CONTROL_PLANE_HOST", "agentcloud.kiitroboticsociety.in"),
+            apps_router_bind=env.get("APPS_ROUTER_BIND", "127.0.0.1:8081"),
             apps_network=env.get("APPS_NETWORK", "agentcloud-apps"),
             apps_scheme=env.get("APPS_SCHEME", "http"),
             apps_public_port=env.get("APPS_PUBLIC_PORT", ""),
             apps_entrypoint=env.get("APPS_ENTRYPOINT", "web"),
             apps_cert_resolver=env.get("APPS_CERT_RESOLVER", ""),
-            app_cpu_limit=float(env.get("APP_CPU_LIMIT", "0.5")),
-            app_memory_limit=env.get("APP_MEMORY_LIMIT", "512m"),
+            app_cpu_limit=float(env.get("APP_CPU_LIMIT", "1.0")),
+            app_memory_limit=env.get("APP_MEMORY_LIMIT", "1g"),
             app_pids_limit=int(env.get("APP_PIDS_LIMIT", "256")),
             app_run_as_user=app_user or None,
         )

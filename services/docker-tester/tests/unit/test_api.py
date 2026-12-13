@@ -81,7 +81,10 @@ def test_traefik_feed_uses_its_own_token(setup):
     client, _, _ = setup
     assert client.get("/traefik/dynamic").status_code == 401
     assert client.get("/traefik/dynamic", params={"token": TOKEN}).status_code == 401
-    assert client.get("/traefik/dynamic", params={"token": "traefik-token"}).json() == {"http": {"routers": {}, "services": {}}}
+    res = client.get("/traefik/dynamic", params={"token": "traefik-token"})
+    assert res.status_code == 200
+    body = res.json()
+    assert "control-plane-root" in body["http"]["routers"]
 
 
 # -- observability (moved from the backend) ------------------------------------------------
@@ -124,3 +127,55 @@ def test_sse_event_stream_is_bounded(setup):
         assert "text/event-stream" in response.headers["content-type"]
         body = "".join(response.iter_text())
     assert "event: snapshot" in body
+
+
+def test_app_inspector_endpoints_require_auth_and_return_telemetry(setup):
+    client, _, docker_client = setup
+    assert client.get("/apps/demo-1/inspect").status_code == 401
+    assert client.get("/apps/demo-1/inspect", headers=AUTH).status_code == 404
+
+    fake_app = MagicMock()
+    fake_app.id = "abcdef1234567890"
+    fake_app.short_id = "abcdef123456"
+    fake_app.name = "app-demo-1"
+    fake_app.status = "running"
+    fake_app.labels = {
+        "agentcloud.kind": "app",
+        "agentcloud.deployment.id": "dep-1",
+        "agentcloud.app.slug": "demo-1",
+        "agentcloud.app.port": "3000",
+    }
+    fake_app.attrs = {
+        "State": {"Status": "running", "StartedAt": "2026-11-12T00:00:00Z"},
+        "Created": "2026-11-12T00:00:00Z",
+        "HostConfig": {"NetworkMode": "agentcloud-apps", "RestartPolicy": {"Name": "unless-stopped"}, "MaskedPaths": ["/proc/kcore"], "ReadonlyPaths": ["/proc/sys"]},
+        "Config": {"Image": "agentcloud/app-demo-1:abc", "User": "10001:10001"},
+    }
+    fake_app.image = MagicMock(short_id="sha256:123456")
+    fake_app.logs.return_value = b"Server listening on port 3000\n"
+    fake_app.stats.return_value = {
+        "cpu_stats": {"cpu_usage": {"total_usage": 2000}, "system_cpu_usage": 20000, "online_cpus": 2},
+        "precpu_stats": {"cpu_usage": {"total_usage": 1000}, "system_cpu_usage": 10000},
+        "memory_stats": {"usage": 64 * 1024 * 1024, "stats": {"inactive_file": 0}},
+        "pids_stats": {"current": 3},
+        "networks": {"eth0": {"rx_bytes": 2048, "tx_bytes": 4096}},
+    }
+    fake_app.top.return_value = {"Titles": ["PID", "CMD"], "Processes": [["1", "node server.js"]]}
+    docker_client.containers.list.return_value = [fake_app]
+
+    insp = client.get("/apps/dep-1/inspect", headers=AUTH)
+    assert insp.status_code == 200
+    assert insp.json()["sandbox_id"] == "ctr-abcdef123456"
+    assert insp.json()["port"] == 3000
+
+    metrics = client.get("/apps/dep-1/metrics", headers=AUTH)
+    assert metrics.status_code == 200
+    assert metrics.json()["history"][0]["pids"] == 3
+
+    procs = client.get("/apps/dep-1/processes", headers=AUTH)
+    assert procs.status_code == 200
+    assert procs.json()["processes"][0]["name"] == "node"
+
+    sec = client.get("/apps/dep-1/security", headers=AUTH)
+    assert sec.status_code == 200
+    assert len(sec.json()["controls"]) == 6

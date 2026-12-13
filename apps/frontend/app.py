@@ -33,39 +33,45 @@ from pages_modules.architecture import render_architecture_page
 @st.cache_resource
 def start_services():
     """Auto-start the FastAPI backend and Docker Tester if they're not already running."""
+    # In Docker or container environments, services are orchestrated externally
+    if Path("/.dockerenv").exists() or Path("/app").exists():
+        return []
+
     services_to_start = []
-    
-    log_dir = Path(__file__).resolve().parents[2] / "logs"
-    log_dir.mkdir(exist_ok=True)
-    
-    backend_log = open(log_dir / "backend.log", "w")
-    backend_dir = Path(__file__).resolve().parents[2] / "apps" / "backend"
-    services_to_start.append(
-        subprocess.Popen(
-            [sys.executable, "-m", "uvicorn", "main:app", "--port", "8000"],
-            cwd=str(backend_dir),
-            stdout=backend_log,
-            stderr=subprocess.STDOUT
-        )
-    )
-            
-    # 2. Check if docker-tester port 9999 is free
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        if s.connect_ex(('localhost', 9999)) != 0:
-            tester_log = open(log_dir / "docker_tester.log", "w")
-            tester_dir = Path(__file__).resolve().parents[2] / "services" / "docker-tester" / "src"
-            services_to_start.append(
-                subprocess.Popen(
-                    [sys.executable, "-m", "uvicorn", "api:app", "--port", "9999"],
-                    cwd=str(tester_dir),
-                    stdout=tester_log,
-                    stderr=subprocess.STDOUT
-                )
+    try:
+        log_dir = Path(__file__).resolve().parents[2] / "logs"
+        log_dir.mkdir(exist_ok=True)
+        
+        backend_log = open(log_dir / "backend.log", "w")
+        backend_dir = Path(__file__).resolve().parents[2] / "apps" / "backend"
+        services_to_start.append(
+            subprocess.Popen(
+                [sys.executable, "-m", "uvicorn", "main:app", "--port", "8000"],
+                cwd=str(backend_dir),
+                stdout=backend_log,
+                stderr=subprocess.STDOUT
             )
-            
-    if services_to_start:
-        # Give them a second to boot up
-        time.sleep(2)
+        )
+                
+        # 2. Check if docker-tester port 9999 is free
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            if s.connect_ex(('localhost', 9999)) != 0:
+                tester_log = open(log_dir / "docker_tester.log", "w")
+                tester_dir = Path(__file__).resolve().parents[2] / "services" / "docker-tester" / "src"
+                services_to_start.append(
+                    subprocess.Popen(
+                        [sys.executable, "-m", "uvicorn", "api:app", "--port", "9999"],
+                        cwd=str(tester_dir),
+                        stdout=tester_log,
+                        stderr=subprocess.STDOUT
+                    )
+                )
+                
+        if services_to_start:
+            # Give them a second to boot up
+            time.sleep(2)
+    except Exception:
+        pass
         
     return services_to_start
 
@@ -95,6 +101,7 @@ def main():
     health_info = client.health()
     backend_online = health_info.get("online", False)
     st.session_state.backend_online = backend_online
+    sandbox_active = bool(st.session_state.get("sandbox_active", False))
 
     # Handle the redirect back from GitHub: a single-use login code is exchanged for a
     # bearer session token, which lives only in server-side session state.

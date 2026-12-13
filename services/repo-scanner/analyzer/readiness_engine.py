@@ -56,6 +56,7 @@ class ReadinessReport:
     blocking_count: int
     warning_count: int
     issues: list[ReadinessIssue] = field(default_factory=list)
+    checklist: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -64,6 +65,7 @@ class ReadinessReport:
             "blocking_count": self.blocking_count,
             "warning_count": self.warning_count,
             "issues": [_issue_to_dict(i) for i in self.issues],
+            "checklist": self.checklist,
         }
 
 
@@ -131,6 +133,7 @@ class ReadinessEngine:
             blocking_count=len(blocking),
             warning_count=len(warnings),
             issues=issues,
+            checklist=build_readiness_checklist(self.analysis, issues),
         )
 
     # ------------------------------------------------------------------
@@ -144,34 +147,40 @@ class ReadinessEngine:
 
         # ── RULE: Dockerfile missing ──────────────────────────────────
         if not infra.get("dockerfile_detected", False):
-            # Determine what Dockerfile to generate
+            # Pure frontend SPAs (React/Vite/Vue/Angular) compile to static assets and do not require
+            # a user-authored Dockerfile; AgentCloud containerizes them automatically at build time.
+            is_frontend_only = application_type == "frontend"
             if application_type in ("backend", "full_stack"):
                 be = next((c for c in components if c.get("type") == "backend"), None)
                 framework = (be or {}).get("framework", "application")
                 component_root = (be or {}).get("root", ".")
                 target = f"{component_root}/Dockerfile" if component_root != "." else "Dockerfile"
                 msg = f"No Dockerfile found for {framework} backend."
-            elif application_type == "frontend":
+            elif is_frontend_only:
                 fe = next((c for c in components if c.get("type") == "frontend"), None)
                 framework = (fe or {}).get("framework", "application")
                 component_root = (fe or {}).get("root", ".")
                 target = f"{component_root}/Dockerfile" if component_root != "." else "Dockerfile"
-                msg = f"No Dockerfile found for {framework} frontend."
+                msg = f"No Dockerfile in {framework} frontend (optional — AgentCloud auto-containerizes static/frontend builds)."
             else:
                 target = "Dockerfile"
                 msg = "No Dockerfile found."
 
             issues.append(ReadinessIssue(
                 id="DOCKERFILE_MISSING",
-                severity="error",
-                deployment_blocking=True,
+                severity="info" if is_frontend_only else "error",
+                deployment_blocking=not is_frontend_only,
                 component="infrastructure",
                 message=msg,
                 resolution=Resolution(
                     type="auto_generate",
                     agent_allowed=True,
                     target_path=target,
-                    description="Agent can generate an optimised Dockerfile based on the detected stack.",
+                    description=(
+                        "Static frontend builds do not require a manual Dockerfile; AgentCloud generates one during build if needed."
+                        if is_frontend_only
+                        else "Agent can generate an optimised Dockerfile based on the detected stack."
+                    ),
                 ),
             ))
 
@@ -332,12 +341,43 @@ class ReadinessEngine:
         if not database.get("detected", False):
             return
 
-        engine = database.get("engine_display") or database.get("engine", "database")
+        engine = database.get("engine_display") or database.get("engine") or "database"
         orm = database.get("orm_display") or database.get("orm", "")
 
         # ── RULE: DATABASE_URL missing ────────────────────────────────
         db_url_key = "DATABASE_URL"
-        db_url_provided = env_vars.get(db_url_key, {}).get("provided", False)
+        db_url_entry = env_vars.get(db_url_key, {})
+        db_url_provided = db_url_entry.get("provided", False)
+        db_default_val = str(db_url_entry.get("default") or "")
+        if db_default_val and "://" in db_default_val:
+            import urllib.parse as _up
+            try:
+                _parsed_db = _up.urlsplit(db_default_val.strip())
+                _db_host = (_parsed_db.hostname or "").lower()
+                if _db_host in ("localhost", "127.0.0.1", "0.0.0.0", "::1"):
+                    _user = _up.quote(_parsed_db.username or "", safe="")
+                    _hp = f"{_db_host}:{_parsed_db.port}" if _parsed_db.port else _db_host
+                    _net = f"{_user}:***@{_hp}" if _user else _hp
+                    _masked = _up.urlunsplit((_parsed_db.scheme, _net, _parsed_db.path, _parsed_db.query, _parsed_db.fragment))
+                    issues.append(ReadinessIssue(
+                        id="LOCALHOST_URL_DATABASE_URL",
+                        severity="warning",
+                        deployment_blocking=False,
+                        component="database",
+                        message=(
+                            f"DATABASE_URL default ({_masked}) points to loopback host '{_hp}', "
+                            "which is unreachable inside a Docker container. AgentCloud will auto-rewrite "
+                            "this to 'host.docker.internal' (or your container Postgres host) during container testing and deploy."
+                        ),
+                        resolution=Resolution(
+                            type="auto_fix",
+                            agent_allowed=False,
+                            actions=["rewrite_to_host_docker_internal"],
+                            description="Automatically rewrites loopback host to host.docker.internal with --add-host=host.docker.internal:host-gateway inside container runtime.",
+                        ),
+                    ))
+            except Exception:
+                pass
         if not db_url_provided:
             orm_str = f" via {orm}" if orm else ""
             issues.append(ReadinessIssue(
@@ -424,3 +464,216 @@ class ReadinessEngine:
                         description=f"Provide the value for '{key}' in the deployment environment.",
                     ),
                 ))
+
+
+def build_readiness_checklist(
+    analysis: dict[str, Any],
+    issues: list[ReadinessIssue] | None = None,
+) -> list[dict[str, Any]]:
+    """Build a 7-item pass/warn/fail readiness checklist with plain-language fix guidance."""
+    components = analysis.get("components") or []
+    infra = analysis.get("infrastructure") or {}
+    env = analysis.get("environment") or {}
+    app_type = analysis.get("application_type", "unknown")
+    issue_list = issues or []
+
+    def _has_issue(prefix: str) -> bool:
+        return any(
+            (i.id if hasattr(i, "id") else i.get("id", "")).startswith(prefix)
+            for i in issue_list
+        )
+
+    be = next((c for c in components if c.get("type") == "backend"), None)
+    fe = next((c for c in components if c.get("type") == "frontend"), None)
+    primary = be or fe or (components[0] if components else {})
+
+    # 1. Build command
+    has_build = any(c.get("build_command") for c in components)
+    is_python_only = any((c.get("language") or "").lower() == "python" for c in components) and not fe
+    if has_build or is_python_only or infra.get("dockerfile_detected"):
+        build_item = {
+            "id": "build_command",
+            "label": "Build command found",
+            "status": "pass",
+            "explanation": f"Detected build setup ({primary.get('build_command') or primary.get('package_manager') or 'container build'}).",
+            "action_type": "none",
+            "action_label": None,
+        }
+    elif _has_issue("FRONTEND_NO_BUILD_COMMAND"):
+        build_item = {
+            "id": "build_command",
+            "label": "Build command found",
+            "status": "fail",
+            "explanation": "Frontend package.json has no `build` script to compile static production assets.",
+            "action_type": "how_to_fix",
+            "action_label": "How to fix",
+            "how_to_fix": "Add a `\"build\"` script under `scripts` in package.json (e.g. `vite build` or `next build`).",
+        }
+    else:
+        build_item = {
+            "id": "build_command",
+            "label": "Build command found",
+            "status": "warn",
+            "explanation": "No explicit build script detected; standard dependency install will be used.",
+            "action_type": "fix_automatically",
+            "action_label": "Fix automatically",
+        }
+
+    # 2. Start command
+    has_start = any(c.get("start_command") for c in components)
+    if has_start or app_type == "frontend" or infra.get("dockerfile_detected"):
+        start_item = {
+            "id": "start_command",
+            "label": "Start command",
+            "status": "pass",
+            "explanation": f"Start entrypoint resolved ({primary.get('start_command') or ('nginx static serve' if app_type == 'frontend' else 'Dockerfile CMD')}).",
+            "action_type": "none",
+            "action_label": None,
+        }
+    else:
+        start_item = {
+            "id": "start_command",
+            "label": "Start command",
+            "status": "warn",
+            "explanation": "No explicit start script detected; AgentCloud can synthesize a server CMD for the container.",
+            "action_type": "fix_automatically",
+            "action_label": "Fix automatically",
+        }
+
+    # 3. Dockerfile or detected framework
+    framework = primary.get("framework")
+    if infra.get("dockerfile_detected"):
+        fw_item = {
+            "id": "dockerfile_or_framework",
+            "label": "Dockerfile or framework",
+            "status": "pass",
+            "explanation": f"Found Dockerfile ({len(infra.get('dockerfiles') or [])} detected) for {framework or 'application'}.",
+            "action_type": "none",
+            "action_label": None,
+        }
+    elif framework and app_type == "frontend":
+        fw_item = {
+            "id": "dockerfile_or_framework",
+            "label": "Dockerfile or framework",
+            "status": "pass",
+            "explanation": f"Detected {framework} frontend; AgentCloud will auto-containerize it at build time.",
+            "action_type": "none",
+            "action_label": None,
+        }
+    elif framework:
+        fw_item = {
+            "id": "dockerfile_or_framework",
+            "label": "Dockerfile or framework",
+            "status": "warn",
+            "explanation": f"Detected {framework} without a Dockerfile; AgentCloud will generate one automatically.",
+            "action_type": "fix_automatically",
+            "action_label": "Fix automatically",
+        }
+    else:
+        fw_item = {
+            "id": "dockerfile_or_framework",
+            "label": "Dockerfile or framework",
+            "status": "fail",
+            "explanation": "Could not detect a Dockerfile or supported framework manifest.",
+            "action_type": "how_to_fix",
+            "action_label": "How to fix",
+            "how_to_fix": "Add a valid package.json / requirements.txt / Dockerfile at the repository root or select a subfolder.",
+        }
+
+    # 4. Required env vars
+    missing_user_secrets = [
+        k for k in (env.get("missing_secrets") or [])
+    ]
+    if missing_user_secrets:
+        env_item = {
+            "id": "required_env_vars",
+            "label": "Required environment variables",
+            "status": "warn",
+            "explanation": f"{len(missing_user_secrets)} app credential(s) need values before deploy: {', '.join(missing_user_secrets[:4])}.",
+            "action_type": "configure_secrets",
+            "action_label": "Configure secrets",
+        }
+    else:
+        env_item = {
+            "id": "required_env_vars",
+            "label": "Required environment variables",
+            "status": "pass",
+            "explanation": "No unconfigured user secrets blocking deployment (internal keys are auto-generated).",
+            "action_type": "none",
+            "action_label": None,
+        }
+
+    # 5. Port
+    port = primary.get("port") or next(
+        (p for d in (infra.get("dockerfiles") or []) for p in (d.get("exposed_ports") or [])),
+        None,
+    )
+    if port:
+        port_item = {
+            "id": "port",
+            "label": "Listening port",
+            "status": "pass",
+            "explanation": f"Detected HTTP port {port}.",
+            "action_type": "none",
+            "action_label": None,
+        }
+    else:
+        port_item = {
+            "id": "port",
+            "label": "Listening port",
+            "status": "warn",
+            "explanation": "No fixed port found; runtime will inject PORT=8000 (or 3000 for web).",
+            "action_type": "fix_automatically",
+            "action_label": "Fix automatically",
+        }
+
+    # 6. Health endpoint
+    dockerfiles = infra.get("dockerfiles") or []
+    has_health = any(d.get("has_healthcheck") for d in dockerfiles)
+    if has_health or app_type == "frontend":
+        health_item = {
+            "id": "health_endpoint",
+            "label": "Health endpoint",
+            "status": "pass",
+            "explanation": "Health probe target available (/ or Dockerfile HEALTHCHECK).",
+            "action_type": "none",
+            "action_label": None,
+        }
+    else:
+        health_item = {
+            "id": "health_endpoint",
+            "label": "Health endpoint",
+            "status": "warn",
+            "explanation": "No explicit HEALTHCHECK instruction; platform will probe GET /healthz and GET / after deploy.",
+            "action_type": "fix_automatically",
+            "action_label": "Fix automatically",
+        }
+
+    # 7. Lockfile
+    ev_files = " ".join(str(x) for c in components for x in (c.get("evidence") or []))
+    pm = (primary.get("package_manager") or "").lower()
+    has_lockfile = any(
+        tok in ev_files.lower()
+        for tok in ("package-lock.json", "pnpm-lock.yaml", "yarn.lock", "poetry.lock", "uv.lock", "pipfile.lock", "requirements.txt", "go.sum", "cargo.lock")
+    ) or pm in ("npm", "pnpm", "yarn", "pip", "poetry", "uv", "go", "cargo")
+    if has_lockfile:
+        lock_item = {
+            "id": "lockfile",
+            "label": "Dependency manifest / lockfile",
+            "status": "pass",
+            "explanation": f"Dependency manifest detected ({pm or 'verified'}).",
+            "action_type": "none",
+            "action_label": None,
+        }
+    else:
+        lock_item = {
+            "id": "lockfile",
+            "label": "Dependency manifest / lockfile",
+            "status": "warn",
+            "explanation": "No deterministic lockfile detected; unpinned builds may vary over time.",
+            "action_type": "how_to_fix",
+            "action_label": "How to fix",
+            "how_to_fix": "Commit package-lock.json, pnpm-lock.yaml, or requirements.txt for reproducible builds.",
+        }
+
+    return [build_item, start_item, fw_item, env_item, port_item, health_item, lock_item]

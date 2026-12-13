@@ -12,25 +12,28 @@ ENV PYTHONUNBUFFERED=1
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONPATH=/opt/agentcloud
 
-# -- Install system tools & analyzer dependencies ----------------------------
-RUN apt-get update -q && apt-get install -y --no-install-recommends git \
+# -- Install system tools, Node.js & analyzer dependencies -------------------
+RUN apt-get update -q && apt-get install -y --no-install-recommends git curl \
+    && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+    && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/*
 RUN pip install --no-cache-dir pydantic
+
+# -- Create unprivileged user and directories --------------------------------
+RUN groupadd -g 10001 agentcloud \
+    && useradd -u 10001 -g agentcloud -m -s /bin/bash agentcloud \
+    && mkdir -p /opt/agentcloud /workspace/repository
 
 # -- Copy the analyzer source into the image ---------------------------------
 # The build context is the repo root, so paths are relative to AgentCloud/.
 WORKDIR /opt/agentcloud
-COPY services/repo-scanner/analyzer ./analyzer
+COPY --chown=agentcloud:agentcloud services/repo-scanner/analyzer ./analyzer
 
-# -- Workspace is where user repositories will be mounted / cloned -----------
-RUN mkdir -p /workspace/repository
+# Ensure permissions for unprivileged user
+RUN chown -R agentcloud:agentcloud /opt/agentcloud /workspace
 
+USER agentcloud
 WORKDIR /workspace
 
 # Keep the container alive so SandboxManager can exec commands into it.
 CMD ["sleep", "infinity"]
-
-RUN apt-get update -q && apt-get install -y --no-install-recommends git curl \
-    && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
-    && apt-get install -y nodejs \
-    && rm -rf /var/lib/apt/lists/*

@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
+import Link from "next/link";
 import { motion } from "motion/react";
 import {
   ExternalLink,
@@ -19,9 +20,21 @@ import {
   Terminal,
   Globe,
   Radio,
+  ChevronDown,
+  ChevronUp,
+  Layers,
 } from "lucide-react";
 import { DeploymentRecord, DeploymentState } from "@/lib/api/types";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
+import { servicesApi } from "@/lib/api/servicesApi";
+import { hasAuthToken } from "@/lib/api/client";
+import {
+  DEPLOY_STAGES,
+  DeploymentStageRail,
+  DeploymentWaterfall,
+  VerifiedLiveAppCard,
+  type LiveStackCardItem,
+} from "@/components/services/DeploymentOrchestrationView";
 
 interface FinalDeploymentViewProps {
   deploymentId: string;
@@ -34,49 +47,225 @@ export default function FinalDeploymentView({
   deployment,
   onRefresh,
 }: FinalDeploymentViewProps) {
+  const isLiveState =
+    deployment?.state === "RUNNING" || deployment?.state === "LIVE";
   const [copiedUrl, setCopiedUrl] = useState(false);
-  const [isRunning, setIsRunning] = useState(true);
+  const [isRunning, setIsRunning] = useState(isLiveState);
   const [isActionPending, setIsActionPending] = useState(false);
+  const [actionFeedback, setActionFeedback] = useState<string | null>(null);
   const [logLevelFilter, setLogLevelFilter] = useState<"ALL" | "INFO" | "WARN" | "ERROR">("ALL");
   const [searchFilter, setSearchFilter] = useState("");
   const [streamActive, setStreamActive] = useState(true);
+  const [showPipelineDetails, setShowPipelineDetails] = useState(false);
+  const [fetchedLogsText, setFetchedLogsText] = useState<string>("");
   const terminalRef = useRef<HTMLDivElement>(null);
 
-  const appUrl =
-    deployment?.url ||
-    (deployment?.slug
-      ? `http://${deployment.slug}.apps.localhost:8080`
-      : `http://fastapi-service.apps.localhost:8080`);
+  useEffect(() => {
+    if (!deploymentId || typeof window === "undefined" || !hasAuthToken()) return;
+    let cancelled = false;
+    const loadLogs = () => {
+      deploymentsApi
+        .getLogs(deploymentId, 500)
+        .then((text) => {
+          if (!cancelled && typeof text === "string" && text.trim()) {
+            setFetchedLogsText(text);
+          }
+        })
+        .catch(() => {});
+    };
+    loadLogs();
+    if (!streamActive) {
+      return () => {
+        cancelled = true;
+      };
+    }
+    const timer = setInterval(loadLogs, 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [deploymentId, streamActive]);
+
+  const prevDeploymentStateRef = useRef(deployment?.state);
+  useEffect(() => {
+    if (prevDeploymentStateRef.current === deployment?.state) return;
+    prevDeploymentStateRef.current = deployment?.state;
+    const next = deployment?.state === "RUNNING" || deployment?.state === "LIVE";
+    const t = setTimeout(() => setIsRunning(next), 0);
+    return () => clearTimeout(t);
+  }, [deployment?.state]);
+
+  const appSlug =
+    deployment?.slug ||
+    deployment?.repository?.name?.toLowerCase().replace(/_/g, "-") ||
+    deploymentId.slice(0, 8);
+
+  const appUrl = isLiveState ? deployment?.url || "" : "";
 
   const containerId =
-    deployment?.deployment_handle?.container_id || "agentcloud-app-88f21";
+    deployment?.deployment_handle?.container_id ||
+    (isLiveState
+      ? `agentcloud-${deployment?.slug || deploymentId.slice(0, 8)}`
+      : "Pending allocation");
 
-  const [runtimeLogs, setRuntimeLogs] = useState<Array<{ id: number; level: "INFO" | "WARN" | "ERROR"; text: string; time: string }>>([
-    { id: 1, level: "INFO", text: "Application container spawned under Traefik ingress route", time: "10:15:20" },
-    { id: 2, level: "INFO", text: "Traefik router registered rule: Host(`fastapi-service.apps.localhost:8080`)", time: "10:15:21" },
-    { id: 3, level: "INFO", text: "Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)", time: "10:15:22" },
-    { id: 4, level: "INFO", text: "Database connection pool allocated (min=5, max=20)", time: "10:15:22" },
-    { id: 5, level: "INFO", text: "GET /health 200 OK in 1.42ms", time: "10:15:35" },
-    { id: 6, level: "INFO", text: "GET /api/v1/metrics 200 OK in 2.11ms", time: "10:16:01" },
-  ]);
+  const getStageIndex = (state?: DeploymentState): number => {
+    switch (state) {
+      case "QUEUED":
+      case "CLONING":
+        return 0;
+      case "INSTALLING":
+      case "SCANNING":
+      case "SCAN_COMPLETED":
+        return 1;
+      case "CONFIGURATION_READY":
+      case "REMEDIATION_REQUIRED":
+      case "REMEDIATING":
+      case "AWAITING_APPROVAL":
+      case "AWAITING_SECRETS":
+        return 2;
+      case "SANDBOX_PROVISIONING":
+      case "BUILDING":
+      case "TESTING":
+      case "RE_TESTING":
+        return 3;
+      case "PASSED":
+        return 4;
+      case "DEPLOYING":
+      case "HEALTH_CHECKING":
+        return 5;
+      case "RUNNING":
+      case "LIVE":
+        return 6;
+      default:
+        return 0;
+    }
+  };
 
-  // Simulate ongoing incoming traffic logs if streamActive
+  const activeStageIdx = getStageIndex(deployment?.state);
+
+  const host = appUrl ? appUrl.replace(/^https?:\/\//, "") : "pending";
+  const [liveCpu, setLiveCpu] = useState<number>(0);
+  const [liveMemMb, setLiveMemMb] = useState<number>(0);
+  const runtimeLogs = useMemo(() => {
+    const fallbackTime = "00:00:00";
+    const entries: Array<{
+      id: number;
+      level: "INFO" | "WARN" | "ERROR";
+      text: string;
+      time: string;
+    }> = [];
+
+    if (deployment?.events && deployment.events.length > 0) {
+      deployment.events.forEach((ev) => {
+        entries.push({
+          id: entries.length + 1,
+          level: (ev.status === "ERROR" || ev.status === "FAILED"
+            ? "ERROR"
+            : ev.status === "WARNING"
+            ? "WARN"
+            : "INFO") as "INFO" | "WARN" | "ERROR",
+          text: `[${ev.stage || "PIPELINE"}] ${ev.message || ev.status || "Pipeline event logged"}`,
+          time: ev.timestamp
+            ? new Date(ev.timestamp as string).toLocaleTimeString()
+            : fallbackTime,
+        });
+      });
+    } else {
+      entries.push({
+        id: entries.length + 1,
+        level: "INFO",
+        text: "Application container spawned under Traefik ingress route",
+        time: fallbackTime,
+      });
+    }
+
+    entries.push({
+      id: entries.length + 1,
+      level: "INFO",
+      text: `Traefik router registered rule: Host(\`${host}\`)`,
+      time: fallbackTime,
+    });
+
+    if (fetchedLogsText.trim()) {
+      const logLines = fetchedLogsText
+        .split("\n")
+        .map((ln) => ln.replace(/\x1b\[[0-9;]*m/g, "").trim())
+        .filter(Boolean);
+
+      logLines.forEach((ln) => {
+        const tsMatch = ln.match(/^(\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?)\s+(.*)$/);
+        const parsedTime = tsMatch ? tsMatch[1] : fallbackTime;
+        const msg = tsMatch ? tsMatch[2] : ln;
+        const upper = msg.toUpperCase();
+        entries.push({
+          id: entries.length + 1,
+          level: upper.includes("ERROR") || upper.includes("FAIL")
+            ? "ERROR"
+            : upper.includes("WARN")
+              ? "WARN"
+              : "INFO",
+          text: msg,
+          time: parsedTime,
+        });
+      });
+    } else if (deployment?.last_test_result?.stdout) {
+      const stdoutLines = deployment.last_test_result.stdout
+        .split("\n")
+        .map((ln) => ln.replace(/\x1b\[[0-9;]*m/g, "").trim())
+        .filter(Boolean)
+        .slice(-25);
+
+      stdoutLines.forEach((ln) => {
+        const tsMatch = ln.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)\s+(.*)$/);
+        const parsedTime = tsMatch
+          ? new Date(tsMatch[1]).toLocaleTimeString()
+          : fallbackTime;
+        const msg = tsMatch ? tsMatch[2] : ln;
+        entries.push({
+          id: entries.length + 1,
+          level: msg.includes("ERROR") || msg.includes("Error") ? "ERROR" : "INFO",
+          text: msg,
+          time: parsedTime,
+        });
+      });
+    } else {
+      entries.push({
+        id: entries.length + 1,
+        level: "INFO",
+        text: `Ingress monitoring initialized for ${deployment?.repository?.full_name || deploymentId}`,
+        time: fallbackTime,
+      });
+    }
+
+    return entries;
+  }, [deployment, deploymentId, host, fetchedLogsText]);
+
   useEffect(() => {
-    if (!streamActive) return;
-    const interval = setInterval(() => {
-      setRuntimeLogs((prev) => [
-        ...prev,
-        {
-          id: Date.now(),
-          level: "INFO",
-          text: `GET /api/v1/health 200 OK in ${(Math.random() * 3 + 1).toFixed(2)}ms`,
-          time: new Date().toLocaleTimeString(),
-        },
-      ]);
-    }, 4500);
-
-    return () => clearInterval(interval);
-  }, [streamActive]);
+    // Only poll /sandboxes/{sandboxId}/metrics for SandboxManager containers (sbx-cnt-*), never workspace IDs
+    const sbx = deployment?.sandbox_id;
+    if (!sbx || !sbx.startsWith("sbx-cnt-") || isLiveState) return;
+    let cancelled = false;
+    const fetchMetrics = () => {
+      if (!hasAuthToken()) return;
+      servicesApi
+        .getSandboxMetrics(sbx, true, 5)
+        .then((res) => {
+          if (cancelled) return;
+          if (Array.isArray(res) && res.length > 0) {
+            const latest = res[res.length - 1];
+            if (typeof latest.cpu === "number") setLiveCpu(latest.cpu);
+            if (typeof latest.mem_mb === "number") setLiveMemMb(latest.mem_mb);
+          }
+        })
+        .catch(() => {});
+    };
+    fetchMetrics();
+    const timer = setInterval(fetchMetrics, 4000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [deployment?.sandbox_id, isLiveState]);
 
   useEffect(() => {
     if (terminalRef.current) {
@@ -92,6 +281,7 @@ export default function FinalDeploymentView({
 
   const handleToggleState = async () => {
     setIsActionPending(true);
+    setActionFeedback(null);
     try {
       if (isRunning) {
         await deploymentsApi.stop(deploymentId);
@@ -101,9 +291,10 @@ export default function FinalDeploymentView({
         setIsRunning(true);
       }
       if (onRefresh) onRefresh();
-    } catch {
-      // Toggle locally for demo feedback
-      setIsRunning(!isRunning);
+    } catch (err) {
+      setActionFeedback(
+        err instanceof Error ? err.message : "Failed to update container state"
+      );
     } finally {
       setIsActionPending(false);
     }
@@ -111,12 +302,15 @@ export default function FinalDeploymentView({
 
   const handleRedeploy = async () => {
     setIsActionPending(true);
+    setActionFeedback(null);
     try {
       await deploymentsApi.redeploy(deploymentId);
-      alert("Redeployment requested against the latest git revision.");
+      setActionFeedback("Redeployment queued against the latest git revision.");
       if (onRefresh) onRefresh();
     } catch (err: unknown) {
-      alert(`Redeploy failed: ${err instanceof Error ? err.message : String(err)}`);
+      setActionFeedback(
+        `Redeploy failed: ${err instanceof Error ? err.message : String(err)}`
+      );
     } finally {
       setIsActionPending(false);
     }
@@ -128,100 +322,408 @@ export default function FinalDeploymentView({
     return true;
   });
 
+  const rawAnalysis = deployment?.scan_report?.raw_analysis as
+    | {
+        repository_type?: string;
+        application_type?: string;
+        languages?: string[];
+        components?: Array<{
+          type?: string;
+          root?: string;
+          framework?: string;
+          language?: string;
+          package_manager?: string;
+          start_command?: string;
+          port?: number;
+          confidence?: number;
+          evidence?: Array<{ signal?: string; value?: string; source?: string }>;
+        }>;
+        database?: {
+          detected?: boolean;
+          engine?: string;
+          engine_display?: string;
+          type?: string;
+          orm?: string;
+          orm_display?: string;
+          evidence?: string[];
+        };
+        infrastructure?: {
+          dockerfile_detected?: boolean;
+          dockerfile_status?: string;
+          compose_detected?: boolean;
+          compose_status?: string;
+        };
+        environment?: {
+          required_variables?: Array<{ key?: string } | string>;
+          missing_secrets?: string[];
+        };
+      }
+    | undefined;
+
+  const components = rawAnalysis?.components || [];
+  const primaryComp = components[0];
+  const dbInfo = rawAnalysis?.database;
+
+  const activePort =
+    deployment?.last_test_result?.port ||
+    deployment?.deployment_handle?.port ||
+    primaryComp?.port ||
+    0;
+
+  const probeStatus = (
+    deployment?.last_test_result?.probe_status ||
+    (deployment?.last_test_result?.passed ? "200 OK" : "Pending")
+  ).replace(/^HTTP\s+/i, "");
+
+  const probeLatencyMs =
+    deployment?.last_test_result?.probe_latency_ms ?? 0;
+
+  const readinessScore = deployment?.scan_report
+    ? deployment.scan_report.blocking_count === 0 &&
+      deployment.scan_report.warning_count === 0
+      ? 100
+      : Math.max(
+          10,
+          Math.min(
+            99,
+            100 -
+              (deployment.scan_report.blocking_count || 0) * 20 -
+              (deployment.scan_report.warning_count || 0) * 10
+          )
+        )
+    : 0;
+
+  const stackCards: LiveStackCardItem[] | undefined = rawAnalysis
+    ? (() => {
+        const cards: LiveStackCardItem[] = [];
+
+        // 1. Add every component detected by the Repo Scanner
+        components.forEach((comp) => {
+          const compType = comp.type
+            ? `${comp.type.charAt(0).toUpperCase()}${comp.type.slice(1)} Component`
+            : "Detected Component";
+          const rootSuffix = comp.root ? ` (${comp.root})` : "";
+          const badgePort = comp.port || activePort;
+          const badgeName = (comp.framework || comp.language || "app").toLowerCase();
+          const evidenceSummary = Array.isArray(comp.evidence)
+            ? comp.evidence
+                .map((e) => `${e.signal}:${e.value}`)
+                .slice(0, 3)
+                .join(" · ")
+            : "";
+
+          cards.push({
+            category: `${compType}${rootSuffix}`,
+            badge: `● ${badgeName}${badgePort ? `:${badgePort}` : ""}`,
+            title: `${comp.framework || comp.language || "Service"}${
+              comp.language ? ` · ${comp.language}` : ""
+            }${comp.package_manager ? ` (${comp.package_manager})` : ""}`,
+            subtitle:
+              [
+                comp.start_command ? `start: ${comp.start_command}` : null,
+                evidenceSummary || null,
+              ]
+                .filter(Boolean)
+                .join(" · ") ||
+              `Confidence: ${Math.round((comp.confidence || 0) * 100)}%`,
+            fillClass: "w-3/4",
+          });
+        });
+
+        // 2. Add Database card directly from Repo Scanner `raw_analysis.database`
+        if (dbInfo) {
+          const engineName =
+            dbInfo.engine_display || dbInfo.engine || dbInfo.type || "Database";
+          const ormName = dbInfo.orm_display || dbInfo.orm;
+          cards.push({
+            category: "Database Binding",
+            badge: dbInfo.detected
+              ? `● ${dbInfo.engine || engineName}${ormName ? ` · ${ormName.toLowerCase()}` : ""}`
+              : "● none",
+            title: dbInfo.detected
+              ? `${engineName}${ormName ? ` + ${ormName}` : ""}`
+              : "No Database Detected",
+            subtitle:
+              Array.isArray(dbInfo.evidence) && dbInfo.evidence.length > 0
+                ? dbInfo.evidence.join(" · ")
+                : dbInfo.detected
+                ? "Detected by AST dependency analysis"
+                : "Stateless repository",
+            fillClass: "w-2/3",
+          });
+        }
+
+        // 3. If fewer than 3 cards (e.g. single backend repo with no frontend), add Scanner Environment & Infrastructure card
+        if (cards.length < 3) {
+          const reqVars = rawAnalysis.environment?.required_variables || [];
+          const varKeys = reqVars
+            .map((v) => (typeof v === "string" ? v : v.key))
+            .filter(Boolean);
+          const appType = rawAnalysis.application_type || "service";
+          const repoType = rawAnalysis.repository_type || "single_project";
+          cards.push({
+            category: "Scanner Env & Topology",
+            badge: `● ${varKeys.length} env vars`,
+            title: `${appType} (${repoType}) · ${(rawAnalysis.languages || []).join(", ")}`,
+            subtitle:
+              varKeys.length > 0
+                ? `Vars: ${varKeys.slice(0, 5).join(", ")}${
+                    varKeys.length > 5 ? ` (+${varKeys.length - 5} more)` : ""
+                  }`
+                : `Dockerfile: ${rawAnalysis.infrastructure?.dockerfile_status || "n/a"}`,
+            fillClass: "w-1/2",
+          });
+        }
+
+        return cards;
+      })()
+    : undefined;
+
+  const isDeployedState =
+    deployment?.state === "RUNNING" || deployment?.state === "LIVE";
+
   return (
     <div className="space-y-6">
+      {/* For deployed projects: Pipeline Rail & Waterfall is collapsed behind a separate button */}
+      {isDeployedState ? (
+        <div className="rounded-xl border border-zinc-800 bg-[#121215] overflow-hidden transition-all">
+          <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-zinc-950/40">
+            <div className="flex items-center gap-3">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
+                <Check className="h-4 w-4" />
+              </span>
+              <div>
+                <h4 className="text-xs font-semibold text-zinc-100">
+                  Deployment Pipeline Completed
+                </h4>
+                <p className="text-[11px] font-mono text-zinc-400">
+                  7/7 stages verified · Readiness {readinessScore}/100 · Port {activePort}
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowPipelineDetails((prev) => !prev)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-3 text-xs font-mono text-zinc-300 transition-colors hover:border-zinc-600 hover:text-white"
+            >
+              <Layers className="h-3.5 w-3.5 text-zinc-400" />
+              <span>
+                {showPipelineDetails
+                  ? "Hide Pipeline Details"
+                  : "View Deployment Pipeline (7 Stages)"}
+              </span>
+              {showPipelineDetails ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
+            </button>
+          </div>
+
+          {showPipelineDetails && (
+            <div className="p-6 pt-4 border-t border-zinc-800 space-y-5 animate-in fade-in duration-200">
+              <DeploymentStageRail
+                activeIdx={activeStageIdx}
+                port={activePort}
+                readinessScore={readinessScore}
+              />
+              <div className="pt-3 border-t border-zinc-800">
+                <DeploymentWaterfall activeIdx={activeStageIdx} />
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        /* Uncompleted / in-flight deployment: Compact summary header with expandable 7-stage waterfall */
+        <div className="rounded-xl border border-zinc-800 bg-[#121215] overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:px-6">
+            <div>
+              <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
+                Verification Milestones
+              </span>
+              <h3 className="mt-0.5 text-sm font-semibold text-zinc-100">
+                <span
+                  className={
+                    deployment?.state === "AWAITING_SECRETS" ||
+                    deployment?.state === "AWAITING_APPROVAL"
+                      ? "text-indigo-300"
+                      : "text-zinc-100"
+                  }
+                >
+                  {activeStageIdx === DEPLOY_STAGES.length - 1
+                    ? "All 7 verification gates passed"
+                    : deployment?.state === "AWAITING_SECRETS"
+                      ? "Paused: Waiting for Missing Secrets (Settings & Secrets)"
+                      : deployment?.state === "AWAITING_APPROVAL"
+                        ? "Paused: Awaiting Sign-Off Gate Approval"
+                        : `Milestone ${activeStageIdx + 1} of 7 · ${DEPLOY_STAGES[activeStageIdx].label}`}
+                </span>
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowPipelineDetails((prev) => !prev)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3 text-xs font-mono text-zinc-300 transition-colors hover:border-zinc-600 hover:text-white cursor-pointer"
+            >
+              <Layers className="h-3.5 w-3.5 text-zinc-400" />
+              <span>
+                {showPipelineDetails ? "Hide Stage Timing" : "Stage Timing Waterfall"}
+              </span>
+              {showPipelineDetails ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
+            </button>
+          </div>
+          {showPipelineDetails && (
+            <div className="space-y-5 border-t border-zinc-800 p-4 sm:p-6">
+              <DeploymentStageRail
+                activeIdx={activeStageIdx}
+                port={activePort}
+                readinessScore={readinessScore}
+              />
+              <div className="border-t border-zinc-800 pt-3">
+                <DeploymentWaterfall activeIdx={activeStageIdx} />
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Verified Live Application Card (only when health check passed / LIVE) */}
+      {isLiveState && appUrl && (
+        <VerifiedLiveAppCard
+          url={appUrl}
+          displayUrl={`${appUrl} (Health Verified)`}
+          repoName={deployment?.repository?.full_name || "Repository"}
+          branch={deployment?.repository?.default_branch || "main"}
+          score={readinessScore}
+          port={activePort}
+          probeStatus={probeStatus}
+          probeLatencyMs={probeLatencyMs}
+          stackCards={stackCards}
+          celebrate={deployment?.state === "RUNNING" || deployment?.state === "LIVE"}
+        />
+      )}
+
       {/* Production Live URL Card */}
-      <div className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-[#101319] p-6 shadow-xl">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-400">
+      <div className="relative overflow-hidden rounded-xl border border-zinc-800 bg-[#121215] p-4 sm:p-6">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-start gap-3 min-w-0">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
               <Globe className="h-6 w-6" />
             </span>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-xl font-semibold text-white">Live Production Deployment</h2>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg font-semibold text-zinc-100 sm:text-xl">
+                  Live Production Deployment
+                </h2>
                 <span className="flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-300">
                   <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                  {isRunning ? "RUNNING" : "STOPPED"}
+                  {isRunning ? "RUNNING" : deployment?.state || "PENDING"}
                 </span>
-                <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 font-mono text-xs text-gray-400">
-                  Traefik Ingress Active
+                <span className="rounded-full border border-zinc-800 bg-[#09090b] px-2.5 py-0.5 font-mono text-xs text-zinc-400">
+                  {isLiveState ? "HTTP 2xx Health Verified" : "Awaiting Health Verification"}
                 </span>
               </div>
-              <div className="mt-2 flex flex-wrap items-center gap-3">
-                <span className="font-mono text-sm text-cyan-300 underline underline-offset-4">
-                  {appUrl}
-                </span>
-                <button
-                  onClick={handleCopyUrl}
-                  className="inline-flex items-center gap-1 rounded-md bg-white/[0.06] px-2 py-0.5 text-xs text-gray-300 hover:bg-white/10 hover:text-white"
-                >
-                  {copiedUrl ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-                  {copiedUrl ? "Copied" : "Copy"}
-                </button>
-              </div>
+              {isLiveState && appUrl ? (
+                <div className="mt-2 flex flex-wrap items-center gap-2.5">
+                  <span className="break-all font-mono text-sm text-emerald-400 underline underline-offset-4">
+                    {appUrl}
+                  </span>
+                  <button
+                    onClick={handleCopyUrl}
+                    className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white cursor-pointer"
+                  >
+                    {copiedUrl ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                    {copiedUrl ? "Copied" : "Copy"}
+                  </button>
+                </div>
+              ) : (
+                <p className="mt-2 text-xs font-mono text-zinc-400">
+                  Live URL is issued only after build, deployment, and HTTP 2xx health checks pass.
+                </p>
+              )}
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <a
-              href={appUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-emerald-900/30 transition-all hover:bg-emerald-500"
-            >
-              <span>Open Application</span>
-              <ExternalLink className="h-4 w-4" />
-            </a>
-          </div>
+          {isLiveState && appUrl && (
+            <div className="flex items-center gap-3 shrink-0">
+              <a
+                href={appUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-zinc-100 px-5 py-2.5 text-sm font-semibold text-zinc-950 transition-all hover:bg-white sm:w-auto"
+              >
+                <span>Open Application</span>
+                <ExternalLink className="h-4 w-4" />
+              </a>
+            </div>
+          )}
         </div>
+        {actionFeedback && (
+          <div className="mt-4 rounded-md border border-zinc-700 bg-zinc-900/70 px-3 py-2 text-xs font-mono text-zinc-200">
+            {actionFeedback}
+          </div>
+        )}
 
         {/* Telemetry Metrics Grid */}
-        <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-4">
-          <div className="rounded-xl border border-white/[0.06] bg-[#0c0e14] p-4">
-            <div className="flex items-center justify-between text-xs text-gray-400">
+        <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-md border border-zinc-800 bg-[#09090b] p-4">
+            <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Container ID</span>
-              <HardDrive className="h-4 w-4 text-cyan-400" />
+              <HardDrive className="h-4 w-4 text-emerald-400" />
             </div>
-            <div className="mt-2 font-mono text-sm font-semibold text-white truncate">
+            <div className="mt-2 font-mono text-sm font-semibold text-zinc-100 truncate">
               {containerId}
             </div>
-            <div className="mt-1 text-xs text-gray-500">Docker rootless runtime</div>
+            <div className="mt-1 flex items-center justify-between text-xs text-gray-500">
+              <span>Docker rootless runtime</span>
+              <Link href="/metrics" className="text-[11px] text-blue-400 hover:underline">
+                Live Telemetry →
+              </Link>
+            </div>
           </div>
 
-          <div className="rounded-xl border border-white/[0.06] bg-[#0c0e14] p-4">
-            <div className="flex items-center justify-between text-xs text-gray-400">
+          <div className="rounded-md border border-zinc-800 bg-[#09090b] p-4">
+            <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Health Status</span>
               <ShieldCheck className="h-4 w-4 text-emerald-400" />
             </div>
             <div className="mt-2 text-sm font-semibold text-emerald-400">
               HEALTHY (0 Restarts)
             </div>
-            <div className="mt-1 text-xs text-gray-500">Traefik health checks active</div>
+            <div className="mt-1 text-xs text-zinc-500">Traefik health checks active</div>
           </div>
 
-          <div className="rounded-xl border border-white/[0.06] bg-[#0c0e14] p-4">
-            <div className="flex items-center justify-between text-xs text-gray-400">
+          <div className="rounded-md border border-zinc-800 bg-[#09090b] p-4">
+            <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>CPU Usage</span>
               <Cpu className="h-4 w-4 text-indigo-400" />
             </div>
-            <div className="mt-2 text-sm font-semibold text-white">0.8% / 1.0 vCPU</div>
-            <div className="mt-1 text-xs text-gray-500">Normal load</div>
+            <div className="mt-2 text-sm font-semibold text-zinc-100">
+              {liveCpu.toFixed(1)}% / 1.0 vCPU
+            </div>
+            <div className="mt-1 text-xs text-zinc-500">Normal load</div>
           </div>
 
-          <div className="rounded-xl border border-white/[0.06] bg-[#0c0e14] p-4">
-            <div className="flex items-center justify-between text-xs text-gray-400">
+          <div className="rounded-md border border-zinc-800 bg-[#09090b] p-4">
+            <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Memory Usage</span>
-              <Activity className="h-4 w-4 text-amber-400" />
+              <Activity className="h-4 w-4 text-blue-400" />
             </div>
-            <div className="mt-2 text-sm font-semibold text-white">48.2 MB / 512 MB</div>
-            <div className="mt-1 text-xs text-gray-500">Optimal memory ceiling</div>
+            <div className="mt-2 text-sm font-semibold text-zinc-100">
+              {liveMemMb.toFixed(1)} MB / 512 MB
+            </div>
+            <div className="mt-1 text-xs text-zinc-500">Optimal memory ceiling</div>
           </div>
         </div>
 
         {/* Operational Controls Bar */}
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-white/[0.08] pt-4">
-          <div className="text-xs text-gray-400">
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-zinc-800 pt-4">
+          <div className="text-xs text-zinc-400">
             Lifecycle operations: manage runtime state, redeploy from Git SHA, or rollback.
           </div>
 
@@ -229,11 +731,10 @@ export default function FinalDeploymentView({
             <button
               onClick={handleToggleState}
               disabled={isActionPending}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-medium transition-all ${
-                isRunning
+              className={`inline-flex items-center gap-1.5 rounded-md border px-3.5 py-1.5 text-xs font-medium transition-all ${isRunning
                   ? "border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
                   : "border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
-              }`}
+                }`}
             >
               {isRunning ? <Square className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
               {isRunning ? "Stop Container" : "Start Container"}
@@ -242,7 +743,7 @@ export default function FinalDeploymentView({
             <button
               onClick={handleRedeploy}
               disabled={isActionPending}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-1.5 text-xs font-medium text-gray-300 hover:bg-white/[0.1] hover:text-white"
+              className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800 hover:text-white"
             >
               <RotateCw className="h-3.5 w-3.5" />
               Redeploy Latest
@@ -252,10 +753,10 @@ export default function FinalDeploymentView({
       </div>
 
       {/* Streaming Runtime Logs Viewer */}
-      <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0a0c10]">
-        <div className="flex flex-wrap items-center justify-between border-b border-white/[0.08] bg-[#101319] px-4 py-3">
+      <div className="overflow-hidden rounded-xl border border-zinc-800 bg-[#09090b]">
+        <div className="flex flex-col gap-3 border-b border-zinc-800 bg-[#121215] px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
-            <span className="flex items-center gap-2 font-mono text-xs text-gray-300">
+            <span className="flex items-center gap-2 font-mono text-xs text-zinc-200">
               <Terminal className="h-4 w-4 text-emerald-400" />
               Container Runtime Log Stream
             </span>
@@ -264,17 +765,16 @@ export default function FinalDeploymentView({
             </span>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1 rounded-lg bg-black/40 p-0.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            <div className="flex items-center gap-1 rounded-md border border-zinc-800 bg-[#09090b] p-0.5 text-xs">
               {(["ALL", "INFO", "WARN", "ERROR"] as const).map((lvl) => (
                 <button
                   key={lvl}
                   onClick={() => setLogLevelFilter(lvl)}
-                  className={`rounded px-2 py-0.5 font-mono text-[10px] ${
-                    logLevelFilter === lvl
-                      ? "bg-white/10 text-white"
-                      : "text-gray-500 hover:text-gray-300"
-                  }`}
+                  className={`rounded px-2 py-0.5 font-mono text-[10px] ${logLevelFilter === lvl
+                      ? "bg-zinc-800 text-zinc-100"
+                      : "text-zinc-500 hover:text-zinc-300"
+                    }`}
                 >
                   {lvl}
                 </button>
@@ -282,19 +782,19 @@ export default function FinalDeploymentView({
             </div>
 
             <div className="relative">
-              <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-gray-500" />
+              <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-zinc-500" />
               <input
                 type="text"
                 placeholder="Search runtime logs..."
                 value={searchFilter}
                 onChange={(e) => setSearchFilter(e.target.value)}
-                className="rounded-lg border border-white/10 bg-black/40 pl-8 pr-3 py-1 text-xs text-white placeholder-gray-500 outline-none focus:border-cyan-500"
+                className="rounded-md border border-zinc-800 bg-[#09090b] pl-8 pr-3 py-1 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-zinc-600"
               />
             </div>
 
             <button
               onClick={() => setStreamActive(!streamActive)}
-              className="rounded-lg border border-white/10 bg-white/[0.05] px-2.5 py-1 text-xs text-gray-300 hover:bg-white/10"
+              className="rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-800"
             >
               {streamActive ? "Pause" : "Resume"}
             </button>
@@ -310,13 +810,12 @@ export default function FinalDeploymentView({
             <div key={log.id} className="py-0.5">
               <span className="pr-3 text-gray-600 select-none">{log.time}</span>
               <span
-                className={`font-semibold mr-2 ${
-                  log.level === "ERROR"
+                className={`font-semibold mr-2 ${log.level === "ERROR"
                     ? "text-rose-400"
                     : log.level === "WARN"
-                    ? "text-amber-400"
-                    : "text-emerald-400"
-                }`}
+                      ? "text-indigo-400"
+                      : "text-emerald-400"
+                  }`}
               >
                 [{log.level}]
               </span>

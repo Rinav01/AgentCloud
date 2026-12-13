@@ -17,13 +17,15 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from app_runtime import AppDeployer, AppTester, reconcile_orphans
+from app_inspector import AppInspector
+from app_runtime import AppDeployer, AppTester, DatabaseProvisioner, reconcile_orphans
 from auth import require_service_token
 from builder import BuildRequestError, ImageBuilder
 from observability_routes import router as observability_router
 from sandbox.config import SandboxConfig
 from sandbox.exceptions import MaxSandboxesExceededError, SandboxNotFoundError
 from sandbox.manager import SandboxManager
+from server_observability import ServerObservabilityStore
 from settings import TesterSettings, settings as default_settings
 from workspaces import WorkspaceError, WorkspaceService
 
@@ -38,7 +40,7 @@ class WorkspaceCreate(BaseModel):
     repo_full_name: str
     clone_url: str
     ref: str | None = None
-    github_token: str = Field(..., min_length=1, repr=False)
+    github_token: str = Field(default="", repr=False)
 
 
 class ExecRequest(BaseModel):
@@ -57,6 +59,7 @@ class BuildRequest(BaseModel):
     commit_sha: str = Field(default="latest", pattern=r"^[A-Za-z0-9._-]{1,64}$")
     context: str = "."
     dockerfile: str = "Dockerfile"
+    low_memory_mode: bool = False
 
 
 class AppTestRequest(BaseModel):
@@ -66,6 +69,8 @@ class AppTestRequest(BaseModel):
     port: int | None = Field(default=None, ge=1, le=65535)
     exposed_ports: list[int] = Field(default_factory=list)
     test_command: str | None = None
+    health_endpoint: str | None = None
+    db_network: str | None = None
 
 
 class DeployRequest(BaseModel):
@@ -74,6 +79,21 @@ class DeployRequest(BaseModel):
     port: int = Field(..., ge=1, le=65535)
     deployment_id: str = ""
     env: dict[str, str] = Field(default_factory=dict, repr=False)
+    tenant_id: str | None = None
+    db_network: str | None = None
+
+
+class ProvisionDatabaseRequest(BaseModel):
+    deployment_id: str = Field(..., pattern=r"^[a-z0-9-]{1,64}$")
+    db_name: str = "app"
+
+
+class MigrateDatabaseRequest(BaseModel):
+    deployment_id: str = Field(..., pattern=r"^[a-z0-9-]{1,64}$")
+    image: str = Field(..., pattern=r"^agentcloud/app-[a-z0-9-]{1,64}:[A-Za-z0-9._-]{1,64}$")
+    database_url: str = Field(..., repr=False)
+    db_network: str | None = None
+    seed_command: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -113,6 +133,8 @@ def create_app(
         )
     )
 
+    server_obs = ServerObservabilityStore(client_provider)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         if reconcile_on_startup:
@@ -121,7 +143,12 @@ def create_app(
                 logger.info("startup reconciliation", extra={"report": report})
             except Exception as exc:  # Docker not reachable yet; /readyz will report it
                 logger.warning("startup reconciliation skipped: %s", exc)
+        try:
+            server_obs.start()
+        except Exception as exc:
+            logger.warning("failed to start server observability sampler: %s", exc)
         yield
+        server_obs.stop()
         manager.destroy_all()
 
     app = FastAPI(title="AgentCloud docker-tester", lifespan=lifespan)
@@ -131,6 +158,9 @@ def create_app(
     app.state.builder = ImageBuilder(client_provider, settings, manager.get_observability_store())
     app.state.tester = AppTester(client_provider, settings)
     app.state.deployer = AppDeployer(client_provider, settings)
+    app.state.databases = DatabaseProvisioner(client_provider, settings)
+    app.state.inspector = AppInspector(client_provider)
+    app.state.server_observability = server_obs
     app.state.client_provider = client_provider
 
     @app.exception_handler(SandboxNotFoundError)
@@ -185,6 +215,17 @@ def _build_router() -> APIRouter:
 
     # -- Workspaces ---------------------------------------------------------
 
+    @router.get("/workspaces")
+    def list_workspaces(request: Request) -> dict[str, Any]:
+        manager: SandboxManager = request.app.state.manager
+        return {"workspaces": manager.list_sandboxes_info()}
+
+    @router.post("/workspaces/reap")
+    def reap_workspaces(request: Request, idle_seconds: int = Query(default=300, ge=0, le=86400)) -> dict[str, Any]:
+        manager: SandboxManager = request.app.state.manager
+        cleaned = manager.cleanup_stale_sandboxes(idle_ttl_seconds=float(idle_seconds))
+        return {"cleaned": cleaned, "active_sandboxes": manager.active_sandboxes_count}
+
     @router.post("/workspaces", status_code=201)
     def create_workspace(body: WorkspaceCreate, request: Request) -> dict[str, Any]:
         return ws(request).create(body.repo_full_name, body.clone_url, body.ref, body.github_token)
@@ -230,7 +271,15 @@ def _build_router() -> APIRouter:
             tag=tag,
             log_key=sandbox_id,
             labels={"agentcloud.deployment.id": body.deployment_id},
+            low_memory_mode=body.low_memory_mode,
         )
+
+    @router.get("/workspaces/{sandbox_id}/build/logs")
+    def build_logs(sandbox_id: str, request: Request, offset: int = Query(default=0, ge=0)) -> dict[str, Any]:
+        manager: SandboxManager = request.app.state.manager
+        if not manager.owns(sandbox_id):
+            raise SandboxNotFoundError(f"Workspace '{sandbox_id}' not found.")
+        return request.app.state.builder.get_build_logs(sandbox_id, offset=offset)
 
     @router.delete("/workspaces/{sandbox_id}")
     def delete_workspace(sandbox_id: str, request: Request) -> dict[str, str]:
@@ -257,6 +306,8 @@ def _build_router() -> APIRouter:
                 exposed_ports=body.exposed_ports,
                 test_command=body.test_command,
                 deployment_id=body.deployment_id,
+                health_endpoint=body.health_endpoint,
+                db_network=body.db_network,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
@@ -265,10 +316,40 @@ def _build_router() -> APIRouter:
     def run_deploy(body: DeployRequest, request: Request) -> dict[str, Any]:
         try:
             return request.app.state.deployer.deploy(
-                slug=body.slug, image=body.image, port=body.port, env=body.env, deployment_id=body.deployment_id
+                slug=body.slug,
+                image=body.image,
+                port=body.port,
+                env=body.env,
+                deployment_id=body.deployment_id,
+                tenant_id=body.tenant_id,
+                db_network=body.db_network,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
+
+    @router.post("/databases/provision")
+    def provision_database(body: ProvisionDatabaseRequest, request: Request) -> dict[str, Any]:
+        try:
+            return request.app.state.databases.provision(body.deployment_id, db_name=body.db_name)
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=str(exc))
+
+    @router.post("/databases/migrate")
+    def migrate_database(body: MigrateDatabaseRequest, request: Request) -> dict[str, Any]:
+        try:
+            return request.app.state.databases.migrate(
+                deployment_id=body.deployment_id,
+                image=body.image,
+                database_url=body.database_url,
+                db_network=body.db_network,
+                seed_command=body.seed_command,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=str(exc))
+
+    @router.delete("/databases/{deployment_id}")
+    def delete_database(deployment_id: str, request: Request) -> dict[str, Any]:
+        return request.app.state.databases.cleanup(deployment_id)
 
     @router.get("/apps")
     def list_apps(request: Request) -> dict[str, Any]:
@@ -302,6 +383,84 @@ def _build_router() -> APIRouter:
                     yield f"data: {line}\n\n"
 
         return StreamingResponse(_sse(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+    @router.get("/apps/{target_id}/inspect")
+    def inspect_app(
+        target_id: str,
+        request: Request,
+        repo_name: str | None = Query(default=None),
+        public_url: str = Query(default=""),
+        health_endpoint: str | None = Query(default=None),
+    ) -> dict[str, Any]:
+        result = request.app.state.inspector.inspect(
+            target_id, repo_name=repo_name, public_url=public_url, health_endpoint=health_endpoint
+        )
+        if result is None:
+            raise HTTPException(status_code=404, detail=f"App container for '{target_id}' not found")
+        return result
+
+    @router.get("/apps/{target_id}/metrics")
+    def app_metrics(
+        target_id: str,
+        request: Request,
+        repo_name: str | None = Query(default=None),
+        limit: int = Query(default=50, ge=1, le=200),
+    ) -> dict[str, Any]:
+        history = request.app.state.inspector.metrics_history(target_id, repo_name=repo_name, limit=limit)
+        if history is None:
+            raise HTTPException(status_code=404, detail=f"App container for '{target_id}' not running")
+        return {"history": history}
+
+    @router.get("/apps/{target_id}/processes")
+    def app_processes(
+        target_id: str,
+        request: Request,
+        repo_name: str | None = Query(default=None),
+    ) -> dict[str, Any]:
+        procs = request.app.state.inspector.processes(target_id, repo_name=repo_name)
+        if procs is None:
+            raise HTTPException(status_code=404, detail=f"App container for '{target_id}' not running")
+        return {"processes": procs}
+
+    @router.get("/apps/{target_id}/security")
+    def app_security(
+        target_id: str,
+        request: Request,
+        repo_name: str | None = Query(default=None),
+    ) -> dict[str, Any]:
+        controls = request.app.state.inspector.security_controls(target_id, repo_name=repo_name)
+        if controls is None:
+            raise HTTPException(status_code=404, detail=f"App container for '{target_id}' not found")
+        return {"controls": controls}
+
+    # -- Server & Multi-Component Deployment Observability ------------------
+
+    @router.get("/metrics/server")
+    def get_server_metrics(
+        request: Request,
+        history: bool = Query(default=True),
+        limit: int = Query(default=60, ge=1, le=200),
+    ) -> dict[str, Any]:
+        store: ServerObservabilityStore = getattr(request.app.state, "server_observability", None)
+        if not store:
+            raise HTTPException(status_code=503, detail="Server observability store not initialized")
+        if history:
+            return store.get_history(limit=limit)
+        return store.get_snapshot()
+
+    @router.get("/metrics/components")
+    def get_components_metrics(request: Request) -> dict[str, Any]:
+        store: ServerObservabilityStore = getattr(request.app.state, "server_observability", None)
+        if not store:
+            raise HTTPException(status_code=503, detail="Server observability store not initialized")
+        return store.get_snapshot()
+
+    @router.get("/metrics/components/{name}/processes")
+    def get_component_processes(name: str, request: Request) -> dict[str, Any]:
+        store: ServerObservabilityStore = getattr(request.app.state, "server_observability", None)
+        if not store:
+            raise HTTPException(status_code=503, detail="Server observability store not initialized")
+        return {"name": name, "processes": store.get_component_processes(name)}
 
     return router
 

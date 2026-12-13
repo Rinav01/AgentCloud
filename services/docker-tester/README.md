@@ -76,6 +76,8 @@ network. Run it with `uvicorn api:app --port 9999` from `src/` (settings: `src/s
 | `GET /apps`, `POST /apps/{slug}/stop`, `POST /apps/{slug}/start`, `DELETE /apps/{slug}`, `GET /apps/{slug}/logs?tail&follow` | App management |
 | `GET /traefik/dynamic?token=` | Route table polled by Traefik's HTTP provider (separate `TRAEFIK_PROVIDER_TOKEN`) |
 | `GET /sandboxes/{id}[/metrics|/processes|/logs|/timeline|/security|/events]` | Read-only observability (the SSE stream accepts `max_seconds`) |
+| `GET /metrics/server?history=&limit=` | Host CPU/RAM/disk/load and per-container samples (20 s interval, 120 retained) |
+| `GET /metrics/components` and `GET /metrics/components/{name}/processes` | Latest component snapshot and the process list inside one container |
 
 Workspace IDs are resolved through `SandboxManager`. Any ID it did not create returns 404, so callers cannot `docker exec` into
 arbitrary host containers. On start-up the service removes orphaned sandboxes, test containers, their networks

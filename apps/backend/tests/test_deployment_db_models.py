@@ -187,21 +187,82 @@ class DeploymentRoutesWorkerTests(unittest.TestCase):
     def test_start_orchestration_dispatches_to_celery_when_enabled(self, mock_celery_delay):
         from starlette.testclient import TestClient
         from main import app
-        from deployment_routes import deployment_store
+        from db import Database
+        from dependencies import get_deployment_store, get_session_store
+        from deployment_store_sql import PostgresDeploymentStore
+        from stores import SqlSessionStore
 
-        client = TestClient(app)
-        payload = {
-            "repository": {"name": "celery-test", "clone_url": "https://github.com/org/celery-test.git"},
-            "access_token": "token_test_123",
-            "target_revision": "rev_celery",
-            "require_manual_approval": False,
-        }
-        response = client.post("/deployments/orchestrate", json=payload)
-        self.assertEqual(response.status_code, 202)
-        mock_celery_delay.assert_called_once()
-        args = mock_celery_delay.call_args[0]
-        # args: (deployment_id, repository, access_token, target_revision, require_manual_approval)
-        self.assertEqual(args[1]["name"], "celery-test")
-        self.assertEqual(args[2], "token_test_123")
-        self.assertEqual(args[3], "rev_celery")
-        self.assertFalse(args[4])
+        db = Database("sqlite://")
+        db.create_all()
+        sessions = SqlSessionStore(db)
+        sql_store = PostgresDeploymentStore(db)
+        code, _ = sessions.create(installation_id=101, github_user_id=501, github_login="worker-tester")
+        token, _ = sessions.redeem_login_code(code)
+        app.dependency_overrides[get_session_store] = lambda: sessions
+        app.dependency_overrides[get_deployment_store] = lambda: sql_store
+        try:
+            client = TestClient(app)
+            payload = {
+                "repository": {"name": "celery-test", "clone_url": "https://github.com/org/celery-test.git"},
+                "access_token": "token_test_123",
+                "target_revision": "rev_celery",
+                "require_manual_approval": False,
+            }
+            response = client.post(
+                "/deployments/orchestrate",
+                json=payload,
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            self.assertEqual(response.status_code, 202)
+            mock_celery_delay.assert_called_once()
+            args = mock_celery_delay.call_args[0]
+            # args: (deployment_id, repository, access_token, target_revision, require_manual_approval)
+            self.assertEqual(args[1]["name"], "celery-test")
+            self.assertEqual(args[2], "token_test_123")
+            self.assertEqual(args[3], "rev_celery")
+            self.assertFalse(args[4])
+        finally:
+            app.dependency_overrides.clear()
+
+
+class SqlDurableDeploymentStoreTests(unittest.TestCase):
+    def test_sql_durable_store_owner_scoping_occ_and_artifacts(self):
+        from db import Database
+        from adapters.contracts import TestResult
+        try:
+            from apps.backend.deployment_db_store import SqlDurableDeploymentStore
+            from apps.backend.deployment_state import DeploymentState as DS, ConcurrencyConflictError as CCE, RemediationAttemptRecord as RAR
+        except ImportError:
+            from deployment_db_store import SqlDurableDeploymentStore
+            from deployment_state import DeploymentState as DS, ConcurrencyConflictError as CCE, RemediationAttemptRecord as RAR
+
+        db = Database("sqlite://")
+        Base.metadata.create_all(db.engine)
+        store = SqlDurableDeploymentStore(db)
+
+        rec1 = store.create({"name": "app-one"}, owner_key="user:10")
+        rec2 = store.create({"name": "app-two"}, owner_key="user:20")
+        self.assertEqual([r.id for r in store.list_for_owner("user:10")], [rec1.id])
+        self.assertEqual(len(store.list_all()), 2)
+
+        # Update test result and record remediation attempt
+        tr = TestResult(passed=True, exit_code=0, stdout="ok", stderr="")
+        updated = store.update_fields(rec1.id, last_test_result=tr, requires_manual_approval=True)
+        self.assertTrue(updated.last_test_result.passed)
+        self.assertTrue(updated.requires_manual_approval)
+
+        store.record_remediation_attempt(
+            rec1.id,
+            RAR(attempt_number=1, git_diff="+EXPOSE 8000", files_modified=["Dockerfile"]),
+        )
+        loaded = store.get(rec1.id)
+        self.assertEqual(len(loaded.remediation_history), 1)
+        self.assertEqual(loaded.remediation_history[0].files_modified, ["Dockerfile"])
+
+        # OCC check
+        store.transition(rec1.id, DS.SCANNING, expected_version=1)
+        with self.assertRaises(CCE):
+            store.transition(rec1.id, DS.SCAN_COMPLETED, expected_version=1)
+
+        store.delete(rec2.id)
+        self.assertIsNone(store.get(rec2.id))

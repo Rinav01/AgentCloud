@@ -1,8 +1,10 @@
 export type DeploymentState =
   | "QUEUED"
   | "CLONING"
+  | "INSTALLING"
   | "SCANNING"
   | "SCAN_COMPLETED"
+  | "CONFIGURATION_READY"
   | "SANDBOX_PROVISIONING"
   | "TESTING"
   | "REMEDIATION_REQUIRED"
@@ -14,11 +16,48 @@ export type DeploymentState =
   | "PASSED"
   | "BLOCKED"
   | "DEPLOYING"
+  | "HEALTH_CHECKING"
   | "RUNNING"
+  | "LIVE"
+  | "STOPPED"
   | "FAILED"
   | "ERROR"
   | "CANCELLING"
   | "CANCELLED";
+
+export interface ReadinessChecklistItem {
+  id: string;
+  label: string;
+  status: "pass" | "warn" | "fail";
+  explanation: string;
+  action_type: "none" | "fix_automatically" | "how_to_fix" | "configure_secrets";
+  action_label?: string | null;
+  how_to_fix?: string;
+}
+
+export interface SecretItemMeta {
+  key: string;
+  masked_value: string;
+  updated_at?: string | null;
+  description?: string;
+  where_to_get?: string;
+}
+
+export interface RemediationAttemptSummary {
+  attempt: number;
+  failed_stage: string;
+  failure_class?: string | null;
+  short_root_cause?: string | null;
+  action?: string | null;
+  failure_reason?: string | null;
+  diagnosis?: string | null;
+  files_changed: string[];
+  git_diff?: string;
+  result: string;
+  outcome?: string | null;
+  duration_sec?: number;
+  timestamp?: string | null;
+}
 
 export type IssueSeverity = "error" | "warning" | "info";
 
@@ -42,6 +81,8 @@ export interface ComponentClassification {
   language?: string;
   port?: number;
   entry_point?: string;
+  root?: string;
+  start_command?: string | null;
   dockerfile_present?: boolean;
 }
 
@@ -61,6 +102,15 @@ export interface ScanReport {
     environment?: {
       required_variables?: string[];
       missing_variables?: string[];
+      missing_secrets?: string[];
+      auto_generated_secrets?: string[];
+    };
+    readiness?: {
+      deployment_ready?: boolean;
+      status?: string;
+      blocking_count?: number;
+      warning_count?: number;
+      checklist?: ReadinessChecklistItem[];
     };
   };
   scanned_at?: string;
@@ -97,13 +147,15 @@ export interface ToolCallRecord {
 }
 
 export interface RemediationJobResult {
-  status: "SUCCESS" | "PARTIAL" | "FAILED";
+  status: "SUCCESS" | "PARTIAL" | "FAILED" | string;
   attempt: number;
   files_changed: string[];
   git_diff: string;
   tool_calls: ToolCallRecord[];
   issues_resolved: string[];
   issues_skipped: string[];
+  diagnosis?: string;
+  attempts?: RemediationAttemptSummary[];
   error?: string | null;
   user_actions?: Array<{
     type: string;
@@ -133,12 +185,19 @@ export interface TestResult {
   test_suite?: string | null;
   error_summary?: string | null;
   port?: number | null;
+  probe_status?: string | null;
+  probe_status_code?: number | null;
+  probe_latency_ms?: number | null;
+  probe_target?: string | null;
+  bind_address?: string | null;
 }
 
 export interface DeploymentHandle {
   deployment_id: string;
   artifact_hash: string;
   container_id?: string | null;
+  container_name?: string | null;
+  port?: number | null;
   url?: string | null;
   health_status: "HEALTHY" | "UNHEALTHY" | "UNKNOWN";
   metadata?: Record<string, unknown>;
@@ -169,9 +228,21 @@ export interface DeploymentRecord {
   }>;
   sandbox_id?: string | null;
   error?: string | null;
+  failure_class?: string | null;
+  has_good_image?: boolean;
+  db_mode?: "provisioned" | "external" | "none" | string | null;
+  db_config?: {
+    container_name?: string;
+    network_name?: string;
+    volume_name?: string;
+    masked_url?: string;
+  } | null;
+  remediation_timeline?: RemediationAttemptSummary[];
+  warnings?: Array<{ code: string; message: string }>;
   url?: string | null;
   requires_manual_approval?: boolean;
   approved_by?: string | null;
+  events?: Array<{ stage?: string; status?: string; message?: string; timestamp?: string }>;
   created_at?: string;
   updated_at?: string;
 }
@@ -184,7 +255,7 @@ export interface Project {
   updated: string;
   repo: string;
   deployment_id?: string;
-  url?: string;
+  url?: string | null;
   state?: DeploymentState;
   issues_count?: number;
   fixed_count?: number;
@@ -212,4 +283,55 @@ export interface SSEDeploymentEvent {
     [key: string]: unknown;
   };
 }
+
+// -- Server & Multi-Component Deployment Observability Types -----------------
+
+export interface HostMetricPoint {
+  timestamp: string;
+  cpu_percent: number;
+  cpu_cores: number;
+  memory_used_mb: number;
+  memory_total_mb: number;
+  memory_percent: number;
+  disk_used_gb: number;
+  disk_total_gb: number;
+  disk_percent: number;
+  load_1m: number;
+  load_5m: number;
+  load_15m: number;
+}
+
+export interface ComponentMetricPoint {
+  id: string;
+  name: string;
+  role: string;
+  status: string;
+  timestamp: string;
+  cpu_percent: number;
+  memory_mb: number;
+  memory_limit_mb: number;
+  pids: number;
+  net_rx_kb: number;
+  net_tx_kb: number;
+}
+
+export interface ServerObservabilityResponse {
+  timestamp: string;
+  host_history: HostMetricPoint[];
+  components_history: Record<string, ComponentMetricPoint[]>;
+  latest_components: Record<string, ComponentMetricPoint>;
+}
+
+export interface ComponentProcess {
+  pid: number;
+  command: string;
+  cpu_percent?: number | null;
+  status?: string | null;
+}
+
+export interface ComponentProcessesResponse {
+  name: string;
+  processes: ComponentProcess[];
+}
+
 

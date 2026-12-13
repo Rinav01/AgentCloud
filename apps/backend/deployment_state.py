@@ -31,6 +31,7 @@ class DeploymentState(StrEnum):
     DEPLOYING = "DEPLOYING"
     RUNNING = "RUNNING"
     FAILED = "FAILED"
+    FAILED_ROLLED_BACK = "FAILED_ROLLED_BACK"
     ERROR = "ERROR"
     CANCELLING = "CANCELLING"
     CANCELLED = "CANCELLED"
@@ -46,13 +47,20 @@ ALLOWED_TRANSITIONS: dict[DeploymentState, set[DeploymentState]] = {
     DeploymentState.REMEDIATING: {DeploymentState.RE_TESTING, DeploymentState.FAILED, DeploymentState.CANCELLING, DeploymentState.ERROR},
     DeploymentState.RE_TESTING: {DeploymentState.PASSED, DeploymentState.REMEDIATION_REQUIRED, DeploymentState.FAILED, DeploymentState.CANCELLING, DeploymentState.ERROR},
     DeploymentState.PASSED: {DeploymentState.DEPLOYING, DeploymentState.BLOCKED, DeploymentState.CANCELLING, DeploymentState.ERROR},
-    DeploymentState.BLOCKED: {DeploymentState.DEPLOYING, DeploymentState.FAILED, DeploymentState.CANCELLING, DeploymentState.ERROR},  # Can unblock if approved
-    DeploymentState.DEPLOYING: {DeploymentState.RUNNING, DeploymentState.FAILED, DeploymentState.CANCELLING, DeploymentState.ERROR},
+    DeploymentState.BLOCKED: {DeploymentState.QUEUED, DeploymentState.SCANNING, DeploymentState.DEPLOYING, DeploymentState.FAILED, DeploymentState.CANCELLING, DeploymentState.ERROR},  # Can unblock or re-scan
+    DeploymentState.DEPLOYING: {
+        DeploymentState.RUNNING,
+        DeploymentState.FAILED,
+        DeploymentState.FAILED_ROLLED_BACK,
+        DeploymentState.CANCELLING,
+        DeploymentState.ERROR,
+    },
     DeploymentState.CANCELLING: {DeploymentState.CANCELLED, DeploymentState.ERROR},
-    DeploymentState.RUNNING: {DeploymentState.ERROR},
-    DeploymentState.FAILED: set(),
-    DeploymentState.CANCELLED: set(),
-    DeploymentState.ERROR: set(),
+    DeploymentState.RUNNING: {DeploymentState.QUEUED, DeploymentState.SCANNING, DeploymentState.ERROR},
+    DeploymentState.FAILED: {DeploymentState.QUEUED, DeploymentState.SCANNING},
+    DeploymentState.FAILED_ROLLED_BACK: {DeploymentState.QUEUED, DeploymentState.SCANNING},
+    DeploymentState.CANCELLED: {DeploymentState.QUEUED, DeploymentState.SCANNING},
+    DeploymentState.ERROR: {DeploymentState.QUEUED, DeploymentState.SCANNING},
 }
 
 
@@ -80,6 +88,7 @@ class RemediationAttemptRecord:
 class DeploymentRecord:
     id: str
     repository: dict[str, Any]
+    owner_key: str = ""
     state: DeploymentState = DeploymentState.QUEUED
     version: int = 1
     initial_commit_sha: Optional[str] = None
@@ -102,28 +111,60 @@ class DeploymentRecord:
     # Gates and approvals
     requires_manual_approval: bool = False
     approved_by: Optional[str] = None
+    approval_expires_at: Optional[datetime] = None
+    previous_stable_image: Optional[str] = None
 
     def calculate_artifact_hash(self, workspace_content: bytes) -> str:
         """Create a cryptographic digest of the workspace archive."""
         return hashlib.sha256(workspace_content).hexdigest()
 
 
+def compute_workspace_artifact_hash(
+    sandbox_id: str,
+    commit_sha: str,
+    remediation_attempt: int,
+    git_diff: str = "",
+) -> str:
+    """Compute a deterministic SHA-256 hash binding sandbox, revision, attempt, and exact diff bytes."""
+    h = hashlib.sha256()
+    h.update(f"{sandbox_id}:{remediation_attempt}:{commit_sha}".encode("utf-8"))
+    if git_diff:
+        h.update(b"\x00DIFF\x00")
+        h.update(git_diff.encode("utf-8"))
+    return h.hexdigest()
+
+
 class DurableDeploymentStore:
-    """Thread-safe, optimistic-locking repository store for deployment jobs.
-    Implements OCC version checking to eliminate double-delivery worker race conditions.
+    """Thread-safe, optimistic-locking in-memory repository store for unit tests.
+    Runtime deployments persist to PostgreSQL via ``SqlDurableDeploymentStore``.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, persistence_path: Optional[str] = None) -> None:  # persistence_path kept for call-site compat
         self._deployments: dict[str, DeploymentRecord] = {}
         self._lock = RLock()
 
-    def create(self, repository: dict[str, Any], initial_commit_sha: Optional[str] = None) -> DeploymentRecord:
+    def _load(self) -> None:
+        return None
+
+    def _save(self) -> None:
+        return None
+
+    def create(
+        self,
+        repository: Optional[dict[str, Any]] = None,
+        initial_commit_sha: Optional[str] = None,
+        deployment_id: Optional[str] = None,
+        owner_key: str = "",
+        approval_expires_at: Optional[datetime] = None,
+    ) -> DeploymentRecord:
         with self._lock:
-            deployment_id = str(uuid4())
+            dep_id = deployment_id or str(uuid4())
             record = DeploymentRecord(
-                id=deployment_id,
-                repository=repository,
+                id=dep_id,
+                repository=repository or {},
+                owner_key=owner_key,
                 initial_commit_sha=initial_commit_sha,
+                approval_expires_at=approval_expires_at,
                 state=DeploymentState.QUEUED,
                 version=1,
             )
@@ -132,12 +173,43 @@ class DurableDeploymentStore:
                 "version": 1,
                 "timestamp": record.created_at.isoformat(),
             })
-            self._deployments[deployment_id] = record
+            self._deployments[dep_id] = record
+            self._save()
             return record
 
     def get(self, deployment_id: str) -> Optional[DeploymentRecord]:
         with self._lock:
             return self._deployments.get(deployment_id)
+
+    def list_all(self) -> list[DeploymentRecord]:
+        with self._lock:
+            return list(self._deployments.values())
+
+    def list_for_owner(self, owner_key: str) -> list[DeploymentRecord]:
+        with self._lock:
+            return [d for d in self._deployments.values() if d.owner_key == owner_key]
+
+    def delete(self, deployment_id: str) -> None:
+        with self._lock:
+            if deployment_id in self._deployments:
+                del self._deployments[deployment_id]
+
+    def update_fields(self, deployment_id: str, **updates: Any) -> Optional[DeploymentRecord]:
+        with self._lock:
+            record = self._deployments.get(deployment_id)
+            if not record:
+                return None
+            for key, val in updates.items():
+                if hasattr(record, key):
+                    setattr(record, key, val)
+            record.updated_at = datetime.now(timezone.utc)
+            return record
+
+    def record_remediation_attempt(self, deployment_id: str, attempt: RemediationAttemptRecord) -> None:
+        with self._lock:
+            record = self._deployments.get(deployment_id)
+            if record and attempt not in record.remediation_history:
+                record.remediation_history.append(attempt)
 
     def transition(
         self,
@@ -180,4 +252,8 @@ class DurableDeploymentStore:
                 "error": error,
                 "timestamp": record.updated_at.isoformat(),
             })
+            self._save()
             return record
+
+
+DurableDeploymentState = DeploymentState

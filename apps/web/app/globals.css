@@ -1,4 +1,3 @@
-@import url("https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap");
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
@@ -8,7 +7,7 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-sans);
+  --font-sans: "Avenir Light", "Avenir", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --font-mono: var(--font-geist-mono);
   --font-heading: var(--font-sans);
   --color-sidebar-ring: var(--sidebar-ring);
@@ -50,72 +49,64 @@
 }
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
-}
+  /* Production Dark-Zinc Developer Console Tokens */
+  --bg-canvas: #09090b;            /* zinc-950: Main background */
+  --bg-surface: #121215;           /* Card & container background */
+  --bg-surface-hover: #18181b;     /* zinc-900: Row/button hover */
+  --bg-surface-active: #27272a;    /* zinc-800: Pressed state */
+  --bg-overlay: #18181b;           /* Modals, popovers, dropdowns */
 
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  /* Borders & Dividers */
+  --border-subtle: #1e1e24;        /* Inner card dividers */
+  --border-default: #27272a;       /* zinc-800: Standard 1px container border */
+  --border-hover: #3f3f46;         /* zinc-700: Focus/hover border */
+
+  /* Foreground / Typography */
+  --text-primary: #fafafa;         /* zinc-50: Headers & primary text */
+  --text-secondary: #a1a1aa;       /* zinc-400: Subtitles & field labels */
+  --text-muted: #71717a;           /* zinc-500: Timestamps & inactive states */
+  --text-disabled: #52525b;        /* zinc-600: Inactive buttons */
+
+  /* Functional Status Indicators */
+  --status-success: #10b981;       /* emerald-500 */
+  --status-success-bg: rgba(16, 185, 129, 0.1);
+  --status-warning: #60a5fa;       /* blue-400 */
+  --status-warning-bg: rgba(96, 165, 250, 0.1);
+  --status-error: #818cf8;         /* indigo-400 */
+  --status-error-bg: rgba(129, 140, 248, 0.1);
+  --status-progress: #60a5fa;      /* blue-400 */
+  --status-progress-bg: rgba(96, 165, 250, 0.1);
+  --status-ai: #818cf8;            /* indigo-400 */
+  --status-ai-bg: rgba(129, 140, 248, 0.1);
+
+  /* Shadcn/Tailwind compatibility mappings (Dark-first) */
+  --background: #09090b;
+  --foreground: #fafafa;
+  --card: #121215;
+  --card-foreground: #fafafa;
+  --popover: #18181b;
+  --popover-foreground: #fafafa;
+  --primary: #fafafa;
+  --primary-foreground: #09090b;
+  --secondary: #18181b;
+  --secondary-foreground: #fafafa;
+  --muted: #18181b;
+  --muted-foreground: #a1a1aa;
+  --accent: #27272a;
+  --accent-foreground: #fafafa;
+  --destructive: #ef4444;
+  --border: #27272a;
+  --input: #27272a;
+  --ring: #52525b;
+  --radius: 0.375rem;
+  --sidebar: #0c0c0e;
+  --sidebar-foreground: #fafafa;
+  --sidebar-primary: #fafafa;
+  --sidebar-primary-foreground: #09090b;
+  --sidebar-accent: #18181b;
+  --sidebar-accent-foreground: #fafafa;
+  --sidebar-border: #27272a;
+  --sidebar-ring: #52525b;
 }
 
 @layer base {
@@ -123,9 +114,51 @@
     @apply border-border outline-ring/50;
   }
 
+  h1, h2, h3, h4, h5, h6, .font-heading {
+    font-family: var(--font-heading);
+    font-style: normal;
+    letter-spacing: -0.02em;
+  }
+
+  p {
+    font-family: var(--font-sans);
+    font-weight: 300;
+    line-height: 1.6;
+  }
+
+  p.text-xs, p[class*="text-xs"] {
+    font-size: 14px;
+  }
+
+  p.text-sm, p[class*="text-sm"] {
+    font-size: 16px;
+  }
+
+  p.text-base, p[class*="text-base"] {
+    font-size: 18px;
+  }
+
+  p:not([class*="text-"]) {
+    font-size: 18px;
+  }
+
   body {
-    @apply bg-background text-foreground;
-    background-color: #080a10;
+    @apply bg-background text-foreground antialiased selection:bg-zinc-800 selection:text-zinc-100;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  /* Autofill dark styling override to eliminate bright white browser autofill */
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover, 
+  input:-webkit-autofill:focus,
+  input:-webkit-autofill:active {
+    -webkit-text-fill-color: #fafafa !important;
+    -webkit-box-shadow: 0 0 0px 1000px #09090b inset !important;
+    caret-color: #fafafa !important;
+    transition: background-color 5000s ease-in-out 0s;
   }
 
   html {
@@ -134,8 +167,461 @@
   }
 }
 
-.font-pixel {
-  font-family: "Press Start 2P", monospace;
-  font-weight: 400;
-  text-wrap: balance;
+/* Custom Subtle Technical Animations for AgentCloud Architecture */
+@keyframes scanSweep {
+  0% {
+    transform: translateY(0%);
+    opacity: 0.15;
+  }
+  50% {
+    transform: translateY(180%);
+    opacity: 0.8;
+  }
+  100% {
+    transform: translateY(0%);
+    opacity: 0.15;
+  }
 }
+
+@keyframes dashFlow {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes packetPulse {
+  0%, 100% {
+    opacity: 0.2;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.05);
+  }
+}
+
+@keyframes loopOrbit {
+  0% {
+    stroke-dashoffset: 100;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+.animate-scan-sweep {
+  animation: scanSweep 3.5s ease-in-out infinite;
+}
+
+.animate-dash-flow {
+  animation: dashFlow 2s linear infinite;
+}
+
+.animate-packet-pulse {
+  animation: packetPulse 2.5s ease-in-out infinite;
+}
+
+.animate-loop-orbit {
+  animation: loopOrbit 4s linear infinite;
+}
+
+/* Shimmer Wave for Custom Skeletonisers */
+@keyframes shimmerWave {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.animate-shimmer-wave {
+  animation: shimmerWave 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+/* ============================================================================
+   AgentCloud Animated Service Assets (Ported from Demo HTML to Dark-Zinc Theme)
+   ============================================================================ */
+
+@keyframes serviceWireTravel {
+  0% {
+    left: 0;
+  }
+  100% {
+    left: calc(100% - 10px);
+  }
+}
+
+@keyframes serviceFlow {
+  0% {
+    stroke-dashoffset: 24;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes serviceBeam {
+  0% {
+    stroke-dashoffset: 220;
+    opacity: 0.4;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes serviceBreathe {
+  0%, 100% {
+    r: 58;
+    opacity: 0.5;
+  }
+  50% {
+    r: 68;
+    opacity: 0.9;
+  }
+}
+
+@keyframes servicePing {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.9;
+  }
+  70% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+}
+
+@keyframes serviceStripes {
+  0% {
+    background-position: 0 0;
+  }
+  100% {
+    background-position: 28px 0;
+  }
+}
+
+@keyframes serviceConfettiFall {
+  0% {
+    transform: translateY(-20px) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(340px) rotate(520deg);
+    opacity: 0;
+  }
+}
+
+@keyframes serviceSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-service-wire {
+  animation: serviceWireTravel 1.6s ease-in-out infinite alternate;
+}
+
+.animate-service-flow {
+  stroke-dasharray: 6 6;
+  animation: serviceFlow 0.6s linear infinite;
+}
+
+.animate-service-beam {
+  stroke-dasharray: 220;
+  animation: serviceBeam 0.5s ease-out forwards;
+}
+
+.animate-service-breathe {
+  animation: serviceBreathe 2.4s ease-in-out infinite;
+}
+
+.animate-service-ping {
+  animation: servicePing 1.6s ease-out infinite;
+  transform-origin: center;
+  transform-box: fill-box;
+}
+
+.animate-service-scan {
+  stroke-dasharray: 30 160;
+  animation: serviceSpin 1.1s linear infinite;
+  transform-origin: center;
+  transform-box: fill-box;
+}
+
+.animate-service-stripes {
+  background: repeating-linear-gradient(
+    45deg,
+    #10b981,
+    #10b981 6px,
+    #34d399 6px,
+    #34d399 12px
+  );
+  animation: serviceStripes 1.2s linear infinite;
+}
+
+.animate-service-confetti {
+  animation: serviceConfettiFall 2.6s ease-out forwards;
+}
+
+/* --------------------------------------------------------------------------
+   AgentCloud Brand Logo Animations (hover accordion, ambient wave, loading)
+   -------------------------------------------------------------------------- */
+
+@keyframes acLayerFloatBack {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(9px);
+  }
+}
+
+@keyframes acLayerFloatMid {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
+}
+
+@keyframes acLayerFloatFront {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-10px);
+  }
+}
+
+@keyframes acRimPulse {
+  0%, 100% {
+    stroke-opacity: 0.45;
+  }
+  50% {
+    stroke-opacity: 1;
+    filter: drop-shadow(0 0 4px rgba(182, 172, 255, 0.8));
+  }
+}
+
+@keyframes acGlyphGlow {
+  0%, 100% {
+    opacity: 0.9;
+  }
+  50% {
+    opacity: 1;
+    filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.85));
+  }
+}
+
+@keyframes acGlyphTrace {
+  0% {
+    stroke-dashoffset: 36;
+    opacity: 0.25;
+  }
+  40%, 75% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: -36;
+    opacity: 0.25;
+  }
+}
+
+.ac-logo-hover .ac-layer-front,
+.ac-logo-hover .ac-layer-mid,
+.ac-logo-hover .ac-layer-back,
+.ac-logo-hover .ac-logo-glyph,
+.ac-logo-hover .ac-logo-rim,
+.ac-logo-ambient .ac-layer-front,
+.ac-logo-ambient .ac-layer-mid,
+.ac-logo-ambient .ac-layer-back,
+.ac-logo-ambient .ac-logo-glyph,
+.ac-logo-ambient .ac-logo-rim {
+  transition:
+    transform 280ms cubic-bezier(0.2, 0.9, 0.3, 1.2),
+    stroke-opacity 280ms ease,
+    filter 280ms ease;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* Hover accordion expansion (works on both hover mode and ambient mode) */
+.group:hover .ac-logo-hover .ac-layer-front,
+.ac-logo-hover:hover .ac-layer-front,
+.group:hover .ac-logo-ambient .ac-layer-front,
+.ac-logo-ambient:hover .ac-layer-front {
+  transform: translateY(-12px);
+  animation-play-state: paused;
+}
+
+.group:hover .ac-logo-hover .ac-layer-mid,
+.ac-logo-hover:hover .ac-layer-mid,
+.group:hover .ac-logo-ambient .ac-layer-mid,
+.ac-logo-ambient:hover .ac-layer-mid {
+  transform: translateY(-2px);
+  animation-play-state: paused;
+}
+
+.group:hover .ac-logo-hover .ac-layer-back,
+.ac-logo-hover:hover .ac-layer-back,
+.group:hover .ac-logo-ambient .ac-layer-back,
+.ac-logo-ambient:hover .ac-layer-back {
+  transform: translateY(11px);
+  animation-play-state: paused;
+}
+
+.group:hover .ac-logo-hover .ac-logo-rim,
+.ac-logo-hover:hover .ac-logo-rim,
+.group:hover .ac-logo-ambient .ac-logo-rim,
+.ac-logo-ambient:hover .ac-logo-rim {
+  stroke-opacity: 1;
+  filter: drop-shadow(0 0 5px rgba(182, 172, 255, 0.9));
+}
+
+.group:hover .ac-logo-hover .ac-logo-glyph,
+.ac-logo-hover:hover .ac-logo-glyph,
+.group:hover .ac-logo-ambient .ac-logo-glyph,
+.ac-logo-ambient:hover .ac-logo-glyph {
+  transform: scale(1.08);
+  filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.9));
+}
+
+/* Ambient levitation (continuous idle float) */
+.ac-logo-ambient .ac-layer-back {
+  animation: acLayerFloatBack 2.8s ease-in-out infinite;
+}
+
+.ac-logo-ambient .ac-layer-mid {
+  animation: acLayerFloatMid 2.8s ease-in-out infinite;
+  animation-delay: 0.12s;
+}
+
+.ac-logo-ambient .ac-layer-front {
+  animation: acLayerFloatFront 2.8s ease-in-out infinite;
+  animation-delay: 0.24s;
+}
+
+.ac-logo-ambient .ac-logo-rim {
+  animation: acRimPulse 2.8s ease-in-out infinite;
+}
+
+.ac-logo-ambient .ac-logo-glyph {
+  animation: acGlyphGlow 2.8s ease-in-out infinite;
+}
+
+/* Big Pulsating Light-Tone Backdrop Logo */
+@keyframes acBackdropPulse {
+  0%, 100% {
+    opacity: 0.18;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 0.30;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes acBackdropFloatBack {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(14px);
+  }
+}
+
+@keyframes acBackdropFloatMid {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes acBackdropFloatFront {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-15px);
+  }
+}
+
+.ac-logo-backdrop .ac-logo-composite {
+  opacity: 0.24;
+  animation: acBackdropPulse 3.4s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ac-logo-backdrop .ac-layer-back {
+  animation: acBackdropFloatBack 3.4s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ac-logo-backdrop .ac-layer-mid {
+  animation: acBackdropFloatMid 3.4s ease-in-out infinite;
+  animation-delay: 0.16s;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ac-logo-backdrop .ac-layer-front {
+  animation: acBackdropFloatFront 3.4s ease-in-out infinite;
+  animation-delay: 0.32s;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ac-logo-backdrop .ac-logo-rim {
+  animation: acRimPulse 3.4s ease-in-out infinite;
+}
+
+.ac-logo-backdrop .ac-logo-glyph {
+  animation: acGlyphGlow 3.4s ease-in-out infinite;
+}
+
+/* Loading animation (deployment / pipeline progress) */
+.ac-logo-loading .ac-layer-back {
+  animation: acLayerFloatBack 1.35s ease-in-out infinite;
+}
+
+.ac-logo-loading .ac-layer-mid {
+  animation: acLayerFloatMid 1.35s ease-in-out infinite;
+  animation-delay: 0.1s;
+}
+
+.ac-logo-loading .ac-layer-front {
+  animation: acLayerFloatFront 1.35s ease-in-out infinite;
+  animation-delay: 0.2s;
+}
+
+.ac-logo-loading .ac-glyph-left,
+.ac-logo-loading .ac-glyph-slash,
+.ac-logo-loading .ac-glyph-right {
+  stroke-dasharray: 36;
+  animation: acGlyphTrace 1.35s ease-in-out infinite;
+}
+
+.ac-logo-loading .ac-glyph-slash {
+  animation-delay: 0.12s;
+}
+
+.ac-logo-loading .ac-glyph-right {
+  animation-delay: 0.24s;
+}
+

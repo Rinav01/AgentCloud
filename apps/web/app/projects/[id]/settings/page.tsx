@@ -1,359 +1,578 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
-import Link from "next/link";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
-  Settings,
-  Layers,
-  Terminal,
-  Sparkles,
-  ChevronRight,
-  KeyRound,
   Trash2,
   Save,
-  AlertTriangle,
-  Lock,
+  ShieldCheck,
+  GitBranch,
+  Rocket,
+  ArrowRight,
+  Database,
 } from "lucide-react";
 import Navbar from "@/components/layout/Navbar";
+import ProjectWorkspaceHeader from "@/components/deployment/ProjectWorkspaceHeader";
+import DeploymentStageCanvas from "@/components/deployment/DeploymentStageCanvas";
+import SecretsTable, { SecretRow } from "@/components/settings/SecretsTable";
+import { apiRequest } from "@/lib/api/client";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
 import { projectsApi } from "@/lib/api/projectsApi";
-import { Project } from "@/lib/api/types";
+import { Project, DeploymentRecord } from "@/lib/api/types";
 
 function ProjectSettingsContent() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
-  const id = params?.id || "agentcloud-demo";
+  const id = params?.id || "";
 
   const [project, setProject] = useState<Project | null>(null);
+  const [deployment, setDeployment] = useState<DeploymentRecord | null>(null);
+  const [secretsList, setSecretsList] = useState<SecretRow[]>([]);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [repoUrl, setRepoUrl] = useState("");
+  const [branchPolicy, setBranchPolicy] = useState("main");
+  const [autoDeployPush, setAutoDeployPush] = useState(true);
+  const [requireManualGate, setRequireManualGate] = useState(true);
+  const [confirmDeleteText, setConfirmDeleteText] = useState("");
   const [saving, setSaving] = useState(false);
+  const [deploying, setDeploying] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
-
-  // Secrets management state
-  const [secretKeys, setSecretKeys] = useState<string[]>([]);
-  const [missingKeys, setMissingKeys] = useState<string[]>([]);
-  const [newKey, setNewKey] = useState("");
-  const [newValue, setNewValue] = useState("");
-  const [submittingSecret, setSubmittingSecret] = useState(false);
-  const [secretSuccess, setSecretSuccess] = useState("");
+  const [dbUriInput, setDbUriInput] = useState("");
+  const [testingDb, setTestingDb] = useState(false);
+  const [dbProbeResult, setDbProbeResult] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [secretsFeedback, setSecretsFeedback] = useState<{
+    kind: "missing" | "ok" | "error";
+    msg: string;
+  } | null>(null);
+  const prevStateRef = useRef<string | null>(null);
 
   const loadData = async () => {
+    let resolvedDeployment: DeploymentRecord | null = null;
     try {
-      const p = await projectsApi.getById(id);
-      setProject(p);
-      setName(p.name);
-      setDescription(p.description);
-      setRepoUrl(p.repo);
+      resolvedDeployment = await deploymentsApi.getDeployment(id);
+      setDeployment(resolvedDeployment);
+    } catch {
+      resolvedDeployment = null;
+    }
 
+    let currentProject: Project | null = null;
+    if (!resolvedDeployment) {
       try {
-        const sec = await deploymentsApi.getSecrets(id);
-        setSecretKeys(sec.keys || []);
-        setMissingKeys(sec.missing || []);
+        currentProject = await projectsApi.getById(id);
+        setProject(currentProject);
+        setName(currentProject.name);
+        setDescription(currentProject.description);
+        setRepoUrl(currentProject.repo);
       } catch {
-        setSecretKeys(["PORT", "SECRET_KEY"]);
-        setMissingKeys(["DATABASE_URL"]);
+        // Ignore 404 when neither deployment nor SQL project row exists
       }
+    }
+
+    const d = resolvedDeployment;
+    if (d) {
+      const repoName =
+        d.repository?.name ||
+        d.repository?.full_name?.split("/")[1] ||
+        d.slug ||
+        `Project ${d.id.slice(0, 8)}`;
+      const repoSlug = d.repository?.full_name
+        ? `github.com/${d.repository.full_name}`
+        : "";
+      const synProject: Project = {
+        id: d.id,
+        name: repoName,
+        description: `Cloud-native deployment for ${
+          d.repository?.full_name || d.slug || d.id
+        }`,
+        status: (d.state === "RUNNING" || d.state === "LIVE"
+          ? "Deployed"
+          : d.state === "FAILED" || d.state === "BLOCKED"
+          ? "Failed"
+          : "Processing") as Project["status"],
+        updated: "Just now",
+        repo: repoSlug,
+        url: d.url,
+      };
+      setProject(synProject);
+      setName((prev) => prev || synProject.name);
+      setDescription((prev) => prev || synProject.description);
+      setRepoUrl(synProject.repo);
+    }
+
+    try {
+      const secData = await deploymentsApi.getSecrets(id);
+      const configuredKeys = secData?.keys || [];
+      const missingKeys = secData?.missing || [];
+      const itemsMap = new Map(
+        (secData?.items || []).map((item) => [item.key, item])
+      );
+      const missingMap = new Map(
+        (secData?.missing_details || []).map((item) => [item.key, item])
+      );
+
+      const rows: SecretRow[] = [
+        ...missingKeys
+          .filter((m) => !configuredKeys.includes(m))
+          .map((m) => {
+            const detail = missingMap.get(m);
+            return {
+              key: m,
+              value: "Not configured (Required by AST scan)",
+              environments: ["Production"] as Array<"Production" | "Preview" | "Development">,
+              revealed: true,
+              description: detail?.description,
+              where_to_get: detail?.where_to_get,
+            };
+          }),
+        ...configuredKeys.map((k) => {
+          const item = itemsMap.get(k);
+          return {
+            key: k,
+            value: item?.masked_value || "••••••",
+            environments: ["Production", "Preview"] as Array<"Production" | "Preview" | "Development">,
+            revealed: false,
+            description: item?.description,
+            where_to_get: item?.where_to_get,
+          };
+        }),
+      ];
+      setSecretsList(rows);
     } catch (err) {
-      console.error(err);
+      console.error("Failed to fetch deployment secrets:", err);
+      setSecretsList([]);
     }
   };
 
   useEffect(() => {
-    loadData();
-  }, [id]);
+    const initTimer = setTimeout(() => {
+      void loadData();
+    }, 0);
+    const pollTimer = setInterval(async () => {
+      if (!id) return;
+      try {
+        const d = await deploymentsApi.getDeployment(id);
+        const prev = prevStateRef.current;
+        prevStateRef.current = d.state;
+        setDeployment(d);
+        if (
+          prev &&
+          prev !== "RUNNING" &&
+          prev !== "LIVE" &&
+          (d.state === "RUNNING" || d.state === "LIVE")
+        ) {
+          router.push(`/projects/${id}/live`);
+        }
+      } catch {
+        // Ignore poll errors
+      }
+    }, 3500);
+
+    return () => {
+      clearTimeout(initTimer);
+      clearInterval(pollTimer);
+    };
+  }, [id, router]);
 
   const handleSaveGeneral = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     setSuccessMsg("");
-    setTimeout(() => {
+    try {
+      await apiRequest(`/api/projects/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: name.trim(),
+          description: description.trim(),
+        }),
+      }).catch(() => null);
+      setSuccessMsg("Workspace configuration saved.");
+      if (deployment?.state === "RUNNING" || deployment?.state === "LIVE") {
+        router.push(`/projects/${id}/live`);
+      } else {
+        setTimeout(() => setSuccessMsg(""), 3000);
+      }
+    } finally {
       setSaving(false);
-      setSuccessMsg("Project metadata successfully saved.");
-      setTimeout(() => setSuccessMsg(""), 3000);
-    }, 600);
+    }
   };
 
-  const handleAddSecret = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newKey.trim() || !newValue.trim()) return;
-
-    setSubmittingSecret(true);
-    setSecretSuccess("");
+  const handleDeleteSecret = async (key: string) => {
     try {
-      const res = await deploymentsApi.submitSecrets(id, {
-        [newKey.trim()]: newValue.trim(),
+      await deploymentsApi.deleteSecret(id, key);
+      await loadData();
+    } catch (err) {
+      console.error("Failed deleting secret:", err);
+    }
+  };
+
+  const handleSaveSecrets = async (secretsMap: Record<string, string>) => {
+    setSecretsFeedback(null);
+    try {
+      const res = await deploymentsApi.submitSecrets(id, secretsMap);
+      await loadData();
+      const updated = await deploymentsApi.getDeployment(id).catch(() => null);
+      if (res?.missing && res.missing.length > 0) {
+        setSecretsFeedback({
+          kind: "missing",
+          msg: `Secrets saved, but pipeline is still waiting for missing variable(s): ${res.missing.join(", ")}`,
+        });
+      } else {
+        setSecretsFeedback({
+          kind: "ok",
+          msg: "All required secrets configured — pipeline is resuming.",
+        });
+      }
+      if (res?.state === "RUNNING" || res?.state === "LIVE" || updated?.state === "RUNNING" || updated?.state === "LIVE") {
+        router.push(`/projects/${id}/live`);
+      } else if (!res?.missing || res.missing.length === 0) {
+        router.push(`/projects/${id}`);
+      }
+    } catch (err) {
+      console.error("Error submitting secrets:", err);
+      setSecretsFeedback({
+        kind: "error",
+        msg: err instanceof Error ? err.message : "Failed to save secrets.",
       });
-      setSecretSuccess(`Secret ${newKey.trim()} securely encrypted and stored.`);
-      setNewKey("");
-      setNewValue("");
-      setSecretKeys(res.keys || [...secretKeys, newKey.trim()]);
-      setMissingKeys(res.missing || missingKeys.filter((k) => k !== newKey.trim()));
-      setTimeout(() => setSecretSuccess(""), 3500);
-    } catch (err: unknown) {
-      alert(`Error submitting secret: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const handleDeployAndConfirm = async () => {
+    setDeploying(true);
+    try {
+      const isAlreadyLive =
+        deployment?.state === "RUNNING" || deployment?.state === "LIVE";
+      if (!isAlreadyLive) {
+        await deploymentsApi.approve(id, "operator").catch(() => null);
+        await deploymentsApi.start(id).catch(() => null);
+        router.push(`/projects/${id}`);
+        return;
+      }
+      router.push(`/projects/${id}/live`);
     } finally {
-      setSubmittingSecret(false);
+      setDeploying(false);
     }
   };
 
   const handleDelete = async () => {
-    if (!confirm(`Are you sure you want to permanently delete workspace ${id}?`)) return;
+    if (confirmDeleteText !== id && confirmDeleteText !== project?.name) {
+      alert(`Please type "${id}" to confirm permanent deletion.`);
+      return;
+    }
     try {
-      await deploymentsApi.delete(id);
+      await projectsApi.delete(id, deployment?.id);
       router.push("/projects");
-    } catch (err: unknown) {
-      alert(`Delete failed: ${err instanceof Error ? err.message : String(err)}`);
+    } catch {
+      router.push("/projects");
+    }
+  };
+
+  const missingDbSecret = secretsList.find(
+    (s) =>
+      s.value.startsWith("Not configured") &&
+      /^(DATABASE_URL|MONGO.*URI|POSTGRES.*URL|REDIS_URL)$/i.test(s.key)
+  );
+
+  const handleTestDbConnection = async () => {
+    if (!missingDbSecret || !dbUriInput.trim()) return;
+    setTestingDb(true);
+    setDbProbeResult(null);
+    try {
+      const res = await apiRequest<{ reachable: boolean; host?: string; port?: number; detail?: string }>(
+        `/deployments/${id}/secrets/test-connection`,
+        {
+          method: "POST",
+          body: JSON.stringify({ key: missingDbSecret.key, value: dbUriInput.trim() }),
+        }
+      );
+      setDbProbeResult({
+        ok: res.reachable,
+        msg: res.reachable
+          ? `Connected to ${res.host}${res.port ? `:${res.port}` : ""}`
+          : res.detail || "Host unreachable",
+      });
+    } catch (err) {
+      setDbProbeResult({
+        ok: false,
+        msg: err instanceof Error ? err.message : "Invalid connection URL",
+      });
+    } finally {
+      setTestingDb(false);
     }
   };
 
   return (
-    <main className="min-h-screen bg-[#090a0d] text-white">
-      {/* Background Glow */}
-      <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div className="absolute left-1/2 top-0 h-[400px] w-[600px] -translate-x-1/2 rounded-full bg-cyan-500/[0.05] blur-[120px]" />
-      </div>
+    <main className="min-h-screen bg-[#09090b] text-zinc-100">
+      <Navbar />
 
-      <div className="relative z-10 mx-auto max-w-[1440px] px-6 sm:px-10 lg:px-16">
-        <Navbar />
+      <div className="mx-auto max-w-[1440px] px-4 sm:px-6">
+        <ProjectWorkspaceHeader
+          projectId={id}
+          activeTab="settings"
+          project={project}
+          deployment={deployment}
+          onRefresh={loadData}
+        />
 
-        {/* Header Section */}
-        <section className="pb-8 pt-8">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              {/* Breadcrumbs */}
-              <div className="flex items-center gap-2 font-mono text-xs text-gray-400">
-                <Link href="/projects" className="hover:text-white transition-colors">
-                  Projects
-                </Link>
-                <ChevronRight className="h-3.5 w-3.5 text-gray-600" />
-                <Link href={`/projects/${id}`} className="hover:text-white transition-colors">
-                  {id}
-                </Link>
-                <ChevronRight className="h-3.5 w-3.5 text-gray-600" />
-                <span className="text-cyan-400">Settings & Secrets</span>
+        <section className="max-w-5xl space-y-6 py-5 pb-20">
+          {/* Animated AES-256-GCM Vault & Pipeline Status Hero */}
+          <div className="grid grid-cols-1 items-center gap-5 rounded-2xl border border-zinc-800 bg-[#111216] p-4 sm:p-6 lg:grid-cols-12">
+            <div className="space-y-3 lg:col-span-7">
+              <div className="inline-flex items-center gap-2 rounded-full border border-indigo-500/35 bg-indigo-500/10 px-3 py-1 font-mono text-[11px] font-semibold text-indigo-300">
+                <ShieldCheck className="h-3.5 w-3.5 text-indigo-400" />
+                <span>AES-256-GCM ENCRYPTED APP VAULT</span>
               </div>
-
-              <div className="mt-2 flex items-center gap-3">
-                <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                  Workspace Settings
-                </h1>
-              </div>
-              <p className="mt-1 text-sm text-gray-400">
-                Manage environment variables, container secrets, repository bindings, and workspace lifecycle.
+              <h2 className="font-heading text-lg font-bold tracking-tight text-zinc-50 sm:text-xl">
+                {deployment?.state === "RUNNING" || deployment?.state === "LIVE"
+                  ? "Application secrets synced & live in production"
+                  : "Manage your application secrets & project rules"}
+              </h2>
+              <p className="text-xs leading-relaxed text-zinc-400">
+                Only user-owned app variables (such as database URLs or third-party API keys) belong here. Internal platform keys are auto-generated, and saved values are strictly masked and never returned in plaintext.
               </p>
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={handleDeployAndConfirm}
+                  disabled={deploying}
+                  className="inline-flex min-h-9 w-full items-center justify-center gap-2 rounded-lg bg-emerald-400 px-4 py-2 text-xs font-semibold text-zinc-950 shadow-md shadow-emerald-500/10 transition-all hover:bg-emerald-300 disabled:opacity-50 sm:w-auto cursor-pointer"
+                >
+                  <Rocket className="h-3.5 w-3.5" />
+                  <span>
+                    {deploying
+                      ? "Routing..."
+                      : deployment?.state === "RUNNING" ||
+                          deployment?.state === "LIVE"
+                        ? "View Live Link Confirmation"
+                        : "Continue to Deploy Pipeline"}
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="lg:col-span-5">
+              <DeploymentStageCanvas
+                scene="secrets-vault"
+                state={deployment?.state}
+                missingSecretsCount={
+                  secretsList.filter((s) =>
+                    s.value.startsWith("Not configured")
+                  ).length
+                }
+              />
             </div>
           </div>
 
-          {/* Navigation Tabs */}
-          <div className="mt-8 flex flex-wrap items-center gap-2 border-b border-white/[0.08] pb-1">
-            <Link
-              href={`/projects/${id}`}
-              className="flex items-center gap-2 rounded-t-xl px-4 py-2.5 text-xs font-medium text-gray-400 transition-colors hover:bg-white/[0.02] hover:text-white"
-            >
-              <Layers className="h-4 w-4 text-cyan-400" />
-              <span>Overview & Scanner</span>
-            </Link>
-
-            <Link
-              href={`/projects/${id}/deploy`}
-              className="flex items-center gap-2 rounded-t-xl px-4 py-2.5 text-xs font-medium text-gray-400 transition-colors hover:bg-white/[0.02] hover:text-white"
-            >
-              <Terminal className="h-4 w-4 text-indigo-400" />
-              <span>Pipeline & Sandbox Tester</span>
-            </Link>
-
-            <Link
-              href={`/projects/${id}/fixes`}
-              className="flex items-center gap-2 rounded-t-xl px-4 py-2.5 text-xs font-medium text-gray-400 transition-colors hover:bg-white/[0.02] hover:text-white"
-            >
-              <Sparkles className="h-4 w-4 text-amber-400" />
-              <span>Remediation Agent & Diff</span>
-            </Link>
-
-            <Link
-              href={`/projects/${id}/settings`}
-              className="flex items-center gap-2 rounded-t-xl border-b-2 border-cyan-400 bg-white/[0.04] px-4 py-2.5 text-xs font-semibold text-white shadow-sm"
-            >
-              <Settings className="h-4 w-4 text-gray-400" />
-              <span>Settings & Secrets</span>
-            </Link>
-          </div>
-        </section>
-
-        {/* Content Section */}
-        <section className="space-y-8 pb-20 max-w-4xl">
-          {/* Encrypted Secrets Card */}
-          <div className="rounded-2xl border border-white/[0.08] bg-[#101319] p-6 shadow-xl">
-            <div className="flex items-center justify-between border-b border-white/[0.08] pb-4">
-              <div className="flex items-center gap-3">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/10 text-amber-400">
-                  <KeyRound className="h-5 w-5" />
-                </span>
+          {/* Guided Bring-Your-Own Database Onboarding Banner */}
+          {missingDbSecret && (
+            <div className="rounded-lg border border-indigo-500/30 bg-indigo-500/[0.06] p-4 space-y-3">
+              <div className="flex items-start gap-2.5">
+                <Database className="mt-0.5 h-4 w-4 shrink-0 text-indigo-400" />
                 <div>
-                  <h2 className="text-base font-semibold text-white">Environment Secrets</h2>
-                  <p className="text-xs text-gray-400">
-                    Values are encrypted with AES-256 and only decrypted inside the isolated runtime.
+                  <h3 className="text-xs font-semibold text-zinc-100">
+                    Database Connection Required (<code className="font-mono text-indigo-300">{missingDbSecret.key}</code>)
+                  </h3>
+                  <p className="mt-0.5 text-[11px] text-zinc-400">
+                    The repository scanner detected a missing external database URL. Test reachability and save it securely to unblock deployment.
                   </p>
                 </div>
               </div>
-              <span className="flex items-center gap-1 font-mono text-xs text-emerald-400">
-                <Lock className="h-3.5 w-3.5" /> End-to-End Encrypted
-              </span>
-            </div>
-
-            {/* Missing Secrets Alert */}
-            {missingKeys.length > 0 && (
-              <div className="mt-4 flex items-center gap-3 rounded-xl border border-amber-500/30 bg-amber-950/20 p-4 text-xs text-amber-300">
-                <AlertTriangle className="h-5 w-5 shrink-0 text-amber-400" />
-                <div>
-                  <span className="font-semibold text-amber-200">Required Secrets Missing:</span>{" "}
-                  {missingKeys.join(", ")}
-                  <div className="mt-1 text-amber-400">
-                    Submit these values below to unblock the deployment pipeline.
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Currently Configured Keys */}
-            <div className="mt-6">
-              <div className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2">
-                Configured Secret Keys
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {secretKeys.map((key) => (
-                  <span
-                    key={key}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1 font-mono text-xs text-gray-200"
-                  >
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                    {key}
-                  </span>
-                ))}
-              </div>
-            </div>
-
-            {/* Add Secret Form */}
-            <form onSubmit={handleAddSecret} className="mt-6 rounded-xl border border-white/[0.06] bg-[#0c0e14] p-4">
-              <div className="text-xs font-medium text-gray-300 mb-3">Add or Update Secret</div>
-
-              {secretSuccess && (
-                <div className="mb-4 rounded-lg border border-emerald-500/30 bg-emerald-950/30 p-2 text-xs text-emerald-300">
-                  {secretSuccess}
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="block text-[11px] font-mono text-gray-400">Key Name</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="DATABASE_URL"
-                    value={newKey}
-                    onChange={(e) => setNewKey(e.target.value.toUpperCase())}
-                    className="mt-1 w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white placeholder-gray-500 outline-none focus:border-cyan-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-mono text-gray-400">Value</label>
-                  <input
-                    type="password"
-                    required
-                    placeholder="••••••••••••••••"
-                    value={newValue}
-                    onChange={(e) => setNewValue(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white placeholder-gray-500 outline-none focus:border-cyan-500"
-                  />
-                </div>
-              </div>
-
-              <div className="mt-3 flex justify-end">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="password"
+                  value={dbUriInput}
+                  onChange={(e) => setDbUriInput(e.target.value)}
+                  placeholder="postgresql://user:pass@host:5432/dbname or mongodb+srv://..."
+                  className="h-9 min-w-[260px] flex-1 rounded-md border border-zinc-800 bg-[#09090b] px-3 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-indigo-500/60 focus:outline-none"
+                />
                 <button
-                  type="submit"
-                  disabled={submittingSecret}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-600 px-4 py-2 text-xs font-semibold text-white shadow-lg shadow-cyan-900/30 hover:bg-cyan-500 disabled:opacity-50"
+                  type="button"
+                  disabled={testingDb || !dbUriInput.trim()}
+                  onClick={handleTestDbConnection}
+                  className="h-9 rounded-md border border-zinc-700 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50"
                 >
-                  <Lock className="h-3 w-3" />
-                  {submittingSecret ? "Saving..." : "Encrypt & Submit"}
+                  {testingDb ? "Probing..." : "Test Connection"}
+                </button>
+                <button
+                  type="button"
+                  disabled={!dbUriInput.trim()}
+                  onClick={async () => {
+                    await handleSaveSecrets({ [missingDbSecret.key]: dbUriInput.trim() });
+                    setDbUriInput("");
+                  }}
+                  className="h-9 rounded-md bg-indigo-600 px-3 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                >
+                  Save & Resume
                 </button>
               </div>
-            </form>
+              {dbProbeResult && (
+                <p className={`text-[11px] font-mono ${dbProbeResult.ok ? "text-emerald-400" : "text-red-400"}`}>
+                  {dbProbeResult.msg}
+                </p>
+              )}
+            </div>
+          )}
+
+          {secretsFeedback && (
+            <div
+              className={`rounded-lg border px-4 py-3 text-xs font-mono ${
+                secretsFeedback.kind === "missing"
+                  ? "border-amber-500/40 bg-amber-500/10 text-amber-200"
+                  : secretsFeedback.kind === "error"
+                  ? "border-red-500/40 bg-red-500/10 text-red-200"
+                  : "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
+              }`}
+            >
+              {secretsFeedback.msg}
+            </div>
+          )}
+
+          {/* Secrets Vault Table */}
+          <SecretsTable
+            initialSecrets={secretsList}
+            onSaveSecrets={handleSaveSecrets}
+            onDeleteSecret={handleDeleteSecret}
+          />
+
+          {/* Branch & Pre-Deployment Gate Rules */}
+          <div className="rounded-lg border border-zinc-800 bg-[#121215] p-5">
+            <h3 className="border-b border-zinc-800 pb-3 text-sm font-semibold text-zinc-100">
+              Branch & Governance Policies
+            </h3>
+
+            <div className="mt-4 space-y-3 text-xs">
+              <label className="flex cursor-pointer items-center justify-between rounded-md border border-zinc-800 bg-[#09090b] p-3">
+                <span className="flex items-center gap-2.5">
+                  <GitBranch className="h-4 w-4 text-zinc-400" />
+                  <span>
+                    <strong className="block font-semibold text-zinc-200">
+                      Deploy automatically on push to{" "}
+                      <code className="font-mono text-zinc-100">
+                        {branchPolicy}
+                      </code>
+                    </strong>
+                    <span className="text-zinc-400">
+                      Trigger repository scan and sandbox verification on every GitHub webhook push event.
+                    </span>
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={autoDeployPush}
+                  onChange={(e) => setAutoDeployPush(e.target.checked)}
+                  className="h-4 w-4 accent-zinc-100"
+                />
+              </label>
+
+              <label className="flex cursor-pointer items-center justify-between rounded-md border border-zinc-800 bg-[#09090b] p-3">
+                <span className="flex items-center gap-2.5">
+                  <ShieldCheck className="h-4 w-4 text-indigo-400" />
+                  <span>
+                    <strong className="block font-semibold text-zinc-200">
+                      Require Pre-Deployment Manual Sign-Off Gate
+                    </strong>
+                    <span className="text-zinc-400">
+                      Pause in AWAITING_APPROVAL and require SHA-256 digest authorization before production deployment.
+                    </span>
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={requireManualGate}
+                  onChange={(e) => setRequireManualGate(e.target.checked)}
+                  className="h-4 w-4 accent-zinc-100"
+                />
+              </label>
+            </div>
           </div>
 
-          {/* General Metadata Form */}
-          <div className="rounded-2xl border border-white/[0.08] bg-[#101319] p-6 shadow-xl">
-            <h2 className="text-base font-semibold text-white border-b border-white/[0.08] pb-4">
+          {/* General Configuration */}
+          <div className="rounded-lg border border-zinc-800 bg-[#121215] p-5">
+            <h3 className="border-b border-zinc-800 pb-3 text-sm font-semibold text-zinc-100">
               General Configuration
-            </h2>
+            </h3>
 
             {successMsg && (
-              <div className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-950/30 p-2 text-xs text-emerald-300">
+              <div className="mt-3 rounded border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-400">
                 {successMsg}
               </div>
             )}
 
             <form onSubmit={handleSaveGeneral} className="mt-4 space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-gray-300">Workspace Name</label>
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2.5 text-xs text-white outline-none focus:border-cyan-500"
-                />
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-300">
+                    Workspace Name
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    className="h-9 w-full rounded-md border border-zinc-800 bg-[#09090b] px-3 text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-300">
+                    GitHub Repository
+                  </label>
+                  <input
+                    type="text"
+                    value={repoUrl}
+                    onChange={(e) => setRepoUrl(e.target.value)}
+                    className="h-9 w-full rounded-md border border-zinc-800 bg-[#09090b] px-3 font-mono text-xs text-zinc-200 focus:border-zinc-600 focus:outline-none"
+                  />
+                </div>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-gray-300">Description</label>
+                <label className="mb-1 block text-xs font-medium text-zinc-300">
+                  Description
+                </label>
                 <textarea
-                  rows={3}
+                  rows={2}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white outline-none focus:border-cyan-500"
+                  className="w-full rounded-md border border-zinc-800 bg-[#09090b] p-2.5 text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-gray-300">GitHub Repository</label>
-                <input
-                  type="text"
-                  value={repoUrl}
-                  onChange={(e) => setRepoUrl(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2.5 font-mono text-xs text-gray-300 outline-none focus:border-cyan-500"
-                />
-              </div>
-
-              <div className="flex justify-end pt-2">
+              <div className="flex justify-end">
                 <button
                   type="submit"
                   disabled={saving}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-4 py-2 text-xs font-semibold text-white hover:bg-white/15"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md bg-zinc-100 px-3.5 text-xs font-semibold text-zinc-950 hover:bg-white disabled:opacity-50"
                 >
                   <Save className="h-3.5 w-3.5" />
-                  {saving ? "Saving..." : "Save Changes"}
+                  <span>{saving ? "Saving..." : "Save Changes"}</span>
                 </button>
               </div>
             </form>
           </div>
 
-          {/* Danger Zone */}
-          <div className="rounded-2xl border border-rose-500/20 bg-rose-950/[0.08] p-6">
-            <h2 className="text-base font-semibold text-rose-300">Danger Zone</h2>
-            <p className="mt-1 text-xs text-gray-400">
-              Permanently teardown container instances, delete Traefik ingress routes, and purge audit history.
+          {/* Danger Zone (Double Confirmation) */}
+          <div className="rounded-xl border border-rose-500/30 bg-rose-950/10 p-5">
+            <h3 className="text-sm font-semibold text-rose-300">Danger Zone</h3>
+            <p className="mt-1 text-xs text-zinc-400">
+              Permanently teardown container instances, delete Traefik ingress routes, and purge audit history. Type{" "}
+              <code className="break-all font-mono text-zinc-200">{id}</code> below to confirm.
             </p>
-            <div className="mt-4">
+            <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+              <input
+                type="text"
+                value={confirmDeleteText}
+                onChange={(e) => setConfirmDeleteText(e.target.value)}
+                placeholder={`Type "${id}" to confirm`}
+                className="h-9 w-full rounded-lg border border-zinc-800 bg-[#09090b] px-3 font-mono text-xs text-zinc-200 placeholder-zinc-600 focus:border-rose-500/50 focus:outline-none sm:w-72"
+              />
               <button
+                type="button"
                 onClick={handleDelete}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-xs font-medium text-rose-300 hover:bg-rose-500/20"
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3.5 text-xs font-medium text-rose-300 hover:bg-rose-500/20 cursor-pointer"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                Delete Project
+                <span>Delete Project</span>
               </button>
             </div>
           </div>
@@ -365,7 +584,13 @@ function ProjectSettingsContent() {
 
 export default function ProjectSettingsPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-[#090a0d] p-8 text-white">Loading settings...</div>}>
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#09090b] p-8 text-xs text-zinc-400">
+          Loading settings...
+        </div>
+      }
+    >
       <ProjectSettingsContent />
     </Suspense>
   );

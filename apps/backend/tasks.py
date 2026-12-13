@@ -33,15 +33,55 @@ def _init_logging(**_):
     configure_logging(settings.LOG_LEVEL)
 
 
-@celery_app.task(bind=True, name="run_deployment_pipeline")
-def run_deployment_pipeline(self, deployment_id: str):
-    """Advance one deployment through the pipeline (resumes after approval/secrets)."""
-    from dependencies import build_orchestrator
+from contextlib import contextmanager
 
-    logger.info("pipeline start", extra={"deployment_id": deployment_id})
-    deployment = asyncio.run(build_orchestrator().run(deployment_id))
-    logger.info("pipeline stop", extra={"deployment_id": deployment_id, "state": str(deployment.state)})
-    return {"status": str(deployment.state), "deployment_id": deployment_id}
+@contextmanager
+def _deployment_lock(deployment_id: str, timeout: int = 900):
+    """Best-effort Redis distributed lock complementing Postgres OCC checks."""
+    lock = None
+    try:
+        import redis
+        client = redis.Redis.from_url(settings.REDIS_URL, socket_connect_timeout=1, socket_timeout=2)
+        lock = client.lock(f"lock:deployment:{deployment_id}", timeout=timeout, blocking_timeout=5)
+        if not lock.acquire(blocking=True):
+            logger.warning("deployment lock busy; continuing under OCC protection", extra={"deployment_id": deployment_id})
+            lock = None
+    except Exception:
+        lock = None
+    try:
+        yield
+    finally:
+        if lock is not None:
+            try:
+                lock.release()
+            except Exception:
+                pass
+
+
+@celery_app.task(bind=True, name="run_deployment_pipeline")
+def run_deployment_pipeline(
+    self,
+    deployment_id: str,
+    repository: dict | None = None,
+    access_token: str | None = None,
+    target_revision: str | None = None,
+    require_manual_approval: bool = False,
+):
+    """Advance one deployment through the pipeline (resumes after approval/secrets)."""
+    with _deployment_lock(deployment_id):
+        if repository is not None:
+            from deployment_routes import _run_pipeline_background
+
+            logger.info("orchestrator pipeline start", extra={"deployment_id": deployment_id})
+            asyncio.run(_run_pipeline_background(deployment_id, access_token or "", require_manual_approval))
+            return {"status": "completed", "deployment_id": deployment_id}
+
+        from dependencies import build_orchestrator
+
+        logger.info("pipeline start", extra={"deployment_id": deployment_id})
+        deployment = asyncio.run(build_orchestrator().run(deployment_id))
+        logger.info("pipeline stop", extra={"deployment_id": deployment_id, "state": str(deployment.state)})
+        return {"status": str(deployment.state), "deployment_id": deployment_id}
 
 
 @celery_app.task(name="reconcile_apps")

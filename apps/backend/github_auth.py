@@ -123,11 +123,11 @@ async def get_authenticated_user(user_token: str) -> dict:
     return await asyncio.to_thread(_fetch)
 
 
-async def get_user_installation_ids(user_token: str) -> set[int]:
-    """Installations of *this* app the user can access (GET /user/installations)."""
+async def get_authenticated_user_installations(user_token: str) -> list[dict[str, Any]]:
+    """Return full installation objects of *this* app accessible to the user (GET /user/installations)."""
 
     def _fetch():
-        ids: set[int] = set()
+        out: list[dict[str, Any]] = []
         for page in range(1, 11):
             data = _call(
                 "GET",
@@ -136,10 +136,37 @@ async def get_user_installation_ids(user_token: str) -> set[int]:
                 params={"per_page": 100, "page": page},
             ).json()
             batch = data.get("installations", [])
-            ids.update(int(i["id"]) for i in batch)
+            out.extend(batch)
             if len(batch) < 100:
                 break
-        return ids
+        return out
+
+    return await asyncio.to_thread(_fetch)
+
+
+async def get_user_installation_ids(user_token: str) -> set[int]:
+    """Installations of *this* app the user can access (GET /user/installations)."""
+    installations = await get_authenticated_user_installations(user_token)
+    return {int(i["id"]) for i in installations}
+
+
+async def get_verified_primary_email(user_token: str) -> str | None:
+    """Return the user's primary verified email from GET /user/emails, or None."""
+
+    def _fetch():
+        try:
+            emails = _call("GET", f"{settings.GITHUB_API_URL}/user/emails", headers=_headers(user_token)).json()
+        except GitHubError:
+            return None
+        if not isinstance(emails, list):
+            return None
+        for entry in emails:
+            if entry.get("primary") and entry.get("verified") and entry.get("email"):
+                return str(entry["email"]).strip().lower()
+        for entry in emails:
+            if entry.get("verified") and entry.get("email"):
+                return str(entry["email"]).strip().lower()
+        return None
 
     return await asyncio.to_thread(_fetch)
 

@@ -69,11 +69,38 @@ class DockerTesterClient:
     def changes(self, sandbox_id: str) -> list[dict[str, Any]]:
         return self._request("GET", f"/workspaces/{sandbox_id}/changes")["changes"]
 
-    def build(self, sandbox_id: str, deployment_id: str, commit_sha: str, context: str, dockerfile: str) -> dict[str, Any]:
+    def build(
+        self,
+        sandbox_id: str,
+        deployment_id: str,
+        commit_sha: str,
+        context: str,
+        dockerfile: str,
+        *,
+        low_memory_mode: bool = False,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "deployment_id": deployment_id,
+            "commit_sha": commit_sha,
+            "context": context,
+            "dockerfile": dockerfile,
+        }
+        if low_memory_mode:
+            payload["low_memory_mode"] = True
         return self._request(
             "POST", f"/workspaces/{sandbox_id}/build", timeout=1800,
-            json={"deployment_id": deployment_id, "commit_sha": commit_sha, "context": context, "dockerfile": dockerfile},
+            json=payload,
         )
+
+    def get_build_logs(self, sandbox_id: str, offset: int = 0) -> dict[str, Any]:
+        try:
+            return self._request(
+                "GET", f"/workspaces/{sandbox_id}/build/logs", params={"offset": offset}, timeout=5
+            )
+        except DockerTesterError as exc:
+            if exc.status_code == 404:
+                return {"lines": [], "next_offset": offset, "done": True}
+            raise
 
     def delete_workspace(self, sandbox_id: str) -> dict[str, Any]:
         try:
@@ -81,6 +108,22 @@ class DockerTesterClient:
         except DockerTesterError as exc:
             if exc.status_code == 404:
                 return {"status": "already_deleted"}
+            raise
+
+    def list_workspaces(self) -> list[dict[str, Any]]:
+        try:
+            return self._request("GET", "/workspaces").get("workspaces", [])
+        except DockerTesterError as exc:
+            if exc.status_code == 404:
+                return []
+            raise
+
+    def reap_workspaces(self, idle_seconds: int = 300) -> dict[str, Any]:
+        try:
+            return self._request("POST", "/workspaces/reap", params={"idle_seconds": idle_seconds})
+        except DockerTesterError as exc:
+            if exc.status_code == 404:
+                return {"cleaned": [], "active_sandboxes": 0}
             raise
 
     # -- test / deploy / apps --------------------------------------------------
@@ -113,6 +156,98 @@ class DockerTesterClient:
             for line in response.iter_lines():
                 yield line
 
+    # -- databases (Fix 2 provisioned Postgres) --------------------------------
+    def provision_database(self, deployment_id: str, db_name: str = "app") -> dict[str, Any]:
+        return self._request(
+            "POST", "/databases/provision", json={"deployment_id": deployment_id, "db_name": db_name}, timeout=120
+        )
+
+    def migrate_database(
+        self,
+        deployment_id: str,
+        image: str,
+        database_url: str,
+        *,
+        db_network: str | None = None,
+        seed_command: str | None = None,
+    ) -> dict[str, Any]:
+        return self._request(
+            "POST",
+            "/databases/migrate",
+            json={
+                "deployment_id": deployment_id,
+                "image": image,
+                "database_url": database_url,
+                "db_network": db_network,
+                "seed_command": seed_command,
+            },
+            timeout=300,
+        )
+
+    def cleanup_database(self, deployment_id: str) -> dict[str, Any]:
+        try:
+            return self._request("DELETE", f"/databases/{deployment_id}", timeout=60)
+        except DockerTesterError as exc:
+            if exc.status_code == 404:
+                return {"status": "already_deleted"}
+            raise
+
     # -- observability (read-only) ---------------------------------------------
     def sandbox_get(self, sandbox_id: str, suffix: str = "", params: dict[str, Any] | None = None) -> Any:
         return self._request("GET", f"/sandboxes/{sandbox_id}{suffix}", params=params)
+
+    def server_metrics(self, history: bool = True, limit: int = 60) -> dict[str, Any]:
+        return self._request("GET", "/metrics/server", params={"history": str(history).lower(), "limit": limit})
+
+    def component_processes(self, name: str) -> dict[str, Any]:
+        return self._request("GET", f"/metrics/components/{name}/processes")
+
+    def inspect_app(
+        self,
+        target_id: str,
+        repo_name: str | None = None,
+        public_url: str = "",
+        health_endpoint: str | None = None,
+    ) -> dict[str, Any] | None:
+        params: dict[str, Any] = {}
+        if repo_name:
+            params["repo_name"] = repo_name
+        if public_url:
+            params["public_url"] = public_url
+        if health_endpoint:
+            params["health_endpoint"] = health_endpoint
+        try:
+            return self._request("GET", f"/apps/{target_id}/inspect", params=params, timeout=10)
+        except DockerTesterError as exc:
+            if exc.status_code == 404:
+                return None
+            raise
+
+    def app_metrics_history(self, target_id: str, repo_name: str | None = None, limit: int = 50) -> list[dict[str, Any]] | None:
+        params: dict[str, Any] = {"limit": limit}
+        if repo_name:
+            params["repo_name"] = repo_name
+        try:
+            return self._request("GET", f"/apps/{target_id}/metrics", params=params, timeout=10).get("history")
+        except DockerTesterError as exc:
+            if exc.status_code == 404:
+                return None
+            raise
+
+    def app_processes(self, target_id: str, repo_name: str | None = None) -> list[dict[str, Any]] | None:
+        params = {"repo_name": repo_name} if repo_name else None
+        try:
+            return self._request("GET", f"/apps/{target_id}/processes", params=params, timeout=10).get("processes")
+        except DockerTesterError as exc:
+            if exc.status_code == 404:
+                return None
+            raise
+
+    def app_security(self, target_id: str, repo_name: str | None = None) -> list[dict[str, Any]] | None:
+        params = {"repo_name": repo_name} if repo_name else None
+        try:
+            return self._request("GET", f"/apps/{target_id}/security", params=params, timeout=10).get("controls")
+        except DockerTesterError as exc:
+            if exc.status_code == 404:
+                return None
+            raise

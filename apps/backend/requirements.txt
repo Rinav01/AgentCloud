@@ -2,17 +2,22 @@
 # through the docker-tester service over HTTP.
 fastapi==0.141.1
 uvicorn[standard]==0.53.0
-pydantic==2.13.5
+pydantic[email]==2.13.5
+email-validator>=2.0.0
 python-dotenv==1.2.3
 python-multipart==0.0.32
 requests==2.34.2
 httpx==0.28.1
 PyJWT[crypto]==2.14.0
 cryptography==50.0.1
-SQLAlchemy==2.1.6
+bcrypt>=4.0.0
+SQLAlchemy[asyncio]==2.1.6
+aiosqlite>=0.20.0
+greenlet>=3.0.0
 alembic==1.20.1
 psycopg[binary]==3.3.6
 celery==5.6.3
 redis==8.1.0
 # Remediation agent (services/repo-scanner/agent) runs inside the worker.
 google-genai==2.32.0
+openai>=1.0.0

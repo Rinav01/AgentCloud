@@ -12,6 +12,8 @@ COPY services/docker-tester/requirements.txt services/docker-tester/requirements
 RUN pip install -r services/docker-tester/requirements.txt
 
 COPY services/docker-tester/src services/docker-tester/src
+COPY guardrails guardrails
+ENV PYTHONPATH="/app:/app/services/docker-tester/src"
 
 # Runs as uid 10001; compose adds the host's docker group (DOCKER_GID) for socket access.
 # Sandboxes run as the same uid so workspace files stay readable and removable.

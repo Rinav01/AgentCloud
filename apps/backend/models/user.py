@@ -1,9 +1,13 @@
+import sys as _sys
 import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, DateTime, String, Uuid
+from sqlalchemy import BigInteger, Boolean, DateTime, Index, String, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+_sys.modules.setdefault("apps.backend.models.user", _sys.modules[__name__])
+_sys.modules.setdefault("models.user", _sys.modules[__name__])
 
 try:
     from apps.backend.db.base import Base
@@ -17,7 +21,15 @@ if TYPE_CHECKING:
 
 class User(Base):
     __tablename__ = "users"
-    __table_args__ = {"extend_existing": True}
+    __table_args__ = (
+        Index(
+            "ix_users_github_user_id",
+            "github_user_id",
+            unique=True,
+            postgresql_where=text("github_user_id IS NOT NULL"),
+        ),
+        {"extend_existing": True},
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         Uuid,
@@ -28,6 +40,15 @@ class User(Base):
         String(255),
         unique=True,
         nullable=False,
+    )
+    email_verified: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        nullable=False,
+    )
+    github_user_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        nullable=True,
     )
     username: Mapped[str] = mapped_column(
         String(100),
@@ -48,6 +69,10 @@ class User(Base):
         default=False,
         nullable=False,
     )
+
+    @property
+    def role(self) -> str:
+        return "admin" if self.is_superuser else "user"
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),

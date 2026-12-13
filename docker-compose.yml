@@ -47,6 +47,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-agentcloud}
     volumes:
       - pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-agentcloud} -d ${POSTGRES_DB:-agentcloud}"]
       interval: 5s
@@ -57,6 +59,8 @@ services:
 
   redis:
     image: redis:7-alpine
+    ports:
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -73,6 +77,7 @@ services:
     environment:
       SANDBOX_WORKSPACE_ROOT: /var/lib/agentcloud/sandboxes
       APPS_NETWORK: agentcloud-apps
+      BUILD_MEMORY_LIMIT: 4g
     group_add:
       - "${DOCKER_GID:-999}"
     volumes:
@@ -104,7 +109,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       DOCKER_TESTER_URL: http://docker-tester:9999
     ports:
-      - "8000:8000"
+      - "${BACKEND_PORT:-8001}:8000"
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
@@ -161,6 +166,36 @@ services:
       docker-tester: {condition: service_started}
     networks: [platform, agentcloud-apps]
     restart: unless-stopped
+
+  app-router:
+    <<: *python-env
+    build:
+      context: .
+      dockerfile: infrastructure/docker/app-router.Dockerfile
+    environment:
+      APPS_DOMAIN: ${APPS_DOMAIN:-kiitroboticsociety.in}
+      CONTROL_PLANE_HOST: ${CONTROL_PLANE_HOST:-agentcloud.kiitroboticsociety.in}
+      APPS_ROUTER_BIND: 0.0.0.0:8081
+      APP_ROUTER_CONTROL_BIND: 0.0.0.0:8082
+      DOCKER_TESTER_URL: http://docker-tester:9999
+    ports:
+      - "${APPS_ROUTER_BIND:-127.0.0.1:8081}:8081"
+    depends_on:
+      docker-tester: {condition: service_started}
+    networks: [platform, agentcloud-apps]
+    restart: unless-stopped
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: agentcloud-cloudflared
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --protocol http2 run
+    network_mode: host
+    environment:
+      - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      backend: {condition: service_healthy}
+      traefik: {condition: service_started}
 
 networks:
   platform: {}

@@ -40,6 +40,28 @@ jobs:
           docker compose --env-file ci.env -f docker-compose.yml config -q
           docker compose --env-file ci.env -f docker-compose.prod.yml config -q
 
+  web-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install web dependencies
+        working-directory: apps/web
+        run: npm ci
+      - name: TypeScript check
+        working-directory: apps/web
+        run: npx tsc --noEmit
+      - name: Frontend unit tests
+        working-directory: apps/web
+        run: npm test -- --run
+      - name: Next.js production build
+        working-directory: apps/web
+        run: npm run build
+
 
   build-images:
     runs-on: ubuntu-latest
@@ -95,6 +117,8 @@ jobs:
           cache-dependency-path: requirements-dev.txt
       - run: pip install -r requirements-dev.txt
       - run: docker build -f Dockerfile.sandbox -t agentcloud-analyzer-sandbox:latest .
+      - name: Pre-pull sandbox base image
+        run: docker pull python:3.11-slim
       - name: Docker integration tests
         working-directory: services/docker-tester
         run: python -m pytest tests/integration -v --tb=short

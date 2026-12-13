@@ -1,28 +1,37 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
-import { motion } from "motion/react";
 import {
   Activity,
   CheckCircle2,
   XCircle,
-  Play,
   RotateCw,
-  Terminal,
   Server,
   Zap,
-  Clock,
-  Download,
-  Search,
-  ExternalLink,
   ShieldAlert,
 } from "lucide-react";
 import { TestResult, DeploymentState } from "@/lib/api/types";
+import AnsiTerminal from "@/components/sandbox/AnsiTerminal";
+import SandboxEnclaveGraphic from "@/components/graphics/SandboxEnclaveGraphic";
+import {
+  LiveMetricChart,
+  LifecycleRibbon,
+  IsolationShieldCard,
+  ProcessBubblesCard,
+} from "@/components/services/SandboxVitalsDashboard";
+import type {
+  SandboxMetricSample,
+  SecurityIsolationControl,
+} from "@/lib/services/serviceSimStore";
+import { useEffect, useState } from "react";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
+import { servicesApi } from "@/lib/api/servicesApi";
+import { hasAuthToken } from "@/lib/api/client";
+import type { ProcessBubbleInput } from "@/lib/services/svgChartUtils";
 
 interface SandboxTesterViewProps {
   deploymentId: string;
   sandboxId?: string | null;
+  detectedPort?: number | null;
   pipelineState?: DeploymentState;
   testResult?: TestResult | null;
   logs?: string[];
@@ -31,154 +40,343 @@ interface SandboxTesterViewProps {
 
 export default function SandboxTesterView({
   deploymentId,
-  sandboxId = "sbx-89f1a2",
+  sandboxId,
+  detectedPort,
   pipelineState = "TESTING",
   testResult,
   logs = [],
   onRerunTests,
 }: SandboxTesterViewProps) {
-  const [autoScroll, setAutoScroll] = useState(true);
-  const [logFilter, setLogFilter] = useState("");
-  const terminalRef = useRef<HTMLDivElement>(null);
+  const effectiveSandboxId = sandboxId || "Pending sandbox allocation";
+  const [liveSamples, setLiveSamples] = useState<SandboxMetricSample[]>([]);
+  const [liveProcesses, setLiveProcesses] = useState<ProcessBubbleInput[]>([]);
+  const [liveSecurity, setLiveSecurity] = useState<SecurityIsolationControl[]>([]);
+  const [liveLogs, setLiveLogs] = useState<string[]>([]);
+  const [fetchedDeploymentLogs, setFetchedDeploymentLogs] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (!deploymentId) return;
+    let cancelled = false;
+
+    const loadDeploymentLogs = () => {
+      if (!hasAuthToken()) return;
+      deploymentsApi
+        .getLogs(deploymentId, 500)
+        .then((text) => {
+          if (cancelled || typeof text !== "string" || !text.trim()) return;
+          const lines = text
+            .split("\n")
+            .map((l) => l.trimEnd())
+            .filter(Boolean);
+          if (lines.length > 0) {
+            setFetchedDeploymentLogs(lines);
+          }
+        })
+        .catch(() => {});
+    };
+
+    loadDeploymentLogs();
+    const isActive = [
+      "QUEUED",
+      "CLONING",
+      "INSTALLING",
+      "SCANNING",
+      "REMEDIATING",
+      "BUILDING",
+      "TESTING",
+      "DEPLOYING",
+      "HEALTH_CHECKING",
+    ].includes(pipelineState);
+    if (!isActive) {
+      return () => {
+        cancelled = true;
+      };
+    }
+    const timer = setInterval(loadDeploymentLogs, 3500);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [deploymentId, pipelineState]);
+
+  useEffect(() => {
+    // Only poll /sandboxes/{sandboxId} for SandboxManager containers (sbx-cnt-*), not ephemeral workspaces
+    const isRealSandbox = Boolean(
+      sandboxId &&
+      sandboxId.startsWith("sbx-cnt-") &&
+      ["CLONING", "INSTALLING", "SCANNING", "REMEDIATING", "BUILDING", "TESTING"].includes(
+        pipelineState
+      )
+    );
+    if (!isRealSandbox || !sandboxId) return;
+    let cancelled = false;
+    const targetId = sandboxId;
+
+    const fetchTelemetry = () => {
+      if (!hasAuthToken()) return;
+      servicesApi
+        .getSandboxMetrics(targetId, true, 50)
+        .then((res) => {
+          if (cancelled) return;
+          if (Array.isArray(res) && res.length > 0) {
+            setLiveSamples(res);
+          }
+        })
+        .catch(() => { });
+
+      servicesApi
+        .getSandboxProcesses(targetId)
+        .then((res) => {
+          if (cancelled) return;
+          const list = Array.isArray(res) ? res : res?.processes;
+          if (Array.isArray(list) && list.length > 0) {
+            setLiveProcesses(list);
+          }
+        })
+        .catch(() => { });
+
+      servicesApi
+        .getSandboxSecurity(targetId)
+        .then((res) => {
+          if (cancelled) return;
+          if (Array.isArray(res?.controls) && res.controls.length > 0) {
+            setLiveSecurity(res.controls);
+          }
+        })
+        .catch(() => { });
+
+      servicesApi
+        .getSandboxLogs(targetId, 80)
+        .then((res) => {
+          if (cancelled) return;
+          const list = Array.isArray(res) ? res : res?.logs;
+          if (Array.isArray(list) && list.length > 0) {
+            setLiveLogs(
+              list.map((item) =>
+                typeof item === "string"
+                  ? item
+                  : item.message || JSON.stringify(item)
+              )
+            );
+          }
+        })
+        .catch(() => { });
+    };
+
+    fetchTelemetry();
+    const timer = setInterval(fetchTelemetry, 3500);
+
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [deploymentId, sandboxId]);
+
+  const activePort = testResult?.port || detectedPort || 8000;
+  const isHealthyState =
+    pipelineState === "PASSED" ||
+    pipelineState === "LIVE" ||
+    pipelineState === "RUNNING" ||
+    Boolean(testResult?.passed);
+
+  const isInFlightVerification = [
+    "QUEUED",
+    "CLONING",
+    "INSTALLING",
+    "SCANNING",
+    "SANDBOX_PROVISIONING",
+    "BUILDING",
+    "TESTING",
+    "RE_TESTING",
+    "REMEDIATING",
+    "DEPLOYING",
+    "HEALTH_CHECKING",
+  ].includes(pipelineState);
+
+  const isFailedState =
+    pipelineState === "FAILED" ||
+    pipelineState === "ERROR" ||
+    (!isInFlightVerification && Boolean(testResult && !testResult.passed));
 
   const result: TestResult = testResult || {
-    passed: pipelineState === "PASSED" || pipelineState === "RUNNING",
+    passed: isHealthyState,
     exit_code: pipelineState === "FAILED" ? 1 : 0,
-    stdout: "Container image built successfully.\nFastAPI server initialized on port 8000.\nDatabase connection established to PostgreSQL 16.\nGET /health -> 200 OK (latency: 14ms)\nAll 12 smoke tests passed.",
+    stdout: isHealthyState
+      ? "Container image built and verified in ephemeral sandbox. Health probes succeeded."
+      : `Pipeline state: ${pipelineState}. Verification pending.`,
     stderr: "",
-    duration_ms: 4200,
-    test_suite: "Automated Container Smoke Test",
-    port: 8000,
+    duration_ms: 0,
+    test_suite: "Automated Container Sandbox Verification",
+    port: activePort,
     error_summary:
       pipelineState === "FAILED"
-        ? "Container health check timed out after 30 seconds on port 8000"
+        ? `Container health check failed on port ${activePort}`
         : null,
   };
 
-  const terminalLogs =
-    logs.length > 0
-      ? logs
-      : [
-          "[SANDBOX:INIT] Spawning isolated ephemeral container sandbox...",
-          `[SANDBOX:CONTAINER] ID: ${sandboxId || "sbx-89f1a2"} bound to network bridge agentcloud_net`,
-          "[DOCKER:BUILD] Step 1/8 : FROM python:3.12-slim-bookworm",
-          "[DOCKER:BUILD] Step 2/8 : WORKDIR /app",
-          "[DOCKER:BUILD] Step 3/8 : COPY requirements.txt .",
-          "[DOCKER:BUILD] Step 4/8 : RUN pip install --no-cache-dir -r requirements.txt",
-          "[DOCKER:BUILD] Successfully built image sha256:d819e0fa982",
-          "[PROBE:PORT] Probing internal socket 0.0.0.0:8000...",
-          "[PROBE:PORT] Socket reachable. Response received in 12ms.",
-          "[PROBE:HEALTH] Executing HTTP GET probe on http://localhost:8000/health",
-          "[PROBE:HEALTH] Received HTTP 200 OK - Health probe succeeded.",
-          "[SANDBOX:VERIFY] All automated container checks passed without defects.",
-        ];
+  const probeHealthy =
+    result.probe_status_code != null
+      ? result.probe_status_code >= 200 && result.probe_status_code < 400
+      : result.passed;
+  const probeStatusLabel =
+    result.probe_status ||
+    (probeHealthy
+      ? "HTTP 200 OK"
+      : pipelineState === "FAILED"
+        ? "HTTP Probe Failed"
+        : "Awaiting Verification");
+  const probeTargetLabel = result.probe_target || "GET /healthz";
+  const probeLatencyLabel =
+    result.probe_latency_ms != null
+      ? `${result.probe_latency_ms}ms latency`
+      : probeHealthy
+        ? "Verified"
+        : "Pending";
+  const bindAddressLabel =
+    result.bind_address || `0.0.0.0:${result.port || activePort}`;
 
-  useEffect(() => {
-    if (autoScroll && terminalRef.current) {
-      terminalRef.current.scrollTop = terminalRef.current.scrollHeight;
-    }
-  }, [terminalLogs, autoScroll]);
+  const stdoutLines =
+    testResult?.stdout
+      ?.split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean) || [];
 
-  const filteredLogs = terminalLogs.filter((line) =>
-    line.toLowerCase().includes(logFilter.toLowerCase())
+  const combinedLogs = Array.from(
+    new Set([...fetchedDeploymentLogs, ...logs, ...liveLogs].filter(Boolean))
   );
 
-  const handleDownloadLogs = () => {
-    const blob = new Blob([terminalLogs.join("\n")], { type: "text/plain" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `sandbox-${sandboxId || "logs"}.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  const terminalLogs =
+    combinedLogs.length > 0
+      ? combinedLogs
+      : stdoutLines.length > 0
+        ? stdoutLines
+        : [
+          "[SANDBOX:INIT] Spawning isolated ephemeral container sandbox...",
+          `[SANDBOX:CONTAINER] ID: ${effectiveSandboxId} bound to network bridge`,
+          `[PIPELINE:STATE] Active state: ${pipelineState}`,
+          "[PROBE:HEALTH] Waiting for container health probe telemetry...",
+        ];
 
   return (
-    <div className="space-y-6">
-      {/* Sandbox Header */}
-      <div className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-[#101319] p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-500/10 text-cyan-400">
-              <Server className="h-5 w-5" />
+    <div className="space-y-4">
+      {/* Sandbox Header & Metrics */}
+      <div className="rounded-xl border border-zinc-800 bg-[#121215] p-4 sm:p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-blue-500/30 bg-blue-500/10 text-blue-300">
+              <Server className="h-4 w-4" />
             </span>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-xl font-semibold text-white">Sandbox Tester</h2>
-                <span className="rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-0.5 font-mono text-xs text-cyan-300">
-                  {sandboxId || "sbx-active"}
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-[15px] font-semibold text-zinc-100">
+                  Sandbox Tester
+                </h2>
+                <span className="rounded-full border border-blue-500/30 bg-blue-500/10 px-2.5 py-0.5 font-mono text-[11px] text-blue-300">
+                  512 MB Cgroup Enclave
                 </span>
-                <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 text-xs text-gray-300">
-                  Port {result.port || 8000}
+                <span className="rounded-full border border-zinc-800 bg-zinc-950 px-2.5 py-0.5 font-mono text-[11px] text-zinc-300">
+                  Port {result.port || activePort}
+                </span>
+                <span className="rounded border border-zinc-800/80 bg-zinc-900/70 px-2 py-0.5 font-mono text-[11px] text-zinc-400">
+                  {effectiveSandboxId}
                 </span>
               </div>
-              <p className="mt-1 text-sm text-gray-400">
-                Ephemeral environment validating build integrity, socket bindings, and container health probes.
+              <p className="mt-1 text-xs text-zinc-400">
+                {result.test_suite ||
+                  "Builds your container and verifies real HTTP health probes before allowing production traffic."}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             {onRerunTests && (
               <button
+                type="button"
                 onClick={onRerunTests}
-                className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.05] px-4 py-2 text-xs font-medium text-gray-300 transition-all hover:bg-white/[0.1] hover:text-white"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-800 hover:text-white"
               >
                 <RotateCw className="h-3.5 w-3.5" />
-                Rerun Test Suite
+                <span>Rerun Test Suite</span>
               </button>
             )}
           </div>
         </div>
 
         {/* Verification Checkpoints */}
-        <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
           {/* Health Probe Monitor */}
-          <div className="rounded-xl border border-white/[0.06] bg-[#0c0e14] p-4">
-            <div className="flex items-center justify-between text-xs text-gray-400">
+          <div className="rounded-md border border-zinc-800 bg-[#09090b] p-3.5">
+            <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>HTTP Health Probe</span>
-              <Activity className="h-4 w-4 text-emerald-400" />
+              <Activity
+                className={`h-3.5 w-3.5 ${probeHealthy ? "text-emerald-500" : "text-indigo-500"
+                  }`}
+              />
             </div>
-            <div className="mt-2 flex items-center gap-2 text-base font-semibold text-white">
-              <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>HTTP 200 OK</span>
+            <div className="mt-1.5 flex items-center gap-2 text-sm font-semibold text-zinc-100">
+              <span
+                className={`h-2 w-2 rounded-full ${probeHealthy ? "bg-emerald-500" : "bg-indigo-500"
+                  }`}
+              />
+              <span>{probeStatusLabel}</span>
             </div>
-            <div className="mt-1 flex items-center justify-between text-xs text-gray-400">
-              <span>Target: GET /health</span>
-              <span className="font-mono text-emerald-400">14ms latency</span>
+            <div className="mt-1 flex items-center justify-between font-mono text-[11px] text-zinc-500">
+              <span>Target: {probeTargetLabel}</span>
+              <span
+                className={probeHealthy ? "text-emerald-400" : "text-indigo-400"}
+              >
+                {probeLatencyLabel}
+              </span>
             </div>
           </div>
 
           {/* Port Binding Check */}
-          <div className="rounded-xl border border-white/[0.06] bg-[#0c0e14] p-4">
-            <div className="flex items-center justify-between text-xs text-gray-400">
+          <div className="rounded-md border border-zinc-800 bg-[#09090b] p-3.5">
+            <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Socket Ingress</span>
-              <Zap className="h-4 w-4 text-cyan-400" />
+              <Zap className="h-3.5 w-3.5 text-blue-400" />
             </div>
-            <div className="mt-2 text-base font-semibold text-white">
-              0.0.0.0:{result.port || 8000}
+            <div className="mt-1.5 font-mono text-sm font-semibold text-zinc-100">
+              {bindAddressLabel}
             </div>
-            <div className="mt-1 text-xs text-emerald-400">Bound to all container interfaces</div>
+            <div
+              className={`mt-1 text-[11px] ${result.passed ? "text-emerald-400" : "text-zinc-400"
+                }`}
+            >
+              {result.passed
+                ? "Bound to all container interfaces"
+                : "Verifying container interface binding"}
+            </div>
           </div>
 
           {/* Test Suite Outcome */}
-          <div className="rounded-xl border border-white/[0.06] bg-[#0c0e14] p-4">
-            <div className="flex items-center justify-between text-xs text-gray-400">
+          <div className="rounded-md border border-zinc-800 bg-[#09090b] p-3.5">
+            <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Smoke Test Result</span>
               {result.passed ? (
-                <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
+              ) : isFailedState ? (
+                <XCircle className="h-3.5 w-3.5 text-red-500" />
               ) : (
-                <XCircle className="h-4 w-4 text-rose-400" />
+                <span className="h-2.5 w-2.5 rounded-full bg-indigo-400 animate-pulse" />
               )}
             </div>
             <div
-              className={`mt-2 text-base font-semibold ${
-                result.passed ? "text-emerald-400" : "text-rose-400"
+              className={`mt-1.5 text-sm font-semibold ${
+                result.passed
+                  ? "text-emerald-400"
+                  : isFailedState
+                  ? "text-red-400"
+                  : "text-indigo-300"
               }`}
             >
-              {result.passed ? "Passed All Checks" : "Verification Failed"}
+              {result.passed
+                ? "Passed All Checks"
+                : isFailedState
+                ? "Verification Failed"
+                : `Verifying (${pipelineState})`}
             </div>
-            <div className="mt-1 text-xs text-gray-400">
+            <div className="mt-1 font-mono text-[11px] text-zinc-500">
               Execution duration: {(result.duration_ms / 1000).toFixed(1)}s
             </div>
           </div>
@@ -186,94 +384,111 @@ export default function SandboxTesterView({
 
         {/* Diagnostic Alert Banner if Failed */}
         {!result.passed && result.error_summary && (
-          <div className="mt-4 flex items-start gap-3 rounded-xl border border-rose-500/30 bg-rose-950/20 p-4 text-xs text-rose-300">
-            <ShieldAlert className="h-5 w-5 shrink-0 text-rose-400" />
+          <div className="mt-4 flex items-start gap-3 rounded-md border border-red-500/30 bg-red-950/20 p-3.5 text-xs text-red-300">
+            <ShieldAlert className="h-4 w-4 shrink-0 text-red-400" />
             <div>
-              <div className="font-semibold text-rose-200">Defect Detected in Ephemeral Sandbox</div>
-              <div className="mt-1 text-rose-300/90">{result.error_summary}</div>
-              <div className="mt-2 text-rose-400">
-                Context handed to Remediation Agent to synthesize patch attempt.
+              <div className="font-semibold text-red-200">
+                Defect Detected in Ephemeral Sandbox
+              </div>
+              <div className="mt-1 font-mono text-red-300/90">
+                {result.error_summary}
+              </div>
+              <div className="mt-1.5 text-[11px] text-red-400">
+                Context handed to Remediation Agent ({deploymentId}) to synthesize patch attempt.
               </div>
             </div>
           </div>
         )}
       </div>
 
-      {/* Real-time Streaming Terminal */}
-      <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0a0c10]">
-        {/* Terminal Header */}
-        <div className="flex flex-wrap items-center justify-between border-b border-white/[0.08] bg-[#101319] px-4 py-3">
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1.5">
-              <span className="h-3 w-3 rounded-full bg-rose-500/80" />
-              <span className="h-3 w-3 rounded-full bg-amber-500/80" />
-              <span className="h-3 w-3 rounded-full bg-emerald-500/80" />
-            </div>
-            <span className="font-mono text-xs text-gray-400">
-              sandbox@{sandboxId || "tester"}: stdout/stderr
-            </span>
+      {/* Live Telemetry Charts & Security (rendered only when real sandbox telemetry exists) */}
+      {liveSamples.length > 0 ? (
+        <>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            <LiveMetricChart
+              title="CPU Utilization"
+              unit="%"
+              color="#10b981"
+              samples={liveSamples}
+              accessor={(s) => s.cpu}
+              yMax={100}
+              subtitle="1.0 vCPU quota enforced"
+            />
+            <LiveMetricChart
+              title="Memory RSS"
+              unit=" MB"
+              color="#818cf8"
+              samples={liveSamples}
+              accessor={(s) => s.mem_mb}
+              yMax={512}
+              subtitle="512 MB cgroup hard cap"
+            />
+            <LiveMetricChart
+              title="Active Processes"
+              unit=" pids"
+              color="#60a5fa"
+              samples={liveSamples}
+              accessor={(s) => s.pids}
+              yMax={24}
+              subtitle="64 PID fork-bomb ceiling"
+            />
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="relative">
-              <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-gray-500" />
-              <input
-                type="text"
-                placeholder="Filter logs..."
-                value={logFilter}
-                onChange={(e) => setLogFilter(e.target.value)}
-                className="rounded-lg border border-white/10 bg-black/40 pl-8 pr-3 py-1 text-xs text-white placeholder-gray-500 outline-none focus:border-cyan-500"
-              />
+          <div className="rounded-lg border border-zinc-800 bg-[#121215] p-5">
+            <div className="mb-3 flex items-center justify-between">
+              <span className="text-xs font-mono uppercase tracking-wider text-zinc-400">
+                Sandbox Verification Lifecycle
+              </span>
+              <span className="text-xs font-mono text-emerald-400">
+                State: {pipelineState}
+              </span>
             </div>
-            <button
-              onClick={() => setAutoScroll(!autoScroll)}
-              className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-all ${
-                autoScroll
-                  ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/30"
-                  : "bg-white/[0.05] text-gray-400"
-              }`}
-            >
-              Auto-Scroll: {autoScroll ? "ON" : "OFF"}
-            </button>
-            <button
-              onClick={handleDownloadLogs}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.05] px-2.5 py-1 text-xs text-gray-300 hover:bg-white/10"
-            >
-              <Download className="h-3 w-3" />
-              Export
-            </button>
+            <LifecycleRibbon
+              samples={liveSamples}
+              currentState={pipelineState}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <IsolationShieldCard controls={liveSecurity} />
+            <ProcessBubblesCard processes={liveProcesses} />
+          </div>
+        </>
+      ) : (
+        <div className="grid grid-cols-1 items-center gap-4 rounded-xl border border-zinc-800 bg-[#121215] p-4 sm:grid-cols-12 sm:p-5">
+          <div className="sm:col-span-5">
+            <div className="rounded-lg border border-zinc-800/80 bg-[#09090b] px-2 py-1">
+              <SandboxEnclaveGraphic />
+            </div>
+          </div>
+          <div className="space-y-1.5 sm:col-span-7">
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-[#09090b] px-2.5 py-0.5 font-mono text-[11px] text-zinc-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              <span>Ephemeral Enclave Lifecycle</span>
+            </div>
+            <h3 className="text-sm font-semibold text-zinc-100">
+              {["CLONING", "INSTALLING", "SCANNING", "REMEDIATING", "BUILDING", "TESTING"].includes(
+                pipelineState
+              )
+                ? "Streaming live container build & health probe telemetry"
+                : "Sandbox verified & automatically cleaned up"}
+            </h3>
+            <p className="text-xs leading-relaxed text-zinc-400">
+              {["CLONING", "INSTALLING", "SCANNING", "REMEDIATING", "BUILDING", "TESTING"].includes(
+                pipelineState
+              )
+                ? "Your repository builds inside a dedicated cgroup container capped at 512 MB RAM and 64 PIDs. Live output streams in the console below."
+                : "Once verification completes, temporary build sandboxes are torn down automatically while your verified image runs cleanly in production."}
+            </p>
           </div>
         </div>
+      )}
 
-        {/* Terminal Body */}
-        <div
-          ref={terminalRef}
-          className="h-[380px] overflow-y-auto p-4 font-mono text-xs leading-relaxed text-gray-300 selection:bg-cyan-500/30"
-        >
-          {filteredLogs.map((line, idx) => {
-            let color = "text-gray-300";
-            if (line.includes("[PROBE:HEALTH]") || line.includes("HTTP 200")) {
-              color = "text-emerald-400";
-            } else if (line.includes("ERROR") || line.includes("Failed") || line.includes("Defect")) {
-              color = "text-rose-400";
-            } else if (line.includes("[PROBE:") || line.includes("[DOCKER:")) {
-              color = "text-cyan-300";
-            } else if (line.includes("[SANDBOX:")) {
-              color = "text-indigo-300";
-            }
-
-            return (
-              <div key={idx} className={`py-0.5 ${color}`}>
-                <span className="select-none pr-3 text-gray-600 font-mono">
-                  {String(idx + 1).padStart(3, " ")}
-                </span>
-                <span>{line}</span>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+      {/* Real-time ANSI Terminal */}
+      <AnsiTerminal
+        title="Build & Verification Console"
+        logs={terminalLogs}
+      />
     </div>
   );
 }
-

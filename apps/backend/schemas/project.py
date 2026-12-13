@@ -20,11 +20,17 @@ class ProjectResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
-    user_id: uuid.UUID
+    user_id: uuid.UUID | None = None
+    github_installation_id: int | None = None
+    github_repo_id: int | None = None
     name: str
     slug: str
     description: str | None = None
     status: str
+    deployment_id: str | None = None
+    deployment_state: str | None = None
+    url: str | None = None
+    repo_full_name: str | None = None
     created_at: datetime
     updated_at: datetime
 

@@ -23,15 +23,15 @@ def test_app_runtime_config_hardening():
     assert kwargs["privileged"] is False
     assert kwargs["cap_drop"] == ["ALL"]
     assert kwargs["user"] == "10001:10001"
-    assert kwargs["restart_policy"] == {"Name": "unless-stopped"}
-    assert kwargs["mem_limit"] == 512 * 1024 * 1024
+    assert kwargs["restart_policy"] == {"Name": "on-failure"}
+    assert kwargs["mem_limit"] == 1024 * 1024 * 1024
     assert kwargs["pids_limit"] == 256
     assert "restart_policy" not in AppRuntimeConfig(restart_policy="no").container_kwargs()
 
 
 def test_validation_helpers():
     assert validate_slug("demo-abc123") == "demo-abc123"
-    for bad in ("Demo", "-x", "x-", "a" * 43, "a.b", ""):
+    for bad in ("Demo", "-x", "x-", "a" * 64, "xn--abc", "a.b", ""):
         with pytest.raises(ValueError):
             validate_slug(bad)
     with pytest.raises(ValueError):
@@ -51,18 +51,44 @@ def test_deploy_runs_hardened_container_with_traefik_labels():
     deployer = AppDeployer(lambda: client, SETTINGS)
 
     result = deployer.deploy(slug="demo-abc123", image="agentcloud/app-d1:abc", port=8000, env={"API_KEY": "v"}, deployment_id="d1")
-    assert result == {"url": "https://demo-abc123.apps.example.com", "container_id": "cid", "container_name": "app-demo-abc123", "port": 8000}
+    assert result["url"] == "https://demo-abc123.apps.example.com"
+    assert result["container_id"] == "cid"
+    assert result["container_name"] == "app-demo-abc123"
+    assert result["port"] == 8000
+    assert result["network"].startswith("agentcloud-tenant-")
+    assert result["resources"] == {"cpu_limit": 1.0, "memory_limit": "1g", "pids_limit": 256}
 
     kwargs = client.containers.run.call_args.kwargs
     assert kwargs["name"] == "app-demo-abc123"
-    assert kwargs["network"] == "agentcloud-apps"
-    assert kwargs["environment"] == {"API_KEY": "v"}
+    assert kwargs["network"].startswith("agentcloud-tenant-")
+    assert kwargs["environment"]["API_KEY"] == "v"
+    assert "--dns-result-order=ipv4first" in kwargs["environment"]["NODE_OPTIONS"]
     assert kwargs["security_opt"] == ["no-new-privileges:true"]
     labels = kwargs["labels"]
     assert labels["traefik.http.routers.app-demo-abc123.rule"] == "Host(`demo-abc123.apps.example.com`)"
     assert labels["traefik.http.routers.app-demo-abc123.tls.certresolver"] == "le"
     assert labels["traefik.http.services.app-demo-abc123.loadbalancer.server.port"] == "8000"
     assert "volumes" not in kwargs  # never the Docker socket
+
+
+def test_deploy_isolates_tenant_network_when_tenant_id_supplied():
+    client = MagicMock()
+    client.networks.get.side_effect = Exception("not found")
+    client.containers.get.side_effect = Exception("missing")
+    client.containers.run.return_value = SimpleNamespace(id="cid2")
+    deployer = AppDeployer(lambda: client, SETTINGS)
+
+    res = deployer.deploy(
+        slug="tenant-app",
+        image="agentcloud/app-d1:abc",
+        port=8000,
+        env={},
+        deployment_id="d2",
+        tenant_id="user:42",
+    )
+    assert res["network"].startswith("agentcloud-tenant-")
+    assert client.containers.run.call_args.kwargs["network"] == res["network"]
+    assert client.containers.run.call_args.kwargs["labels"]["agentcloud.tenant"] == "user:42"
 
 
 def test_traefik_dynamic_config_lists_running_apps_only():
@@ -72,7 +98,9 @@ def test_traefik_dynamic_config_lists_running_apps_only():
         fake_container("app-b", {"agentcloud.app.slug": "b", "agentcloud.app.port": "3000"}, status="exited"),
     ]
     config = AppDeployer(lambda: client, SETTINGS).traefik_dynamic_config()
-    assert list(config["http"]["routers"]) == ["app-a"]
+    assert "app-a" in config["http"]["routers"]
+    assert "app-b" not in config["http"]["routers"]
+    assert "control-plane-root" in config["http"]["routers"]
     assert config["http"]["routers"]["app-a"] == {
         "rule": "Host(`a.apps.example.com`)", "service": "app-a", "entryPoints": ["websecure"], "tls": {"certResolver": "le"},
     }
@@ -179,7 +207,7 @@ def test_build_streams_logs_into_observability_store(tmp_path):
     assert result["success"] and result["image_id"] == "sha256:abc"
     kwargs = client.api.build.call_args.kwargs
     assert kwargs["dockerfile"] == "Dockerfile" and kwargs["path"].endswith("api")
-    assert kwargs["container_limits"]["memory"] == 2 * 1024 ** 3
+    assert kwargs["container_limits"]["memory"] == 4 * 1024 ** 3
     assert [e.service for e in store.get_logs("sbx-1")] == ["build", "build"]
 
 
@@ -213,3 +241,109 @@ def test_build_timeout_and_path_validation(tmp_path):
         builder.build(repo_root=repo, context="../..", dockerfile="Dockerfile", tag="agentcloud/app-d1:abc", log_key="k")
     with pytest.raises(BuildRequestError):
         builder.build(repo_root=repo, context="api", dockerfile="Dockerfile", tag="evil/image:latest", log_key="k")
+
+
+def test_deploy_blue_green_replaces_existing_and_renames():
+    old_container = MagicMock()
+    new_container = MagicMock()
+    new_container.id = "new-cid"
+    new_container.status = "running"
+
+    client = MagicMock()
+
+    def get_side_effect(name):
+        if name == "app-demo":
+            return old_container
+        raise Exception("missing")
+
+    client.containers.get.side_effect = get_side_effect
+    client.containers.run.return_value = new_container
+
+    res = AppDeployer(lambda: client, SETTINGS).deploy(
+        slug="demo", image="agentcloud/app-d1:v2", port=8000, env={}, deployment_id="d2"
+    )
+    assert res["container_id"] == "new-cid"
+    assert res["container_name"] == "app-demo"
+    assert client.containers.run.call_args.kwargs["name"] == "app-demo-next"
+    old_container.remove.assert_called_once_with(force=True)
+    new_container.rename.assert_called_once_with("app-demo")
+
+
+def test_deploy_blue_green_rolls_back_on_unhealthy_next():
+    old_container = MagicMock()
+    failed_next = MagicMock()
+    failed_next.status = "exited"
+
+    client = MagicMock()
+
+    def get_side_effect(name):
+        if name == "app-demo":
+            return old_container
+        raise Exception("missing")
+
+    client.containers.get.side_effect = get_side_effect
+    client.containers.run.return_value = failed_next
+
+    with pytest.raises(RuntimeError, match="failed startup check"):
+        AppDeployer(lambda: client, SETTINGS).deploy(
+            slug="demo", image="agentcloud/app-d1:bad", port=8000, env={}, deployment_id="d3"
+        )
+    failed_next.remove.assert_called_once_with(force=True)
+    old_container.remove.assert_not_called()
+
+
+def test_prebuild_check_rejects_unignored_node_modules_and_allows_ignored(tmp_path):
+    from builder import ImageBuilder
+
+    (tmp_path / "Dockerfile").write_text("FROM node:22-alpine\nCOPY . .\n")
+    (tmp_path / "node_modules").mkdir()
+    (tmp_path / "node_modules" / "x.js").write_text("module.exports = 1;")
+
+    client = MagicMock()
+    res_fail = ImageBuilder(lambda: client, SETTINGS).build(
+        repo_root=tmp_path, context=".", dockerfile="Dockerfile", tag="agentcloud/app-d1:v1", log_key="sbx-1"
+    )
+    assert res_fail["success"] is False
+    assert "node_modules" in res_fail["failure_reason"]
+    assert ".dockerignore" in res_fail["failure_reason"]
+    client.api.build.assert_not_called()
+
+    # Now add valid .dockerignore excluding node_modules -> prebuild check passes and calls docker build
+    (tmp_path / ".dockerignore").write_text("node_modules\n.env\n")
+    client.api.build.return_value = iter([{"stream": "Successfully built abc\n"}, {"aux": {"ID": "img-1"}}])
+    res_ok = ImageBuilder(lambda: client, SETTINGS).build(
+        repo_root=tmp_path, context=".", dockerfile="Dockerfile", tag="agentcloud/app-d1:v1", log_key="sbx-1"
+    )
+    assert res_ok["success"] is True
+    assert client.api.build.called
+
+
+def test_app_tester_never_injects_host_gateway_and_reports_unreachable_db():
+    from app_runtime import AppTester, mask_url_password, rewrite_container_urls
+
+    raw_env = {"DATABASE_URL": "postgres://postgres:mysecret99@localhost:5433/appdb"}
+    rewritten, metadata, needs_gw = rewrite_container_urls(raw_env)
+    assert needs_gw is False
+    assert raw_env["DATABASE_URL"] == "postgres://postgres:mysecret99@localhost:5433/appdb"
+    assert rewritten["DATABASE_URL"] == "postgres://postgres:mysecret99@localhost:5433/appdb"
+    assert metadata == []
+    assert mask_url_password(raw_env["DATABASE_URL"]) == "postgres://postgres:***@localhost:5433/appdb"
+
+    # Simulate DB TCP probe failing cleanly before HTTP probe
+    db_probe_cnt = MagicMock()
+    db_probe_cnt.status = "exited"
+    db_probe_cnt.attrs = {"State": {"ExitCode": 1}}
+    db_probe_cnt.logs.return_value = b'{"ok": false, "key": "DATABASE_URL", "host": "localhost", "port": 5433, "errno": 111}\n'
+
+    client = MagicMock()
+    client.containers.list.return_value = []
+    net = MagicMock()
+    net.name = "agc-test-x"
+    client.networks.create.return_value = net
+    client.containers.run.return_value = db_probe_cnt
+
+    res = AppTester(lambda: client, SETTINGS).run(image="agentcloud/app-d1:v1", env=raw_env, port=3000, deployment_id="d1")
+    assert res["passed"] is False
+    assert res["failure_reason"] == "Cannot reach Postgres at localhost:5433"
+    assert "mysecret99" not in res["logs"]
+    assert "extra_hosts" not in client.containers.run.call_args.kwargs

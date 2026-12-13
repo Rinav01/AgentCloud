@@ -22,6 +22,13 @@ _MUTABLE_FIELDS = {
 }
 
 
+def _safe_state(raw: str) -> DeploymentState | str:
+    try:
+        return DeploymentState(raw)
+    except ValueError:
+        return raw
+
+
 class PostgresDeploymentStore:
     def __init__(self, database: Database) -> None:
         self.db = database
@@ -30,13 +37,22 @@ class PostgresDeploymentStore:
 
     @staticmethod
     def _to_domain(row: DeploymentRow, events: list[DeploymentEventRow]) -> Deployment:
+        gh_inst = getattr(row, "github_installation_id", None) or getattr(row, "installation_id", None)
+        trig_uid = getattr(row, "triggered_by_user_id", None)
+        repo_info = getattr(row, "repository_info", None)
+        stored_owner = repo_info.get("_owner_key") if isinstance(repo_info, dict) else None
+        derived_owner = (
+            getattr(row, "owner_key", None)
+            or stored_owner
+            or (f"user:{trig_uid}" if trig_uid else (f"installation:{gh_inst}" if gh_inst is not None else ""))
+        )
         return Deployment(
             id=row.id,
             repository=row.repository,
-            owner_key=row.owner_key,
-            installation_id=row.installation_id,
+            owner_key=derived_owner,
+            installation_id=gh_inst,
             slug=row.slug,
-            state=DeploymentState(row.state),
+            state=_safe_state(row.state),  # type: ignore[arg-type]
             created_at=as_utc(row.created_at),
             updated_at=as_utc(row.updated_at),
             error=row.error,
@@ -46,10 +62,11 @@ class PostgresDeploymentStore:
             test_result=row.test_result,
             deployment_result=row.deployment_result,
             remediation_status=row.remediation_status,
-            events=[{"state": DeploymentState(e.state), "at": as_utc(e.at), "error": e.error} for e in events],
+            events=[{"state": _safe_state(e.state), "at": as_utc(e.created_at), "error": e.error} for e in events],
             sandbox_id=row.sandbox_id,
             commit_sha=row.commit_sha,
             url=row.url,
+            project_id=str(row.project_id) if getattr(row, "project_id", None) else None,
         )
 
     def _load(self, session, deployment_id: str) -> Deployment | None:
@@ -59,7 +76,7 @@ class PostgresDeploymentStore:
         events = (
             session.query(DeploymentEventRow)
             .filter(DeploymentEventRow.deployment_id == deployment_id)
-            .order_by(DeploymentEventRow.id)
+            .order_by(DeploymentEventRow.created_at)
             .all()
         )
         return self._to_domain(row, events)
@@ -67,19 +84,57 @@ class PostgresDeploymentStore:
     # -- interface -----------------------------------------------------------
 
     def create(self, repository: dict[str, Any], *, owner_key: str = "", installation_id: int | None = None) -> Deployment:
+        from access_control import _as_uuid, find_or_create_project_for_deployment
+
         deployment_id = str(uuid4())
         now = datetime.now(timezone.utc)
+        slug = make_slug(repository.get("name", ""), deployment_id)
+        raw_uid = _as_uuid(owner_key) if owner_key.startswith("user:") else None
+        gh_inst = installation_id
+        if gh_inst is None and owner_key.startswith("installation:"):
+            try:
+                gh_inst = int(owner_key.split(":", 1)[1])
+            except ValueError:
+                gh_inst = None
+        gh_repo_id = repository.get("id") if isinstance(repository, dict) else None
+        repo_name = (repository.get("name") if isinstance(repository, dict) else None) or slug
+        try:
+            from apps.backend.models.user import User
+        except ImportError:
+            from models.user import User
+
         with self.db.session() as s:
-            s.add(DeploymentRow(
-                id=deployment_id,
-                owner_key=owner_key,
-                installation_id=installation_id,
-                slug=make_slug(repository.get("name", ""), deployment_id),
-                repository=repository,
-                state=DeploymentState.PROJECT_CREATED.value,
-                created_at=now,
-                updated_at=now,
-            ))
+            persisted_uid = raw_uid if (raw_uid is not None and s.get(User, raw_uid) is not None) else None
+            repo_info_payload = dict(repository) if isinstance(repository, dict) else {}
+            if owner_key.startswith("user:") and persisted_uid is None:
+                repo_info_payload["_owner_key"] = owner_key
+
+            project = find_or_create_project_for_deployment(
+                s,
+                user_id=persisted_uid,
+                github_installation_id=gh_inst,
+                github_repo_id=int(gh_repo_id) if gh_repo_id is not None else None,
+                name=str(repo_name),
+                slug=slug,
+            )
+            row_kwargs: dict[str, Any] = {
+                "id": deployment_id,
+                "project_id": str(project.id),
+                "triggered_by_user_id": str(persisted_uid) if persisted_uid else None,
+                "github_installation_id": gh_inst,
+                "slug": slug,
+                "repository": repository,
+                "repository_info": repo_info_payload,
+                "state": DeploymentState.PROJECT_CREATED.value,
+                "version": 1,
+                "created_at": now,
+                "updated_at": now,
+            }
+            if hasattr(DeploymentRow, "owner_key"):
+                row_kwargs["owner_key"] = owner_key
+            if hasattr(DeploymentRow, "installation_id"):
+                row_kwargs["installation_id"] = gh_inst
+            s.add(DeploymentRow(**row_kwargs))
             s.commit()
         return self.transition(deployment_id, DeploymentState.REPOSITORIES_UPLOADED)
 
@@ -87,10 +142,43 @@ class PostgresDeploymentStore:
         with self.db.session() as s:
             return self._load(s, deployment_id)
 
-    def list_for_owner(self, owner_key: str) -> list[Deployment]:
+    def list_all(self) -> list[Deployment]:
         with self.db.session() as s:
-            ids = [r.id for r in s.query(DeploymentRow.id).filter(DeploymentRow.owner_key == owner_key).order_by(DeploymentRow.created_at.desc())]
-            return [self._load(s, i) for i in ids]
+            ids = [r.id for r in s.query(DeploymentRow.id).order_by(DeploymentRow.created_at.desc())]
+            return [d for i in ids if (d := self._load(s, i)) is not None]
+
+    def list_for_owner(self, owner_key: str) -> list[Deployment]:
+        from access_control import _as_uuid
+
+        with self.db.session() as s:
+            if owner_key.startswith("user:"):
+                uid = _as_uuid(owner_key)
+                rows = (
+                    s.query(DeploymentRow.id, DeploymentRow.triggered_by_user_id, DeploymentRow.repository_info)
+                    .order_by(DeploymentRow.created_at.desc())
+                    .all()
+                )
+                uid_str = str(uid) if uid else None
+                ids = [
+                    r.id
+                    for r in rows
+                    if (uid_str and r.triggered_by_user_id == uid_str)
+                    or (isinstance(r.repository_info, dict) and r.repository_info.get("_owner_key") == owner_key)
+                ]
+                return [d for i in ids if (d := self._load(s, i)) is not None]
+            if owner_key.startswith("installation:"):
+                try:
+                    inst_id = int(owner_key.split(":", 1)[1])
+                except ValueError:
+                    return []
+                ids = [
+                    r.id
+                    for r in s.query(DeploymentRow.id)
+                    .filter(DeploymentRow.github_installation_id == inst_id)
+                    .order_by(DeploymentRow.created_at.desc())
+                ]
+                return [d for i in ids if (d := self._load(s, i)) is not None]
+            return []
 
     def list_by_state(self, states: set[DeploymentState]) -> list[Deployment]:
         with self.db.session() as s:
@@ -131,6 +219,7 @@ class PostgresDeploymentStore:
                 raise InvalidStateTransition(f"Cannot transition {current} to {target}")
             now = datetime.now(timezone.utc)
             row.state = target.value
+            row.version = (row.version or 1) + 1
             row.updated_at = now
             if target == DeploymentState.REPOSITORIES_UPLOADED:
                 row.error = None
@@ -138,7 +227,7 @@ class PostgresDeploymentStore:
                 row.error = error
             for key, value in data.items():
                 setattr(row, key, value)
-            s.add(DeploymentEventRow(deployment_id=deployment_id, state=target.value, error=error, at=now))
+            s.add(DeploymentEventRow(deployment_id=deployment_id, state=target.value, version=row.version, error=error, created_at=now))
             s.commit()
             deployment = self._load(s, deployment_id)
 

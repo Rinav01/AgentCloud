@@ -1,9 +1,13 @@
+import sys as _sys
 import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import DateTime, ForeignKey, JSON, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, JSON, String, Text, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+_sys.modules.setdefault("apps.backend.models.project", _sys.modules[__name__])
+_sys.modules.setdefault("models.project", _sys.modules[__name__])
 
 try:
     from apps.backend.db.base import Base
@@ -19,7 +23,20 @@ if TYPE_CHECKING:
 class Project(Base):
     __tablename__ = "projects"
     __table_args__ = (
-        UniqueConstraint("user_id", "slug", name="uq_projects_user_slug"),
+        Index(
+            "ix_projects_gh_inst_repo",
+            "github_installation_id",
+            "github_repo_id",
+            unique=True,
+            postgresql_where=text("github_installation_id IS NOT NULL AND github_repo_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_projects_user_slug",
+            "user_id",
+            "slug",
+            unique=True,
+            postgresql_where=text("github_installation_id IS NULL"),
+        ),
         {"extend_existing": True},
     )
 
@@ -28,11 +45,20 @@ class Project(Base):
         primary_key=True,
         default=uuid.uuid4,
     )
-    user_id: Mapped[uuid.UUID] = mapped_column(
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid,
         ForeignKey("users.id", ondelete="CASCADE"),
         index=True,
-        nullable=False,
+        nullable=True,
+    )
+    github_installation_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        index=True,
+        nullable=True,
+    )
+    github_repo_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        nullable=True,
     )
     name: Mapped[str] = mapped_column(
         String(120),

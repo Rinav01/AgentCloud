@@ -82,7 +82,7 @@ FAIL = f"{RED}FAIL{RESET}"
 FIXTURES_DIR = ROOT / "tests" / "fixtures"
 WORKSPACE_ROOT = Path(os.getenv("WORKSPACE_ROOT", "/tmp/agentcloud_sandboxes"))
 WORKSPACE_ROOT.mkdir(parents=True, exist_ok=True)
-DEMO_REPORT_PATH = ROOT / "docs" / "demonstration" / "PHASE5_DEMONSTRATION_REPORT.md"
+DEMO_REPORT_PATH = ROOT / "docs" / "guides" / "demo-report.md"
 
 
 def log_header(title: str) -> None:

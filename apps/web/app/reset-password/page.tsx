@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { authApi } from "@/lib/api/authApi";
 import { ArrowLeft, ArrowRight, CheckCircle2, KeyRound, Loader2, Lock } from "lucide-react";
+import AgentCloudLogo from "@/components/ui/AgentCloudLogo";
 
 function ResetPasswordContent() {
   const router = useRouter();
@@ -54,24 +55,19 @@ function ResetPasswordContent() {
   }
 
   return (
-    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#090a0d] px-5 py-12 text-white">
-      {/* Background glow */}
-      <div className="pointer-events-none absolute left-1/2 top-0 h-[400px] w-[600px] -translate-x-1/2 rounded-full bg-cyan-500/[0.06] blur-[120px]" />
-
-      <div className="relative z-10 w-full max-w-md rounded-3xl border border-white/10 bg-[#101319]/90 p-8 shadow-2xl sm:p-10">
-        <Link href="/" className="mb-8 flex items-center gap-3">
-          <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-xl text-cyan-400">
-            ◈
-          </span>
-          <span className="font-serif text-xl font-bold tracking-tight">
-            Agent<span className="text-cyan-400">Cloud</span>
+    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#09090b] px-5 py-12 text-white">
+      <div className="relative z-10 w-full max-w-md rounded-3xl border border-zinc-800 bg-[#111216] p-8 shadow-2xl sm:p-10">
+        <Link href="/" className="group mb-8 flex items-center gap-3">
+          <AgentCloudLogo size={32} animation="ambient" />
+          <span className="font-heading text-xl font-bold tracking-tight text-white">
+            Agent<span className="text-zinc-400">Cloud</span>
           </span>
         </Link>
 
         {!success ? (
           <>
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.035] px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-cyan-300">
-              <span className="h-1.5 w-1.5 rounded-full bg-cyan-400" />
+            <div className="inline-flex items-center gap-2 rounded-full border border-zinc-800 bg-[#121215] px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-blue-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-blue-400" />
               Secure Token Recovery
             </div>
 
@@ -103,7 +99,7 @@ function ResetPasswordContent() {
                     value={token}
                     onChange={(e) => setToken(e.target.value)}
                     placeholder="Paste reset token"
-                    className="w-full rounded-xl border border-white/10 bg-black/40 px-4 py-3 text-xs font-mono text-white outline-none transition focus:border-cyan-500"
+                    className="w-full rounded-xl border border-zinc-800 bg-[#09090b] px-4 py-3 text-xs font-mono text-white outline-none transition focus:border-blue-500"
                   />
                 </div>
               )}
@@ -122,12 +118,12 @@ function ResetPasswordContent() {
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     placeholder="Enter new password (min. 6 characters)"
-                    className="w-full rounded-xl border border-white/10 bg-black/40 px-4 py-3 pr-16 text-xs text-white outline-none transition placeholder:text-gray-600 focus:border-cyan-500"
+                    className="w-full rounded-xl border border-zinc-800 bg-[#09090b] px-4 py-3 pr-16 text-xs text-white outline-none transition placeholder:text-gray-600 focus:border-blue-500"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs text-cyan-400 hover:text-white transition-colors"
+                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs text-blue-400 hover:text-white transition-colors"
                   >
                     {showPassword ? "Hide" : "Show"}
                   </button>
@@ -147,7 +143,7 @@ function ResetPasswordContent() {
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Repeat new password"
-                  className="w-full rounded-xl border border-white/10 bg-black/40 px-4 py-3 text-xs text-white outline-none transition placeholder:text-gray-600 focus:border-cyan-500"
+                  className="w-full rounded-xl border border-zinc-800 bg-[#09090b] px-4 py-3 text-xs text-white outline-none transition placeholder:text-gray-600 focus:border-blue-500"
                 />
               </div>
 

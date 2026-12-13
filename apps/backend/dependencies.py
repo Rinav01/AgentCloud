@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import sys
 from functools import lru_cache
 
 from fastapi import Depends
@@ -9,7 +11,9 @@ from fastapi import Depends
 from config import settings
 from db import Database
 from deployment import DeploymentOrchestrator
+from deployment_db_store import SqlDurableDeploymentStore
 from deployment_services import AgentCloudDeploymentServices
+from deployment_state import DurableDeploymentStore
 from deployment_store_sql import PostgresDeploymentStore
 from docker_tester_client import DockerTesterClient
 from stores import SqlRemediationJobStore, SqlSecretStore, SqlSessionStore
@@ -27,6 +31,21 @@ def get_database() -> Database:
 @lru_cache
 def get_deployment_store() -> PostgresDeploymentStore:
     return PostgresDeploymentStore(get_database())
+
+
+@lru_cache
+def get_durable_deployment_store():
+    """PostgreSQL-backed durable orchestration store (in-memory during pytest isolation)."""
+    if "pytest" in sys.modules or os.getenv("PYTEST_CURRENT_TEST"):
+        return DurableDeploymentStore()
+    db = get_database()
+    if db.url.startswith("sqlite"):
+        try:
+            from db.base import Base as ModelsBase
+            ModelsBase.metadata.create_all(db.engine)
+        except Exception:
+            pass
+    return SqlDurableDeploymentStore(db)
 
 
 @lru_cache

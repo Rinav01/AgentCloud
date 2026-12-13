@@ -172,7 +172,7 @@ class GeminiProvider(ProviderAdapter):
         from google import genai
         from google.genai import types as genai_types
         self.client = genai.Client(api_key=api_key)
-        self.model_name = model_name or os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+        self.model_name = model_name or os.getenv("GEMINI_MODEL", "gemini-4-carbon")
         self.messages: List[Dict[str, Any]] = []
         
         logger.info("Active LLM Provider: GeminiProvider | Model: %s", self.model_name)
@@ -189,7 +189,15 @@ class GeminiProvider(ProviderAdapter):
             props = f.get("parameters", {}).get("properties", {})
             properties = {}
             for k, v in props.items():
-                typ = Type.STRING if v.get("type") == "string" else Type.INTEGER
+                raw_type = str(v.get("type", "string")).lower()
+                typ = {
+                    "string": Type.STRING,
+                    "integer": Type.INTEGER,
+                    "number": Type.NUMBER,
+                    "boolean": Type.BOOLEAN,
+                    "array": Type.ARRAY,
+                    "object": Type.OBJECT,
+                }.get(raw_type, Type.STRING)
                 properties[k] = Schema(type=typ, description=v.get("description", ""))
             
             funcs.append(FunctionDeclaration(
