@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useLayoutEffect, useRef } from "react";
 import Link from "next/link";
 import {
   CheckCircle2,
@@ -14,7 +14,47 @@ import {
   Globe,
 } from "lucide-react";
 import HelpTip from "@/components/ui/HelpTip";
+import {
+  SPRING_MICRO,
+  animateSpring,
+  cancelElementAnimations,
+  useMotionEngine,
+} from "@/lib/motion-engine";
 import type { Project } from "@/lib/api/types";
+
+function StepStatusIcon({ done }: { done: boolean }) {
+  const { reducedMotion } = useMotionEngine();
+  const iconRef = useRef<HTMLSpanElement | null>(null);
+  const prevDoneRef = useRef(done);
+
+  useLayoutEffect(() => {
+    const el = iconRef.current;
+    if (!prevDoneRef.current && done) {
+      animateSpring(
+        el,
+        { scaleX: 0.72, scaleY: 0.72 },
+        { scaleX: 1, scaleY: 1 },
+        {
+          spring: SPRING_MICRO,
+          channel: "check-pop",
+          reducedMotion,
+        }
+      );
+    }
+    prevDoneRef.current = done;
+    return () => cancelElementAnimations(el, "check-pop");
+  }, [done, reducedMotion]);
+
+  return (
+    <span ref={iconRef} className="inline-flex items-center justify-center">
+      {done ? (
+        <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+      ) : (
+        <Circle className="h-4 w-4 text-zinc-600" />
+      )}
+    </span>
+  );
+}
 
 interface GettingStartedCardProps {
   projects: Project[];
@@ -131,7 +171,7 @@ export default function GettingStartedCard({
       {/* Progress bar */}
       <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
         <div
-          className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-emerald-400 transition-all duration-500"
+          className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-emerald-400 transition-[width] duration-500 ease-out"
           style={{ width: `${pct}%` }}
         />
       </div>
@@ -159,11 +199,7 @@ export default function GettingStartedCard({
                   >
                     <Icon className="h-3.5 w-3.5" />
                   </span>
-                  {s.done ? (
-                    <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                  ) : (
-                    <Circle className="h-4 w-4 text-zinc-600" />
-                  )}
+                  <StepStatusIcon done={s.done} />
                 </div>
                 <h3 className="mt-2.5 text-xs font-semibold text-zinc-100">
                   {s.title}

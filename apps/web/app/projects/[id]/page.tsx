@@ -36,6 +36,7 @@ import { projectsApi } from "@/lib/api/projectsApi";
 import { useDeploymentStream } from "@/lib/hooks/useDeploymentStream";
 import { describeDeploymentState } from "@/lib/deployment/stateCopy";
 import { recordRecentProject } from "@/lib/recentProjects";
+import { CollapseReveal, SlideBanner } from "@/lib/motion-engine";
 import {
   DeploymentRecord,
   Project,
@@ -527,42 +528,53 @@ function ProjectDetailContent() {
               )}
 
               {/* Sticky Next-Action Bar when human action or triage is needed */}
-              {deployment && (() => {
-                const desc = describeDeploymentState(deployment.state);
-                if (!desc.isActionRequired && deployment.state !== "FAILED" && deployment.state !== "BLOCKED") {
-                  return null;
-                }
+              {(() => {
+                const desc = deployment
+                  ? describeDeploymentState(deployment.state)
+                  : null;
+                const showNextActionBar = Boolean(
+                  deployment &&
+                    desc &&
+                    (desc.isActionRequired ||
+                      deployment.state === "FAILED" ||
+                      deployment.state === "BLOCKED")
+                );
                 return (
-                  <div
+                  <SlideBanner
+                    isOpen={showNextActionBar}
                     role="region"
                     aria-label="Required next action"
                     className="sticky top-14 z-30 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-500/35 bg-[#12131d]/95 px-4 py-2.5 shadow-lg backdrop-blur-md"
                   >
-                    <div className="flex items-center gap-2.5">
-                      <span className="h-2 w-2 rounded-full bg-indigo-400 animate-pulse" />
-                      <span className="text-xs font-semibold text-zinc-100">{desc.headline}</span>
-                      <HelpTip
-                        title="Why is this paused?"
-                        body={desc.explanation}
-                        docsHref={deployment.state === "AWAITING_SECRETS" ? "/docs#secrets" : "/docs#fix-build"}
-                        docsLabel="Read troubleshooting guide"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (deployment.state === "AWAITING_APPROVAL") setGateModalOpen(true);
-                        else if (deployment.state === "AWAITING_SECRETS") {
-                          document.getElementById("guided-secrets")?.scrollIntoView({ behavior: "smooth" });
-                        } else {
-                          router.push(`/projects/${id}/fixes`);
-                        }
-                      }}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-indigo-500 px-3.5 text-xs font-semibold text-white hover:bg-indigo-400 cursor-pointer"
-                    >
-                      <span>{desc.primaryAction?.label || "Take Action"}</span>
-                    </button>
-                  </div>
+                    {deployment && desc && (
+                      <>
+                        <div className="flex items-center gap-2.5">
+                          <span className="h-2 w-2 rounded-full bg-indigo-400 animate-pulse" />
+                          <span className="text-xs font-semibold text-zinc-100">{desc.headline}</span>
+                          <HelpTip
+                            title="Why is this paused?"
+                            body={desc.explanation}
+                            docsHref={deployment.state === "AWAITING_SECRETS" ? "/docs#secrets" : "/docs#fix-build"}
+                            docsLabel="Read troubleshooting guide"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (deployment.state === "AWAITING_APPROVAL") setGateModalOpen(true);
+                            else if (deployment.state === "AWAITING_SECRETS") {
+                              document.getElementById("guided-secrets")?.scrollIntoView({ behavior: "smooth" });
+                            } else {
+                              router.push(`/projects/${id}/fixes`);
+                            }
+                          }}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-indigo-500 px-3.5 text-xs font-semibold text-white hover:bg-indigo-400 cursor-pointer"
+                        >
+                          <span>{desc.primaryAction?.label || "Take Action"}</span>
+                        </button>
+                      </>
+                    )}
+                  </SlideBanner>
                 );
               })()}
 
@@ -638,7 +650,7 @@ function ProjectDetailContent() {
                       </span>
                     </div>
                   </div>
-                  {(showRawConsole || !terminalStates.includes(deployment.state)) && (
+                  <CollapseReveal isOpen={showRawConsole || !terminalStates.includes(deployment.state)}>
                     <AnsiTerminal
                       title="Live Container & Build Output"
                       logs={
@@ -651,7 +663,7 @@ function ProjectDetailContent() {
                       }
                       maxHeightClass="h-[260px] sm:h-[320px]"
                     />
-                  )}
+                  </CollapseReveal>
                   {localhostWarnings.length > 0 && (
                     <div
                       data-testid="localhost-url-warning"

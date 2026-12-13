@@ -19,26 +19,38 @@ const STATE_CONFIG: Record<string, StateStyleConfig> = {
   // Healthy / Success (Emerald)
   RUNNING: {
     label: "RUNNING",
-    badgeClass: "border-emerald-500/30 bg-emerald-500/10 text-emerald-400",
-    dotClass: "bg-emerald-500",
+    badgeClass: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
+    dotClass: "bg-emerald-400",
+    pulsing: false,
+  },
+  LIVE: {
+    label: "LIVE",
+    badgeClass: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
+    dotClass: "bg-emerald-400",
+    pulsing: false,
+  },
+  ACTIVE: {
+    label: "ACTIVE",
+    badgeClass: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
+    dotClass: "bg-emerald-400",
     pulsing: false,
   },
   PASSED: {
     label: "PASSED",
-    badgeClass: "border-emerald-500/30 bg-emerald-500/10 text-emerald-400",
-    dotClass: "bg-emerald-500",
+    badgeClass: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
+    dotClass: "bg-emerald-400",
     pulsing: false,
   },
   SCAN_COMPLETED: {
     label: "SCAN COMPLETED",
-    badgeClass: "border-emerald-500/30 bg-emerald-500/10 text-emerald-400",
-    dotClass: "bg-emerald-500",
+    badgeClass: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
+    dotClass: "bg-emerald-400",
     pulsing: false,
   },
   Deployed: {
     label: "DEPLOYED",
-    badgeClass: "border-emerald-500/30 bg-emerald-500/10 text-emerald-400",
-    dotClass: "bg-emerald-500",
+    badgeClass: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
+    dotClass: "bg-emerald-400",
     pulsing: false,
   },
 
@@ -112,23 +124,29 @@ const STATE_CONFIG: Record<string, StateStyleConfig> = {
     pulsing: true,
   },
 
-  // Gates & Warnings (Indigo / Blue)
+  // Gates & Warnings (Amber)
   AWAITING_APPROVAL: {
     label: "AWAITING APPROVAL",
-    badgeClass: "border-indigo-500/30 bg-indigo-500/10 text-indigo-400",
-    dotClass: "bg-indigo-500",
-    pulsing: false,
+    badgeClass: "border-amber-500/35 bg-amber-500/10 text-amber-300",
+    dotClass: "bg-amber-400",
+    pulsing: true,
   },
   AWAITING_SECRETS: {
     label: "AWAITING SECRETS",
-    badgeClass: "border-indigo-500/30 bg-indigo-500/10 text-indigo-400",
-    dotClass: "bg-indigo-500",
-    pulsing: false,
+    badgeClass: "border-amber-500/35 bg-amber-500/10 text-amber-300",
+    dotClass: "bg-amber-400",
+    pulsing: true,
   },
   BLOCKED: {
     label: "BLOCKED",
-    badgeClass: "border-indigo-500/30 bg-indigo-500/10 text-indigo-400",
-    dotClass: "bg-indigo-500",
+    badgeClass: "border-amber-500/35 bg-amber-500/10 text-amber-300",
+    dotClass: "bg-amber-400",
+    pulsing: false,
+  },
+  FAILED_ROLLED_BACK: {
+    label: "ROLLED BACK",
+    badgeClass: "border-amber-500/35 bg-amber-500/10 text-amber-300",
+    dotClass: "bg-amber-400",
     pulsing: false,
   },
   Pending: {
@@ -138,27 +156,33 @@ const STATE_CONFIG: Record<string, StateStyleConfig> = {
     pulsing: false,
   },
 
-  // Failures & Errors (Red)
+  // Failures & Errors (Rose)
   FAILED: {
     label: "FAILED",
-    badgeClass: "border-red-500/30 bg-red-500/10 text-red-400",
-    dotClass: "bg-red-500",
+    badgeClass: "border-rose-500/35 bg-rose-500/10 text-rose-300",
+    dotClass: "bg-rose-400",
     pulsing: false,
   },
   ERROR: {
     label: "ERROR",
-    badgeClass: "border-red-500/30 bg-red-500/10 text-red-400",
-    dotClass: "bg-red-500",
+    badgeClass: "border-rose-500/35 bg-rose-500/10 text-rose-300",
+    dotClass: "bg-rose-400",
     pulsing: false,
   },
   Failed: {
     label: "FAILED",
-    badgeClass: "border-red-500/30 bg-red-500/10 text-red-400",
-    dotClass: "bg-red-500",
+    badgeClass: "border-rose-500/35 bg-rose-500/10 text-rose-300",
+    dotClass: "bg-rose-400",
     pulsing: false,
   },
 
-  // Cancellation (Muted Zinc)
+  // Cancellation & Stopped (Muted Zinc)
+  STOPPED: {
+    label: "STOPPED",
+    badgeClass: "border-zinc-700 bg-zinc-900 text-zinc-400",
+    dotClass: "bg-zinc-500",
+    pulsing: false,
+  },
   CANCELLING: {
     label: "CANCELLING",
     badgeClass: "border-zinc-700 bg-zinc-800/80 text-zinc-400",

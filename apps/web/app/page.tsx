@@ -14,7 +14,7 @@ import AgentCloudLogo from "@/components/ui/AgentCloudLogo";
 
 export default function LandingIntroductionPage() {
   return (
-    <main className="relative min-h-screen bg-[#09090b] text-zinc-100 flex flex-col selection:bg-[#4f46e5] selection:text-white overflow-x-hidden">
+    <main id="main-content" className="relative min-h-screen bg-[#09090b] text-zinc-100 flex flex-col selection:bg-[#4f46e5] selection:text-white overflow-x-hidden">
       {/* Crisp Architectural Grid Backdrop (No blur / No glassmorphism) */}
       <div className="pointer-events-none fixed inset-0 z-0">
         <div className="absolute inset-0 bg-[linear-gradient(to_right,#18181b_1px,transparent_1px),linear-gradient(to_bottom,#18181b_1px,transparent_1px)] bg-[size:5rem_5rem] opacity-25 [mask-image:radial-gradient(ellipse_75%_55%_at_50%_0%,#000_65%,transparent_100%)]" />

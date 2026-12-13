@@ -22,7 +22,7 @@ export default function MetricsPage() {
 
   if (isAdmin === null) {
     return (
-      <main className="min-h-screen bg-[#09090b] text-zinc-100">
+      <main id="main-content" className="min-h-screen bg-[#09090b] text-zinc-100">
         <Navbar />
         <div className="mx-auto max-w-[1440px] px-4 py-16 sm:px-6">
           <div className="mx-auto max-w-md rounded-xl border border-zinc-800 bg-[#121215] p-8 text-center text-xs text-zinc-400">
@@ -35,7 +35,7 @@ export default function MetricsPage() {
 
   if (isAdmin === false) {
     return (
-      <main className="min-h-screen bg-[#09090b] text-zinc-100">
+      <main id="main-content" className="min-h-screen bg-[#09090b] text-zinc-100">
         <Navbar />
         <div className="mx-auto max-w-[1440px] px-4 py-16 sm:px-6">
           <div className="mx-auto max-w-lg rounded-xl border border-zinc-800 bg-[#121215] p-8 text-center shadow-xl">
@@ -71,7 +71,7 @@ export default function MetricsPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#09090b] text-zinc-100">
+    <main id="main-content" className="min-h-screen bg-[#09090b] text-zinc-100">
       <Navbar />
 
       <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6">

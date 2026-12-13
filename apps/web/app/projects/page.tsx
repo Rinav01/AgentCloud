@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "motion/react";
@@ -37,6 +37,16 @@ import { authApi } from "@/lib/api/authApi";
 import { ApiError } from "@/lib/api/client";
 import { toFriendlyError } from "@/lib/errors/friendlyError";
 import { useHotkeys } from "@/hooks/useHotkeys";
+import {
+  CollapseReveal,
+  EASE_OUT_EXPO,
+  SPRING_GENTLE,
+  animateElement,
+  cancelElementAnimations,
+  useFlipList,
+  useFlipShared,
+  useMotionEngine,
+} from "@/lib/motion-engine";
 
 const statusStyles: Record<
   string,
@@ -232,7 +242,7 @@ function StatCard({
   loading?: boolean;
 }) {
   return (
-    <div className="group relative overflow-hidden rounded-2xl border border-zinc-800 bg-[#121215] p-4 transition-all duration-300 hover:border-zinc-700 sm:p-5">
+    <div className="group relative overflow-hidden rounded-xl border border-[#24262f] bg-[#111216] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition-all duration-300 hover:border-[#3b3e4c] sm:p-5">
       <div className="relative flex items-center justify-between">
         <span className="font-mono text-xs uppercase tracking-wider text-zinc-400">
           {label}
@@ -243,7 +253,7 @@ function StatCard({
       </div>
 
       <div
-        className={`relative mt-3 font-heading text-2xl font-extrabold tracking-tight sm:text-3xl ${accent}`}
+        className={`relative mt-3 font-heading text-2xl font-extrabold tracking-tight tabular-nums sm:text-3xl ${accent}`}
       >
         {loading ? (
           <span className="inline-block h-8 w-12 animate-pulse rounded bg-zinc-800" />
@@ -263,13 +273,51 @@ function ProjectCard({
   onRedeploy,
   isDeleting = false,
   isRedeploying = false,
+  cardRef,
+  staggerIndex,
 }: {
   project: Project;
   onRequestDelete: (project: Project) => void;
   onRedeploy: (project: Project) => void;
   isDeleting?: boolean;
   isRedeploying?: boolean;
+  cardRef?: (el: HTMLElement | null) => void;
+  staggerIndex?: number;
 }) {
+  const { reducedMotion } = useMotionEngine();
+  const elRef = useRef<HTMLDivElement | null>(null);
+  const hasEnteredRef = useRef(false);
+
+  useLayoutEffect(() => {
+    if (hasEnteredRef.current) return;
+    hasEnteredRef.current = true;
+    if (staggerIndex === undefined || staggerIndex >= 9) return;
+
+    const el = elRef.current;
+    animateElement(
+      el,
+      [
+        { opacity: 0, transform: "translate3d(0, 8px, 0)" },
+        { opacity: 1, transform: "translate3d(0, 0, 0)" },
+      ],
+      {
+        duration: 180,
+        delay: staggerIndex * 25,
+        easing: EASE_OUT_EXPO,
+        fill: "backwards",
+        channel: "card-enter",
+        reducedMotion,
+      }
+    );
+
+    return () => cancelElementAnimations(el, "card-enter");
+  }, [reducedMotion, staggerIndex]);
+
+  const setRefs = (node: HTMLDivElement | null) => {
+    elRef.current = node;
+    cardRef?.(node);
+  };
+
   const style = statusStyles[project.status] || statusStyles.Processing;
   const stateDescriptor = project.state
     ? describeDeploymentState(project.state)
@@ -278,7 +326,10 @@ function ProjectCard({
   const logsHref = `/projects/${project.deployment_id || project.id}/deploy`;
 
   return (
-    <div className="group relative flex min-h-[224px] flex-col justify-between overflow-hidden rounded-2xl border border-zinc-800 bg-[#121215] p-5 transition-all duration-300 hover:border-zinc-700 hover:bg-[#151519] sm:p-6">
+    <div
+      ref={setRefs}
+      className="group relative flex min-h-[224px] flex-col justify-between overflow-hidden rounded-xl border border-[#24262f] bg-[#111216] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:border-[#3b3e4c] hover:bg-[#15161c] sm:p-6"
+    >
       <div>
         <div className="flex items-center justify-between gap-3">
           <ProjectStatusGlyph status={project.status} />
@@ -413,6 +464,7 @@ export default function ProjectsPage() {
   const [redeployingId, setRedeployingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const filterFlip = useFlipShared(selectedStatus);
 
   useHotkeys({
     onSearch: () => searchInputRef.current?.focus(),
@@ -446,11 +498,13 @@ export default function ProjectsPage() {
   };
 
   const handleStatusChange = (status: string) => {
+    gridFlip.capture();
     setSelectedStatus(status);
     preferencesApi.updatePreferences({ projects_filter: status }).catch(() => {});
   };
 
   const handleSortChange = (nextSort: "updated" | "name" | "status") => {
+    gridFlip.capture();
     setSortBy(nextSort);
     preferencesApi.updatePreferences({ projects_sort: nextSort }).catch(() => {});
   };
@@ -494,6 +548,7 @@ export default function ProjectsPage() {
     setDeleteError(null);
     try {
       await projectsApi.delete(target.id, target.deployment_id);
+      gridFlip.capture();
       setProjects((prev) => prev.filter((p) => p.id !== target.id));
       setProjectPendingDelete(null);
       toast({
@@ -564,11 +619,17 @@ export default function ProjectsPage() {
     return filtered;
   }, [projects, searchTerm, selectedStatus, sortBy]);
 
+  const gridKeys = filteredProjects.map((p) => p.id).join("|");
+  const gridFlip = useFlipList([gridKeys], {
+    spring: SPRING_GENTLE,
+    scale: false,
+  });
+
   return (
     <main id="main-content" className="relative min-h-screen bg-[#09090b] text-zinc-100 selection:bg-zinc-800 selection:text-white">
       <Navbar />
 
-      <div className="relative z-10 mx-auto max-w-[1380px] px-4 pb-20 sm:px-6 lg:px-10">
+      <div className="relative z-10 mx-auto max-w-[1440px] px-4 pb-20 sm:px-6">
         {/* 1. Hero Header Section */}
         <section className="flex flex-col justify-between gap-5 pb-8 pt-8 sm:pt-12 lg:flex-row lg:items-end">
           <div className="max-w-2xl">
@@ -602,7 +663,7 @@ export default function ProjectsPage() {
 
             <Link
               href="/projects/new"
-              className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-xs font-semibold text-black shadow-sm transition-all hover:bg-zinc-200 active:scale-[0.99]"
+              className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-indigo-400/30 bg-indigo-500 px-5 py-2.5 text-xs font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] transition-colors hover:bg-indigo-400 active:scale-[0.99]"
             >
               <Plus className="h-4 w-4" />
               <span>New Project</span>
@@ -845,7 +906,10 @@ export default function ProjectsPage() {
                   type="text"
                   placeholder="Filter projects (press /)..."
                   value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
+                  onChange={(e) => {
+                    gridFlip.capture();
+                    setSearchTerm(e.target.value);
+                  }}
                   className="h-9 w-full rounded-xl border border-zinc-800 bg-[#121215] pl-9 pr-3 font-mono text-xs text-zinc-200 placeholder:text-zinc-500 focus:border-zinc-700 focus:outline-none"
                 />
               </div>
@@ -860,15 +924,23 @@ export default function ProjectsPage() {
                 ].map((opt) => (
                   <button
                     key={opt.key}
+                    ref={filterFlip.registerItem(opt.key)}
                     type="button"
                     onClick={() => handleStatusChange(opt.key)}
-                    className={`shrink-0 rounded-lg px-3 py-1.5 transition-colors cursor-pointer ${
+                    className={`relative shrink-0 rounded-lg px-3 py-1.5 transition-colors cursor-pointer ${
                       selectedStatus === opt.key
-                        ? "bg-zinc-800 font-bold text-white"
+                        ? "font-bold text-white"
                         : "text-zinc-400 hover:text-zinc-200"
                     }`}
                   >
-                    {opt.label}
+                    {selectedStatus === opt.key && (
+                      <span
+                        ref={filterFlip.indicatorRef}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 rounded-lg bg-zinc-800 shadow-sm"
+                      />
+                    )}
+                    <span className="relative z-10">{opt.label}</span>
                   </button>
                 ))}
               </div>
@@ -893,13 +965,13 @@ export default function ProjectsPage() {
             </div>
           </div>
 
-          {!isLoading && !onboardingDismissed && !loadError && (
+          <CollapseReveal isOpen={!isLoading && !onboardingDismissed && !loadError}>
             <GettingStartedCard
               projects={projects}
               githubConnected={projects.some((p) => Boolean(p.repo))}
               onDismiss={handleDismissOnboarding}
             />
-          )}
+          </CollapseReveal>
 
           {isLoading && (
             <div role="status" aria-live="polite" aria-busy="true">
@@ -932,10 +1004,12 @@ export default function ProjectsPage() {
 
           {!isLoading && filteredProjects.length > 0 && (
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
-              {filteredProjects.map((project) => (
+              {filteredProjects.map((project, index) => (
                 <ProjectCard
                   key={project.id}
                   project={project}
+                  cardRef={gridFlip.register(project.id)}
+                  staggerIndex={index}
                   onRequestDelete={setProjectPendingDelete}
                   onRedeploy={handleRedeployProject}
                   isDeleting={deletingId === project.id}
@@ -959,7 +1033,7 @@ export default function ProjectsPage() {
               </p>
               <Link
                 href="/projects/new"
-                className="mt-5 inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-xs font-semibold text-black shadow-sm transition-all hover:bg-zinc-200 active:scale-[0.99]"
+                className="mt-5 inline-flex items-center gap-2 rounded-lg border border-indigo-400/30 bg-indigo-500 px-5 py-2.5 text-xs font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] transition-colors hover:bg-indigo-400 active:scale-[0.99]"
               >
                 <Plus className="h-4 w-4" />
                 <span>Deploy your first repo</span>
@@ -975,6 +1049,7 @@ export default function ProjectsPage() {
               <button
                 type="button"
                 onClick={() => {
+                  gridFlip.capture();
                   setSelectedStatus("All");
                   setSearchTerm("");
                 }}
