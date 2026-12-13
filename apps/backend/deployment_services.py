@@ -25,7 +25,7 @@ if str(repo_scanner_path) not in sys.path:
     sys.path.insert(0, str(repo_scanner_path))
 
 from config import settings
-from deployment import Deployment, make_slug, select_monorepo_components
+from deployment import Deployment, DeploymentState, make_slug, select_monorepo_components
 from docker_tester_client import DockerTesterClient, DockerTesterError
 
 logger = logging.getLogger("agentcloud.backend.deployment_services")
