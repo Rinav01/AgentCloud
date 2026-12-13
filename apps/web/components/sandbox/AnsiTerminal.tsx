@@ -150,19 +150,19 @@ export default function AnsiTerminal({
       className="overflow-hidden rounded-lg border border-zinc-800 bg-[#0c0c0e]"
     >
       {/* Sticky Top Control Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-[#121215] px-3 py-2">
-        <div className="flex items-center gap-2 text-xs font-medium text-zinc-200">
-          <TerminalIcon className="h-3.5 w-3.5 text-zinc-400" />
-          <span>{title}</span>
-          <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+      <div className="flex flex-col gap-2 border-b border-zinc-800 bg-[#121215] px-3 py-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-center gap-2 text-xs font-medium text-zinc-200">
+          <TerminalIcon className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+          <span className="truncate">{title}</span>
+          <span className="shrink-0 rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
             {logs.length} lines
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           {/* Search Input with Match Counter */}
-          <div className="flex h-7 items-center rounded-md border border-zinc-800 bg-[#09090b] px-2">
-            <Search className="mr-1.5 h-3 w-3 text-zinc-500" />
+          <div className="flex h-7 min-w-0 flex-1 items-center rounded-md border border-zinc-800 bg-[#09090b] px-2 sm:flex-initial">
+            <Search className="mr-1.5 h-3 w-3 shrink-0 text-zinc-500" />
             <input
               type="text"
               value={searchQuery}
@@ -171,7 +171,7 @@ export default function AnsiTerminal({
                 setActiveMatchIdx(0);
               }}
               placeholder="Filter logs..."
-              className="w-28 bg-transparent font-mono text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none sm:w-36"
+              className="w-full min-w-[90px] bg-transparent font-mono text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none sm:w-36"
             />
             {searchQuery.trim() !== "" && (
               <div className="ml-1 flex items-center gap-1 border-l border-zinc-800 pl-1.5 font-mono text-[10px] text-zinc-400">
@@ -274,16 +274,16 @@ export default function AnsiTerminal({
                   : "hover:bg-zinc-900/60"
                   }`}
               >
-                <span className="w-6 shrink-0 select-none text-right text-[11px] text-zinc-600">
+                <span className="hidden w-6 shrink-0 select-none text-right text-[11px] text-zinc-600 sm:inline-block">
                   {line.index + 1}
                 </span>
-                <span className="w-20 shrink-0 select-none text-[11px] text-zinc-500">
+                <span className="hidden w-20 shrink-0 select-none text-[11px] text-zinc-500 md:inline-block">
                   {line.timestamp}
                 </span>
-                <span className={`w-12 shrink-0 select-none text-[11px] ${levelBadge}`}>
+                <span className={`w-11 shrink-0 select-none text-[11px] ${levelBadge}`}>
                   {line.level}
                 </span>
-                <span className={`min-w-0 flex-1 break-all ${msgColor}`}>
+                <span className={`min-w-0 flex-1 break-words sm:break-all ${msgColor}`}>
                   {line.tag && (
                     <span className="mr-1.5 text-zinc-400">{line.tag}</span>
                   )}

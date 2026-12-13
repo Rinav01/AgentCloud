@@ -25,7 +25,7 @@ if str(repo_scanner_path) not in sys.path:
     sys.path.insert(0, str(repo_scanner_path))
 
 from config import settings
-from deployment import Deployment, make_slug, select_monorepo_components
+from deployment import Deployment, DeploymentState, make_slug, select_monorepo_components
 from docker_tester_client import DockerTesterClient, DockerTesterError
 
 logger = logging.getLogger("agentcloud.backend.deployment_services")
@@ -399,6 +399,14 @@ def reconcile_analysis_with_secrets(
     provided = set(provided_keys or [])
     if db_mode == "provisioned":
         provided.add("DATABASE_URL")
+    elif db_mode == "none":
+        provided.update({"DATABASE_URL", "DB_URL"})
+        db_block = updated.get("database")
+        if isinstance(db_block, dict):
+            db_block["detected"] = False
+            db_block["skipped"] = True
+        else:
+            updated["database"] = {"detected": False, "skipped": True}
 
     try:
         from secret_catalog import is_internal_auto_secret
@@ -431,7 +439,7 @@ def reconcile_analysis_with_secrets(
                     continue
             if issue_id == "DATABASE_URL_MISSING" and "DATABASE_URL" in provided:
                 continue
-            if issue_id == "LOCALHOST_URL_DATABASE_URL" and db_mode == "provisioned":
+            if issue_id == "LOCALHOST_URL_DATABASE_URL" and db_mode in ("provisioned", "none"):
                 continue
             filtered_issues.append(issue)
 
@@ -1960,7 +1968,7 @@ class AgentCloudDeploymentServices:
             except Exception:
                 pass
             try:
-                async with httpx.AsyncClient(timeout=2.5, follow_redirects=True) as http:
+                async with httpx.AsyncClient(timeout=2.5, follow_redirects=False) as http:
                     for path in paths_to_probe:
                         resp = await http.get(f"{app_url.rstrip('/')}{path}")
                         limit = 400 if path != "/" else 500
@@ -2002,7 +2010,18 @@ class AgentCloudDeploymentServices:
 
     async def remove_app(self, deployment: Deployment) -> dict[str, Any]:
         await self.cleanup_database(deployment)
-        res = await asyncio.to_thread(self.client.remove_app, deployment.slug)
+        has_runtime = bool(deployment.deployment_result) or deployment.state in {
+            DeploymentState.DEPLOYING,
+            DeploymentState.RUNNING,
+            DeploymentState.LIVE,
+            DeploymentState.STOPPED,
+        }
+        try:
+            res = await asyncio.to_thread(self.client.remove_app, deployment.slug)
+        except Exception:
+            if not has_runtime:
+                return {"removed": False, "skipped": "no_runtime_container"}
+            raise
         be_slug = (deployment.deployment_result or {}).get("backend_slug")
         if be_slug:
             try:

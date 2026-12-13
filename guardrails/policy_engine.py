@@ -155,16 +155,41 @@ class PolicyEngine:
         Fails closed on any unexpected error.
         """
         try:
-            return self._evaluate_internal(subject, action_name, parameters, context or {})
+            decision = self._evaluate_internal(subject, action_name, parameters, context or {})
         except Exception as exc:
             logger.exception("PolicyEngine evaluation error; failing closed: %s", exc)
-            return PolicyDecision(
+            decision = PolicyDecision(
                 status=PolicyStatus.BLOCK,
                 risk_level=RiskLevel.CRITICAL,
                 reason=f"Policy evaluation failure: {exc}",
                 action_name=action_name,
                 sanitized_parameters=parameters,
             )
+        self._emit_audit(subject, action_name, decision, context or {})
+        return decision
+
+    def _emit_audit(self, subject: str, action_name: str, decision: PolicyDecision, context: dict[str, Any]) -> None:
+        """Emit a structured security audit entry for every PolicyEngine decision."""
+        try:
+            audit_logger = logging.getLogger("agentcloud.security.audit")
+            audit_logger.info(
+                "policy_decision action=%s status=%s risk=%s",
+                action_name,
+                decision.status.value,
+                decision.risk_level.value,
+                extra={
+                    "correlation_id": str(context.get("correlation_id") or ""),
+                    "user_id": str(subject),
+                    "project_id": str(context.get("project_id") or ""),
+                    "action": action_name,
+                    "policy_decision": decision.status.value,
+                    "risk_level": decision.risk_level.value,
+                    "reason": decision.reason,
+                    "timestamp_utc": decision.timestamp.isoformat(),
+                },
+            )
+        except Exception:
+            pass
 
     def _evaluate_internal(
         self,

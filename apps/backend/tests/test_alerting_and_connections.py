@@ -76,9 +76,14 @@ def test_evaluate_and_record_sample_persists_and_respects_cooldown(monkeypatch):
         resp.__exit__ = lambda self, *a: False
         return resp
 
+    class _FakeOpener:
+        def open(self, req, timeout=5.0):
+            return fake_urlopen(req, timeout=timeout)
+
     monkeypatch.setattr(settings, "ALERT_WEBHOOK_URL", "https://hooks.example.test/alerts")
     monkeypatch.setattr(settings, "ALERT_EMAIL_TO", "")
-    monkeypatch.setattr(alerting, "urlopen", fake_urlopen)
+    monkeypatch.setattr(alerting, "validate_webhook_url", lambda url: url)
+    monkeypatch.setattr(alerting, "build_opener", lambda *a, **kw: _FakeOpener())
 
     emitted_first = alerting.evaluate_and_record_sample(
         target_id="dep-alert-1",
@@ -124,6 +129,13 @@ def test_test_connection_validates_uri_and_tcp_reachability(isolated_env, monkey
         json={"key": "DATABASE_URL", "value": "http://not-a-db.local"},
     )
     assert bad.status_code == 400
+
+    # Mock DNS resolution to a public IP so SEC-01 SSRF guard permits external test hosts
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda host, port, *a, **kw: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", int(port or 5432)))],
+    )
 
     # mongodb+srv format is validated cleanly
     srv = isolated_env.client.post(

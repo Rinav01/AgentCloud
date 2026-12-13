@@ -1,3 +1,4 @@
+import hashlib
 import uuid
 import unittest
 from datetime import timedelta
@@ -28,7 +29,7 @@ class PasswordResetTests(unittest.IsolatedAsyncioTestCase):
             is_active=True,
         )
 
-    async def test_forgot_password_generates_valid_token_and_url(self):
+    async def test_forgot_password_never_exposes_token_in_http_response(self):
         mock_db = AsyncMock()
         mock_result = MagicMock()
         mock_result.scalar_one_or_none.return_value = self.user
@@ -38,15 +39,9 @@ class PasswordResetTests(unittest.IsolatedAsyncioTestCase):
         res = await forgot_password(req, mock_db)
 
         self.assertIn("alice@example.com", res.message)
-        self.assertIsNotNone(res.reset_token)
-        self.assertIn("/reset-password?token=", res.reset_url)
-
-        # Validate generated token claims
-        claims = decode_access_token(res.reset_token)
-        self.assertIsNotNone(claims)
-        self.assertEqual(claims["sub"], str(self.user_id))
-        self.assertEqual(claims["purpose"], "password_reset")
-        self.assertEqual(claims["email"], "alice@example.com")
+        # P0-7: reset_token & reset_url must never be disclosed in HTTP responses
+        self.assertIsNone(res.reset_token)
+        self.assertIsNone(res.reset_url)
 
     async def test_forgot_password_unknown_email_returns_safe_message(self):
         mock_db = AsyncMock()
@@ -67,10 +62,11 @@ class PasswordResetTests(unittest.IsolatedAsyncioTestCase):
         mock_result.scalar_one_or_none.return_value = self.user
         mock_db.execute.return_value = mock_result
 
+        pwh = hashlib.sha256(self.user.hashed_password.encode("utf-8")).hexdigest()[:16]
         token = create_access_token(
             subject=str(self.user_id),
             expires_delta=timedelta(minutes=30),
-            extra_claims={"purpose": "password_reset", "email": "alice@example.com"},
+            extra_claims={"purpose": "password_reset", "email": "alice@example.com", "pwh": pwh},
         )
 
         req_reset = ResetPasswordRequest(token=token, new_password="NewSuperPassword456!")

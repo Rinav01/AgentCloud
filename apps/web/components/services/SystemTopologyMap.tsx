@@ -425,13 +425,17 @@ export function SystemTopologyMap({
         </div>
       </div>
 
-      {/* SVG Canvas */}
-      <svg
-        viewBox={`0 0 ${layout.w} ${layout.h}`}
-        className="w-full h-auto select-none"
-        role="img"
-        aria-label="AgentCloud system architecture diagram"
-      >
+      {/* SVG Canvas (Responsive horizontally scrollable viewport on narrow screens) */}
+      <div className="mb-1 flex items-center justify-between text-[10px] font-mono text-zinc-500 sm:hidden">
+        <span>Swipe horizontally to inspect all 9 live service nodes →</span>
+      </div>
+      <div className="w-full overflow-x-auto pb-1">
+        <svg
+          viewBox={`0 0 ${layout.w} ${layout.h}`}
+          className="h-auto min-w-[680px] w-full select-none sm:min-w-0"
+          role="img"
+          aria-label="AgentCloud system architecture diagram"
+        >
         <defs>
           <filter id="sysmapGlow" x="-60%" y="-60%" width="220%" height="220%">
             <feGaussianBlur stdDeviation="3.5" result="b" />
@@ -588,7 +592,8 @@ export function SystemTopologyMap({
             );
           })}
         </g>
-      </svg>
+        </svg>
+      </div>
     </div>
   );
 }

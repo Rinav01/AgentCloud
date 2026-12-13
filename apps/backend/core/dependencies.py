@@ -36,8 +36,6 @@ async def _resolve_user_from_session_record(session_rec: Any, db: AsyncSession) 
         if owner_key.startswith("user:"):
             uid = UUID(owner_key.removeprefix("user:"))
             user = (await db.execute(select(User).where(User.id == uid))).scalar_one_or_none()
-        if user is None and github_login:
-            user = (await db.execute(select(User).where(User.username == github_login))).scalar_one_or_none()
     except Exception:
         user = None
 
@@ -108,14 +106,32 @@ async def _resolve_user(
             return None
 
         user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
-        if user is None:
+        if user is None or not user.is_active:
             if strict:
                 raise HTTPException(
                     status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail="User not found",
+                    detail="User not found or inactive",
                     headers={"WWW-Authenticate": "Bearer"},
                 )
             return None
+
+        owner_key = f"user:{user.id}"
+        try:
+            from session_lifecycle import session_lifecycle
+            sid_ok = session_lifecycle.is_sid_active(owner_key, payload.get("sid"))
+            iat_ok = session_lifecycle.is_token_valid_for_owner(owner_key, payload.get("iat"))
+            if not sid_ok or not iat_ok:
+                if strict:
+                    raise HTTPException(
+                        status_code=status.HTTP_401_UNAUTHORIZED,
+                        detail="Session has been revoked",
+                        headers={"WWW-Authenticate": "Bearer"},
+                    )
+                return None
+        except HTTPException:
+            raise
+        except Exception:
+            pass
         return user
 
     session_rec = sessions.get(token) if sessions is not None else None

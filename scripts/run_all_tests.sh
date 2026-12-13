@@ -147,6 +147,11 @@ run_suite() {
 }
 
 run_suite \
+  "Security Guardrails -- tests/security" \
+  "tests/security" \
+  "${ROOT}"
+
+run_suite \
   "Backend -- apps/backend/tests" \
   "apps/backend/tests" \
   "${ROOT}"

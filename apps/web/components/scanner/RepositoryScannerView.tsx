@@ -52,6 +52,7 @@ export default function RepositoryScannerView({
   const [secretErrorMsg, setSecretErrorMsg] = useState("");
   const [isScanning, setIsScanning] = useState(false);
   const [isPromoting, setIsPromoting] = useState(false);
+  const [isSkippingDb, setIsSkippingDb] = useState(false);
   const [autoFixingId, setAutoFixingId] = useState<string | null>(null);
   const [expandedHowToId, setExpandedHowToId] = useState<string | null>(null);
   const [checklistActionNotice, setChecklistActionNotice] = useState<string | null>(null);
@@ -335,6 +336,18 @@ export default function RepositoryScannerView({
     }
   };
 
+  const handleSkipDatabaseFromScanner = async () => {
+    setIsSkippingDb(true);
+    try {
+      await deploymentsApi.configureDatabase(deploymentId, "none");
+      if (onRefresh) await onRefresh();
+    } catch (err) {
+      console.warn("Skip database failed:", err);
+    } finally {
+      setIsSkippingDb(false);
+    }
+  };
+
   const handleContinueToDeployment = async () => {
     if (curState === "AWAITING_SECRETS") {
       setSecretDrawerOpen(true);
@@ -401,6 +414,18 @@ export default function RepositoryScannerView({
               <KeyRound className="h-3.5 w-3.5" />
               Manage Secrets
             </button>
+            {curState === "AWAITING_SECRETS" && (
+              <button
+                type="button"
+                data-testid="scanner-skip-db-btn"
+                onClick={handleSkipDatabaseFromScanner}
+                disabled={isSkippingDb}
+                className="inline-flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-200 transition-all hover:bg-amber-500/20 disabled:opacity-50"
+              >
+                <Database className="h-3.5 w-3.5" />
+                {isSkippingDb ? "Skipping DB..." : "Skip DB & Continue"}
+              </button>
+            )}
             {canContinueToDeployment && (
               <button
                 type="button"

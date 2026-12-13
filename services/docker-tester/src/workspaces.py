@@ -113,6 +113,18 @@ class WorkspaceService:
                 timeout_seconds=self.settings.clone_timeout_seconds,
                 environment=git_auth_env(github_token, self.settings.git_host),
             )
+            # If requested branch (e.g. default "main") does not exist on remote (e.g. repo uses "master"), retry default branch
+            if result.exit_code != 0 and ref and (
+                "not found in upstream origin" in (result.stderr or "")
+                or "Remote branch" in (result.stderr or "")
+            ):
+                fallback_argv = ["git", "clone", "--depth", "1", "--single-branch", "--", clone_url, REPO_DIR]
+                result = self.manager.execute_in_sandbox(
+                    sandbox_id,
+                    fallback_argv,
+                    timeout_seconds=self.settings.clone_timeout_seconds,
+                    environment=git_auth_env(github_token, self.settings.git_host),
+                )
             if result.exit_code != 0:
                 raise WorkspaceError(f"git clone failed: {scrub(result.stderr).strip()[-2000:]}", status_code=422)
 
@@ -270,21 +282,36 @@ class WorkspaceService:
         rel = PurePosixPath(path.replace("\\", "/"))
         if rel.is_absolute() or ".." in rel.parts:
             raise WorkspaceError("path must be relative to the repository and must not contain '..'")
-        filename = rel.name.lower()
-        if (
-            filename.startswith(".env")
-            or filename.endswith((".pem", ".key", ".pfx", ".der", ".crt"))
-            or filename in ("credentials.json", "secrets.json", "id_rsa", "id_ecdsa", "id_ed25519")
-        ):
-            raise WorkspaceError(f"Access to sensitive file '{path}' is strictly blocked by security policy", status_code=403)
+        def _is_sensitive_name(name: str) -> bool:
+            low = name.lower()
+            return (
+                low.startswith(".env")
+                or low.endswith((".pem", ".key", ".pfx", ".der", ".crt"))
+                or low in ("credentials.json", "secrets.json", "id_rsa", "id_ecdsa", "id_ed25519")
+            )
+
+        if _is_sensitive_name(rel.name):
+            raise WorkspaceError(
+                f"Access to sensitive file '{path}' is strictly blocked by security policy",
+                status_code=403,
+            )
         if for_write and rel.parts and rel.parts[0] == ".git":
             raise WorkspaceError("Writing inside .git is not allowed")
+
         repo_root = (self.manager.get_workspace_path(sandbox_id) / "repository").resolve()
         target = (repo_root / Path(*rel.parts)).resolve() if rel.parts else repo_root
         try:
-            target.relative_to(repo_root)
+            resolved_rel = target.relative_to(repo_root)
         except ValueError as exc:
             raise WorkspaceError("path escapes the repository") from exc
+
+        if _is_sensitive_name(target.name):
+            raise WorkspaceError(
+                f"Access to sensitive file '{path}' is strictly blocked by security policy",
+                status_code=403,
+            )
+        if for_write and resolved_rel.parts and resolved_rel.parts[0] == ".git":
+            raise WorkspaceError("Writing inside .git is not allowed")
         return target
 
     def _validate_clone_request(self, repo_full_name: str, clone_url: str, ref: str | None) -> None:

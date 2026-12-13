@@ -24,7 +24,7 @@ export interface OrchestrateOptions {
   frontend_dir?: string;
   frontend_repository?: OrchestrateRepository;
   frontend_revision?: string;
-  db_mode?: "provisioned" | "external";
+  db_mode?: "provisioned" | "external" | "none";
 }
 
 export interface OrchestrationResponse {
@@ -112,7 +112,7 @@ export const deploymentsApi = {
       missing_details?: Array<{ key: string; description: string; where_to_get: string }>;
       auto_generated_keys?: string[];
       warnings?: Array<{ id: string; key: string; message: string; masked_url: string }>;
-      db_mode?: "provisioned" | "external" | string | null;
+      db_mode?: "provisioned" | "external" | "none" | string | null;
       db_config?: Record<string, unknown> | null;
     }>(`/deployments/${id}/secrets`),
 
@@ -134,7 +134,7 @@ export const deploymentsApi = {
 
   configureDatabase: (
     id: string,
-    mode: "provisioned" | "external",
+    mode: "provisioned" | "external" | "none",
     databaseUrl?: string
   ) =>
     apiRequest<{

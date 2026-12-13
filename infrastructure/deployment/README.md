@@ -77,10 +77,17 @@ Set at least:
 ```dotenv
 ENVIRONMENT=production
 PLATFORM_DOMAIN=agentcloud.example.com
-APPS_DOMAIN=apps.example.com
+APPS_DOMAIN=agentcloud-apps.example.net   # use a separate registrable domain (eTLD+1) from PLATFORM_DOMAIN
 APPS_PUBLIC_PORT=
 ACME_EMAIL=ops@example.com
 COOKIE_SECURE=true
+POSTGRES_PASSWORD=...
+REDIS_PASSWORD=...
+DOCKER_TESTER_TOKEN=...
+TRAEFIK_PROVIDER_TOKEN=...
+JWT_SECRET_KEY=...                        # >= 32 random chars
+SESSION_SECRET=...                        # >= 16 random chars
+SECRETS_ENCRYPTION_KEY=...                # 32-byte urlsafe-base64 key
 GITHUB_APP_ID=...
 GITHUB_APP_NAME=...
 GITHUB_APP_INSTALL_URL=https://github.com/apps/<slug>/installations/new
@@ -89,6 +96,14 @@ GITHUB_CLIENT_SECRET=...
 GITHUB_PRIVATE_KEY=-----BEGIN RSA PRIVATE KEY-----\n...\n-----END RSA PRIVATE KEY-----
 GEMINI_API_KEY=...
 ```
+
+Optional security tuning variables (sensible defaults are applied in production):
+- `TRUSTED_PROXY_CIDRS` — comma-separated proxy subnets trusted for `X-Forwarded-For` (defaults to loopback + RFC1918).
+- `MAX_REQUEST_BODY_BYTES` — global HTTP body size limit in bytes (default `2097152` / 2 MB).
+- `BUILD_NETWORK_MODE` — optional egress-filtered Docker bridge for untrusted `docker build` steps.
+- `REQUIRE_EGRESS_FIREWALL=true` — fail closed if tenant bridge `DOCKER-USER`/`INPUT` firewall rules cannot be applied (enabled automatically when `ENVIRONMENT=production`).
+
+See [`docs/security/hardening.md`](../../docs/security/hardening.md) for the full production security checklist.
 
 `BACKEND_URL`, `FRONTEND_URL`, and `REDIS_URL` are set by
 `docker-compose.prod.yml` from `PLATFORM_DOMAIN`, so you don't need them in `.env`.

@@ -188,15 +188,18 @@ class DeploymentRoutesWorkerTests(unittest.TestCase):
         from starlette.testclient import TestClient
         from main import app
         from db import Database
-        from dependencies import get_session_store
+        from dependencies import get_deployment_store, get_session_store
+        from deployment_store_sql import PostgresDeploymentStore
         from stores import SqlSessionStore
 
         db = Database("sqlite://")
         db.create_all()
         sessions = SqlSessionStore(db)
+        sql_store = PostgresDeploymentStore(db)
         code, _ = sessions.create(installation_id=101, github_user_id=501, github_login="worker-tester")
         token, _ = sessions.redeem_login_code(code)
         app.dependency_overrides[get_session_store] = lambda: sessions
+        app.dependency_overrides[get_deployment_store] = lambda: sql_store
         try:
             client = TestClient(app)
             payload = {

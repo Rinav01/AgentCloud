@@ -10,10 +10,11 @@ import logging
 import os
 import sys
 from typing import Any, Optional
+import uuid
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request, status
 from fastapi.responses import PlainTextResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.exc import SQLAlchemyError
 
 from config import settings
@@ -40,8 +41,8 @@ from deployment import (
 from docker_tester_client import DockerTesterClient, DockerTesterError
 from github_auth import GitHubError, format_repository, get_installation_repository, get_installation_token, open_pull_request
 from pipeline_queue import PipelineQueue, get_pipeline_queue
-from rate_limit import rate_limited
-from session_auth import get_current_session, get_owned_deployment, get_stream_session
+from rate_limit import rate_limited, rate_limited_ip
+from session_auth import get_current_session, get_linked_installation_ids, get_owned_deployment, get_stream_session
 from stores import SecretsUnavailableError, SessionRecord
 
 from adapters.contracts import (
@@ -111,9 +112,27 @@ class OrchestrationRequest(BaseModel):
     frontend_revision: Optional[str] = None
     db_mode: Optional[str] = None
 
+    @field_validator("backend_dir", "frontend_dir")
+    @classmethod
+    def _validate_subdir(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if not cleaned:
+            return None
+        if (
+            len(cleaned) > 200
+            or cleaned.startswith("/")
+            or "\\" in cleaned
+            or ".." in cleaned.split("/")
+            or any(ord(ch) < 32 or ord(ch) == 127 for ch in cleaned)
+        ):
+            raise ValueError("Directory path must be a safe relative path within the repository")
+        return cleaned
+
 
 class DatabaseChoiceRequest(BaseModel):
-    mode: str = Field(..., pattern=r"^(provisioned|external)$")
+    mode: str = Field(..., pattern=r"^(provisioned|external|none)$")
     database_url: Optional[str] = Field(default=None, repr=False)
 
 
@@ -614,6 +633,58 @@ def _seed_repo_secrets(
     return []
 
 
+def _normalize_github_repo_dict(raw_repo: dict[str, Any]) -> tuple[dict[str, Any], Optional[str]]:
+    """Normalize pasted GitHub URLs (HTTPS, trailing slash, /tree/<branch>, SSH) into canonical owner/repo."""
+    import re as _re
+    from urllib.parse import urlparse
+
+    repo = dict(raw_repo or {})
+    extracted_branch: Optional[str] = None
+    raw_ref = str(repo.get("full_name") or repo.get("clone_url") or repo.get("name") or "").strip()
+
+    if raw_ref and not _is_demo_repo(repo):
+        candidate = raw_ref
+        # Handle SSH URL: git@github.com:owner/repo.git
+        ssh_match = _re.match(r"^git@github\.com:([^/\s]+/[^/\s#?]+?)(?:\.git)?/?$", candidate, _re.IGNORECASE)
+        if ssh_match:
+            candidate = ssh_match.group(1)
+        else:
+            if candidate.startswith(("http://", "https://")):
+                parsed = urlparse(candidate)
+                if (parsed.hostname or "").lower() in {"github.com", "www.github.com"}:
+                    candidate = parsed.path.lstrip("/")
+            elif candidate.lower().startswith(("github.com/", "www.github.com/")):
+                candidate = candidate.split("/", 1)[1]
+            # Strip query/fragment if raw string wasn't a full URL
+            candidate = candidate.split("?", 1)[0].split("#", 1)[0].strip("/")
+
+            # Handle /owner/repo/tree/<branch> or /owner/repo/blob/<branch>/...
+            tree_match = _re.match(r"^([^/]+/[^/]+)/(?:tree|blob)/([^/]+)(?:/.*)?$", candidate)
+            if tree_match:
+                candidate = tree_match.group(1)
+                extracted_branch = tree_match.group(2)
+
+        if candidate.endswith(".git"):
+            candidate = candidate[:-4]
+        candidate = candidate.strip("/")
+
+        if "/" in candidate:
+            owner, name = candidate.split("/", 1)
+            owner = owner.strip()
+            name = name.split("/", 1)[0].strip()
+            if owner and name:
+                repo["full_name"] = f"{owner}/{name}"
+                repo["name"] = name
+                repo["clone_url"] = f"https://github.com/{owner}/{name}.git"
+
+    full_name = repo.get("full_name") or repo.get("name") or "repo"
+    if not repo.get("clone_url"):
+        repo["clone_url"] = f"https://github.com/{full_name}.git"
+    if not repo.get("name"):
+        repo["name"] = full_name.split("/")[-1] if "/" in full_name else full_name
+    return repo, extracted_branch
+
+
 @router.post(
     "/orchestrate",
     status_code=status.HTTP_202_ACCEPTED,
@@ -628,12 +699,9 @@ async def start_orchestration(
 ) -> dict[str, Any]:
     active_sql_store = sql_store or get_deployment_store()
 
-    repo = dict(request.repository)
+    repo, extracted_branch = _normalize_github_repo_dict(request.repository)
     full_name = repo.get("full_name") or repo.get("name") or "repo"
-    if not repo.get("clone_url"):
-        repo["clone_url"] = f"https://github.com/{full_name}.git"
-    if not repo.get("name"):
-        repo["name"] = full_name.split("/")[-1] if "/" in full_name else full_name
+    effective_revision = request.target_revision or extracted_branch
     if request.architecture:
         repo["architecture"] = request.architecture
     if request.backend_dir:
@@ -641,26 +709,63 @@ async def start_orchestration(
     if request.frontend_dir:
         repo["frontend_dir"] = request.frontend_dir
     if request.frontend_repository:
-        fe_repo = dict(request.frontend_repository)
-        fe_full = fe_repo.get("full_name") or fe_repo.get("name") or "frontend"
-        if not fe_repo.get("clone_url"):
-            fe_repo["clone_url"] = f"https://github.com/{fe_full}.git"
-        if not fe_repo.get("name"):
-            fe_repo["name"] = fe_full.split("/")[-1] if "/" in fe_full else fe_full
-        if request.frontend_revision:
-            fe_repo["branch"] = request.frontend_revision
+        fe_repo, fe_extracted_branch = _normalize_github_repo_dict(request.frontend_repository)
+        if request.frontend_revision or fe_extracted_branch:
+            fe_repo["branch"] = request.frontend_revision or fe_extracted_branch
         repo["frontend_repository"] = fe_repo
 
-    inst_id = (session.installation_id if getattr(session, "installation_id", None) else None) or repo.get("installation_id") or 166511117
+    if _is_demo_repo(repo):
+        inst_id = None
+    else:
+        linked_inst_ids = get_linked_installation_ids(session, db=getattr(active_sql_store, "db", None))
+        raw_req_inst = repo.get("installation_id")
+        if raw_req_inst is not None and str(raw_req_inst).strip() != "":
+            try:
+                requested_inst_id = int(raw_req_inst)
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=400, detail="Invalid installation_id")
+            if requested_inst_id <= 0 or (not session.is_admin and requested_inst_id not in linked_inst_ids):
+                raise HTTPException(
+                    status_code=403,
+                    detail="GitHub installation is not linked to your account",
+                )
+            inst_id = requested_inst_id
+        else:
+            session_inst = getattr(session, "installation_id", None)
+            if session_inst and (session.is_admin or int(session_inst) in linked_inst_ids):
+                inst_id = int(session_inst)
+            elif linked_inst_ids:
+                inst_id = next(iter(sorted(linked_inst_ids)))
+            else:
+                inst_id = None
 
     access_token = request.access_token
-    if not _is_demo_repo(repo) and (not access_token or access_token == "dummy-token"):
+    if not _is_demo_repo(repo) and inst_id is not None and (not access_token or access_token == "dummy-token"):
         try:
             token_resp = await get_installation_token(inst_id)
             if token_resp and "token" in token_resp:
+                repo_id_raw = repo.get("id")
+                if repo_id_raw is not None:
+                    try:
+                        repo_id_int = int(repo_id_raw)
+                    except (TypeError, ValueError):
+                        repo_id_int = None
+                    if repo_id_int is not None and repo_id_int > 0:
+                        verified_repo = await get_installation_repository(inst_id, repo_id_int)
+                        if verified_repo is None:
+                            raise HTTPException(
+                                status_code=403,
+                                detail="Repository is not accessible under your linked GitHub installation",
+                            )
                 access_token = token_resp["token"]
+        except HTTPException:
+            raise
         except Exception as e:
             logger.warning("Could not mint installation token: %s", e)
+
+    # Never pass placeholder "dummy-token" as a real GitHub Basic Auth header on public repos
+    if access_token == "dummy-token":
+        access_token = ""
 
     effective_manual_approval = False if _is_demo_repo(repo) else request.require_manual_approval
 
@@ -669,8 +774,8 @@ async def start_orchestration(
         owner_key=session.owner_key,
         installation_id=int(inst_id) if inst_id else None,
     )
-    init_analysis = {"_db_mode": request.db_mode} if request.db_mode in ("provisioned", "external") else None
-    update_kwargs: dict[str, Any] = {"commit_sha": request.target_revision or "HEAD"}
+    init_analysis = {"_db_mode": request.db_mode} if request.db_mode in ("provisioned", "external", "none") else None
+    update_kwargs: dict[str, Any] = {"commit_sha": effective_revision or "HEAD"}
     if init_analysis is not None:
         update_kwargs["analysis"] = init_analysis
     active_sql_store.update(sql_dep.id, **update_kwargs)
@@ -778,11 +883,18 @@ async def list_deployments(
     # 1. User-owned SQL deployments (user:<uuid> plus installation:<id> from github_connections)
     from session_auth import accessible_owner_keys, owns_deployment
 
-    allowed_keys = accessible_owner_keys(session)
+    store_db = getattr(store, "db", None)
+    allowed_keys = accessible_owner_keys(session, db=store_db)
     try:
-        sql_items = store.list_all() if (session.is_admin or len(allowed_keys) > 1) else store.list_for_owner(session.owner_key)
+        if session.is_admin:
+            sql_items = store.list_all()
+        else:
+            sql_items = list(store.list_for_owner(session.owner_key))
+            for key in sorted(allowed_keys):
+                if key != session.owner_key:
+                    sql_items.extend(store.list_for_owner(key))
         for d in sql_items:
-            if not owns_deployment(session, d):
+            if d.id in seen_ids or not owns_deployment(session, d, db=store_db):
                 continue
             seen_ids.add(d.id)
             results.append(summarize(d))
@@ -791,9 +903,17 @@ async def list_deployments(
 
     # 2. User-owned durable orchestrated deployments (admins see all durable deployments)
     from live_container_inspector import inspect_live_deployment
-    durable_items = deployment_store.list_all() if (session.is_admin or len(allowed_keys) > 1) else deployment_store.list_for_owner(session.owner_key)
+    if session.is_admin:
+        durable_items = deployment_store.list_all()
+    else:
+        durable_items = []
+        seen_durable_keys: set[str] = set()
+        for key in sorted(allowed_keys):
+            if key not in seen_durable_keys:
+                seen_durable_keys.add(key)
+                durable_items.extend(deployment_store.list_for_owner(key))
     for d in durable_items:
-        if d.id in seen_ids or not owns_deployment(session, d):
+        if d.id in seen_ids or not owns_deployment(session, d, db=store_db):
             continue
         repo_name = d.repository.get("name") or d.repository.get("full_name") or "app"
         slug = make_slug(repo_name, d.id)
@@ -1144,8 +1264,10 @@ async def approve_deployment(
                 )
             if record.approval_expires_at and datetime.now(timezone.utc) > record.approval_expires_at:
                 raise HTTPException(status_code=410, detail="Approval request has expired")
-            if body.artifact_hash and record.approved_artifact_hash and body.artifact_hash != record.approved_artifact_hash:
-                raise HTTPException(status_code=409, detail="Approved artifact hash mismatch")
+            if body.artifact_hash and record.approved_artifact_hash:
+                import hmac as _hmac
+                if not _hmac.compare_digest(body.artifact_hash, record.approved_artifact_hash):
+                    raise HTTPException(status_code=409, detail="Approved artifact hash mismatch")
 
             approved_by = session.github_login or body.approver
             record.approved_by = approved_by
@@ -1155,6 +1277,17 @@ async def approve_deployment(
                 expected_version=record.version,
                 approved_by=approved_by,
             )
+            try:
+                from audit_logger import record_security_audit_event
+                record_security_audit_event(
+                    action="deployment.approve",
+                    policy_decision="ALLOW",
+                    user_id=session.owner_key,
+                    project_id=deployment_id,
+                    details={"approved_by": approved_by, "artifact_hash": record.approved_artifact_hash},
+                )
+            except Exception:
+                pass
             await event_broker.publish(deployment_id, "APPROVED", {"approved_by": approved_by})
             in_pytest = "pytest" in sys.modules or bool(os.getenv("PYTEST_CURRENT_TEST"))
             if not in_pytest and _is_demo_repo(updated_rec.repository):
@@ -1325,8 +1458,8 @@ async def list_secret_keys(deployment: Deployment = Depends(get_owned_deployment
         except Exception:
             pass
     missing = missing_secret_keys(analysis, keys)
-    if eff_db_mode == "provisioned":
-        missing = [k for k in missing if k != "DATABASE_URL"]
+    if eff_db_mode in ("provisioned", "none"):
+        missing = [k for k in missing if k not in ("DATABASE_URL", "DB_URL")]
     elif eff_db_mode == "external" and "DATABASE_URL" in (keys or []):
         missing = [k for k in missing if k != "DATABASE_URL"]
     masked_entries = (
@@ -1410,6 +1543,7 @@ async def test_secret_connection(
     deployment: Deployment = Depends(get_owned_deployment),
 ) -> dict[str, Any]:
     """Validate database/cache URI syntax and test TCP reachability without storing or returning credentials."""
+    import ipaddress
     import socket
     from urllib.parse import urlparse
 
@@ -1430,12 +1564,45 @@ async def test_secret_connection(
             status_code=400,
             detail="Unsupported or invalid connection URL (expected postgres://, mongodb://, redis://, or mysql://)",
         )
-    if scheme == "mongodb+srv":
-        return {"reachable": True, "scheme": scheme, "host": parsed.hostname, "detail": "SRV connection URI format valid"}
 
     port = parsed.port or supported[scheme]
     try:
-        sock = await asyncio.to_thread(socket.create_connection, (parsed.hostname, port), 2.5)
+        addr_infos = await asyncio.to_thread(
+            socket.getaddrinfo, parsed.hostname, port, type=socket.SOCK_STREAM
+        )
+    except OSError as exc:
+        return {"reachable": False, "scheme": scheme, "host": parsed.hostname, "port": port, "detail": str(exc)}
+
+    validated_ip: str | None = None
+    for info in addr_infos:
+        ip_str = info[4][0]
+        try:
+            ip_obj = ipaddress.ip_address(ip_str)
+        except ValueError:
+            continue
+        if (
+            ip_obj.is_private
+            or ip_obj.is_loopback
+            or ip_obj.is_link_local
+            or ip_obj.is_multicast
+            or ip_obj.is_reserved
+            or ip_obj.is_unspecified
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="Connection testing to private, loopback, or link-local addresses is not allowed",
+            )
+        if validated_ip is None:
+            validated_ip = ip_str
+
+    if not validated_ip:
+        raise HTTPException(status_code=400, detail="Could not resolve a valid public host address")
+
+    if scheme == "mongodb+srv":
+        return {"reachable": True, "scheme": scheme, "host": parsed.hostname, "detail": "SRV connection URI format valid"}
+
+    try:
+        sock = await asyncio.to_thread(socket.create_connection, (validated_ip, port), 2.5)
         sock.close()
         return {"reachable": True, "scheme": scheme, "host": parsed.hostname, "port": port}
     except OSError as exc:
@@ -1563,6 +1730,8 @@ async def configure_database_mode(
         )
         for lw in detect_localhost_url_issues({"DATABASE_URL": body.database_url}):
             event_broker.record_log(deployment.id, f"[DB:WARN] {lw['message']}", level="WARN")
+    elif body.mode == "none":
+        event_broker.record_log(deployment.id, "[DB] Database skipped by user (db_mode=none)")
     else:
         event_broker.record_log(deployment.id, f"[DB] Selected database mode: {body.mode}")
 
@@ -1711,7 +1880,10 @@ async def redeploy(
     return updated.to_dict()
 
 
-@router.get("/slugs/check")
+@router.get(
+    "/slugs/check",
+    dependencies=[Depends(rate_limited_ip("slugs", lambda: 60, window_seconds=60))],
+)
 async def check_slug_availability(
     slug: str = Query(..., min_length=1, max_length=63),
     deployment_id: str | None = Query(default=None),

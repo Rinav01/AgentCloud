@@ -39,9 +39,12 @@ class PostgresDeploymentStore:
     def _to_domain(row: DeploymentRow, events: list[DeploymentEventRow]) -> Deployment:
         gh_inst = getattr(row, "github_installation_id", None) or getattr(row, "installation_id", None)
         trig_uid = getattr(row, "triggered_by_user_id", None)
+        repo_info = getattr(row, "repository_info", None)
+        stored_owner = repo_info.get("_owner_key") if isinstance(repo_info, dict) else None
         derived_owner = (
             getattr(row, "owner_key", None)
-            or (f"installation:{gh_inst}" if gh_inst is not None else (f"user:{trig_uid}" if trig_uid else ""))
+            or stored_owner
+            or (f"user:{trig_uid}" if trig_uid else (f"installation:{gh_inst}" if gh_inst is not None else ""))
         )
         return Deployment(
             id=row.id,
@@ -86,7 +89,7 @@ class PostgresDeploymentStore:
         deployment_id = str(uuid4())
         now = datetime.now(timezone.utc)
         slug = make_slug(repository.get("name", ""), deployment_id)
-        trig_uid = _as_uuid(owner_key) if owner_key.startswith("user:") else None
+        raw_uid = _as_uuid(owner_key) if owner_key.startswith("user:") else None
         gh_inst = installation_id
         if gh_inst is None and owner_key.startswith("installation:"):
             try:
@@ -95,11 +98,20 @@ class PostgresDeploymentStore:
                 gh_inst = None
         gh_repo_id = repository.get("id") if isinstance(repository, dict) else None
         repo_name = (repository.get("name") if isinstance(repository, dict) else None) or slug
+        try:
+            from apps.backend.models.user import User
+        except ImportError:
+            from models.user import User
 
         with self.db.session() as s:
+            persisted_uid = raw_uid if (raw_uid is not None and s.get(User, raw_uid) is not None) else None
+            repo_info_payload = dict(repository) if isinstance(repository, dict) else {}
+            if owner_key.startswith("user:") and persisted_uid is None:
+                repo_info_payload["_owner_key"] = owner_key
+
             project = find_or_create_project_for_deployment(
                 s,
-                user_id=trig_uid,
+                user_id=persisted_uid,
                 github_installation_id=gh_inst,
                 github_repo_id=int(gh_repo_id) if gh_repo_id is not None else None,
                 name=str(repo_name),
@@ -108,11 +120,11 @@ class PostgresDeploymentStore:
             row_kwargs: dict[str, Any] = {
                 "id": deployment_id,
                 "project_id": str(project.id),
-                "triggered_by_user_id": str(trig_uid) if trig_uid else None,
+                "triggered_by_user_id": str(persisted_uid) if persisted_uid else None,
                 "github_installation_id": gh_inst,
                 "slug": slug,
                 "repository": repository,
-                "repository_info": repository,
+                "repository_info": repo_info_payload,
                 "state": DeploymentState.PROJECT_CREATED.value,
                 "version": 1,
                 "created_at": now,
@@ -130,24 +142,43 @@ class PostgresDeploymentStore:
         with self.db.session() as s:
             return self._load(s, deployment_id)
 
+    def list_all(self) -> list[Deployment]:
+        with self.db.session() as s:
+            ids = [r.id for r in s.query(DeploymentRow.id).order_by(DeploymentRow.created_at.desc())]
+            return [d for i in ids if (d := self._load(s, i)) is not None]
+
     def list_for_owner(self, owner_key: str) -> list[Deployment]:
         from access_control import _as_uuid
 
         with self.db.session() as s:
-            q = s.query(DeploymentRow.id)
             if owner_key.startswith("user:"):
                 uid = _as_uuid(owner_key)
-                q = q.filter(DeploymentRow.triggered_by_user_id == (str(uid) if uid else ""))
-            elif owner_key.startswith("installation:"):
+                rows = (
+                    s.query(DeploymentRow.id, DeploymentRow.triggered_by_user_id, DeploymentRow.repository_info)
+                    .order_by(DeploymentRow.created_at.desc())
+                    .all()
+                )
+                uid_str = str(uid) if uid else None
+                ids = [
+                    r.id
+                    for r in rows
+                    if (uid_str and r.triggered_by_user_id == uid_str)
+                    or (isinstance(r.repository_info, dict) and r.repository_info.get("_owner_key") == owner_key)
+                ]
+                return [d for i in ids if (d := self._load(s, i)) is not None]
+            if owner_key.startswith("installation:"):
                 try:
                     inst_id = int(owner_key.split(":", 1)[1])
                 except ValueError:
                     return []
-                q = q.filter(DeploymentRow.github_installation_id == inst_id)
-            else:
-                return []
-            ids = [r.id for r in q.order_by(DeploymentRow.created_at.desc())]
-            return [d for i in ids if (d := self._load(s, i)) is not None]
+                ids = [
+                    r.id
+                    for r in s.query(DeploymentRow.id)
+                    .filter(DeploymentRow.github_installation_id == inst_id)
+                    .order_by(DeploymentRow.created_at.desc())
+                ]
+                return [d for i in ids if (d := self._load(s, i)) is not None]
+            return []
 
     def list_by_state(self, states: set[DeploymentState]) -> list[Deployment]:
         with self.db.session() as s:

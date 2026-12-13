@@ -88,7 +88,7 @@ export function GithubHandshakeWire({
         onConnect();
         return;
       }
-      window.location.href = '/github/install';
+      window.location.href = servicesApi.getGithubInstallUrl();
       return;
     }
     if (onDisconnect) {

@@ -69,16 +69,34 @@ CSRF_COOKIE = "__Host-agentcloud_csrf" if settings.is_production else "agentclou
 
 _CONTROL_PLANE_ORIGINS = {
     f"https://{settings.CONTROL_PLANE_HOST}",
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-    "http://localhost:8000",
-    "http://127.0.0.1:8000",
-    "http://localhost:8501",
-    "http://127.0.0.1:8501",
     *settings.CORS_ALLOWED_ORIGINS,
 }
+if not settings.is_production:
+    _CONTROL_PLANE_ORIGINS.update({
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:8000",
+        "http://127.0.0.1:8000",
+        "http://localhost:8501",
+        "http://127.0.0.1:8501",
+    })
 
-app = FastAPI(title="AgentCloud Backend")
+app = FastAPI(
+    title="AgentCloud Backend",
+    docs_url=None if settings.is_production else "/docs",
+    redoc_url=None if settings.is_production else "/redoc",
+    openapi_url=None if settings.is_production else "/openapi.json",
+)
+
+if settings.is_production:
+    from starlette.middleware.trustedhost import TrustedHostMiddleware
+    _allowed_hosts = [
+        settings.CONTROL_PLANE_HOST,
+        "backend",
+        "localhost",
+        "127.0.0.1",
+    ]
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=_allowed_hosts)
 
 app.add_middleware(
     CORSMiddleware,
@@ -98,7 +116,16 @@ def _is_app_host(hostname: str) -> bool:
 
 @app.middleware("http")
 async def control_plane_origin_and_csrf_guard(request: Request, call_next):
-    """Reject state-changing requests from app origins and enforce CSRF on cookie-auth requests."""
+    """Reject oversized bodies, state-changing requests from app origins, and enforce CSRF on cookie-auth requests."""
+    max_body = int(os.getenv("MAX_REQUEST_BODY_BYTES", str(2 * 1024 * 1024)))
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > max_body:
+                return JSONResponse(status_code=413, content={"detail": "Request payload too large"})
+        except ValueError:
+            return JSONResponse(status_code=400, content={"detail": "Invalid Content-Length header"})
+
     if request.method in {"POST", "PUT", "PATCH", "DELETE"} and not request.url.path.startswith("/webhooks"):
         from urllib.parse import urlsplit
         import hmac as _hmac
@@ -159,6 +186,14 @@ app.include_router(webhooks_root_router)
 @app.on_event("startup")
 async def _validate_startup_config():
     settings.validate_production_secrets()
+    # Fail closed if guardrails package is missing from the runtime image
+    try:
+        from guardrails.policy_engine import default_policy_engine  # noqa: F401
+        from guardrails.secret_redactor import scrub_secrets  # noqa: F401
+    except ImportError as exc:
+        if settings.is_production:
+            raise RuntimeError("guardrails package is required in production") from exc
+        logger.warning("guardrails package not importable in non-production mode: %s", exc)
     import asyncio
     from routing_diagnostics import periodic_self_check_loop
 
@@ -173,7 +208,7 @@ async def unhandled_error(request: Request, exc: Exception):
         from guardrails.secret_redactor import scrub_secrets
         redacted_exc = scrub_secrets(str(exc))
     except Exception:
-        redacted_exc = str(exc)
+        redacted_exc = f"<{type(exc).__name__}: secret redactor unavailable>"
     logger.error("unhandled error: %s", redacted_exc, extra={"request_id": request_id, "path": request.url.path})
     return JSONResponse(status_code=500, content={"detail": "Internal server error", "request_id": request_id})
 
@@ -256,24 +291,33 @@ def _bound_user_id_from_request(request: Request) -> str | None:
 
 
 @app.get("/github/install")
-def github_install(request: Request):
+def github_install(request: Request, reclaim: bool = False):
     """Start the install flow with a signed, single-use CSRF state persisted in Postgres."""
-    if not settings.GITHUB_APP_INSTALL_URL:
-        raise HTTPException(status_code=503, detail="GITHUB_APP_INSTALL_URL / GITHUB_APP_NAME not configured")
+    install_url = (settings.GITHUB_APP_INSTALL_URL or "").strip()
+    if not install_url or "your-app-slug" in install_url:
+        return _frontend_redirect(github_connected="false", reason="github_app_not_configured")
     from github_linking import create_oauth_state
 
-    state = create_oauth_state(get_database(), user_id=_bound_user_id_from_request(request))
-    return _with_state_cookie(f"{settings.GITHUB_APP_INSTALL_URL}?{urlencode({'state': state})}", state)
+    state = create_oauth_state(
+        get_database(),
+        user_id=_bound_user_id_from_request(request),
+        reclaim=bool(reclaim),
+    )
+    return _with_state_cookie(f"{install_url}?{urlencode({'state': state})}", state)
 
 
 @app.get("/github/login")
-def github_login(request: Request):
+def github_login(request: Request, reclaim: bool = False):
     """For users whose account already has the app installed: plain OAuth sign-in."""
     if not settings.oauth_enabled:
         raise HTTPException(status_code=503, detail="GitHub OAuth is not configured")
     from github_linking import create_oauth_state
 
-    state = create_oauth_state(get_database(), user_id=_bound_user_id_from_request(request))
+    state = create_oauth_state(
+        get_database(),
+        user_id=_bound_user_id_from_request(request),
+        reclaim=bool(reclaim),
+    )
     query = urlencode({
         "client_id": settings.GITHUB_CLIENT_ID,
         "state": state,
@@ -300,6 +344,7 @@ async def github_setup(
     from github_linking import (
         consume_oauth_state,
         create_oauth_state,
+        is_reclaim_state,
         resolve_or_link_github_user,
         upsert_github_connections,
     )
@@ -313,6 +358,7 @@ async def github_setup(
         if not state_ok:
             logger.warning("github setup rejected: bad or replayed state")
             return _frontend_redirect(github_connected="false", reason="state_mismatch")
+        reclaim_requested = is_reclaim_state(state)
 
         if not code:
             if request.cookies.get("agentcloud_oauth_retry") == "1":
@@ -322,6 +368,7 @@ async def github_setup(
             fresh_state = create_oauth_state(
                 get_database(),
                 user_id=bound_user_id or _bound_user_id_from_request(request),
+                reclaim=reclaim_requested,
             )
             query = urlencode({
                 "client_id": settings.GITHUB_CLIENT_ID,
@@ -365,6 +412,7 @@ async def github_setup(
             github_login=gh_login,
             github_verified_email=gh_verified_email,
             bound_user_id=bound_user_id,
+            allow_reclaim=reclaim_requested,
         )
         if needs_password_link or linked_user is None:
             return _frontend_redirect(github_connected="false", reason="link_confirmation_required")
@@ -429,8 +477,33 @@ def create_session(
         )
     except Exception:
         pass
+    access_token: str | None = None
+    if record.owner_key.startswith("user:") and "-" in record.owner_key:
+        try:
+            from sqlalchemy import select as _sa_select
+            from core.security import create_access_token
+            from models.user import User as _UserModel
+
+            user_sub = record.owner_key.split(":", 1)[1]
+            role = getattr(record, "role", "user")
+            try:
+                with get_database().session() as _s:
+                    _u = _s.execute(
+                        _sa_select(_UserModel).where(_UserModel.id == uuid.UUID(user_sub))
+                    ).scalar_one_or_none()
+                    if _u is not None and getattr(_u, "is_superuser", False):
+                        role = "admin"
+            except Exception:
+                pass
+            access_token = create_access_token(
+                subject=user_sub,
+                extra_claims={"role": role, "sid": record.id},
+            )
+        except Exception:
+            access_token = None
     return {
         "session_token": token,
+        "access_token": access_token,
         "token_type": "bearer",
         "session_id": record.id,
         "expires_at": record.expires_at,
@@ -499,12 +572,22 @@ def whoami(session: SessionRecord = Depends(get_current_session)):
 def logout(token: str = Depends(bearer_token), sessions=Depends(get_session_store)):
     existing = sessions.get(token)
     sessions.revoke(token)
-    if existing is not None:
-        try:
-            from session_lifecycle import session_lifecycle
+    try:
+        from session_lifecycle import session_lifecycle
+        if existing is not None:
             session_lifecycle.close_sid(existing.id, existing.owner_key)
-        except Exception:
-            pass
+        else:
+            from core.security import decode_access_token
+            payload = decode_access_token(token)
+            if payload and payload.get("sub") and not payload.get("purpose"):
+                owner_key = f"user:{payload['sub']}"
+                sid = payload.get("sid")
+                if sid:
+                    session_lifecycle.close_sid(str(sid), owner_key)
+                else:
+                    session_lifecycle.revoke_all_for_owner(owner_key)
+    except Exception:
+        pass
 
 
 @app.get("/github/repositories")

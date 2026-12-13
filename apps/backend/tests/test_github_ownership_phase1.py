@@ -240,3 +240,84 @@ def test_callback_without_code_chains_to_oauth_authorize(tmp_path, monkeypatch):
         assert "/login/oauth/authorize" in loc
         assert "redirect_uri" not in loc
         assert resp.cookies.get("agentcloud_oauth_retry") == "1"
+
+
+def test_reclaim_github_link_from_inactive_and_explicit_active(tmp_path):
+    import pytest
+    from github_linking import is_reclaim_state, unlink_github_for_user
+
+    db = _TestDB(tmp_path)
+    old_uid = uuid.uuid4()
+    new_uid = uuid.uuid4()
+    shadow_uid = uuid.uuid4()
+
+    with db.session() as s:
+        s.add(User(id=old_uid, email="old@example.com", username="old_user", github_user_id=990011, is_active=True))
+        s.add(User(id=new_uid, email="new@example.com", username="new_user", is_active=True))
+        s.add(User(id=shadow_uid, email="abc@session.agentcloud.local", username="shadow", github_user_id=990022, is_active=True))
+        s.add(
+            GitHubConnection(
+                id=uuid.uuid4(),
+                user_id=old_uid,
+                github_user_id=990011,
+                installation_id=444555,
+                account_login="octo",
+                account_id=990011,
+                account_type="User",
+                is_active=True,
+            )
+        )
+        s.commit()
+
+    # 1. Active other user without allow_reclaim -> raises ValueError
+    with pytest.raises(ValueError, match="already linked"):
+        resolve_or_link_github_user(
+            db,
+            github_user_id=990011,
+            github_login="octo",
+            github_verified_email=None,
+            bound_user_id=str(new_uid),
+            allow_reclaim=False,
+        )
+
+    # 2. Explicit reclaim=True -> transfers link cleanly and removes old user's connection
+    linked, needs_pw = resolve_or_link_github_user(
+        db,
+        github_user_id=990011,
+        github_login="octo",
+        github_verified_email=None,
+        bound_user_id=str(new_uid),
+        allow_reclaim=True,
+    )
+    assert needs_pw is False
+    assert linked is not None and linked.id == new_uid
+    with db.session() as s:
+        assert s.execute(select(User).where(User.id == old_uid)).scalar_one().github_user_id is None
+        assert s.execute(select(User).where(User.id == new_uid)).scalar_one().github_user_id == 990011
+        assert s.execute(select(GitHubConnection).where(GitHubConnection.user_id == old_uid)).scalar_one_or_none() is None
+
+    # 3. Unlink helper clears github_user_id and connections
+    res = unlink_github_for_user(db, new_uid)
+    assert res["unlinked"] is True
+    assert res["previous_github_user_id"] == 990011
+    with db.session() as s:
+        assert s.execute(select(User).where(User.id == new_uid)).scalar_one().github_user_id is None
+
+    # 4. Synthetic @session.agentcloud.local user is auto-reclaimed even with allow_reclaim=False
+    linked2, _ = resolve_or_link_github_user(
+        db,
+        github_user_id=990022,
+        github_login="shadowgh",
+        github_verified_email=None,
+        bound_user_id=str(new_uid),
+        allow_reclaim=False,
+    )
+    assert linked2 is not None and linked2.id == new_uid
+
+    # 5. Reclaim flag is bound to signed single-use OAuth state
+    reclaim_state = create_oauth_state(db, user_id=str(new_uid), reclaim=True)
+    normal_state = create_oauth_state(db, user_id=str(new_uid), reclaim=False)
+    assert is_reclaim_state(reclaim_state) is True
+    assert is_reclaim_state(normal_state) is False
+    ok, bound = consume_oauth_state(db, reclaim_state, reclaim_state)
+    assert ok is True and bound == str(new_uid)

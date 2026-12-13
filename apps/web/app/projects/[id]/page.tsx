@@ -7,7 +7,6 @@ import {
   AlertTriangle,
   ArrowLeft,
   Plus,
-  Activity,
   Layers,
   ChevronDown,
   ChevronUp,
@@ -21,6 +20,8 @@ import {
 } from "lucide-react";
 import Navbar from "@/components/layout/Navbar";
 import ProjectWorkspaceHeader from "@/components/deployment/ProjectWorkspaceHeader";
+import DeploymentProgressHero from "@/components/deployment/DeploymentProgressHero";
+import GatekeeperModal from "@/components/deployment/GatekeeperModal";
 import RepositoryScannerView from "@/components/scanner/RepositoryScannerView";
 import RemediationAgentView from "@/components/remediation/RemediationAgentView";
 import SandboxTesterView from "@/components/sandbox/SandboxTesterView";
@@ -63,10 +64,11 @@ function ProjectDetailContent() {
   const guidedEnvInputRef = useRef<HTMLInputElement>(null);
   const [remediationResult, setRemediationResult] = useState<RemediationJobResult | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const [dbMode, setDbMode] = useState<"provisioned" | "external">("provisioned");
+  const [dbMode, setDbMode] = useState<"provisioned" | "external" | "none">("provisioned");
   const [externalDbUrl, setExternalDbUrl] = useState("");
   const [showFixDbPanel, setShowFixDbPanel] = useState(false);
   const [showRawConsole, setShowRawConsole] = useState(false);
+  const [gateModalOpen, setGateModalOpen] = useState(false);
   const isTerminalRef = useRef(false);
 
   const terminalStates = ["LIVE", "RUNNING", "FAILED", "CANCELLED", "STOPPED", "ERROR"];
@@ -210,7 +212,7 @@ function ProjectDetailContent() {
               }));
         setMissingSecretDetails(details);
         setLocalhostWarnings(res.warnings || []);
-        if (res.db_mode === "external" || res.db_mode === "provisioned") {
+        if (res.db_mode === "external" || res.db_mode === "provisioned" || res.db_mode === "none") {
           setDbMode(res.db_mode);
         }
       })
@@ -322,8 +324,40 @@ function ProjectDetailContent() {
   );
 
   const visibleMissingSecrets = missingSecretDetails.filter(
-    (item) => !(hasDetectedDatabase && dbMode === "provisioned" && item.key === "DATABASE_URL")
+    (item) =>
+      !(
+        (dbMode === "provisioned" || dbMode === "none") &&
+        (item.key === "DATABASE_URL" || item.key === "DB_URL")
+      )
   );
+
+  const handleSkipDatabase = async () => {
+    setSubmittingSecrets(true);
+    setSecretsError(null);
+    setSecretsNotice(null);
+    try {
+      setDbMode("none");
+      const dbRes = await deploymentsApi.configureDatabase(id, "none");
+      if (dbRes.scan_report) {
+        setDeployment((prev) =>
+          prev ? { ...prev, scan_report: dbRes.scan_report } : prev
+        );
+      }
+      if (dbRes.state && dbRes.state !== "AWAITING_SECRETS") {
+        setDeployment((prev) =>
+          prev ? { ...prev, state: dbRes.state as DeploymentRecord["state"] } : prev
+        );
+      }
+      setSecretsNotice("Database skipped — continuing deployment without a database.");
+      await loadData();
+    } catch (err: unknown) {
+      setSecretsError(
+        err instanceof Error ? err.message : "Failed to skip database configuration."
+      );
+    } finally {
+      setSubmittingSecrets(false);
+    }
+  };
 
   const handleSaveGuidedSecrets = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -362,6 +396,8 @@ function ProjectDetailContent() {
         setSecretsNotice(
           dbMode === "provisioned"
             ? "Database provisioning enabled & pipeline resumed."
+            : dbMode === "none"
+            ? "Database skipped & pipeline resumed."
             : "Database configuration saved & pipeline resumed."
         );
       } else if (Object.keys(payload).length === 0) {
@@ -483,62 +519,90 @@ function ProjectDetailContent() {
                 </div>
               )}
 
-              {/* Live Stage Progress & Full Searchable Console while active or on errors/pauses */}
+              {/* State-Reactive Animated SVG Hero & Single Primary Next-Action Guide */}
+              {deployment && (
+                <DeploymentProgressHero
+                  projectId={id}
+                  deployment={deployment}
+                  elapsedSeconds={elapsedSeconds}
+                  liveUrl={deployment.url || project?.url || null}
+                  missingSecretsCount={visibleMissingSecrets.length}
+                  onOpenGateModal={() => setGateModalOpen(true)}
+                  onConfigureSecretsClick={() => {
+                    document
+                      .getElementById("guided-secrets")
+                      ?.scrollIntoView({ behavior: "smooth" });
+                  }}
+                  onRetry={async () => {
+                    try {
+                      await deploymentsApi.redeploy(id);
+                      isTerminalRef.current = false;
+                      await loadData();
+                    } catch {
+                      // Handled via inline remediation view
+                    }
+                  }}
+                  onCancel={async () => {
+                    try {
+                      await deploymentsApi.cancel(id);
+                      await loadData();
+                    } catch {
+                      // Fallback
+                    }
+                  }}
+                />
+              )}
+
+              {/* Collapsible Live Build & Container Activity Console */}
               {deployment &&
                 (!terminalStates.includes(deployment.state) ||
-                  (["FAILED", "ERROR", "CANCELLED"].includes(deployment.state) && streamLogs.length > 0)) && (
+                  (["FAILED", "ERROR", "CANCELLED"].includes(deployment.state) &&
+                    streamLogs.length > 0)) && (
                 <div
                   data-testid="live-pipeline-progress"
-                  className="rounded-xl border border-zinc-800 bg-[#121215] p-5 space-y-4"
+                  className="rounded-xl border border-zinc-800 bg-[#121215] p-4 sm:p-5 space-y-3.5"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5">
                       <span
-                        className={`h-2.5 w-2.5 rounded-full ${
+                        className={`h-2 w-2 rounded-full ${
                           ["FAILED", "ERROR", "CANCELLED"].includes(deployment.state)
                             ? "bg-rose-400"
-                            : "bg-indigo-400 animate-pulse"
+                            : "bg-blue-400 animate-pulse"
                         }`}
                       />
-                      <span className="text-sm font-semibold text-zinc-100">
-                        Pipeline Stage:{" "}
-                        <span className="font-mono text-indigo-300">
-                          {deployment.state === "INSTALLING"
-                            ? "INSTALLING — Skipped (installed during build)"
-                            : deployment.state === "BUILDING"
-                              ? "BUILDING — Installing packages & building image"
-                              : deployment.state}
-                        </span>
+                      <span className="text-xs sm:text-sm font-semibold text-zinc-100">
+                        Live Build &amp; Sandbox Stream
                       </span>
                     </div>
-                    <div className="flex items-center gap-3 font-mono text-xs text-zinc-400">
+                    <div className="flex items-center gap-2.5 font-mono text-xs text-zinc-400">
                       <button
                         type="button"
                         onClick={() => setShowRawConsole((v) => !v)}
-                        className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] text-zinc-300 hover:bg-zinc-800"
+                        className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] text-zinc-300 hover:bg-zinc-800 cursor-pointer"
                       >
                         {showRawConsole || !terminalStates.includes(deployment.state)
-                          ? "Hide Raw Console"
-                          : `Show Raw Console (${streamLogs.length})`}
+                          ? "Collapse Console"
+                          : `Expand Console (${streamLogs.length})`}
                       </button>
                       <span className="inline-flex items-center gap-1">
                         <Clock className="h-3.5 w-3.5" />
-                        Elapsed {elapsedSeconds}s
+                        {elapsedSeconds}s
                       </span>
                     </div>
                   </div>
                   {(showRawConsole || !terminalStates.includes(deployment.state)) && (
                     <AnsiTerminal
-                      title={`Live Pipeline & Sandbox Console (${deployment.state})`}
+                      title="Live Container & Build Output"
                       logs={
                         streamLogs.length > 0
                           ? streamLogs
                           : [
-                              `[PIPELINE] Active state: ${deployment.state}`,
-                              "[STREAM] Waiting for container and build log output...",
+                              "Preparing isolated build environment...",
+                              "Waiting for live container log stream...",
                             ]
                       }
-                      maxHeightClass="h-[340px]"
+                      maxHeightClass="h-[260px] sm:h-[320px]"
                     />
                   )}
                   {localhostWarnings.length > 0 && (
@@ -562,8 +626,9 @@ function ProjectDetailContent() {
               {/* Guided Inline Configure Secrets Card when AWAITING_SECRETS */}
               {deployment?.state === "AWAITING_SECRETS" && (
                 <div
+                  id="guided-secrets"
                   data-testid="guided-secrets-card"
-                  className="rounded-xl border border-indigo-500/30 bg-[#121215] p-6 space-y-4"
+                  className="rounded-2xl border border-indigo-500/35 bg-[#121215] p-4 sm:p-6 space-y-4"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
@@ -679,7 +744,7 @@ function ProjectDetailContent() {
                           <Database className="h-4 w-4 text-indigo-400" />
                           <span>PostgreSQL Database Configuration</span>
                         </div>
-                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                           <label
                             className={`flex cursor-pointer items-start gap-2.5 rounded-md border p-3 text-xs ${
                               dbMode === "provisioned"
@@ -724,7 +789,31 @@ function ProjectDetailContent() {
                                 Use my own reachable database URL
                               </div>
                               <div className="mt-0.5 text-[11px] text-zinc-400">
-                                Connect to an external Postgres/Neon/RDS URL (localhost rewritten via host-gateway).
+                                Connect to an external Postgres/Neon/RDS URL reachable from the container.
+                              </div>
+                            </div>
+                          </label>
+                          <label
+                            className={`flex cursor-pointer items-start gap-2.5 rounded-md border p-3 text-xs ${
+                              dbMode === "none"
+                                ? "border-amber-500/50 bg-amber-950/20 text-zinc-100"
+                                : "border-zinc-800 bg-[#121215] text-zinc-400"
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="db-mode"
+                              value="none"
+                              checked={dbMode === "none"}
+                              onChange={() => setDbMode("none")}
+                              className="mt-0.5"
+                            />
+                            <div>
+                              <div className="font-semibold text-zinc-100">
+                                No database needed (Skip)
+                              </div>
+                              <div className="mt-0.5 text-[11px] text-zinc-400">
+                                Skip database provisioning and DATABASE_URL checks for stateless apps.
                               </div>
                             </div>
                           </label>
@@ -781,6 +870,15 @@ function ProjectDetailContent() {
                     ))}
 
                     <div className="flex flex-wrap items-center justify-end gap-3">
+                      <button
+                        type="button"
+                        data-testid="skip-database-btn"
+                        disabled={submittingSecrets}
+                        onClick={() => void handleSkipDatabase()}
+                        className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-medium text-amber-200 hover:bg-amber-500/20 disabled:opacity-50"
+                      >
+                        Skip Database &amp; Continue
+                      </button>
                       <Link
                         href={`/projects/${id}/settings`}
                         className="rounded-md border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
@@ -969,6 +1067,21 @@ function ProjectDetailContent() {
                 />
               )}
             </section>
+
+            <GatekeeperModal
+              isOpen={gateModalOpen}
+              deploymentId={id}
+              artifactHash={deployment?.approved_artifact_hash}
+              commitSha={
+                deployment?.initial_commit_sha ||
+                deployment?.scan_report?.commit_sha ||
+                "main"
+              }
+              branch={deployment?.repository?.default_branch || "main"}
+              onClose={() => setGateModalOpen(false)}
+              onApproved={loadData}
+              onRejected={loadData}
+            />
           </>
         )}
       </div>

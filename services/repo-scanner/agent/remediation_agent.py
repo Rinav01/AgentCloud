@@ -23,11 +23,10 @@ if str(guardrails_dir.parent) not in sys.path:
 try:
     from guardrails.policy_engine import default_policy_engine, PolicyViolationError
     from guardrails.secret_redactor import default_redactor
-except ImportError:
-    default_policy_engine = None  # type: ignore
-    default_redactor = None  # type: ignore
-    class PolicyViolationError(PermissionError):  # type: ignore
-        pass
+except ImportError as exc:
+    raise RuntimeError(
+        "guardrails package is required for RemediationAgent (fail-closed policy)"
+    ) from exc
 
 from .llm_providers import get_provider
 from .sandbox_tools import SandboxTools, SandboxToolError
@@ -366,13 +365,15 @@ class RemediationAgent:
                 summary = f"Deleted {args['path']}"
                 result = str(result)
             elif name == "run_command":
-                self._emit(f"[REMEDIATE:CMD] $ {args['command']}")
+                cmd_display = self.secret_redactor.redact(args["command"]) if self.secret_redactor else args["command"]
+                self._emit(f"[REMEDIATE:CMD] $ {cmd_display}")
                 bounded_timeout = min(int(args.get("timeout", MAX_COMMAND_TIMEOUT_SECONDS)), MAX_COMMAND_TIMEOUT_SECONDS)
                 result = self.tools.run_command(args["command"], bounded_timeout)
                 summary = f"Command exit={result['returncode']}"
                 cmd_lines = ((result.get("stdout") or "") + "\n" + (result.get("stderr") or "")).strip().splitlines()[-15:]
                 for ln in cmd_lines:
-                    self._emit(f"[REMEDIATE:CMD] {ln}", "INFO" if result["returncode"] == 0 else "WARN")
+                    safe_ln = self.secret_redactor.redact(ln) if self.secret_redactor else ln
+                    self._emit(f"[REMEDIATE:CMD] {safe_ln}", "INFO" if result["returncode"] == 0 else "WARN")
                 result = json.dumps(result)
             elif name == "git_diff":
                 result = self.tools.git_diff()
@@ -392,10 +393,15 @@ class RemediationAgent:
             if name != "run_command":
                 self._emit(f"[REMEDIATE:TOOL] {name} -> {summary}")
 
+            safe_args = (
+                {k: (self.secret_redactor.redact(v) if isinstance(v, str) else v) for k, v in args.items()}
+                if self.secret_redactor is not None and isinstance(args, dict)
+                else args
+            )
             self._tool_call_log.append(ToolCallLog(
                 sequence=self._call_sequence,
                 tool_name=name,
-                arguments=args,
+                arguments=safe_args,
                 result_summary=summary,
                 success=True,
             ))
@@ -406,10 +412,15 @@ class RemediationAgent:
             if self.secret_redactor is not None:
                 error_msg = self.secret_redactor.redact(error_msg)
             logger.error("Tool '%s' failed: %s", name, error_msg)
+            safe_args = (
+                {k: (self.secret_redactor.redact(v) if isinstance(v, str) else v) for k, v in args.items()}
+                if self.secret_redactor is not None and isinstance(args, dict)
+                else args
+            )
             self._tool_call_log.append(ToolCallLog(
                 sequence=self._call_sequence,
                 tool_name=name,
-                arguments=args,
+                arguments=safe_args,
                 result_summary=f"ERROR: {error_msg}",
                 success=False,
             ))

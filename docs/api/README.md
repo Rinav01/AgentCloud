@@ -310,5 +310,33 @@ Returns `{timestamp, host_history[], components_history{}, latest_components{}}`
 ### `GET /observability/components/{name}/processes`
 Returns `{name, processes: [{pid, command, cpu_percent, status}]}` for one container.
 
-> **Security note:** these routes currently do not require authentication or an admin role.
-> See [Observability](../features/observability.md#known-gaps).
+> **Security note:** `/observability/*` and `/api/admin/*` routes strictly require a DB-backed administrator session (`User.is_superuser = true`). See [Observability Guide](../guides/observability.md).
+
+---
+
+## 10. Administration & Security Audit (`/api/admin`)
+
+All endpoints require an authenticated administrator (`require_admin_user`).
+
+| Method & Path | Query / Body | Description |
+| :--- | :--- | :--- |
+| `GET /api/admin/users` | — | List registered users with project counts and active status. |
+| `PATCH /api/admin/users/{user_id}/status` | `{"is_active": bool}` | Activate or deactivate a user account (admins cannot deactivate themselves). |
+| `GET /api/admin/sandboxes` | — | Aggregate live Docker container metrics and active deployments. |
+| `GET /api/admin/llm-usage` | — | AI remediation call counts, token totals, and estimated cost. |
+| `GET /api/admin/security-audit` | `?limit=100&decision=BLOCK&action=...` | List hash-chained `security_audit_events` rows. |
+| `GET /api/admin/security-audit/verify` | — | Recompute SHA-256 chain integrity (`{intact, checked_count, error}`). |
+
+### Auth & Profile Security Notes
+
+- `POST /api/auth/forgot-password` never returns `reset_token` or `reset_url` in HTTP JSON; reset tokens are single-use (bound to current password-hash fingerprint `pwh`) and `POST /api/auth/reset-password` revokes all prior JWTs for that user.
+- `PATCH /api/users/me` requires `current_password` when changing `email` or `password` (minimum 8 characters) and revokes prior JWTs on password change.
+
+---
+
+## Related Documentation
+
+- [README](../../README.md)
+- [Production Security Hardening](../security/hardening.md)
+- [Observability Guide](../guides/observability.md)
+- [System Architecture Overview](../architecture/overview.md)

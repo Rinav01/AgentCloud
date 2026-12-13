@@ -173,6 +173,8 @@ class SqlSessionStore:
             row.github_login,
             as_utc(row.created_at),
             as_utc(row.expires_at),
+            owner_key_override=getattr(row, "owner_key", None) or None,
+            role=getattr(row, "role", None) or "user",
             status=getattr(row, "status", "ACTIVE") or "ACTIVE",
             closed_at=as_utc(getattr(row, "closed_at", None)),
         )
@@ -411,27 +413,32 @@ class _Cipher:
             raise SecretsUnavailableError("SECRETS_ENCRYPTION_KEY is not configured")
         return self._aes_key
 
-    def encrypt(self, value: str) -> str:
+    def encrypt(self, value: str, *, aad: str | bytes | None = None) -> str:
         key_bytes = self._require_aes()
         nonce = os.urandom(12)
-        ct = AESGCM(key_bytes).encrypt(nonce, value.encode("utf-8"), None)
+        aad_bytes = aad.encode("utf-8") if isinstance(aad, str) else aad
+        ct = AESGCM(key_bytes).encrypt(nonce, value.encode("utf-8"), aad_bytes)
+        prefix = "gcm2:" if aad_bytes is not None else "gcm1:"
         return (
-            "gcm1:"
+            prefix
             + base64.urlsafe_b64encode(nonce).decode("ascii")
             + ":"
             + base64.urlsafe_b64encode(ct).decode("ascii")
         )
 
-    def decrypt(self, token: str) -> str:
+    def decrypt(self, token: str, *, aad: str | bytes | None = None) -> str:
         key_bytes = self._require_aes()
-        if token.startswith("gcm1:"):
+        if token.startswith(("gcm2:", "gcm1:")):
             parts = token.split(":", 2)
             if len(parts) != 3:
                 raise SecretsUnavailableError("Stored secret envelope is malformed")
+            aad_bytes = (aad.encode("utf-8") if isinstance(aad, str) else aad) if parts[0] == "gcm2" else None
+            if parts[0] == "gcm2" and aad_bytes is None:
+                raise SecretsUnavailableError("Stored secret requires matching AAD context")
             try:
                 nonce = base64.urlsafe_b64decode(parts[1].encode("ascii"))
                 ct = base64.urlsafe_b64decode(parts[2].encode("ascii"))
-                return AESGCM(key_bytes).decrypt(nonce, ct, None).decode("utf-8")
+                return AESGCM(key_bytes).decrypt(nonce, ct, aad_bytes).decode("utf-8")
             except Exception as exc:
                 raise SecretsUnavailableError("Stored secret cannot be decrypted with the current key") from exc
         if self._fernet is not None:
@@ -525,7 +532,7 @@ class SqlSecretStore:
         with self.db.session() as s:
             existing = {r.key: r for r in s.query(AppSecretRow).filter(AppSecretRow.deployment_id == deployment_id)}
             for key, value in cleaned.items():
-                token = self._cipher.encrypt(value)
+                token = self._cipher.encrypt(value, aad=f"{deployment_id}:{key}")
                 if key in existing:
                     existing[key].value_encrypted = token
                     existing[key].updated_at = now
@@ -545,7 +552,7 @@ class SqlSecretStore:
 
         with self.db.session() as s:
             rows = s.query(AppSecretRow).filter(AppSecretRow.deployment_id == deployment_id).all()
-            return {r.key: self._cipher.decrypt(r.value_encrypted) for r in rows}
+            return {r.key: self._cipher.decrypt(r.value_encrypted, aad=f"{deployment_id}:{r.key}") for r in rows}
 
     def masked_entries(self, deployment_id: str) -> list[dict[str, Any]]:
         from db_models import AppSecretRow
@@ -560,7 +567,7 @@ class SqlSecretStore:
             return [
                 {
                     "key": r.key,
-                    "masked_value": mask_secret_value(self._cipher.decrypt(r.value_encrypted)),
+                    "masked_value": mask_secret_value(self._cipher.decrypt(r.value_encrypted, aad=f"{deployment_id}:{r.key}")),
                     "updated_at": as_utc(r.updated_at).isoformat() if r.updated_at else None,
                 }
                 for r in rows

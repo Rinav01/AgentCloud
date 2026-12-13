@@ -1,6 +1,30 @@
-const BASE_URL =
-  process.env.NEXT_PUBLIC_BACKEND_URL ||
-  (typeof window !== "undefined" ? "" : "http://localhost:8000");
+const CONFIGURED_BASE_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "";
+
+function isLocalHostname(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1";
+}
+
+function resolveBaseUrl(): string {
+  if (typeof window === "undefined") {
+    return CONFIGURED_BASE_URL || "http://localhost:8000";
+  }
+  if (!CONFIGURED_BASE_URL) {
+    return "";
+  }
+  try {
+    const parsed = new URL(CONFIGURED_BASE_URL);
+    // Avoid mixed-content / unreachable localhost requests when the UI is opened via a public or LAN domain;
+    // Next.js rewrites proxy /api/* and /deployments/* to BACKEND_INTERNAL_URL on the same origin.
+    if (isLocalHostname(parsed.hostname) && !isLocalHostname(window.location.hostname)) {
+      return "";
+    }
+  } catch {
+    // Keep configured value if relative or non-URL
+  }
+  return CONFIGURED_BASE_URL;
+}
+
+const BASE_URL = resolveBaseUrl();
 
 export class ApiError extends Error {
   status: number;
@@ -86,6 +110,31 @@ export async function apiRequest<T>(
     );
   }
 }
+
+export const backendApi = {
+  get: <T>(endpoint: string, options: RequestInit = {}): Promise<T> =>
+    apiRequest<T>(endpoint, { ...options, method: "GET" }),
+  post: <T>(endpoint: string, body?: unknown, options: RequestInit = {}): Promise<T> =>
+    apiRequest<T>(endpoint, {
+      ...options,
+      method: "POST",
+      body: body !== undefined ? JSON.stringify(body) : options.body,
+    }),
+  put: <T>(endpoint: string, body?: unknown, options: RequestInit = {}): Promise<T> =>
+    apiRequest<T>(endpoint, {
+      ...options,
+      method: "PUT",
+      body: body !== undefined ? JSON.stringify(body) : options.body,
+    }),
+  patch: <T>(endpoint: string, body?: unknown, options: RequestInit = {}): Promise<T> =>
+    apiRequest<T>(endpoint, {
+      ...options,
+      method: "PATCH",
+      body: body !== undefined ? JSON.stringify(body) : options.body,
+    }),
+  delete: <T>(endpoint: string, options: RequestInit = {}): Promise<T> =>
+    apiRequest<T>(endpoint, { ...options, method: "DELETE" }),
+};
 
 export function hasAuthToken(): boolean {
   return Boolean(getSessionToken());

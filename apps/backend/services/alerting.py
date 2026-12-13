@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import smtplib
+import socket
 import time
 from email.message import EmailMessage
 from typing import Any
-from urllib.request import Request, urlopen
+from urllib.parse import urlparse
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from config import settings
 from dependencies import get_database
@@ -24,9 +27,40 @@ _ALERT_COOLDOWN_SECONDS = 60.0
 _last_alert_at: dict[tuple[str, str], float] = {}
 
 
+class _NoRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def validate_webhook_url(webhook_url: str) -> str:
+    """Reject non-HTTP(S) schemes and private/loopback/link-local SSRF targets."""
+    cleaned = (webhook_url or "").strip()
+    parsed = urlparse(cleaned)
+    allowed_schemes = ("https",) if settings.is_production else ("https", "http")
+    if parsed.scheme not in allowed_schemes or not parsed.hostname:
+        raise ValueError("Webhook URL must use an allowed HTTP(S) scheme with a valid host")
+    host = parsed.hostname.lower()
+    if host in {"localhost", "metadata.google.internal"} or host.endswith(".local"):
+        raise ValueError("Webhook URL host is not permitted")
+    try:
+        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        raise ValueError(f"Webhook host could not be resolved: {exc}") from exc
+    for _, _, _, _, sockaddr in infos:
+        ip = ipaddress.ip_address(sockaddr[0])
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
+            raise ValueError(f"Webhook URL resolves to forbidden non-public IP: {ip}")
+    return cleaned
+
+
 def send_webhook_alert(webhook_url: str, title: str, message: str, details: dict[str, Any] | None = None) -> bool:
     """Deliver JSON alert payload to Slack/Discord/generic webhook."""
     if not webhook_url:
+        return False
+    try:
+        safe_url = validate_webhook_url(webhook_url)
+    except ValueError as exc:
+        logger.warning("Blocked unsafe alert webhook URL: %s", exc)
         return False
     payload = {
         "text": f"[AgentCloud Alert] {title}: {message}",
@@ -35,13 +69,14 @@ def send_webhook_alert(webhook_url: str, title: str, message: str, details: dict
         "details": details or {},
     }
     req = Request(
-        webhook_url,
+        safe_url,
         data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
     try:
-        with urlopen(req, timeout=5.0) as resp:
+        opener = build_opener(_NoRedirectHandler)
+        with opener.open(req, timeout=5.0) as resp:
             return 200 <= resp.status < 400
     except Exception as exc:
         logger.warning("Alert webhook delivery failed: %s", exc)
