@@ -56,13 +56,23 @@ export default function AdminRoutesPage() {
   }, [loadData]);
 
   const toggleSuspend = async (slug: string, suspended: boolean) => {
-    await backendApi.post(`/api/admin/routes/${slug}/suspend`, { suspended });
-    await loadData(false);
+    setError(null);
+    try {
+      await backendApi.post(`/api/admin/routes/${slug}/suspend`, { suspended });
+      await loadData(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : `Failed to update route ${slug}`);
+    }
   };
 
   const deleteRoute = async (slug: string) => {
-    await backendApi.delete(`/api/admin/routes/${slug}`);
-    await loadData(false);
+    setError(null);
+    try {
+      await backendApi.delete(`/api/admin/routes/${slug}`);
+      await loadData(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : `Failed to delete route ${slug}`);
+    }
   };
 
   return (

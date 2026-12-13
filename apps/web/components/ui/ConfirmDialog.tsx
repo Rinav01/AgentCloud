@@ -11,6 +11,7 @@ export interface ConfirmDialogProps {
   cancelLabel?: string;
   tone?: "danger" | "default";
   busy?: boolean;
+  error?: string | null;
   onConfirm: () => void;
   onClose: () => void;
 }
@@ -23,6 +24,7 @@ export default function ConfirmDialog({
   cancelLabel = "Keep Running",
   tone = "default",
   busy = false,
+  error = null,
   onConfirm,
   onClose,
 }: ConfirmDialogProps) {
@@ -82,6 +84,14 @@ export default function ConfirmDialog({
 
         <div className="px-5 py-4 text-xs leading-relaxed text-zinc-400">
           {description}
+          {error && (
+            <div
+              role="alert"
+              className="mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 font-mono text-[11px] text-rose-300"
+            >
+              {error}
+            </div>
+          )}
         </div>
 
         <div className="flex flex-col-reverse gap-2 border-t border-zinc-800 bg-[#101014] px-5 py-3 sm:flex-row sm:justify-end">

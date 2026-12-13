@@ -329,7 +329,10 @@ function ProjectCard({
         <div className="flex shrink-0 items-center gap-2.5">
           <button
             type="button"
-            onClick={() => onRequestDelete(project)}
+            onClick={(e) => {
+              e.stopPropagation();
+              onRequestDelete(project);
+            }}
             disabled={isDeleting}
             aria-label={`Delete ${project.name}`}
             className="inline-flex items-center gap-1 rounded-lg border border-rose-500/20 bg-rose-500/10 px-2.5 py-1 text-[11px] font-medium text-rose-400 transition-colors hover:bg-rose-500/20 disabled:opacity-50 cursor-pointer"
@@ -850,8 +853,12 @@ export default function ProjectsPage() {
         cancelLabel="Cancel"
         tone="danger"
         busy={Boolean(deletingId)}
+        error={deleteError}
         onConfirm={handleConfirmDeleteProject}
-        onClose={() => setProjectPendingDelete(null)}
+        onClose={() => {
+          setDeleteError(null);
+          setProjectPendingDelete(null);
+        }}
       />
     </main>
   );

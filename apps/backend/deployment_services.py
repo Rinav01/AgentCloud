@@ -2010,7 +2010,18 @@ class AgentCloudDeploymentServices:
 
     async def remove_app(self, deployment: Deployment) -> dict[str, Any]:
         await self.cleanup_database(deployment)
-        res = await asyncio.to_thread(self.client.remove_app, deployment.slug)
+        has_runtime = bool(deployment.deployment_result) or deployment.state in {
+            DeploymentState.DEPLOYING,
+            DeploymentState.RUNNING,
+            DeploymentState.LIVE,
+            DeploymentState.STOPPED,
+        }
+        try:
+            res = await asyncio.to_thread(self.client.remove_app, deployment.slug)
+        except Exception:
+            if not has_runtime:
+                return {"removed": False, "skipped": "no_runtime_container"}
+            raise
         be_slug = (deployment.deployment_result or {}).get("backend_slug")
         if be_slug:
             try:
