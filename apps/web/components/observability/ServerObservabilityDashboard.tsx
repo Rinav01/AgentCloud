@@ -634,7 +634,7 @@ export default function ServerObservabilityDashboard({
                     : "border-zinc-800 bg-zinc-900/40 text-zinc-600 opacity-60"
                 }`}
               >
-                <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
+                <span className="h-1.5 w-1.5 rounded-full bg-zinc-400" />
                 <span>Host System</span>
               </button>
 
@@ -1025,7 +1025,7 @@ export default function ServerObservabilityDashboard({
 
             {/* Processes Table */}
             <div className="mt-3 overflow-x-auto rounded border border-zinc-800/80 bg-[#0c0c0e]">
-              <table className="w-full text-left text-xs">
+              <table className="w-full text-left text-xs tabular-nums">
                 <thead>
                   <tr className="border-b border-zinc-800 bg-[#141418] font-mono text-[11px] text-zinc-400 uppercase">
                     <th className="px-4 py-2.5">PID</th>

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { AlertTriangle, X } from "lucide-react";
+import { ModalSurface } from "@/lib/motion-engine";
 
 export interface ConfirmDialogProps {
   isOpen: boolean;
@@ -83,26 +84,22 @@ export default function ConfirmDialog({
     };
   }, [isOpen, busy, onClose]);
 
-  if (!isOpen) return null;
-
   const textMatched = !requireText || typedConfirm.trim() === requireText.trim();
   const confirmDisabled = busy || !textMatched;
 
   return (
-    <div
+    <ModalSurface
+      isOpen={isOpen}
+      onBackdropClick={() => !busy && onClose()}
+      panelRef={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-dialog-title"
       aria-describedby="confirm-dialog-desc"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
-      onClick={() => !busy && onClose()}
+      backdropClassName="fixed inset-0 z-50 flex justify-center bg-black/80 p-4"
+      panelClassName="w-full max-w-md overflow-hidden rounded-2xl border border-zinc-700 bg-[#141418] shadow-2xl"
     >
-      <div
-        ref={dialogRef}
-        className="w-full max-w-md overflow-hidden rounded-2xl border border-zinc-700 bg-[#141418] shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-start justify-between gap-3 border-b border-zinc-800 px-5 py-4">
+      <div className="flex items-start justify-between gap-3 border-b border-zinc-800 px-5 py-4">
           <div className="flex items-center gap-2.5">
             <span
               className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
@@ -186,7 +183,6 @@ export default function ConfirmDialog({
             {confirmLabel}
           </button>
         </div>
-      </div>
-    </div>
+    </ModalSurface>
   );
 }

@@ -62,7 +62,7 @@ function RemediationFixesContent() {
   }, [id]);
 
   return (
-    <main className="min-h-screen bg-[#09090b] text-zinc-100">
+    <main id="main-content" className="min-h-screen bg-[#09090b] text-zinc-100">
       <Navbar />
 
       <div className="mx-auto max-w-[1440px] px-4 sm:px-6">

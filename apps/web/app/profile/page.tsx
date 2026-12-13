@@ -140,12 +140,12 @@ export default function ProfilePage() {
   const displayEmail = user?.email || (loadingProfile ? "Loading..." : "No email bound");
 
   return (
-    <main className="min-h-screen bg-[#09090b] text-zinc-100">
+    <main id="main-content" className="min-h-screen bg-[#09090b] text-zinc-100">
       <Navbar />
 
       <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 space-y-6">
         {/* Identity & Session Header Card */}
-        <section className="rounded-2xl border border-[#22242e] bg-[#111216] p-6 sm:p-8">
+        <section className="rounded-xl border border-[#24262f] bg-[#111216] p-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] sm:p-8">
           <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-4">
               <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-[#22242e] bg-[#09090b]">
@@ -185,7 +185,7 @@ export default function ProfilePage() {
               type="button"
               onClick={handleLogout}
               data-testid="logout-button"
-              className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-indigo-500/40 bg-[#4f46e5] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#6366f1]"
+              className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-indigo-400/30 bg-indigo-500 px-4 text-xs font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] transition-colors hover:bg-indigo-400 cursor-pointer"
             >
               <LogOut className="h-4 w-4" />
               <span>Log out</span>
@@ -296,7 +296,7 @@ export default function ProfilePage() {
               <button
                 type="submit"
                 disabled={saving}
-                className="mt-2 inline-flex items-center justify-center gap-2 rounded-xl bg-[#4f46e5] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#6366f1] disabled:opacity-60"
+                className="mt-2 inline-flex items-center justify-center gap-2 rounded-lg border border-indigo-400/30 bg-indigo-500 px-5 py-2.5 text-sm font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] transition-colors hover:bg-indigo-400 disabled:opacity-60 cursor-pointer"
               >
                 <span>{saving ? "Saving changes..." : "Save changes"}</span>
                 <ArrowRight className="h-4 w-4" />
@@ -315,7 +315,7 @@ export default function ProfilePage() {
               </div>
 
               <div className="mt-4 flex items-baseline gap-2">
-                <span className="font-heading text-4xl font-extrabold text-[#fafafa]">
+                <span className="font-heading text-4xl font-extrabold text-[#fafafa] tabular-nums">
                   {projectCount}
                 </span>
                 <span className="font-mono text-xs text-zinc-400">
@@ -337,7 +337,7 @@ export default function ProfilePage() {
                 </Link>
                 <Link
                   href="/projects/new"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#4f46e5] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#6366f1]"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-indigo-400/30 bg-indigo-500 px-3.5 text-xs font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] transition-colors hover:bg-indigo-400"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>Deploy New</span>

@@ -32,6 +32,7 @@ import {
 } from "@/lib/api/adminApi";
 import { setActiveImpersonation, clearActiveImpersonation } from "@/lib/impersonate";
 import { toFriendlyError } from "@/lib/errors/friendlyError";
+import { TabPanel, useFlipShared } from "@/lib/motion-engine";
 
 type UserRecord = {
   id: string;
@@ -78,6 +79,7 @@ export default function AdminDashboardPage() {
   const [userPendingStatusToggle, setUserPendingStatusToggle] = useState<UserRecord | null>(null);
   const [supportViewData, setSupportViewData] = useState<ImpersonateUserProjectsResponse | null>(null);
   const [loadingSupportView, setLoadingSupportView] = useState(false);
+  const adminTabFlip = useFlipShared(activeTab);
   const [unlinkingUserId, setUnlinkingUserId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -297,25 +299,35 @@ export default function AdminDashboardPage() {
             {(["Overview", "Observability", "Sandboxes", "Users", "LLM", "SecurityAudit"] as const).map((tab) => (
               <button
                 key={tab}
+                ref={adminTabFlip.registerItem(tab)}
                 type="button"
                 onClick={() => setActiveTab(tab)}
-                className={`rounded px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                className={`relative rounded px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
                   activeTab === tab
-                    ? "bg-zinc-800 text-zinc-100 shadow-sm"
+                    ? "text-zinc-100"
                     : "text-zinc-400 hover:text-zinc-200"
                 }`}
               >
-                {tab === "Overview"
-                  ? "Overview"
-                  : tab === "Observability"
-                  ? "Live Infrastructure & Observability"
-                  : tab === "Sandboxes"
-                  ? `Active Containers (${sandboxes.length})`
-                  : tab === "Users"
-                  ? `Registered Users (${users.length})`
-                  : tab === "LLM"
-                  ? "LLM Token Telemetry"
-                  : "Security Audit Log"}
+                {activeTab === tab && (
+                  <span
+                    ref={adminTabFlip.indicatorRef}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded bg-zinc-800 shadow-sm"
+                  />
+                )}
+                <span className="relative z-10">
+                  {tab === "Overview"
+                    ? "Overview"
+                    : tab === "Observability"
+                    ? "Live Infrastructure & Observability"
+                    : tab === "Sandboxes"
+                    ? `Active Containers (${sandboxes.length})`
+                    : tab === "Users"
+                    ? `Registered Users (${users.length})`
+                    : tab === "LLM"
+                    ? "LLM Token Telemetry"
+                    : "Security Audit Log"}
+                </span>
               </button>
             ))}
           </div>
@@ -347,13 +359,13 @@ export default function AdminDashboardPage() {
         </div>
 
         {actionError && (
-          <div className="mt-3 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400">
+          <div className="mt-3 rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
             {actionError}
           </div>
         )}
 
         {/* Tab Body */}
-        <div className="mt-4">
+        <TabPanel panelKey={activeTab} className="mt-4">
           {activeTab === "Overview" && (
             <div className="space-y-5">
               {/* Top KPI Cards */}
@@ -392,16 +404,16 @@ export default function AdminDashboardPage() {
                   return (
                     <div
                       key={card.label}
-                      className="rounded-xl border border-zinc-800 bg-[#121215] p-4"
+                      className="rounded-xl border border-[#24262f] bg-[#111216] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
                     >
                       <div className="flex items-center justify-between text-xs text-zinc-400">
                         <span>{card.label}</span>
                         <Icon className={`h-4 w-4 ${card.tone}`} />
                       </div>
-                      <div className="mt-2 font-heading text-2xl font-bold text-zinc-100">
+                      <div className="mt-2 font-heading text-2xl font-bold text-zinc-100 tabular-nums">
                         {loadingData && !overview ? "…" : card.value}
                       </div>
-                      <div className="mt-1 font-mono text-[11px] text-zinc-500">
+                      <div className="mt-1 font-mono text-[11px] text-zinc-500 tabular-nums">
                         {card.sub}
                       </div>
                     </div>
@@ -410,7 +422,7 @@ export default function AdminDashboardPage() {
               </div>
 
               {/* Service Health Row */}
-              <div className="rounded-xl border border-zinc-800 bg-[#121215] p-4">
+              <div className="rounded-xl border border-[#24262f] bg-[#111216] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
                 <div className="mb-3 flex items-center justify-between">
                   <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-300 font-mono">
                     Core Platform Services
@@ -448,7 +460,7 @@ export default function AdminDashboardPage() {
               </div>
 
               {/* Needs Attention Triage */}
-              <div className="rounded-xl border border-zinc-800 bg-[#121215] p-4">
+              <div className="rounded-xl border border-[#24262f] bg-[#111216] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
                 <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-300 font-mono">
                   Needs Attention ({overview?.needs_attention.length ?? 0})
                 </h2>
@@ -509,7 +521,7 @@ export default function AdminDashboardPage() {
                   View live resource curves →
                 </Link>
               </div>
-              <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-[#121215]">
+              <div className="overflow-x-auto rounded-xl border border-[#24262f] bg-[#111216]">
                 <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="border-b border-zinc-800 bg-[#0c0c0e] text-[11px] uppercase text-zinc-400 font-mono">
@@ -521,7 +533,7 @@ export default function AdminDashboardPage() {
                       <th className="px-4 py-2.5">State</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-zinc-800/80 font-mono">
+                  <tbody className="divide-y divide-zinc-800/80 font-mono tabular-nums">
                     {sandboxes.length === 0 ? (
                     loadingData ? (
                     Array.from({ length: 4 }).map((_, i) => (
@@ -611,7 +623,7 @@ export default function AdminDashboardPage() {
                 </div>
               )}
 
-              <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-[#121215]">
+              <div className="overflow-x-auto rounded-xl border border-[#24262f] bg-[#111216]">
                 <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="border-b border-zinc-800 bg-[#0c0c0e] text-[11px] uppercase text-zinc-400 font-mono">
@@ -656,7 +668,7 @@ export default function AdminDashboardPage() {
                               <span className="text-zinc-500">Not linked</span>
                             )}
                           </td>
-                          <td className="px-4 py-2.5 font-mono text-zinc-300">
+                          <td className="px-4 py-2.5 font-mono text-zinc-300 tabular-nums">
                             {user.projects}
                             {user.deployments_running ? (
                               <span className="ml-1.5 text-[10px] text-emerald-400">
@@ -721,7 +733,7 @@ export default function AdminDashboardPage() {
           )}
 
           {activeTab === "LLM" && (
-            <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-[#121215]">
+            <div className="overflow-x-auto rounded-xl border border-[#24262f] bg-[#111216]">
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-zinc-800 bg-[#0c0c0e] text-[11px] uppercase text-zinc-400 font-mono">
@@ -732,7 +744,7 @@ export default function AdminDashboardPage() {
                     <th className="px-4 py-2.5">Est. Cost</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-800/80 font-mono">
+                <tbody className="divide-y divide-zinc-800/80 font-mono tabular-nums">
                   {llmUsage.length === 0 ? (
                     loadingData ? (
                     Array.from({ length: 4 }).map((_, i) => (
@@ -764,7 +776,7 @@ export default function AdminDashboardPage() {
           )}
 
           {activeTab === "SecurityAudit" && <SecurityAuditPanel />}
-        </div>
+        </TabPanel>
       </div>
 
       <ConfirmDialog

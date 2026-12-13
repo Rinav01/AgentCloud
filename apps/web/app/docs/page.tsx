@@ -98,7 +98,7 @@ export default function DeveloperDocsPage() {
                 <div
                   key={task.id}
                   id={task.id}
-                  className="flex flex-col justify-between rounded-xl border border-zinc-800 bg-[#121215] p-4 scroll-mt-16"
+                  className="flex flex-col justify-between rounded-xl border border-[#24262f] bg-[#111216] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] scroll-mt-16"
                 >
                   <div>
                     <div className="flex items-center gap-2 text-xs font-semibold text-zinc-100">

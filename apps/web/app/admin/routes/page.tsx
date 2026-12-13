@@ -1,8 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ShieldAlert, RefreshCw, Trash2, PauseCircle, PlayCircle, CheckCircle2, AlertTriangle } from "lucide-react";
+import {
+  ShieldAlert,
+  RefreshCw,
+  Trash2,
+  PauseCircle,
+  PlayCircle,
+  CheckCircle2,
+  AlertTriangle,
+} from "lucide-react";
 import { backendApi } from "@/lib/api/client";
+import PageShell from "@/components/layout/PageShell";
+import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import { useToast } from "@/components/ui/ToastProvider";
+import { toFriendlyError } from "@/lib/errors/friendlyError";
 
 interface RouteItem {
   slug: string;
@@ -26,10 +40,13 @@ interface DiagnosticsSnapshot {
 }
 
 export default function AdminRoutesPage() {
+  const { toast } = useToast();
   const [routes, setRoutes] = useState<RouteItem[]>([]);
   const [diag, setDiag] = useState<DiagnosticsSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [routePendingDelete, setRoutePendingDelete] = useState<string | null>(null);
+  const [deletingRoute, setDeletingRoute] = useState(false);
 
   const loadData = useCallback(async (refreshDiag = false) => {
     setLoading(true);
@@ -37,12 +54,15 @@ export default function AdminRoutesPage() {
     try {
       const [rRes, dRes] = await Promise.all([
         backendApi.get<{ routes: RouteItem[] }>("/api/admin/routes"),
-        backendApi.get<DiagnosticsSnapshot>(`/api/admin/diagnostics/routing${refreshDiag ? "?refresh=true" : ""}`),
+        backendApi.get<DiagnosticsSnapshot>(
+          `/api/admin/diagnostics/routing${refreshDiag ? "?refresh=true" : ""}`
+        ),
       ]);
       setRoutes(rRes.routes || []);
       setDiag(dRes);
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Failed to load admin routes");
+      const friendly = toFriendlyError(e);
+      setError(`${friendly.title}: ${friendly.message}`);
     } finally {
       setLoading(false);
     }
@@ -58,136 +78,218 @@ export default function AdminRoutesPage() {
   const toggleSuspend = async (slug: string, suspended: boolean) => {
     setError(null);
     try {
-      await backendApi.post(`/api/admin/routes/${slug}/suspend`, { suspended });
+      await backendApi.post(`/api/admin/routes/${encodeURIComponent(slug)}/suspend`, {
+        suspended,
+      });
+      toast({
+        tone: "success",
+        title: suspended ? `Suspended ${slug}` : `Resumed ${slug}`,
+      });
       await loadData(false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : `Failed to update route ${slug}`);
+      const friendly = toFriendlyError(e);
+      setError(`${friendly.title}: ${friendly.message}`);
+      toast({ tone: "error", title: friendly.title, description: friendly.message });
     }
   };
 
-  const deleteRoute = async (slug: string) => {
+  const confirmDeleteRoute = async () => {
+    if (!routePendingDelete) return;
+    const slug = routePendingDelete;
+    setDeletingRoute(true);
     setError(null);
     try {
-      await backendApi.delete(`/api/admin/routes/${slug}`);
+      await backendApi.delete(`/api/admin/routes/${encodeURIComponent(slug)}`);
+      setRoutePendingDelete(null);
+      toast({
+        tone: "success",
+        title: `Deleted route ${slug}`,
+        description: "Wildcard ingress mapping and container route removed.",
+      });
       await loadData(false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : `Failed to delete route ${slug}`);
+      const friendly = toFriendlyError(e);
+      setError(`${friendly.title}: ${friendly.message}`);
+      toast({ tone: "error", title: friendly.title, description: friendly.message });
+    } finally {
+      setDeletingRoute(false);
     }
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-6 text-slate-100">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold">Subdomain Routes & Diagnostics</h1>
-          <p className="text-sm text-slate-400">Live route table on 127.0.0.1:8081 and wildcard ingress self-checks</p>
-        </div>
-        <button
-          onClick={() => void loadData(true)}
-          className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm hover:bg-slate-800"
-        >
-          <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-          Run Self-Check
-        </button>
-      </div>
-
-      {error && (
-        <div className="rounded-lg border border-red-500/40 bg-red-950/40 p-3 text-sm text-red-200">
-          {error}
-        </div>
-      )}
-
-      {diag && (
-        <div className="grid gap-4 md:grid-cols-3">
-          <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-            <div className="flex items-center justify-between text-xs uppercase tracking-wider text-slate-400">
-              <span>Wildcard Ingress</span>
-              {diag.wildcard.ok ? <CheckCircle2 className="h-4 w-4 text-emerald-400" /> : <AlertTriangle className="h-4 w-4 text-amber-400" />}
-            </div>
-            <div className="mt-2 text-sm font-medium">{diag.wildcard.layer}</div>
-            <div className="mt-1 text-xs text-slate-400">{diag.wildcard.detail}</div>
+    <PageShell
+      maxWidth="wide"
+      header={{
+        backHref: "/admin",
+        backLabel: "Back to Admin Console",
+        eyebrow: "Ingress & Routing Diagnostics",
+        title: "Subdomain Routes & Diagnostics",
+        subtitle: "Live route table on 127.0.0.1:8081 and wildcard ingress self-checks",
+        actions: (
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={loading}
+            leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+            onClick={() => void loadData(true)}
+          >
+            Run Self-Check
+          </Button>
+        ),
+      }}
+    >
+      <div className="space-y-6">
+        {error && (
+          <div
+            role="alert"
+            className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-xs text-rose-200"
+          >
+            {error}
           </div>
+        )}
 
-          <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-            <div className="flex items-center justify-between text-xs uppercase tracking-wider text-slate-400">
-              <span>Control Plane ({diag.control_plane_host})</span>
-              {diag.control_plane.ok ? <CheckCircle2 className="h-4 w-4 text-emerald-400" /> : <ShieldAlert className="h-4 w-4 text-red-400" />}
-            </div>
-            <div className="mt-2 text-sm font-medium">
-              {diag.control_plane.ok ? "Isolated on :8080" : "Routing Warning"}
-            </div>
-            <div className="mt-1 text-xs text-slate-400">
-              {diag.control_plane.detail || `HTTP ${diag.control_plane.status_code ?? 200}`}
-            </div>
+        {diag && (
+          <div className="grid gap-4 md:grid-cols-3">
+            <Card padding="sm">
+              <div className="flex items-center justify-between font-mono text-[11px] uppercase tracking-wider text-zinc-400">
+                <span>Wildcard Ingress</span>
+                {diag.wildcard.ok ? (
+                  <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                ) : (
+                  <AlertTriangle className="h-4 w-4 text-amber-400" />
+                )}
+              </div>
+              <div className="mt-2 text-sm font-semibold text-zinc-100">
+                {diag.wildcard.layer}
+              </div>
+              <div className="mt-1 text-xs text-zinc-400">{diag.wildcard.detail}</div>
+            </Card>
+
+            <Card padding="sm">
+              <div className="flex items-center justify-between font-mono text-[11px] uppercase tracking-wider text-zinc-400">
+                <span>Control Plane ({diag.control_plane_host})</span>
+                {diag.control_plane.ok ? (
+                  <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                ) : (
+                  <ShieldAlert className="h-4 w-4 text-rose-400" />
+                )}
+              </div>
+              <div className="mt-2 text-sm font-semibold text-zinc-100">
+                {diag.control_plane.ok ? "Isolated on :8080" : "Routing Warning"}
+              </div>
+              <div className="mt-1 font-mono text-xs text-zinc-400 tabular-nums">
+                {diag.control_plane.detail || `HTTP ${diag.control_plane.status_code ?? 200}`}
+              </div>
+            </Card>
+
+            <Card padding="sm">
+              <div className="flex items-center justify-between font-mono text-[11px] uppercase tracking-wider text-zinc-400">
+                <span>Edge HTML Integrity</span>
+                {!diag.edge_html.modified ? (
+                  <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                ) : (
+                  <AlertTriangle className="h-4 w-4 text-amber-400" />
+                )}
+              </div>
+              <div className="mt-2 text-sm font-semibold text-zinc-100">
+                {diag.edge_html.modified ? "Edge Modification Detected" : "Byte-for-Byte Clean"}
+              </div>
+              <div className="mt-1 text-xs text-zinc-400">
+                {diag.edge_html.warnings?.join("; ") || diag.edge_html.detail}
+              </div>
+            </Card>
           </div>
+        )}
 
-          <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-            <div className="flex items-center justify-between text-xs uppercase tracking-wider text-slate-400">
-              <span>Edge HTML Integrity</span>
-              {!diag.edge_html.modified ? <CheckCircle2 className="h-4 w-4 text-emerald-400" /> : <AlertTriangle className="h-4 w-4 text-amber-400" />}
-            </div>
-            <div className="mt-2 text-sm font-medium">
-              {diag.edge_html.modified ? "Edge Modification Detected" : "Byte-for-Byte Clean"}
-            </div>
-            <div className="mt-1 text-xs text-slate-400">
-              {diag.edge_html.warnings?.join("; ") || diag.edge_html.detail}
-            </div>
-          </div>
-        </div>
-      )}
-
-      <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-        <table className="w-full text-left text-sm">
-          <thead className="border-b border-slate-800 bg-slate-950/60 text-xs uppercase text-slate-400">
-            <tr>
-              <th className="px-4 py-3">Slug</th>
-              <th className="px-4 py-3">Container</th>
-              <th className="px-4 py-3">Network</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3">Last Request</th>
-              <th className="px-4 py-3 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-800/80">
-            {routes.map((r) => (
-              <tr key={r.slug}>
-                <td className="px-4 py-3 font-mono text-xs text-blue-300">{r.slug}.{diag?.apps_domain || "kiitroboticsociety.in"}</td>
-                <td className="px-4 py-3 font-mono text-xs">{r.upstream_host}:{r.port}</td>
-                <td className="px-4 py-3 font-mono text-xs text-slate-400">{r.network || "—"}</td>
-                <td className="px-4 py-3">
-                  <span className={`rounded-full px-2 py-0.5 text-xs ${r.suspended ? "bg-red-500/20 text-red-300" : "bg-emerald-500/20 text-emerald-300"}`}>
-                    {r.suspended ? "Suspended" : r.last_health_status}
-                  </span>
-                </td>
-                <td className="px-4 py-3 text-xs text-slate-400">{r.last_request_at || "Never"}</td>
-                <td className="px-4 py-3 text-right space-x-2">
-                  <button
-                    onClick={() => void toggleSuspend(r.slug, !r.suspended)}
-                    className="inline-flex items-center gap-1 rounded border border-slate-700 px-2 py-1 text-xs hover:bg-slate-800"
-                  >
-                    {r.suspended ? <PlayCircle className="h-3.5 w-3.5" /> : <PauseCircle className="h-3.5 w-3.5" />}
-                    {r.suspended ? "Resume" : "Suspend"}
-                  </button>
-                  <button
-                    onClick={() => void deleteRoute(r.slug)}
-                    className="inline-flex items-center gap-1 rounded border border-red-800/60 px-2 py-1 text-xs text-red-300 hover:bg-red-950/60"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    Delete
-                  </button>
-                </td>
-              </tr>
-            ))}
-            {routes.length === 0 && (
+        <Card padding="none" className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-[#24262f] bg-[#0c0c0e] font-mono text-[11px] uppercase tracking-wider text-zinc-400">
               <tr>
-                <td colSpan={6} className="px-4 py-6 text-center text-sm text-slate-500">
-                  No active app routes registered.
-                </td>
+                <th className="px-4 py-3">Slug</th>
+                <th className="px-4 py-3">Container</th>
+                <th className="px-4 py-3">Network</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Last Request</th>
+                <th className="px-4 py-3 text-right">Actions</th>
               </tr>
-            )}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-[#1e2029]">
+              {routes.map((r) => (
+                <tr key={r.slug} className="transition-colors hover:bg-[#181920]">
+                  <td className="px-4 py-3 font-mono text-xs text-blue-300">
+                    {r.slug}.{diag?.apps_domain || "kiitroboticsociety.in"}
+                  </td>
+                  <td className="px-4 py-3 font-mono text-xs text-zinc-200 tabular-nums">
+                    {r.upstream_host}:{r.port}
+                  </td>
+                  <td className="px-4 py-3 font-mono text-xs text-zinc-400">
+                    {r.network || "—"}
+                  </td>
+                  <td className="px-4 py-3">
+                    <span
+                      className={`inline-flex rounded-full border px-2 py-0.5 font-mono text-[11px] ${
+                        r.suspended
+                          ? "border-rose-500/35 bg-rose-500/10 text-rose-300"
+                          : "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                      }`}
+                    >
+                      {r.suspended ? "Suspended" : r.last_health_status}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 font-mono text-xs text-zinc-400 tabular-nums">
+                    {r.last_request_at || "Never"}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    <div className="inline-flex items-center justify-end gap-2">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        leftIcon={
+                          r.suspended ? (
+                            <PlayCircle className="h-3.5 w-3.5" />
+                          ) : (
+                            <PauseCircle className="h-3.5 w-3.5" />
+                          )
+                        }
+                        onClick={() => void toggleSuspend(r.slug, !r.suspended)}
+                      >
+                        {r.suspended ? "Resume" : "Suspend"}
+                      </Button>
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+                        onClick={() => setRoutePendingDelete(r.slug)}
+                      >
+                        Delete
+                      </Button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {routes.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="px-4 py-8 text-center text-xs text-zinc-500">
+                    No active app routes registered.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </Card>
       </div>
-    </div>
+
+      <ConfirmDialog
+        isOpen={Boolean(routePendingDelete)}
+        title={`Delete route "${routePendingDelete || ""}"?`}
+        description="This immediately removes the subdomain ingress rule and tears down the mapped runtime route."
+        confirmLabel={deletingRoute ? "Deleting Route..." : "Delete Route"}
+        cancelLabel="Cancel"
+        tone="danger"
+        busy={deletingRoute}
+        onConfirm={() => void confirmDeleteRoute()}
+        onClose={() => setRoutePendingDelete(null)}
+      />
+    </PageShell>
   );
 }

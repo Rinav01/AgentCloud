@@ -1,25 +1,44 @@
-
 "use client";
 
-import { motion } from "motion/react";
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
+import {
+  DURATIONS,
+  EASE_OUT_EXPO,
+  animateElement,
+  cancelElementAnimations,
+  useMotionEngine,
+} from "@/lib/motion-engine";
 
 export default function PageTransition({
   children,
 }: {
   children: ReactNode;
 }) {
+  const { reducedMotion } = useMotionEngine();
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    animateElement(
+      el,
+      [
+        { opacity: 0, transform: "translate3d(0, 6px, 0)" },
+        { opacity: 1, transform: "translate3d(0, 0, 0)" },
+      ],
+      {
+        duration: DURATIONS.page,
+        easing: EASE_OUT_EXPO,
+        channel: "page-enter",
+        reducedMotion,
+      }
+    );
+
+    return () => cancelElementAnimations(el, "page-enter");
+  }, [reducedMotion]);
+
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 5 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{
-        opacity: { duration: 0.3, ease: "easeOut" },
-        y: { duration: 0.35, ease: [0.22, 1, 0.36, 1] },
-      }}
-      style={{ willChange: "opacity, transform" }}
-    >
+    <div ref={containerRef} style={{ willChange: "opacity, transform" }}>
       {children}
-    </motion.div>
+    </div>
   );
 }

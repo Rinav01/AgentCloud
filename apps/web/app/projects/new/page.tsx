@@ -32,12 +32,20 @@ import { servicesApi } from "@/lib/api/servicesApi";
 import { parseGitHubRepoInput } from "@/lib/githubUrl";
 import { DEMO_REPOS, DemoRepoItem } from "@/lib/services/serviceSimStore";
 import { RepositoryOption } from "@/lib/api/types";
+import { StepTransition } from "@/lib/motion-engine";
 
 function NewProjectContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const [stepDirection, setStepDirection] = useState<1 | -1>(1);
+
+  const goToStep = (next: 1 | 2 | 3 | 4) => {
+    if (next === step) return;
+    setStepDirection(next > step ? 1 : -1);
+    setStep(next);
+  };
 
   // GitHub Connection State
   const [isConnectedGithub, setIsConnectedGithub] = useState(false);
@@ -398,7 +406,7 @@ function NewProjectContent() {
   };
 
   return (
-    <main className="min-h-screen bg-[#09090b] text-zinc-100">
+    <main id="main-content" className="min-h-screen bg-[#09090b] text-zinc-100">
       <Navbar />
 
       <div className="mx-auto max-w-[1280px] px-4 py-6 pb-24 sm:px-6 sm:py-8">
@@ -496,12 +504,16 @@ function NewProjectContent() {
         <WizardStepper
           step={step}
           canContinueStep1={canContinueStep1}
-          onSelectStep={setStep}
+          onSelectStep={goToStep}
         />
 
         {/* Responsive 12-Column Split: Active Step Form (8) + Live SVG Topology Blueprint (4) */}
         <div className="mt-5 grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-          <div className="space-y-5 lg:col-span-8">
+          <StepTransition
+            stepKey={step}
+            direction={stepDirection}
+            className="space-y-5 lg:col-span-8"
+          >
             {/* Step 1: Repository Selection */}
             {step === 1 && (
               <div className="space-y-5">
@@ -703,7 +715,7 @@ function NewProjectContent() {
                   <button
                     type="button"
                     disabled={!canContinueStep1}
-                    onClick={() => setStep(2)}
+                    onClick={() => goToStep(2)}
                     className="inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-zinc-100 px-5 text-xs font-semibold text-zinc-950 transition-all hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto cursor-pointer"
                   >
                     <span>Continue</span>
@@ -848,7 +860,7 @@ function NewProjectContent() {
                 <div className="flex flex-col-reverse gap-2.5 border-t border-zinc-800 pt-4 sm:flex-row sm:items-center sm:justify-between">
                   <button
                     type="button"
-                    onClick={() => setStep(1)}
+                    onClick={() => goToStep(1)}
                     className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3.5 text-xs text-zinc-300 transition-colors hover:text-white cursor-pointer"
                   >
                     <ArrowLeft className="h-3.5 w-3.5" />
@@ -856,7 +868,7 @@ function NewProjectContent() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setStep(3)}
+                    onClick={() => goToStep(3)}
                     className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-zinc-100 px-5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-white cursor-pointer"
                   >
                     <span>Continue</span>
@@ -977,7 +989,7 @@ function NewProjectContent() {
                 <div className="flex flex-col-reverse gap-2.5 border-t border-zinc-800 pt-4 sm:flex-row sm:items-center sm:justify-between">
                   <button
                     type="button"
-                    onClick={() => setStep(2)}
+                    onClick={() => goToStep(2)}
                     className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3.5 text-xs text-zinc-300 transition-colors hover:text-white cursor-pointer"
                   >
                     <ArrowLeft className="h-3.5 w-3.5" />
@@ -985,7 +997,7 @@ function NewProjectContent() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setStep(4)}
+                    onClick={() => goToStep(4)}
                     className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-zinc-100 px-5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-white cursor-pointer"
                   >
                     <span>Review Configuration</span>
@@ -1016,7 +1028,7 @@ function NewProjectContent() {
                       </span>
                       <button
                         type="button"
-                        onClick={() => setStep(2)}
+                        onClick={() => goToStep(2)}
                         className="font-mono text-[11px] text-zinc-400 underline hover:text-white cursor-pointer"
                       >
                         Edit
@@ -1043,7 +1055,7 @@ function NewProjectContent() {
                       </span>
                       <button
                         type="button"
-                        onClick={() => setStep(1)}
+                        onClick={() => goToStep(1)}
                         className="font-mono text-[11px] text-zinc-400 underline hover:text-white cursor-pointer"
                       >
                         Change
@@ -1076,7 +1088,7 @@ function NewProjectContent() {
                       </span>
                       <button
                         type="button"
-                        onClick={() => setStep(3)}
+                        onClick={() => goToStep(3)}
                         className="font-mono text-[11px] text-zinc-400 underline hover:text-white cursor-pointer"
                       >
                         Edit
@@ -1109,7 +1121,7 @@ function NewProjectContent() {
                 <div className="flex flex-col-reverse gap-2.5 border-t border-zinc-800 pt-4 sm:flex-row sm:items-center sm:justify-between">
                   <button
                     type="button"
-                    onClick={() => setStep(3)}
+                    onClick={() => goToStep(3)}
                     className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3.5 text-xs text-zinc-300 transition-colors hover:text-white cursor-pointer"
                   >
                     <ArrowLeft className="h-3.5 w-3.5" />
@@ -1131,7 +1143,7 @@ function NewProjectContent() {
                 </div>
               </div>
             )}
-          </div>
+          </StepTransition>
 
           {/* Sticky Right-Column Live SVG Architecture Blueprint */}
           <div className="lg:sticky lg:top-16 lg:col-span-4">
@@ -1144,7 +1156,7 @@ function NewProjectContent() {
               frontendBranch={frontendBranch}
               frameworkPreset={frameworkPreset}
               requireManualGate={requireManualGate}
-              onJumpStep={setStep}
+              onJumpStep={goToStep}
               canAdvanceFromStep1={canContinueStep1}
             />
           </div>

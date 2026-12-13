@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   CheckCircle2,
-  ChevronDown,
   ChevronRight,
   Download,
   RefreshCw,
@@ -11,6 +10,7 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from "lucide-react";
+import { CollapseReveal } from "@/lib/motion-engine";
 import {
   adminApi,
   type SecurityAuditEvent,
@@ -107,11 +107,17 @@ export default function SecurityAuditPanel() {
   }, []);
 
   useEffect(() => {
-    loadEvents();
+    const t = setTimeout(() => {
+      void loadEvents();
+    }, 0);
+    return () => clearTimeout(t);
   }, [loadEvents]);
 
   useEffect(() => {
-    runVerify();
+    const t = setTimeout(() => {
+      void runVerify();
+    }, 0);
+    return () => clearTimeout(t);
   }, [runVerify]);
 
   const exportCsv = () => {
@@ -276,13 +282,13 @@ export default function SecurityAuditPanel() {
                     onClick={() => setExpandedId(isOpen ? null : ev.id)}
                   >
                     <td className="px-3 py-2.5 text-zinc-500">
-                      {isOpen ? (
-                        <ChevronDown className="h-3.5 w-3.5" />
-                      ) : (
-                        <ChevronRight className="h-3.5 w-3.5" />
-                      )}
+                      <ChevronRight
+                        className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                          isOpen ? "rotate-90 text-zinc-300" : ""
+                        }`}
+                      />
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[11px] text-zinc-400">
+                    <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[11px] text-zinc-400 tabular-nums">
                       {ev.timestamp_utc ? new Date(ev.timestamp_utc).toISOString().replace("T", " ").slice(0, 19) : "—"}
                     </td>
                     <td className="px-3 py-2.5 text-zinc-200">
@@ -292,7 +298,7 @@ export default function SecurityAuditPanel() {
                       <div className="mt-0.5 font-mono text-[11px] text-zinc-400">
                         {ev.action}
                       </div>
-                      {isOpen && (
+                      <CollapseReveal isOpen={isOpen}>
                         <pre className="mt-2 max-w-xl overflow-x-auto rounded-md border border-zinc-800 bg-[#09090b] p-2.5 text-[11px] text-zinc-300">
                           {JSON.stringify(
                             {
@@ -306,7 +312,7 @@ export default function SecurityAuditPanel() {
                             2
                           )}
                         </pre>
-                      )}
+                      </CollapseReveal>
                     </td>
                     <td className="whitespace-nowrap px-3 py-2.5">
                       <span
@@ -317,7 +323,7 @@ export default function SecurityAuditPanel() {
                         {ev.policy_decision}
                       </span>
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[11px] text-zinc-400">
+                    <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[11px] text-zinc-400 tabular-nums">
                       {ev.user_id || "system"}
                     </td>
                     <td

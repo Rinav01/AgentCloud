@@ -29,6 +29,7 @@ import { RepositoryScannerDAG } from '@/components/services/RepositoryScannerDAG
 import { SandboxVitalsDashboard } from '@/components/services/SandboxVitalsDashboard';
 import { RemediationOrbitStudio } from '@/components/services/RemediationOrbitStudio';
 import { DeploymentOrchestrationView } from '@/components/services/DeploymentOrchestrationView';
+import { TabPanel, useFlipShared } from '@/lib/motion-engine';
 
 const SERVICE_TABS: {
   id: ServiceTabId;
@@ -95,6 +96,7 @@ function ServicesWorkbenchInner() {
     stopGuidedTour,
     nextGuidedStep,
   } = useServiceSim();
+  const serviceTabFlip = useFlipShared(activeTab);
 
   const [showStripMap, setShowStripMap] = useState(true);
 
@@ -104,7 +106,7 @@ function ServicesWorkbenchInner() {
     <div className="min-h-screen bg-[#09090b] text-zinc-100">
       <Navbar />
 
-      <main className="mx-auto max-w-[1440px] px-4 sm:px-8 py-8 space-y-6">
+      <main id="main-content" className="mx-auto max-w-[1440px] px-4 sm:px-8 py-8 space-y-6">
         {/* Top Command Header */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-md border border-zinc-800 bg-[#121215] p-6">
           <div className="space-y-1.5">
@@ -181,6 +183,7 @@ function ServicesWorkbenchInner() {
             return (
               <button
                 key={tab.id}
+                ref={serviceTabFlip.registerItem(tab.id)}
                 type="button"
                 onClick={() => {
                   setActiveTab(tab.id);
@@ -198,28 +201,37 @@ function ServicesWorkbenchInner() {
                     `Switched to ${tab.label}`
                   );
                 }}
-                className={`text-left rounded-md border p-3.5 transition-all cursor-pointer flex flex-col justify-between ${
+                className={`relative text-left rounded-md border p-3.5 transition-colors cursor-pointer flex flex-col justify-between ${
                   isActive
-                    ? 'border-zinc-200 bg-zinc-900/90 shadow-sm'
+                    ? 'border-transparent bg-transparent'
                     : 'border-zinc-800 bg-[#121215] hover:border-zinc-700'
                 }`}
               >
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-[10px] font-mono text-zinc-400">
-                    SERVICE {tab.num}
-                  </span>
-                  <Icon
-                    className={`h-4 w-4 ${
-                      isActive ? 'text-emerald-400' : 'text-zinc-400'
-                    }`}
+                {isActive && (
+                  <span
+                    ref={serviceTabFlip.indicatorRef}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-md border border-zinc-200 bg-zinc-900/90 shadow-sm"
                   />
-                </div>
-                <div>
-                  <div className="text-xs font-semibold text-zinc-100">
-                    {tab.label}
+                )}
+                <div className="relative z-10 flex h-full w-full flex-col justify-between">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-[10px] font-mono text-zinc-400">
+                      SERVICE {tab.num}
+                    </span>
+                    <Icon
+                      className={`h-4 w-4 ${
+                        isActive ? 'text-emerald-400' : 'text-zinc-400'
+                      }`}
+                    />
                   </div>
-                  <div className="text-[10px] font-mono text-zinc-400 mt-0.5 truncate">
-                    {tab.sub}
+                  <div>
+                    <div className="text-xs font-semibold text-zinc-100">
+                      {tab.label}
+                    </div>
+                    <div className="text-[10px] font-mono text-zinc-400 mt-0.5 truncate">
+                      {tab.sub}
+                    </div>
                   </div>
                 </div>
               </button>
@@ -236,7 +248,8 @@ function ServicesWorkbenchInner() {
         )}
 
         {/* Active Service Tab View */}
-        {activeTab === 'overview' && (
+        <TabPanel panelKey={activeTab}>
+          {activeTab === 'overview' && (
           <div className="space-y-6">
             <SystemTopologyMap
               variant="full"
@@ -320,7 +333,8 @@ function ServicesWorkbenchInner() {
 
         {activeTab === 'remediation' && <RemediationOrbitStudio />}
 
-        {activeTab === 'deployment' && <DeploymentOrchestrationView />}
+          {activeTab === 'deployment' && <DeploymentOrchestrationView />}
+        </TabPanel>
       </main>
     </div>
   );

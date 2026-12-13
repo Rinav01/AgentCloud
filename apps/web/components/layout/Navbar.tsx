@@ -38,6 +38,7 @@ import {
   type RecentProjectEntry,
 } from "@/lib/recentProjects";
 import { useHotkeys } from "@/hooks/useHotkeys";
+import { ModalSurface, PopoverSurface } from "@/lib/motion-engine";
 
 const baseNavItems = [
   { label: "Projects", href: "/projects", adminOnly: false },
@@ -479,12 +480,12 @@ function NavbarContent() {
                 )}
               </button>
 
-              {notifOpen && (
-                <div
-                  role="dialog"
-                  aria-label="In-app notifications"
-                  className="absolute right-0 top-9 z-50 w-80 overflow-hidden rounded-xl border border-zinc-700 bg-[#14151b] shadow-2xl"
-                >
+              <PopoverSurface
+                isOpen={notifOpen}
+                role="dialog"
+                aria-label="In-app notifications"
+                className="absolute right-0 top-9 z-50 w-80 origin-top-right overflow-hidden rounded-xl border border-zinc-700 bg-[#14151b] shadow-2xl"
+              >
                   <div className="flex items-center justify-between border-b border-zinc-800 px-3.5 py-2.5">
                     <span className="font-mono text-xs font-semibold text-zinc-200">
                       Notifications
@@ -539,8 +540,7 @@ function NavbarContent() {
                       ))
                     )}
                   </div>
-                </div>
-              )}
+              </PopoverSurface>
             </div>
 
             <button
@@ -650,15 +650,13 @@ function NavbarContent() {
       </header>
 
       {/* Command Palette Modal (⌘K) */}
-      {commandOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-start justify-center bg-black/85 px-4 pt-16 sm:pt-24"
-          onClick={() => setCommandOpen(false)}
-        >
-          <div
-            className="w-full max-w-lg overflow-hidden rounded-xl border border-zinc-700 bg-[#18181b] shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <ModalSurface
+        isOpen={commandOpen}
+        align="top"
+        onBackdropClick={() => setCommandOpen(false)}
+        backdropClassName="fixed inset-0 z-50 flex justify-center bg-black/85 px-4"
+        panelClassName="w-full max-w-lg overflow-hidden rounded-xl border border-zinc-700 bg-[#18181b] shadow-2xl"
+      >
             <div className="flex items-center border-b border-zinc-800 px-3.5 py-2.5">
               <Command className="mr-2.5 h-4 w-4 shrink-0 text-zinc-400" />
               <input
@@ -746,23 +744,18 @@ function NavbarContent() {
               <span>↑/↓ select &middot; Enter jump</span>
               <span className="font-mono">ESC to close</span>
             </div>
-          </div>
-        </div>
-      )}
+      </ModalSurface>
 
       {/* Keyboard Shortcuts Modal (?) */}
-      {shortcutsOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Keyboard shortcuts"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
-          onClick={() => setShortcutsOpen(false)}
-        >
-          <div
-            className="w-full max-w-md overflow-hidden rounded-2xl border border-zinc-700 bg-[#14151b] shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <ModalSurface
+        isOpen={shortcutsOpen}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Keyboard shortcuts"
+        onBackdropClick={() => setShortcutsOpen(false)}
+        backdropClassName="fixed inset-0 z-50 flex justify-center bg-black/80 p-4"
+        panelClassName="w-full max-w-md overflow-hidden rounded-2xl border border-zinc-700 bg-[#14151b] shadow-2xl"
+      >
             <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-3.5">
               <div className="flex items-center gap-2">
                 <Keyboard className="h-4 w-4 text-indigo-400" />
@@ -798,9 +791,7 @@ function NavbarContent() {
                 </div>
               ))}
             </div>
-          </div>
-        </div>
-      )}
+      </ModalSurface>
     </>
   );
 }

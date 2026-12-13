@@ -314,7 +314,7 @@ function ProjectSettingsContent() {
   };
 
   return (
-    <main className="min-h-screen bg-[#09090b] text-zinc-100">
+    <main id="main-content" className="min-h-screen bg-[#09090b] text-zinc-100">
       <Navbar />
 
       <div className="mx-auto max-w-[1440px] px-4 sm:px-6">
@@ -419,7 +419,7 @@ function ProjectSettingsContent() {
                 </button>
               </div>
               {dbProbeResult && (
-                <p className={`text-[11px] font-mono ${dbProbeResult.ok ? "text-emerald-400" : "text-red-400"}`}>
+                <p className={`text-[11px] font-mono ${dbProbeResult.ok ? "text-emerald-400" : "text-rose-300"}`}>
                   {dbProbeResult.msg}
                 </p>
               )}
@@ -432,7 +432,7 @@ function ProjectSettingsContent() {
                 secretsFeedback.kind === "missing"
                   ? "border-amber-500/40 bg-amber-500/10 text-amber-200"
                   : secretsFeedback.kind === "error"
-                  ? "border-red-500/40 bg-red-500/10 text-red-200"
+                  ? "border-rose-500/35 bg-rose-500/10 text-rose-200"
                   : "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
               }`}
             >
