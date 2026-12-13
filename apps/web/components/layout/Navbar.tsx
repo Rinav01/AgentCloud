@@ -18,10 +18,26 @@ import {
   Activity,
   RotateCcw,
   Menu,
+  Bell,
+  Keyboard,
+  Terminal,
+  Settings,
 } from "lucide-react";
 import AgentCloudLogo from "@/components/ui/AgentCloudLogo";
-import { API_BASE_URL } from "@/lib/api/client";
+import { API_BASE_URL, hasAuthToken } from "@/lib/api/client";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
+import { projectsApi } from "@/lib/api/projectsApi";
+import {
+  preferencesApi,
+  type InAppNotification,
+} from "@/lib/api/preferencesApi";
+import type { Project } from "@/lib/api/types";
+import {
+  getRecentProjects,
+  recordRecentProject,
+  type RecentProjectEntry,
+} from "@/lib/recentProjects";
+import { useHotkeys } from "@/hooks/useHotkeys";
 
 const baseNavItems = [
   { label: "Projects", href: "/projects", adminOnly: false },
@@ -59,6 +75,14 @@ function NavbarContent() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [apiHealthy, setApiHealthy] = useState<boolean | null>(null);
   const [startingSession, setStartingSession] = useState(false);
+  const [recentProjects, setRecentProjects] = useState<RecentProjectEntry[]>([]);
+  const [paletteProjects, setPaletteProjects] = useState<Project[]>([]);
+  const [paletteSelectedIdx, setPaletteSelectedIdx] = useState(0);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifications, setNotifications] = useState<InAppNotification[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [resolvedProjectName, setResolvedProjectName] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -87,10 +111,98 @@ function NavbarContent() {
       .catch(() => {
         if (!cancelled) setApiHealthy(false);
       });
+
+    if (hasAuthToken()) {
+      preferencesApi
+        .listNotifications(25)
+        .then((res) => {
+          if (!cancelled) {
+            setNotifications(res.notifications || []);
+            setUnreadCount(res.unread_count || 0);
+          }
+        })
+        .catch(() => {});
+    }
+
     return () => {
       cancelled = true;
     };
   }, [pathname]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const recent = getRecentProjects();
+    const t = setTimeout(() => {
+      if (!cancelled) setRecentProjects(recent);
+    }, 0);
+    const segs = pathname.split("/").filter(Boolean);
+    const projId = segs[0] === "projects" && segs[1] && segs[1] !== "new" ? segs[1] : null;
+    if (!projId) {
+      const t2 = setTimeout(() => {
+        if (!cancelled) setResolvedProjectName(null);
+      }, 0);
+      return () => {
+        cancelled = true;
+        clearTimeout(t);
+        clearTimeout(t2);
+      };
+    }
+    const cached = recent.find((r) => r.id === projId);
+    if (cached) {
+      const t2 = setTimeout(() => {
+        if (!cancelled) setResolvedProjectName(cached.name);
+      }, 0);
+      return () => {
+        cancelled = true;
+        clearTimeout(t);
+        clearTimeout(t2);
+      };
+    }
+    if (hasAuthToken()) {
+      deploymentsApi
+        .getDeployment(projId)
+        .then((dep) => {
+          const name =
+            dep.repository?.name ||
+            dep.repository?.full_name?.split("/")[1] ||
+            dep.slug;
+          if (!cancelled && name) {
+            setResolvedProjectName(name);
+            recordRecentProject(projId, name);
+            setRecentProjects(getRecentProjects());
+          }
+        })
+        .catch(() => {});
+    }
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!commandOpen || !hasAuthToken()) return;
+    let cancelled = false;
+    projectsApi
+      .list()
+      .then((list) => {
+        if (!cancelled) setPaletteProjects(list || []);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [commandOpen]);
+
+  useHotkeys({
+    onProjects: () => router.push("/projects"),
+    onNewProject: () => router.push("/projects/new"),
+    onDocs: () => router.push("/docs"),
+    onAdmin: () => {
+      if (isAdmin) router.push("/admin");
+    },
+    onHelp: () => setShortcutsOpen((prev) => !prev),
+  });
 
   const handleStartNewSession = async () => {
     setStartingSession(true);
@@ -119,6 +231,8 @@ function NavbarContent() {
       } else if (e.key === "Escape") {
         setCommandOpen(false);
         setMobileMenuOpen(false);
+        setShortcutsOpen(false);
+        setNotifOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -136,13 +250,79 @@ function NavbarContent() {
       ? segments[1]
       : null;
 
-  const filteredCommands = quickJumpCommands
-    .filter((cmd) => isAdmin || cmd.href !== "/admin")
+  type PaletteItem = {
+    key: string;
+    label: string;
+    href?: string;
+    onSelect?: () => void;
+    category: string;
+    icon: typeof FolderGit2;
+  };
+
+  const projectCommands: PaletteItem[] = paletteProjects.map((p) => ({
+    key: `proj-${p.id}`,
+    label: p.name,
+    href: `/projects/${p.deployment_id || p.id}`,
+    category: p.status,
+    icon: FolderGit2,
+  }));
+
+  const activeContextCommands: PaletteItem[] = activeProjectId
+    ? [
+        {
+          key: "ctx-logs",
+          label: `View Logs (${resolvedProjectName || activeProjectId.slice(0, 8)})`,
+          href: `/projects/${activeProjectId}/deploy`,
+          category: "Current Project",
+          icon: Terminal,
+        },
+        {
+          key: "ctx-settings",
+          label: `Open Settings (${resolvedProjectName || activeProjectId.slice(0, 8)})`,
+          href: `/projects/${activeProjectId}/settings`,
+          category: "Current Project",
+          icon: Settings,
+        },
+      ]
+    : [];
+
+  const recentCommands: PaletteItem[] = recentProjects
+    .filter((rp) => !paletteProjects.some((p) => (p.deployment_id || p.id) === rp.id || p.id === rp.id))
+    .map((rp) => ({
+      key: `recent-${rp.id}`,
+      label: rp.name,
+      href: `/projects/${rp.id}`,
+      category: "Recent",
+      icon: FolderGit2,
+    }));
+
+  const staticCommands: PaletteItem[] = [
+    ...quickJumpCommands
+      .filter((cmd) => isAdmin || cmd.href !== "/admin")
+      .map((cmd) => ({ key: cmd.href, ...cmd })),
+    {
+      key: "shortcuts-help",
+      label: "View Keyboard Shortcuts (?)",
+      onSelect: () => setShortcutsOpen(true),
+      category: "Help",
+      icon: Keyboard,
+    },
+  ];
+
+  const qLower = query.trim().toLowerCase();
+  const filteredCommands: PaletteItem[] = [
+    ...activeContextCommands,
+    ...projectCommands,
+    ...recentCommands,
+    ...staticCommands,
+  ]
     .filter(
       (cmd) =>
-        cmd.label.toLowerCase().includes(query.toLowerCase()) ||
-        cmd.category.toLowerCase().includes(query.toLowerCase())
-    );
+        !qLower ||
+        cmd.label.toLowerCase().includes(qLower) ||
+        cmd.category.toLowerCase().includes(qLower)
+    )
+    .slice(0, 14);
 
   return (
     <>
@@ -172,11 +352,12 @@ function NavbarContent() {
                 <ChevronRight className="h-3.5 w-3.5 shrink-0 text-zinc-700" />
                 <Link
                   href={`/projects/${activeProjectId}`}
-                  className="inline-flex min-w-0 items-center gap-1.5 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-mono text-xs font-medium text-zinc-200"
+                  title={resolvedProjectName || activeProjectId}
+                  className="inline-flex min-w-0 items-center gap-1.5 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-mono text-xs font-medium text-zinc-200 hover:border-zinc-700"
                 >
                   <FolderGit2 className="h-3 w-3 shrink-0 text-zinc-400" />
-                  <span className="max-w-[96px] truncate sm:max-w-[140px]">
-                    {activeProjectId.slice(0, 12)}
+                  <span className="max-w-[110px] truncate sm:max-w-[180px]">
+                    {resolvedProjectName || activeProjectId.slice(0, 12)}
                   </span>
                 </Link>
               </>
@@ -280,6 +461,97 @@ function NavbarContent() {
               <Plus className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">New Project</span>
             </Link>
+
+            {/* In-App Notifications Bell */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setNotifOpen((v) => !v)}
+                aria-label="Open notifications"
+                aria-expanded={notifOpen}
+                className="relative flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-md border border-zinc-800 bg-[#121215] text-zinc-300 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-white cursor-pointer"
+              >
+                <Bell className="h-3.5 w-3.5" />
+                {unreadCount > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-indigo-500 px-1 font-mono text-[9px] font-bold text-white">
+                    {unreadCount > 9 ? "9+" : unreadCount}
+                  </span>
+                )}
+              </button>
+
+              {notifOpen && (
+                <div
+                  role="dialog"
+                  aria-label="In-app notifications"
+                  className="absolute right-0 top-9 z-50 w-80 overflow-hidden rounded-xl border border-zinc-700 bg-[#14151b] shadow-2xl"
+                >
+                  <div className="flex items-center justify-between border-b border-zinc-800 px-3.5 py-2.5">
+                    <span className="font-mono text-xs font-semibold text-zinc-200">
+                      Notifications
+                    </span>
+                    {unreadCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await preferencesApi.markAllNotificationsRead();
+                          setUnreadCount(0);
+                          setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+                        }}
+                        className="font-mono text-[11px] text-indigo-300 hover:text-indigo-200 cursor-pointer"
+                      >
+                        Mark all read
+                      </button>
+                    )}
+                  </div>
+                  <div className="max-h-72 divide-y divide-zinc-800/70 overflow-y-auto">
+                    {notifications.length === 0 ? (
+                      <div className="px-4 py-6 text-center text-xs text-zinc-500">
+                        You&apos;re all caught up. Deployment alerts &amp; support updates appear here.
+                      </div>
+                    ) : (
+                      notifications.map((n) => (
+                        <button
+                          key={n.id}
+                          type="button"
+                          onClick={async () => {
+                            if (!n.read) {
+                              await preferencesApi.markNotificationRead(n.id).catch(() => {});
+                              setNotifications((prev) =>
+                                prev.map((x) => (x.id === n.id ? { ...x, read: true } : x))
+                              );
+                              setUnreadCount((c) => Math.max(0, c - 1));
+                            }
+                            setNotifOpen(false);
+                            if (n.href) router.push(n.href);
+                          }}
+                          className={`flex w-full flex-col gap-1 px-3.5 py-2.5 text-left transition-colors hover:bg-zinc-900/70 cursor-pointer ${
+                            n.read ? "opacity-70" : "bg-indigo-500/5"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-zinc-100">{n.title}</span>
+                            {!n.read && <span className="h-2 w-2 shrink-0 rounded-full bg-indigo-400" />}
+                          </div>
+                          {n.body && (
+                            <p className="text-[11px] leading-relaxed text-zinc-400">{n.body}</p>
+                          )}
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShortcutsOpen(true)}
+              aria-label="Keyboard shortcuts"
+              title="Keyboard shortcuts (?)"
+              className="hidden h-7 w-7 items-center justify-center rounded-md border border-zinc-800 bg-[#121215] text-xs font-mono text-zinc-400 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-white lg:flex cursor-pointer"
+            >
+              ?
+            </button>
 
             <Link
               href="/profile"
@@ -393,8 +665,33 @@ function NavbarContent() {
                 type="text"
                 autoFocus
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Type a command or search routes..."
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setPaletteSelectedIdx(0);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setPaletteSelectedIdx((i) =>
+                      filteredCommands.length ? (i + 1) % filteredCommands.length : 0
+                    );
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setPaletteSelectedIdx((i) =>
+                      filteredCommands.length
+                        ? (i - 1 + filteredCommands.length) % filteredCommands.length
+                        : 0
+                    );
+                  } else if (e.key === "Enter" && filteredCommands.length > 0) {
+                    e.preventDefault();
+                    const picked = filteredCommands[paletteSelectedIdx] || filteredCommands[0];
+                    setCommandOpen(false);
+                    setQuery("");
+                    if (picked.onSelect) picked.onSelect();
+                    else if (picked.href) router.push(picked.href);
+                  }
+                }}
+                placeholder="Jump to a project, route, or action..."
                 className="w-full bg-transparent text-[13px] text-zinc-100 placeholder-zinc-500 focus:outline-none"
               />
               <button
@@ -409,27 +706,33 @@ function NavbarContent() {
             <div className="max-h-72 overflow-y-auto p-1.5">
               {filteredCommands.length === 0 ? (
                 <div className="py-8 text-center text-xs text-zinc-500">
-                  No matching commands or routes found.
+                  No matching projects, commands, or routes found.
                 </div>
               ) : (
-                filteredCommands.map((cmd) => {
+                filteredCommands.map((cmd, idx) => {
                   const Icon = cmd.icon;
+                  const active = idx === paletteSelectedIdx;
                   return (
                     <button
-                      key={cmd.href}
+                      key={cmd.key}
                       type="button"
                       onClick={() => {
                         setCommandOpen(false);
                         setQuery("");
-                        router.push(cmd.href);
+                        if (cmd.onSelect) cmd.onSelect();
+                        else if (cmd.href) router.push(cmd.href);
                       }}
-                      className="flex w-full items-center justify-between rounded-md px-3 py-2.5 text-left text-xs text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-white cursor-pointer"
+                      className={`flex w-full items-center justify-between rounded-md px-3 py-2.5 text-left text-xs transition-colors cursor-pointer ${
+                        active
+                          ? "bg-zinc-800 text-white"
+                          : "text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                      }`}
                     >
-                      <span className="flex items-center gap-2.5">
-                        <Icon className="h-3.5 w-3.5 text-zinc-400" />
-                        <span>{cmd.label}</span>
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Icon className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                        <span className="truncate">{cmd.label}</span>
                       </span>
-                      <span className="flex items-center gap-1.5 font-mono text-[11px] text-zinc-500">
+                      <span className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] text-zinc-500">
                         <span>{cmd.category}</span>
                         <ArrowRight className="h-3 w-3" />
                       </span>
@@ -440,8 +743,60 @@ function NavbarContent() {
             </div>
 
             <div className="flex items-center justify-between border-t border-zinc-800 bg-zinc-950/60 px-3.5 py-1.5 text-[11px] text-zinc-500">
-              <span>Navigate with Tab / Enter</span>
+              <span>↑/↓ select &middot; Enter jump</span>
               <span className="font-mono">ESC to close</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Keyboard Shortcuts Modal (?) */}
+      {shortcutsOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Keyboard shortcuts"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          onClick={() => setShortcutsOpen(false)}
+        >
+          <div
+            className="w-full max-w-md overflow-hidden rounded-2xl border border-zinc-700 bg-[#14151b] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-3.5">
+              <div className="flex items-center gap-2">
+                <Keyboard className="h-4 w-4 text-indigo-400" />
+                <h3 className="font-heading text-sm font-semibold text-zinc-100">
+                  Keyboard Shortcuts
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShortcutsOpen(false)}
+                aria-label="Close shortcuts"
+                className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-white cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="divide-y divide-zinc-800/70 px-5 py-2 text-xs">
+              {[
+                { keys: "⌘K / Ctrl+K", desc: "Open command palette & search projects" },
+                { keys: "g p", desc: "Go to Projects catalog" },
+                { keys: "g n", desc: "Start New Deployment wizard" },
+                { keys: "g d", desc: "Open Developer Docs" },
+                ...(isAdmin ? [{ keys: "g a", desc: "Open Admin console" }] : []),
+                { keys: "/", desc: "Focus search bar on Projects" },
+                { keys: "?", desc: "Toggle this shortcuts help sheet" },
+                { keys: "Esc", desc: "Close open dialogs & menus" },
+              ].map((row) => (
+                <div key={row.keys} className="flex items-center justify-between py-2.5">
+                  <span className="text-zinc-300">{row.desc}</span>
+                  <kbd className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] text-zinc-200">
+                    {row.keys}
+                  </kbd>
+                </div>
+              ))}
             </div>
           </div>
         </div>

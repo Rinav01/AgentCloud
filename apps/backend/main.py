@@ -126,6 +126,16 @@ async def control_plane_origin_and_csrf_guard(request: Request, call_next):
         except ValueError:
             return JSONResponse(status_code=400, content={"detail": "Invalid Content-Length header"})
 
+    if (
+        request.headers.get("x-agentcloud-impersonate-readonly") == "1"
+        and request.method.upper() not in {"GET", "HEAD", "OPTIONS"}
+        and request.url.path not in {"/api/admin/impersonate/stop", "/api/auth/logout"}
+    ):
+        return JSONResponse(
+            status_code=403,
+            content={"detail": "Mutations are blocked during read-only support view"},
+        )
+
     if request.method in {"POST", "PUT", "PATCH", "DELETE"} and not request.url.path.startswith("/webhooks"):
         from urllib.parse import urlsplit
         import hmac as _hmac

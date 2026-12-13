@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { AlertTriangle, X } from "lucide-react";
 
 export interface ConfirmDialogProps {
@@ -12,6 +12,8 @@ export interface ConfirmDialogProps {
   tone?: "danger" | "default";
   busy?: boolean;
   error?: string | null;
+  requireText?: string;
+  requireTextLabel?: string;
   onConfirm: () => void;
   onClose: () => void;
 }
@@ -25,31 +27,78 @@ export default function ConfirmDialog({
   tone = "default",
   busy = false,
   error = null,
+  requireText,
+  requireTextLabel,
   onConfirm,
   onClose,
 }: ConfirmDialogProps) {
+  const [typedConfirm, setTypedConfirm] = useState("");
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
   useEffect(() => {
     if (!isOpen) return;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    const focusTimer = setTimeout(() => {
+      setTypedConfirm("");
+      const container = dialogRef.current;
+      if (!container) return;
+      const firstFocusable = container.querySelector<HTMLElement>(
+        'input:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
+      firstFocusable?.focus();
+    }, 0);
+
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !busy) {
         onClose();
+        return;
+      }
+      if (e.key === "Tab" && dialogRef.current) {
+        const focusables = Array.from(
+          dialogRef.current.querySelectorAll<HTMLElement>(
+            'input:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
     window.addEventListener("keydown", handleKey);
-    return () => window.removeEventListener("keydown", handleKey);
+    return () => {
+      clearTimeout(focusTimer);
+      window.removeEventListener("keydown", handleKey);
+      previousFocusRef.current?.focus();
+    };
   }, [isOpen, busy, onClose]);
 
   if (!isOpen) return null;
+
+  const textMatched = !requireText || typedConfirm.trim() === requireText.trim();
+  const confirmDisabled = busy || !textMatched;
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-dialog-title"
+      aria-describedby="confirm-dialog-desc"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
       onClick={() => !busy && onClose()}
     >
       <div
+        ref={dialogRef}
         className="w-full max-w-md overflow-hidden rounded-2xl border border-zinc-700 bg-[#141418] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
@@ -82,8 +131,29 @@ export default function ConfirmDialog({
           </button>
         </div>
 
-        <div className="px-5 py-4 text-xs leading-relaxed text-zinc-400">
+        <div
+          id="confirm-dialog-desc"
+          className="px-5 py-4 text-xs leading-relaxed text-zinc-400"
+        >
           {description}
+          {requireText && (
+            <div className="mt-3 space-y-1.5">
+              <label
+                htmlFor="confirm-dialog-require-input"
+                className="block font-mono text-[11px] text-zinc-300"
+              >
+                {requireTextLabel || `Type "${requireText}" to confirm:`}
+              </label>
+              <input
+                id="confirm-dialog-require-input"
+                type="text"
+                value={typedConfirm}
+                onChange={(e) => setTypedConfirm(e.target.value)}
+                placeholder={requireText}
+                className="h-9 w-full rounded-lg border border-zinc-700 bg-[#09090b] px-3 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-rose-500/50 focus:outline-none"
+              />
+            </div>
+          )}
           {error && (
             <div
               role="alert"
@@ -105,7 +175,7 @@ export default function ConfirmDialog({
           </button>
           <button
             type="button"
-            disabled={busy}
+            disabled={confirmDisabled}
             onClick={onConfirm}
             className={`inline-flex min-h-9 items-center justify-center rounded-lg px-4 text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer ${
               tone === "danger"

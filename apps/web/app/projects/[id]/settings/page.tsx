@@ -18,6 +18,7 @@ import SecretsTable, { SecretRow } from "@/components/settings/SecretsTable";
 import { apiRequest } from "@/lib/api/client";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
 import { projectsApi } from "@/lib/api/projectsApi";
+import BrandedLoader from "@/components/ui/BrandedLoader";
 import { Project, DeploymentRecord } from "@/lib/api/types";
 
 function ProjectSettingsContent() {
@@ -602,11 +603,7 @@ function ProjectSettingsContent() {
 export default function ProjectSettingsPage() {
   return (
     <Suspense
-      fallback={
-        <div className="min-h-screen bg-[#09090b] p-8 text-xs text-zinc-400">
-          Loading settings...
-        </div>
-      }
+      fallback={<BrandedLoader message="Loading settings" />}
     >
       <ProjectSettingsContent />
     </Suspense>

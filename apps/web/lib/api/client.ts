@@ -1,3 +1,5 @@
+import { getActiveImpersonation } from "@/lib/impersonate";
+
 const CONFIGURED_BASE_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "";
 
 function isLocalHostname(hostname: string): boolean {
@@ -67,9 +69,11 @@ export async function apiRequest<T>(
     ? `${BASE_URL.replace(/\/$/, "")}${cleanEndpoint}`
     : cleanEndpoint;
 
+  const activeImpersonation = getActiveImpersonation();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     ...getAuthHeader(),
+    ...(activeImpersonation ? { "X-AgentCloud-Impersonate-ReadOnly": "1" } : {}),
     ...((options.headers as Record<string, string>) || {}),
   };
 
