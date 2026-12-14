@@ -20,6 +20,8 @@ __pycache__/
 *.pem
 
 # Node / Frontend build outputs
+.agent/skills/impeccable/
+.agents/
 node_modules/
 **/node_modules/
 .next/
