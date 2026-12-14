@@ -1,11 +1,10 @@
 import Link from "next/link";
 import { ShieldCheck } from "lucide-react";
-import Navbar from "@/components/layout/Navbar";
+import AppShell from "@/components/layout/AppShell";
 
 export default function LegalCompliancePage() {
   return (
-    <main className="min-h-screen bg-[#09090b] text-zinc-100">
-      <Navbar />
+    <AppShell>
 
       <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6 space-y-8">
         <header className="border-b border-zinc-800 pb-5">
@@ -46,7 +45,7 @@ export default function LegalCompliancePage() {
           <Link href="/status" className="hover:text-zinc-300">Platform Status</Link>
         </footer>
       </div>
-    </main>
+    </AppShell>
   );
 }
 

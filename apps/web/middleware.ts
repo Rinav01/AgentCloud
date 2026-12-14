@@ -11,7 +11,7 @@ interface ParsedSession {
 }
 
 function parseSessionToken(token?: string): ParsedSession {
-  if (!token || token.trim().length < 16) {
+  if (!token || token.trim().length < 16 || token.startsWith("demo-session-token-")) {
     return { valid: false, isJwt: false, role: null };
   }
   const parts = token.split(".");

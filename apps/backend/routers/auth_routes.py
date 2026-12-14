@@ -362,3 +362,19 @@ async def reset_password(
         message="Password has been successfully reset. You may now log in with your new password.",
     )
 
+
+@router.post(
+    "/logout",
+    summary="Revoke the current user session tokens",
+)
+async def logout(
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> dict[str, str]:
+    """Revoke all active JWT sessions issued for the authenticated user."""
+    try:
+        from session_lifecycle import session_lifecycle
+    except ImportError:
+        from apps.backend.session_lifecycle import session_lifecycle
+    session_lifecycle.revoke_all_for_owner(f"user:{current_user.id}")
+    return {"status": "logged_out"}
+

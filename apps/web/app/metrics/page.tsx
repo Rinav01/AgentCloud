@@ -2,14 +2,12 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { Activity, ArrowLeft, ShieldAlert, ArrowRight, ShieldCheck } from "lucide-react";
-import Navbar from "@/components/layout/Navbar";
+import { Activity, ArrowLeft, ShieldAlert, ShieldCheck } from "lucide-react";
+import AppShell from "@/components/layout/AppShell";
 import ServerObservabilityDashboard from "@/components/observability/ServerObservabilityDashboard";
 import { authApi } from "@/lib/api/authApi";
 
 export default function MetricsPage() {
-  const router = useRouter();
   const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
 
   useEffect(() => {
@@ -22,21 +20,19 @@ export default function MetricsPage() {
 
   if (isAdmin === null) {
     return (
-      <main id="main-content" className="min-h-screen bg-[#09090b] text-zinc-100">
-        <Navbar />
+      <AppShell>
         <div className="mx-auto max-w-[1440px] px-4 py-16 sm:px-6">
           <div className="mx-auto max-w-md rounded-xl border border-zinc-800 bg-[#121215] p-8 text-center text-xs text-zinc-400">
             Verifying administrator credentials...
           </div>
         </div>
-      </main>
+      </AppShell>
     );
   }
 
   if (isAdmin === false) {
     return (
-      <main id="main-content" className="min-h-screen bg-[#09090b] text-zinc-100">
-        <Navbar />
+      <AppShell>
         <div className="mx-auto max-w-[1440px] px-4 py-16 sm:px-6">
           <div className="mx-auto max-w-lg rounded-xl border border-zinc-800 bg-[#121215] p-8 text-center shadow-xl">
             <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-indigo-500/30 bg-indigo-500/10 text-indigo-400">
@@ -66,14 +62,12 @@ export default function MetricsPage() {
             </div>
           </div>
         </div>
-      </main>
+      </AppShell>
     );
   }
 
   return (
-    <main id="main-content" className="min-h-screen bg-[#09090b] text-zinc-100">
-      <Navbar />
-
+    <AppShell>
       <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800 pb-5 mb-6">
@@ -110,7 +104,7 @@ export default function MetricsPage() {
         {/* Dashboard Content */}
         <ServerObservabilityDashboard />
       </div>
-    </main>
+    </AppShell>
   );
 }
 

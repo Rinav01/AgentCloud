@@ -22,10 +22,17 @@ import {
   Keyboard,
   Terminal,
   Settings,
+  ChevronDown,
+  LogOut,
 } from "lucide-react";
 import AgentCloudLogo from "@/components/ui/AgentCloudLogo";
-import { API_BASE_URL, ApiError, hasAuthToken } from "@/lib/api/client";
-import { authApi } from "@/lib/api/authApi";
+import { API_BASE_URL, ApiError } from "@/lib/api/client";
+import {
+  AUTH_CHANGED_EVENT,
+  authApi,
+  readClientAuthState,
+  type ClientAuthState,
+} from "@/lib/api/authApi";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
 import { projectsApi } from "@/lib/api/projectsApi";
 import {
@@ -51,17 +58,24 @@ const baseNavItems = [
 ];
 
 const quickJumpCommands = [
-  { label: "All Projects Catalog", href: "/projects", category: "Navigation", icon: FolderGit2 },
+  { label: "All Projects Catalog", href: "/projects", category: "Navigation", icon: FolderGit2, authOnly: true },
   { label: "Interactive Services Architecture Map", href: "/services", category: "Platform", icon: ShieldCheck },
-  { label: "Deploy New Repository", href: "/projects/new", category: "Actions", icon: Plus },
-  { label: "System & Platform Admin", href: "/admin", category: "Platform", icon: Activity },
+  { label: "Deploy New Repository", href: "/projects/new", category: "Actions", icon: Plus, authOnly: true },
+  { label: "System & Platform Admin", href: "/admin", category: "Platform", icon: Activity, authOnly: true, adminOnly: true },
   { label: "Developer Documentation", href: "/docs", category: "Docs", icon: BookOpen },
   { label: "Platform Health & Status", href: "/status", category: "Platform", icon: Activity },
   { label: "About AgentCloud", href: "/about", category: "Platform", icon: BookOpen },
   { label: "Privacy & Legal", href: "/legal", category: "Platform", icon: ShieldCheck },
-  { label: "Account Profile & Settings", href: "/profile", category: "Account", icon: User },
-  { label: "Account Sign In", href: "/login", category: "Account", icon: User },
+  { label: "Account Profile & Settings", href: "/profile", category: "Account", icon: User, authOnly: true },
+  { label: "Account Sign In", href: "/login", category: "Account", icon: User, guestOnly: true },
 ];
+
+const UNAUTHENTICATED_STATE: ClientAuthState = {
+  authenticated: false,
+  isAdmin: false,
+  username: null,
+  email: null,
+};
 
 export interface NavbarProps {
   mode?: "standalone" | "topbar";
@@ -78,7 +92,8 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
     setOpenMenuPath(resolved ? pathname : null);
   };
   const [query, setQuery] = useState("");
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [authState, setAuthState] = useState<ClientAuthState>(UNAUTHENTICATED_STATE);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [apiHealthy, setApiHealthy] = useState<boolean | null>(null);
   const [startingSession, setStartingSession] = useState(false);
   const [recentProjects, setRecentProjects] = useState<RecentProjectEntry[]>([]);
@@ -90,25 +105,40 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
   const [unreadCount, setUnreadCount] = useState(0);
   const [resolvedProjectName, setResolvedProjectName] = useState<string | null>(null);
 
+  const isAdmin = authState.isAdmin;
+
   useEffect(() => {
     let cancelled = false;
-    Promise.resolve().then(() => {
+
+    const syncAuthAndNotifications = () => {
       if (cancelled) return;
-      try {
-        const token =
-          typeof window !== "undefined"
-            ? localStorage.getItem("agentcloud_session_token") || ""
-            : "";
-        const parts = token.split(".");
-        if (parts.length === 3) {
-          const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-          const payload = JSON.parse(atob(b64));
-          setIsAdmin(payload?.role === "admin");
-        }
-      } catch {
-        setIsAdmin(false);
+      const nextAuth = readClientAuthState();
+      setAuthState(nextAuth);
+
+      if (nextAuth.authenticated) {
+        preferencesApi
+          .listNotifications(25)
+          .then((res) => {
+            if (!cancelled) {
+              setNotifications(res.notifications || []);
+              setUnreadCount(res.unread_count || 0);
+            }
+          })
+          .catch((err) => {
+            if (cancelled) return;
+            if (err instanceof ApiError && err.status === 401) {
+              authApi.logout();
+              setNotifications([]);
+              setUnreadCount(0);
+            }
+          });
+      } else {
+        setNotifications([]);
+        setUnreadCount(0);
       }
-    });
+    };
+
+    Promise.resolve().then(syncAuthAndNotifications);
 
     fetch(`${API_BASE_URL}/healthz`)
       .then((res) => {
@@ -118,27 +148,23 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
         if (!cancelled) setApiHealthy(false);
       });
 
-    if (hasAuthToken()) {
-      preferencesApi
-        .listNotifications(25)
-        .then((res) => {
-          if (!cancelled) {
-            setNotifications(res.notifications || []);
-            setUnreadCount(res.unread_count || 0);
-          }
-        })
-        .catch((err) => {
-          if (cancelled) return;
-          if (err instanceof ApiError && err.status === 401) {
-            authApi.logout();
-            setNotifications([]);
-            setUnreadCount(0);
-          }
-        });
-    }
+    const onStorage = (e: StorageEvent) => {
+      if (
+        e.key === null ||
+        e.key === "agentcloud_session_token" ||
+        e.key === "agentcloud_user_profile"
+      ) {
+        syncAuthAndNotifications();
+      }
+    };
+
+    window.addEventListener(AUTH_CHANGED_EVENT, syncAuthAndNotifications);
+    window.addEventListener("storage", onStorage);
 
     return () => {
       cancelled = true;
+      window.removeEventListener(AUTH_CHANGED_EVENT, syncAuthAndNotifications);
+      window.removeEventListener("storage", onStorage);
     };
   }, [pathname]);
 
@@ -171,7 +197,7 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
         clearTimeout(t2);
       };
     }
-    if (hasAuthToken()) {
+    if (authState.authenticated) {
       deploymentsApi
         .getDeployment(projId)
         .then((dep) => {
@@ -191,10 +217,10 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
       cancelled = true;
       clearTimeout(t);
     };
-  }, [pathname]);
+  }, [pathname, authState.authenticated]);
 
   useEffect(() => {
-    if (!commandOpen || !hasAuthToken()) return;
+    if (!commandOpen || !authState.authenticated) return;
     let cancelled = false;
     projectsApi
       .list()
@@ -205,7 +231,7 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
     return () => {
       cancelled = true;
     };
-  }, [commandOpen]);
+  }, [commandOpen, authState.authenticated]);
 
   useHotkeys({
     onProjects: () => router.push("/projects"),
@@ -218,6 +244,11 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
   });
 
   const handleStartNewSession = async () => {
+    if (!authState.authenticated) {
+      setMobileMenuOpen(false);
+      router.push("/login?next=/projects/new");
+      return;
+    }
     setStartingSession(true);
     setMobileMenuOpen(false);
     try {
@@ -234,7 +265,11 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
     }
   };
 
-  const navItems = baseNavItems.filter((item) => !item.adminOnly || isAdmin);
+  const navItems = baseNavItems.filter(
+    (item) =>
+      (!item.adminOnly || isAdmin) &&
+      (authState.authenticated || !["/projects", "/admin", "/profile"].includes(item.href))
+  );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -246,6 +281,7 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
         setMobileMenuOpen(false);
         setShortcutsOpen(false);
         setNotifOpen(false);
+        setAccountOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -311,7 +347,12 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
 
   const staticCommands: PaletteItem[] = [
     ...quickJumpCommands
-      .filter((cmd) => isAdmin || cmd.href !== "/admin")
+      .filter((cmd) => {
+        if (cmd.adminOnly && !isAdmin) return false;
+        if (cmd.authOnly && !authState.authenticated) return false;
+        if (cmd.guestOnly && authState.authenticated) return false;
+        return true;
+      })
       .map((cmd) => ({ key: cmd.href, ...cmd })),
     {
       key: "shortcuts-help",
@@ -361,12 +402,14 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
               /
             </span>
 
-            <Link
-              href="/projects"
-              className="hidden items-center gap-1.5 rounded px-1.5 py-1 font-mono text-xs text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-200 lg:inline-flex"
-            >
-              <span>workspace</span>
-            </Link>
+            {authState.authenticated && (
+              <Link
+                href="/projects"
+                className="hidden items-center gap-1.5 rounded px-1.5 py-1 font-mono text-xs text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-200 lg:inline-flex"
+              >
+                <span>workspace</span>
+              </Link>
+            )}
 
             {activeProjectId && (
               <>
@@ -467,107 +510,114 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
               <Search className="h-3.5 w-3.5" />
             </button>
 
-            <button
-              type="button"
-              onClick={handleStartNewSession}
-              disabled={startingSession}
-              data-testid="new-session-btn"
-              title="Close active session, cancel in-flight jobs, and start fresh"
-              className="inline-flex h-8 sm:h-7 items-center gap-1.5 rounded-md border border-zinc-800 bg-[#121215] px-2 sm:px-2.5 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-white disabled:opacity-50 cursor-pointer"
-            >
-              <RotateCcw
-                className={`h-3 w-3 ${startingSession ? "animate-spin" : ""}`}
-              />
-              <span className="hidden lg:inline">New Session</span>
-            </button>
+            {authState.authenticated && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleStartNewSession}
+                  disabled={startingSession}
+                  data-testid="new-session-btn"
+                  title="Close active session, cancel in-flight jobs, and start fresh"
+                  className="inline-flex h-8 sm:h-7 items-center gap-1.5 rounded-md border border-zinc-800 bg-[#121215] px-2 sm:px-2.5 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-white disabled:opacity-50 cursor-pointer"
+                >
+                  <RotateCcw
+                    className={`h-3 w-3 ${startingSession ? "animate-spin" : ""}`}
+                  />
+                  <span className="hidden lg:inline">New Session</span>
+                </button>
 
-            <Link
-              href="/projects/new"
-              className="inline-flex h-8 sm:h-7 items-center gap-1.5 rounded-md bg-zinc-100 px-2.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-white"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">New Project</span>
-            </Link>
+                <Link
+                  href="/projects/new"
+                  className="inline-flex h-8 sm:h-7 items-center gap-1.5 rounded-md bg-zinc-100 px-2.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-white"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">New Project</span>
+                </Link>
 
-            {/* In-App Notifications Bell */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setNotifOpen((v) => !v)}
-                aria-label="Open notifications"
-                aria-expanded={notifOpen}
-                className="relative flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-md border border-zinc-800 bg-[#121215] text-zinc-300 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-white cursor-pointer"
-              >
-                <Bell className="h-3.5 w-3.5" />
-                {unreadCount > 0 && (
-                  <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-indigo-500 px-1 font-mono text-[9px] font-bold text-white">
-                    {unreadCount > 9 ? "9+" : unreadCount}
-                  </span>
-                )}
-              </button>
-
-              <PopoverSurface
-                isOpen={notifOpen}
-                role="dialog"
-                aria-label="In-app notifications"
-                className="absolute right-0 top-9 z-50 w-80 origin-top-right overflow-hidden rounded-xl border border-zinc-700 bg-[#14151b] shadow-2xl"
-              >
-                  <div className="flex items-center justify-between border-b border-zinc-800 px-3.5 py-2.5">
-                    <span className="font-mono text-xs font-semibold text-zinc-200">
-                      Notifications
-                    </span>
+                {/* In-App Notifications Bell */}
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNotifOpen((v) => !v);
+                      setAccountOpen(false);
+                    }}
+                    aria-label="Open notifications"
+                    aria-expanded={notifOpen}
+                    className="relative flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-md border border-zinc-800 bg-[#121215] text-zinc-300 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-white cursor-pointer"
+                  >
+                    <Bell className="h-3.5 w-3.5" />
                     {unreadCount > 0 && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await preferencesApi.markAllNotificationsRead();
-                          setUnreadCount(0);
-                          setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-                        }}
-                        className="font-mono text-[11px] text-indigo-300 hover:text-indigo-200 cursor-pointer"
-                      >
-                        Mark all read
-                      </button>
+                      <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-indigo-500 px-1 font-mono text-[9px] font-bold text-white">
+                        {unreadCount > 9 ? "9+" : unreadCount}
+                      </span>
                     )}
-                  </div>
-                  <div className="max-h-72 divide-y divide-zinc-800/70 overflow-y-auto">
-                    {notifications.length === 0 ? (
-                      <div className="px-4 py-6 text-center text-xs text-zinc-500">
-                        You&apos;re all caught up. Deployment alerts &amp; support updates appear here.
+                  </button>
+
+                  <PopoverSurface
+                    isOpen={notifOpen}
+                    role="dialog"
+                    aria-label="In-app notifications"
+                    className="absolute right-0 top-9 z-50 w-80 origin-top-right overflow-hidden rounded-xl border border-zinc-700 bg-[#14151b] shadow-2xl"
+                  >
+                      <div className="flex items-center justify-between border-b border-zinc-800 px-3.5 py-2.5">
+                        <span className="font-mono text-xs font-semibold text-zinc-200">
+                          Notifications
+                        </span>
+                        {unreadCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await preferencesApi.markAllNotificationsRead();
+                              setUnreadCount(0);
+                              setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+                            }}
+                            className="font-mono text-[11px] text-indigo-300 hover:text-indigo-200 cursor-pointer"
+                          >
+                            Mark all read
+                          </button>
+                        )}
                       </div>
-                    ) : (
-                      notifications.map((n) => (
-                        <button
-                          key={n.id}
-                          type="button"
-                          onClick={async () => {
-                            if (!n.read) {
-                              await preferencesApi.markNotificationRead(n.id).catch(() => {});
-                              setNotifications((prev) =>
-                                prev.map((x) => (x.id === n.id ? { ...x, read: true } : x))
-                              );
-                              setUnreadCount((c) => Math.max(0, c - 1));
-                            }
-                            setNotifOpen(false);
-                            if (n.href) router.push(n.href);
-                          }}
-                          className={`flex w-full flex-col gap-1 px-3.5 py-2.5 text-left transition-colors hover:bg-zinc-900/70 cursor-pointer ${
-                            n.read ? "opacity-70" : "bg-indigo-500/5"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-semibold text-zinc-100">{n.title}</span>
-                            {!n.read && <span className="h-2 w-2 shrink-0 rounded-full bg-indigo-400" />}
+                      <div className="max-h-72 divide-y divide-zinc-800/70 overflow-y-auto">
+                        {notifications.length === 0 ? (
+                          <div className="px-4 py-6 text-center text-xs text-zinc-500">
+                            You&apos;re all caught up. Deployment alerts &amp; support updates appear here.
                           </div>
-                          {n.body && (
-                            <p className="text-[11px] leading-relaxed text-zinc-400">{n.body}</p>
-                          )}
-                        </button>
-                      ))
-                    )}
-                  </div>
-              </PopoverSurface>
-            </div>
+                        ) : (
+                          notifications.map((n) => (
+                            <button
+                              key={n.id}
+                              type="button"
+                              onClick={async () => {
+                                if (!n.read) {
+                                  await preferencesApi.markNotificationRead(n.id).catch(() => {});
+                                  setNotifications((prev) =>
+                                    prev.map((x) => (x.id === n.id ? { ...x, read: true } : x))
+                                  );
+                                  setUnreadCount((c) => Math.max(0, c - 1));
+                                }
+                                setNotifOpen(false);
+                                if (n.href) router.push(n.href);
+                              }}
+                              className={`flex w-full flex-col gap-1 px-3.5 py-2.5 text-left transition-colors hover:bg-zinc-900/70 cursor-pointer ${
+                                n.read ? "opacity-70" : "bg-indigo-500/5"
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-semibold text-zinc-100">{n.title}</span>
+                                {!n.read && <span className="h-2 w-2 shrink-0 rounded-full bg-indigo-400" />}
+                              </div>
+                              {n.body && (
+                                <p className="text-[11px] leading-relaxed text-zinc-400">{n.body}</p>
+                              )}
+                            </button>
+                          ))
+                        )}
+                      </div>
+                  </PopoverSurface>
+                </div>
+              </>
+            )}
 
             <button
               type="button"
@@ -579,14 +629,87 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
               ?
             </button>
 
-            <Link
-              href="/profile"
-              title="Account profile & logout"
-              aria-label="Account sign in"
-              className="hidden h-7 w-7 items-center justify-center rounded-md border border-zinc-800 bg-[#121215] text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-white sm:flex"
-            >
-              <User className="h-3.5 w-3.5" />
-            </Link>
+            {authState.authenticated ? (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAccountOpen((v) => !v);
+                    setNotifOpen(false);
+                  }}
+                  aria-label="Account menu"
+                  aria-expanded={accountOpen}
+                  data-testid="navbar-account-menu"
+                  className="flex h-8 sm:h-7 items-center gap-1.5 rounded-md border border-zinc-800 bg-[#121215] px-2 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-white cursor-pointer"
+                >
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
+                  <User className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                  <span className="hidden max-w-[110px] truncate xl:inline">
+                    {authState.username || authState.email || "Account"}
+                  </span>
+                  <ChevronDown className="hidden h-3 w-3 shrink-0 text-zinc-500 sm:inline" />
+                </button>
+
+                <PopoverSurface
+                  isOpen={accountOpen}
+                  role="menu"
+                  aria-label="Account options"
+                  className="absolute right-0 top-9 z-50 w-60 origin-top-right overflow-hidden rounded-xl border border-zinc-700 bg-[#14151b] shadow-2xl"
+                >
+                  <div className="border-b border-zinc-800 px-3.5 py-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-xs font-semibold text-zinc-100">
+                        {authState.username || "Authenticated User"}
+                      </span>
+                      {authState.isAdmin && (
+                        <span className="shrink-0 rounded border border-indigo-400/30 bg-indigo-500/15 px-1.5 py-0.5 font-mono text-[10px] uppercase text-indigo-300">
+                          Admin
+                        </span>
+                      )}
+                    </div>
+                    {authState.email && (
+                      <p className="mt-0.5 truncate font-mono text-[11px] text-zinc-400">
+                        {authState.email}
+                      </p>
+                    )}
+                  </div>
+                  <div className="space-y-0.5 p-1.5">
+                    <Link
+                      href="/profile"
+                      role="menuitem"
+                      onClick={() => setAccountOpen(false)}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs text-zinc-200 transition-colors hover:bg-zinc-800/80 hover:text-white"
+                    >
+                      <User className="h-3.5 w-3.5 text-zinc-400" />
+                      <span>Profile &amp; GitHub</span>
+                    </Link>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-testid="navbar-signout-btn"
+                      onClick={() => {
+                        setAccountOpen(false);
+                        authApi.logout({ notifyBackend: true });
+                        router.push("/login");
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-rose-300 transition-colors hover:bg-rose-500/10 hover:text-rose-200 cursor-pointer"
+                    >
+                      <LogOut className="h-3.5 w-3.5" />
+                      <span>Sign out</span>
+                    </button>
+                  </div>
+                </PopoverSurface>
+              </div>
+            ) : (
+              <Link
+                href="/login"
+                data-testid="navbar-signin-link"
+                className="inline-flex h-8 sm:h-7 items-center gap-1.5 rounded-md border border-zinc-800 bg-[#121215] px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-white"
+              >
+                <User className="h-3.5 w-3.5 text-zinc-400" />
+                <span>Sign In</span>
+              </Link>
+            )}
 
             {/* Mobile/Tablet Hamburger Toggle */}
             <button
@@ -662,11 +785,11 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
                     </span>
                   </span>
                   <Link
-                    href="/projects/new"
+                    href={authState.authenticated ? "/projects/new" : "/login"}
                     onClick={() => setMobileMenuOpen(false)}
                     className="font-semibold text-zinc-100 underline underline-offset-4"
                   >
-                    + Deploy Repo
+                    {authState.authenticated ? "+ Deploy Repo" : "Sign In"}
                   </Link>
                 </div>
               </div>

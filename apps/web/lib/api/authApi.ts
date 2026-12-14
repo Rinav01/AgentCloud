@@ -27,6 +27,102 @@ export interface UserResponse {
 
 const TOKEN_KEY = "agentcloud_session_token";
 const USER_KEY = "agentcloud_user_profile";
+export const AUTH_CHANGED_EVENT = "agentcloud:auth-changed";
+
+export interface ClientAuthState {
+  authenticated: boolean;
+  isAdmin: boolean;
+  username: string | null;
+  email: string | null;
+}
+
+function readAuthCookie(): string | null {
+  if (typeof document === "undefined") return null;
+  const match = document.cookie
+    .split("; ")
+    .find((row) => row.startsWith(`${TOKEN_KEY}=`));
+  if (!match) return null;
+  const raw = match.slice(TOKEN_KEY.length + 1).trim();
+  if (!raw) return null;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+function parseJwtPayload(token: string): Record<string, unknown> | null {
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  try {
+    const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = b64.padEnd(b64.length + ((4 - (b64.length % 4)) % 4), "=");
+    return JSON.parse(atob(padded)) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+export function readClientAuthState(): ClientAuthState {
+  const empty: ClientAuthState = {
+    authenticated: false,
+    isAdmin: false,
+    username: null,
+    email: null,
+  };
+  if (typeof window === "undefined") return empty;
+
+  const lsToken = localStorage.getItem(TOKEN_KEY)?.trim() || "";
+  const cookieToken = readAuthCookie()?.trim() || "";
+  const token = lsToken || cookieToken;
+
+  if (!token || token.length < 16 || token.startsWith("demo-session-token-")) {
+    return empty;
+  }
+
+  const parts = token.split(".");
+  let payload: Record<string, unknown> | null = null;
+  if (parts.length === 3) {
+    payload = parseJwtPayload(token);
+    if (!payload || payload.purpose) {
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(USER_KEY);
+      clearAuthCookies();
+      return empty;
+    }
+    if (typeof payload.exp === "number" && payload.exp * 1000 <= Date.now()) {
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(USER_KEY);
+      clearAuthCookies();
+      return empty;
+    }
+  } else if (!/^[A-Za-z0-9_-]{24,}$/.test(token)) {
+    return empty;
+  }
+
+  // Keep cookie and localStorage synchronized so SSR middleware and client API stay consistent.
+  if (lsToken && !cookieToken) {
+    setAuthCookies(lsToken);
+  } else if (!lsToken && cookieToken) {
+    localStorage.setItem(TOKEN_KEY, cookieToken);
+  }
+
+  const cached = authApi.getCachedUser();
+  const isAdmin =
+    payload?.role === "admin" ||
+    (typeof cached?.role === "string" && cached.role.toLowerCase() === "admin");
+
+  return {
+    authenticated: true,
+    isAdmin,
+    username:
+      cached?.username ||
+      (typeof payload?.username === "string" ? payload.username : null),
+    email:
+      cached?.email ||
+      (typeof payload?.email === "string" ? payload.email : null),
+  };
+}
 
 function setAuthCookies(token: string) {
   if (typeof document !== "undefined") {
@@ -62,6 +158,7 @@ export const authApi = {
           username: payload.email.split("@")[0],
         })
       );
+      window.dispatchEvent(new Event(AUTH_CHANGED_EVENT));
     }
 
     return res;
@@ -178,11 +275,20 @@ export const authApi = {
     });
   },
 
-  logout: () => {
+  logout: (options?: { notifyBackend?: boolean }) => {
     if (typeof window !== "undefined") {
+      const token = (localStorage.getItem(TOKEN_KEY) || readAuthCookie() || "").trim();
+      if (options?.notifyBackend && token && !token.startsWith("demo-session-token-")) {
+        void apiRequest("/api/auth/logout", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+          keepalive: true,
+        }).catch(() => {});
+      }
       localStorage.removeItem(TOKEN_KEY);
       localStorage.removeItem(USER_KEY);
       clearAuthCookies();
+      window.dispatchEvent(new Event(AUTH_CHANGED_EVENT));
     }
   },
 

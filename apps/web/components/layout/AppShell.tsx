@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Activity,
   BookOpen,
@@ -16,10 +16,23 @@ import {
 } from "lucide-react";
 import AgentCloudLogo from "@/components/ui/AgentCloudLogo";
 import Navbar from "@/components/layout/Navbar";
+import PublicNavbar from "@/components/layout/PublicNavbar";
 import Tooltip from "@/components/ui/Tooltip";
+import {
+  AUTH_CHANGED_EVENT,
+  readClientAuthState,
+  type ClientAuthState,
+} from "@/lib/api/authApi";
 import { cn } from "@/lib/utils";
 
 const SIDEBAR_STORAGE_KEY = "agentcloud_sidebar_collapsed";
+const PUBLIC_ROUTES = new Set(["/services", "/docs", "/status", "/legal"]);
+const UNAUTHENTICATED_STATE: ClientAuthState = {
+  authenticated: false,
+  isAdmin: false,
+  username: null,
+  email: null,
+};
 
 interface NavGroup {
   label: string;
@@ -94,26 +107,64 @@ export interface AppShellProps {
 
 export function AppShell({ children, contentClassName }: AppShellProps) {
   const pathname = usePathname() || "/projects";
+  const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [authState, setAuthState] = useState<ClientAuthState>(UNAUTHENTICATED_STATE);
+  const wasAuthenticatedRef = useRef(false);
+
+  const isPublicRoute = PUBLIC_ROUTES.has(pathname);
 
   useEffect(() => {
-    const t = setTimeout(() => {
+    let active = true;
+    const syncState = () => {
+      if (!active) return;
       try {
         setCollapsed(localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1");
-        const token = localStorage.getItem("agentcloud_session_token") || "";
-        const parts = token.split(".");
-        if (parts.length === 3) {
-          const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-          const payload = JSON.parse(atob(b64));
-          setIsAdmin(payload?.role === "admin");
-        }
       } catch {
-        setIsAdmin(false);
+        // Ignore storage restrictions
       }
-    }, 0);
-    return () => clearTimeout(t);
-  }, [pathname]);
+      const next = readClientAuthState();
+      if (wasAuthenticatedRef.current && !next.authenticated && !PUBLIC_ROUTES.has(pathname)) {
+        router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+      }
+      wasAuthenticatedRef.current = next.authenticated;
+      setAuthState(next);
+    };
+
+    const t = setTimeout(syncState, 0);
+
+    const onStorage = (e: StorageEvent) => {
+      if (
+        e.key === null ||
+        e.key === "agentcloud_session_token" ||
+        e.key === "agentcloud_user_profile"
+      ) {
+        syncState();
+      }
+    };
+
+    window.addEventListener(AUTH_CHANGED_EVENT, syncState);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      active = false;
+      clearTimeout(t);
+      window.removeEventListener(AUTH_CHANGED_EVENT, syncState);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [pathname, router]);
+
+  const isAdmin = authState.isAdmin;
+
+  if (isPublicRoute && !authState.authenticated) {
+    return (
+      <div className="flex min-h-screen flex-col bg-[#09090b] text-zinc-100">
+        <PublicNavbar />
+        <main id="main-content" className={cn("flex-1", contentClassName)}>
+          {children}
+        </main>
+      </div>
+    );
+  }
 
   const toggleCollapsed = () => {
     setCollapsed((prev) => {
