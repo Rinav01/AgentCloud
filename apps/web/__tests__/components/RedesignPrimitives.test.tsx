@@ -6,6 +6,7 @@ import AnsiTerminal from "../../components/sandbox/AnsiTerminal";
 import GitDiffStudio from "../../components/remediation/GitDiffStudio";
 import GatekeeperModal from "../../components/deployment/GatekeeperModal";
 import SecretsTable from "../../components/settings/SecretsTable";
+import RemediationAgentView from "../../components/remediation/RemediationAgentView";
 
 vi.mock("../../lib/api/deploymentsApi", () => ({
   deploymentsApi: {
@@ -156,6 +157,42 @@ describe("Redesign Real-World UI Primitives", () => {
     const sandboxCard = sandboxTitle.closest("div.rounded-lg");
     expect(sandboxCard?.className).not.toContain("border-emerald-500/30");
     expect(screen.getByText(/Attempt 1\/3: REMEDIATING/i)).toBeInTheDocument();
+  });
+
+  it("AnsiTerminal filters logs by severity chips and surfaces Next Error button", () => {
+    const logs = [
+      "14:02:18.100 INFO Cloning git repo",
+      "14:02:19.200 WARN Missing lockfile cache",
+      "14:02:20.300 ERROR Connection refused on 5432",
+      "14:02:21.400 HTTP 200 OK Ready",
+    ];
+    render(<AnsiTerminal title="Sandbox Console" logs={logs} />);
+
+    const nextErrorBtn = screen.getByTestId("terminal-next-error");
+    expect(nextErrorBtn).toBeInTheDocument();
+    fireEvent.click(nextErrorBtn);
+
+    fireEvent.click(screen.getByRole("button", { name: /^Error/i }));
+    expect(screen.getByText(/Connection refused on 5432/)).toBeInTheDocument();
+    expect(screen.queryByText(/Cloning git repo/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^All/i }));
+    expect(screen.getByText(/Cloning git repo/)).toBeInTheDocument();
+  });
+
+  it("RemediationAgentView displays the 4-stage reasoning summary strip", () => {
+    render(
+      <RemediationAgentView
+        deploymentId="dep-agent-1"
+        pipelineState="AWAITING_APPROVAL"
+        failureClass="PORT_BIND_ERROR"
+        errorMessage="Container bound to 127.0.0.1 instead of 0.0.0.0"
+      />
+    );
+
+    const flow = screen.getByTestId("agent-reasoning-flow");
+    expect(flow).toHaveTextContent("PORT_BIND_ERROR");
+    expect(flow).toHaveTextContent("Passed Sandbox Gate");
   });
 });
 

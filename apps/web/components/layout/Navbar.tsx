@@ -62,7 +62,11 @@ const quickJumpCommands = [
   { label: "Account Sign In", href: "/login", category: "Account", icon: User },
 ];
 
-function NavbarContent() {
+export interface NavbarProps {
+  mode?: "standalone" | "topbar";
+}
+
+function NavbarContent({ mode = "standalone" }: NavbarProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [commandOpen, setCommandOpen] = useState(false);
@@ -333,17 +337,25 @@ function NavbarContent() {
           <div className="flex min-w-0 items-center gap-2 text-xs">
             <Link
               href="/"
-              className="group flex shrink-0 items-center gap-2 font-semibold tracking-tight text-zinc-100 transition-colors hover:text-white"
+              className={`group flex shrink-0 items-center gap-2 font-semibold tracking-tight text-zinc-100 transition-colors hover:text-white ${
+                mode === "topbar" ? "lg:hidden" : ""
+              }`}
             >
               <AgentCloudLogo size={24} animation="ambient" />
               <span className="text-[13px] font-semibold">AgentCloud</span>
             </Link>
 
-            <span className="hidden text-zinc-700 sm:inline">/</span>
+            <span
+              className={`hidden text-zinc-700 ${
+                mode === "topbar" ? "sm:inline lg:hidden" : "sm:inline"
+              }`}
+            >
+              /
+            </span>
 
             <Link
               href="/projects"
-              className="hidden items-center gap-1.5 rounded px-1.5 py-1 font-mono text-xs text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-200 sm:inline-flex"
+              className="hidden items-center gap-1.5 rounded px-1.5 py-1 font-mono text-xs text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-200 lg:inline-flex"
             >
               <span>workspace</span>
             </Link>
@@ -366,18 +378,18 @@ function NavbarContent() {
           </div>
 
           {/* Center: Command Palette Trigger (⌘K) on md+ */}
-          <div className="hidden flex-1 justify-center px-4 md:flex">
+          <div className="hidden min-w-0 flex-1 justify-center px-2 md:flex lg:px-4">
             <button
               type="button"
               onClick={() => setCommandOpen(true)}
               aria-label="Open command palette"
-              className="flex h-7 w-full max-w-xs items-center justify-between rounded-md border border-zinc-800 bg-[#121215] px-2.5 text-xs text-zinc-400 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-zinc-300 cursor-pointer"
+              className="flex h-7 w-full max-w-[240px] lg:max-w-xs items-center justify-between gap-2 rounded-md border border-zinc-800 bg-[#121215] px-2.5 text-xs text-zinc-400 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-zinc-300 cursor-pointer"
             >
-              <span className="flex items-center gap-2">
-                <Search className="h-3.5 w-3.5 text-zinc-500" />
-                <span>Jump to projects, routes...</span>
+              <span className="flex min-w-0 items-center gap-2">
+                <Search className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                <span className="truncate">Jump to projects, routes...</span>
               </span>
-              <kbd className="inline-flex items-center gap-0.5 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+              <kbd className="inline-flex shrink-0 items-center gap-0.5 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
                 ⌘K
               </kbd>
             </button>
@@ -387,7 +399,9 @@ function NavbarContent() {
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
             <nav
               aria-label="Primary navigation"
-              className="hidden items-center gap-1 sm:flex"
+              className={`hidden items-center gap-1 ${
+                mode === "topbar" ? "" : "lg:flex"
+              }`}
             >
               {navItems.map((item) => {
                 const active = isActive(item.href);
@@ -407,7 +421,11 @@ function NavbarContent() {
               })}
             </nav>
 
-            <div className="hidden h-4 w-px bg-zinc-800 sm:block" />
+            <div
+              className={`hidden h-4 w-px bg-zinc-800 ${
+                mode === "topbar" ? "" : "lg:block"
+              }`}
+            />
 
             <div
               className="hidden items-center gap-1.5 rounded-full border border-zinc-800 bg-[#121215] px-2.5 py-0.5 text-[11px] text-zinc-400 xl:flex"
@@ -562,14 +580,14 @@ function NavbarContent() {
               <User className="h-3.5 w-3.5" />
             </Link>
 
-            {/* Mobile Hamburger Toggle */}
+            {/* Mobile/Tablet Hamburger Toggle */}
             <button
               type="button"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
               aria-label="Toggle navigation menu"
               aria-expanded={mobileMenuOpen}
               data-testid="mobile-nav-toggle"
-              className="flex h-8 w-8 items-center justify-center rounded-md border border-zinc-800 bg-[#121215] text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-900 sm:hidden cursor-pointer"
+              className="flex h-8 w-8 items-center justify-center rounded-md border border-zinc-800 bg-[#121215] text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-900 lg:hidden cursor-pointer"
             >
               {mobileMenuOpen ? (
                 <X className="h-4 w-4" />
@@ -580,7 +598,7 @@ function NavbarContent() {
           </div>
         </div>
 
-        {/* Mobile Responsive Navigation Drawer */}
+        {/* Mobile/Tablet Responsive Navigation Drawer */}
         <AnimatePresence>
           {mobileMenuOpen && (
             <motion.div
@@ -589,7 +607,7 @@ function NavbarContent() {
               animate={{ opacity: 1, height: "auto" }}
               exit={{ opacity: 0, height: 0 }}
               transition={{ duration: 0.18, ease: "easeOut" }}
-              className="overflow-hidden border-t border-zinc-800 bg-[#0d0d11] sm:hidden"
+              className="overflow-hidden border-t border-zinc-800 bg-[#0d0d11] lg:hidden"
             >
               <div className="space-y-2 px-4 py-3">
                 <nav
@@ -649,9 +667,10 @@ function NavbarContent() {
         </AnimatePresence>
       </header>
 
-      {/* Command Palette Modal (⌘K) */}
+      {/* Command Palette Modal (⌘K) — zero animation for high-frequency keyboard trigger */}
       <ModalSurface
         isOpen={commandOpen}
+        instant={true}
         align="top"
         onBackdropClick={() => setCommandOpen(false)}
         backdropClassName="fixed inset-0 z-50 flex justify-center bg-black/85 px-4"
@@ -746,9 +765,10 @@ function NavbarContent() {
             </div>
       </ModalSurface>
 
-      {/* Keyboard Shortcuts Modal (?) */}
+      {/* Keyboard Shortcuts Modal (?) — zero animation for keyboard trigger */}
       <ModalSurface
         isOpen={shortcutsOpen}
+        instant={true}
         role="dialog"
         aria-modal="true"
         aria-label="Keyboard shortcuts"
@@ -796,14 +816,14 @@ function NavbarContent() {
   );
 }
 
-export function Navbar() {
+export function Navbar({ mode = "standalone" }: NavbarProps = {}) {
   return (
     <Suspense
       fallback={
         <header className="sticky top-0 z-40 h-12 w-full border-b border-zinc-800 bg-[#09090b]" />
       }
     >
-      <NavbarContent />
+      <NavbarContent mode={mode} />
     </Suspense>
   );
 }

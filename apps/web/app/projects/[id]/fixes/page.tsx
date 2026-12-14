@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import Navbar from "@/components/layout/Navbar";
+import AppShell from "@/components/layout/AppShell";
 import ProjectWorkspaceHeader from "@/components/deployment/ProjectWorkspaceHeader";
 import RemediationAgentView from "@/components/remediation/RemediationAgentView";
 import WorkspaceCockpitSkeleton from "@/components/skeletons/WorkspaceCockpitSkeleton";
@@ -62,9 +62,7 @@ function RemediationFixesContent() {
   }, [id]);
 
   return (
-    <main id="main-content" className="min-h-screen bg-[#09090b] text-zinc-100">
-      <Navbar />
-
+    <AppShell>
       <div className="mx-auto max-w-[1440px] px-4 sm:px-6">
         <ProjectWorkspaceHeader
           projectId={id}
@@ -89,7 +87,7 @@ function RemediationFixesContent() {
           />
         </section>
       </div>
-    </main>
+    </AppShell>
   );
 }
 
@@ -97,12 +95,11 @@ export default function RemediationFixesPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#09090b]">
-          <Navbar />
+        <AppShell>
           <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6">
             <WorkspaceCockpitSkeleton />
           </div>
-        </div>
+        </AppShell>
       }
     >
       <RemediationFixesContent />

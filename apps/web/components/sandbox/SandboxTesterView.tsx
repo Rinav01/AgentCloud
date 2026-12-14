@@ -260,7 +260,7 @@ export default function SandboxTesterView({
   return (
     <div className="space-y-4">
       {/* Sandbox Header & Metrics */}
-      <div className="rounded-xl border border-zinc-800 bg-[#121215] p-4 sm:p-5">
+      <div className="rounded-xl border border-[#24262f] bg-[#111216] p-4 sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <div className="flex items-start gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-blue-500/30 bg-blue-500/10 text-blue-300">
@@ -274,7 +274,7 @@ export default function SandboxTesterView({
                 <span className="rounded-full border border-blue-500/30 bg-blue-500/10 px-2.5 py-0.5 font-mono text-[11px] text-blue-300">
                   512 MB Cgroup Enclave
                 </span>
-                <span className="rounded-full border border-zinc-800 bg-zinc-950 px-2.5 py-0.5 font-mono text-[11px] text-zinc-300">
+                <span className="rounded-full border border-[#24262f] bg-[#09090b] px-2.5 py-0.5 font-mono text-[11px] text-zinc-300 tabular-nums">
                   Port {result.port || activePort}
                 </span>
                 <span className="rounded border border-zinc-800/80 bg-zinc-900/70 px-2 py-0.5 font-mono text-[11px] text-zinc-400">
@@ -305,7 +305,7 @@ export default function SandboxTesterView({
         {/* Verification Checkpoints */}
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
           {/* Health Probe Monitor */}
-          <div className="rounded-md border border-zinc-800 bg-[#09090b] p-3.5">
+          <div className="rounded-md border border-[#24262f] bg-[#09090b] p-3.5">
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>HTTP Health Probe</span>
               <Activity
@@ -331,7 +331,7 @@ export default function SandboxTesterView({
           </div>
 
           {/* Port Binding Check */}
-          <div className="rounded-md border border-zinc-800 bg-[#09090b] p-3.5">
+          <div className="rounded-md border border-[#24262f] bg-[#09090b] p-3.5">
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Socket Ingress</span>
               <Zap className="h-3.5 w-3.5 text-blue-400" />
@@ -350,7 +350,7 @@ export default function SandboxTesterView({
           </div>
 
           {/* Test Suite Outcome */}
-          <div className="rounded-md border border-zinc-800 bg-[#09090b] p-3.5">
+          <div className="rounded-md border border-[#24262f] bg-[#09090b] p-3.5">
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Smoke Test Result</span>
               {result.passed ? (

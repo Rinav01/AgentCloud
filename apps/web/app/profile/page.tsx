@@ -15,7 +15,7 @@ import {
   ShieldCheck,
   User as UserIcon,
 } from "lucide-react";
-import Navbar from "@/components/layout/Navbar";
+import AppShell from "@/components/layout/AppShell";
 import AgentCloudLogo from "@/components/ui/AgentCloudLogo";
 import { authApi, type UserResponse } from "@/lib/api/authApi";
 import { projectsApi } from "@/lib/api/projectsApi";
@@ -140,10 +140,8 @@ export default function ProfilePage() {
   const displayEmail = user?.email || (loadingProfile ? "Loading..." : "No email bound");
 
   return (
-    <main id="main-content" className="min-h-screen bg-[#09090b] text-zinc-100">
-      <Navbar />
-
-      <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 space-y-6">
+    <AppShell>
+      <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 space-y-6">
         {/* Identity & Session Header Card */}
         <section className="rounded-xl border border-[#24262f] bg-[#111216] p-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] sm:p-8">
           <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
@@ -239,7 +237,7 @@ export default function ProfilePage() {
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="developer"
-                  className="w-full rounded-xl border border-[#22242e] bg-[#09090b] px-4 py-2.5 text-sm text-white placeholder:text-zinc-600 outline-none transition-all focus:border-[#6366f1] focus:ring-1 focus:ring-[#6366f1]"
+                  className="w-full rounded-xl border border-[#22242e] bg-[#09090b] px-4 py-2.5 text-sm text-white placeholder:text-zinc-600 outline-none transition-colors focus:border-[#6366f1] focus:ring-1 focus:ring-[#6366f1]"
                 />
               </div>
 
@@ -257,7 +255,7 @@ export default function ProfilePage() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@example.com"
-                  className="w-full rounded-xl border border-[#22242e] bg-[#09090b] px-4 py-2.5 text-sm text-white placeholder:text-zinc-600 outline-none transition-all focus:border-[#6366f1] focus:ring-1 focus:ring-[#6366f1]"
+                  className="w-full rounded-xl border border-[#22242e] bg-[#09090b] px-4 py-2.5 text-sm text-white placeholder:text-zinc-600 outline-none transition-colors focus:border-[#6366f1] focus:ring-1 focus:ring-[#6366f1]"
                 />
               </div>
 
@@ -276,7 +274,7 @@ export default function ProfilePage() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Leave blank to keep existing password"
-                    className="w-full rounded-xl border border-[#22242e] bg-[#09090b] px-4 py-2.5 pr-12 text-sm text-white placeholder:text-zinc-600 outline-none transition-all focus:border-[#6366f1] focus:ring-1 focus:ring-[#6366f1]"
+                    className="w-full rounded-xl border border-[#22242e] bg-[#09090b] px-4 py-2.5 pr-12 text-sm text-white placeholder:text-zinc-600 outline-none transition-colors focus:border-[#6366f1] focus:ring-1 focus:ring-[#6366f1]"
                   />
                   <button
                     type="button"
@@ -402,6 +400,6 @@ export default function ProfilePage() {
           </div>
         </div>
       </div>
-    </main>
+    </AppShell>
   );
 }

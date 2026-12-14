@@ -14,7 +14,7 @@ import {
   Terminal,
   Settings,
 } from "lucide-react";
-import Navbar from "@/components/layout/Navbar";
+import AppShell from "@/components/layout/AppShell";
 import ProjectWorkspaceHeader from "@/components/deployment/ProjectWorkspaceHeader";
 import DeploymentStageCanvas from "@/components/deployment/DeploymentStageCanvas";
 import FinalDeploymentView from "@/components/deployment/FinalDeploymentView";
@@ -120,9 +120,7 @@ function LiveDeploymentConfirmationContent() {
   };
 
   return (
-    <main id="main-content" className="min-h-screen bg-[#09090b] text-zinc-100">
-      <Navbar />
-
+    <AppShell>
       <div className="mx-auto max-w-[1440px] px-4 sm:px-6">
         <ProjectWorkspaceHeader
           projectId={id}
@@ -245,7 +243,7 @@ function LiveDeploymentConfirmationContent() {
                           href={liveUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-emerald-400 px-5 text-xs font-semibold text-zinc-950 shadow-lg shadow-emerald-500/20 transition-all hover:bg-emerald-300 sm:text-sm"
+                          className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-emerald-400 px-5 text-xs font-semibold text-zinc-950 shadow-lg shadow-emerald-500/20 transition-[color,background-color,transform] duration-150 hover:bg-emerald-300 active:scale-[0.97] sm:text-sm"
                         >
                           <span>Open Live Application</span>
                           <ExternalLink className="h-4 w-4" />
@@ -281,7 +279,7 @@ function LiveDeploymentConfirmationContent() {
           )}
         </section>
       </div>
-    </main>
+    </AppShell>
   );
 }
 
@@ -289,12 +287,11 @@ export default function LiveDeploymentConfirmationPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#09090b]">
-          <Navbar />
+        <AppShell>
           <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6">
             <WorkspaceCockpitSkeleton />
           </div>
-        </div>
+        </AppShell>
       }
     >
       <LiveDeploymentConfirmationContent />

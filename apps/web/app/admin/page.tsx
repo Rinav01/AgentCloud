@@ -15,7 +15,7 @@ import {
   Users,
   AlertTriangle,
 } from "lucide-react";
-import Navbar from "@/components/layout/Navbar";
+import AppShell from "@/components/layout/AppShell";
 import BrandedLoader from "@/components/ui/BrandedLoader";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { useToast } from "@/components/ui/ToastProvider";
@@ -226,8 +226,7 @@ export default function AdminDashboardPage() {
 
   if (isAdmin === false) {
     return (
-      <main className="min-h-screen bg-[#09090b] text-zinc-100">
-        <Navbar />
+      <AppShell>
         <div className="mx-auto max-w-[1440px] px-4 py-16 sm:px-6">
           <div className="mx-auto max-w-lg rounded-xl border border-zinc-800 bg-[#121215] p-8 text-center shadow-xl">
             <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-indigo-500/30 bg-indigo-500/10 text-indigo-400">
@@ -256,14 +255,12 @@ export default function AdminDashboardPage() {
             </div>
           </div>
         </div>
-      </main>
+      </AppShell>
     );
   }
 
   return (
-    <main id="main-content" className="min-h-screen bg-[#09090b] text-zinc-100">
-      <Navbar />
-
+    <AppShell>
       <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800 pb-5">
@@ -793,6 +790,6 @@ export default function AdminDashboardPage() {
         }}
         onClose={() => setUserPendingStatusToggle(null)}
       />
-    </main>
+    </AppShell>
   );
 }

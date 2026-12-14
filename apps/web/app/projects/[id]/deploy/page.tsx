@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { AlertCircle, RotateCw } from "lucide-react";
-import Navbar from "@/components/layout/Navbar";
+import AppShell from "@/components/layout/AppShell";
 import ProjectWorkspaceHeader from "@/components/deployment/ProjectWorkspaceHeader";
 import DeploymentProgressHero from "@/components/deployment/DeploymentProgressHero";
 import GatekeeperModal from "@/components/deployment/GatekeeperModal";
@@ -116,9 +116,7 @@ function DeployPipelineContent() {
   };
 
   return (
-    <main id="main-content" className="min-h-screen bg-[#09090b] text-zinc-100">
-      <Navbar />
-
+    <AppShell>
       <div className="mx-auto max-w-[1440px] px-4 sm:px-6">
         <ProjectWorkspaceHeader
           projectId={id}
@@ -210,7 +208,7 @@ function DeployPipelineContent() {
         onApproved={loadDeployment}
         onRejected={loadDeployment}
       />
-    </main>
+    </AppShell>
   );
 }
 
@@ -218,12 +216,11 @@ export default function DeployPipelinePage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#09090b]">
-          <Navbar />
+        <AppShell>
           <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6">
             <WorkspaceCockpitSkeleton />
           </div>
-        </div>
+        </AppShell>
       }
     >
       <DeployPipelineContent />

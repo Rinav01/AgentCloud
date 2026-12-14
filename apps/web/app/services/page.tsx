@@ -15,7 +15,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { Navbar } from '@/components/layout/Navbar';
+import AppShell from '@/components/layout/AppShell';
 import {
   ServiceSimProvider,
   useServiceSim,
@@ -103,10 +103,8 @@ function ServicesWorkbenchInner() {
   const currentTour = guidedStep >= 0 ? GUIDED_TOUR_STEPS[guidedStep] : null;
 
   return (
-    <div className="min-h-screen bg-[#09090b] text-zinc-100">
-      <Navbar />
-
-      <main id="main-content" className="mx-auto max-w-[1440px] px-4 sm:px-8 py-8 space-y-6">
+    <AppShell>
+      <div className="mx-auto max-w-[1440px] px-4 sm:px-8 py-6 space-y-6">
         {/* Top Command Header */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-md border border-zinc-800 bg-[#121215] p-6">
           <div className="space-y-1.5">
@@ -335,8 +333,8 @@ function ServicesWorkbenchInner() {
 
           {activeTab === 'deployment' && <DeploymentOrchestrationView />}
         </TabPanel>
-      </main>
-    </div>
+      </div>
+    </AppShell>
   );
 }
 

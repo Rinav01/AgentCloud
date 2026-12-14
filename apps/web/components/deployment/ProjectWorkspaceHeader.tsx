@@ -137,7 +137,7 @@ export default function ProjectWorkspaceHeader({
   ];
 
   return (
-    <section className="border-b border-zinc-800 pb-0 pt-4 sm:pt-6">
+    <section className="border-b border-[#24262f] pb-0 pt-4 sm:pt-5">
       {/* Top Row: Title, Metadata & Context Actions */}
       <div className="flex flex-col gap-3.5 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
@@ -181,7 +181,7 @@ export default function ProjectWorkspaceHeader({
           <button
             type="button"
             onClick={() => setShowTopologyStrip((v) => !v)}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#121215] px-3 font-mono text-xs text-zinc-300 transition-colors hover:border-zinc-700 hover:bg-zinc-900 cursor-pointer"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#24262f] bg-[#111216] px-3 font-mono text-xs text-zinc-300 transition-colors hover:border-[#3b3e4c] hover:bg-[#181920] cursor-pointer"
           >
             <Network className="h-3.5 w-3.5 text-emerald-400" />
             <span>

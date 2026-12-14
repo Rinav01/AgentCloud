@@ -18,7 +18,7 @@ import {
   FileText,
   Database,
 } from "lucide-react";
-import Navbar from "@/components/layout/Navbar";
+import AppShell from "@/components/layout/AppShell";
 import ProjectWorkspaceHeader from "@/components/deployment/ProjectWorkspaceHeader";
 import DeploymentProgressHero from "@/components/deployment/DeploymentProgressHero";
 import GatekeeperModal from "@/components/deployment/GatekeeperModal";
@@ -467,9 +467,7 @@ function ProjectDetailContent() {
   };
 
   return (
-    <main id="main-content" className="min-h-screen bg-[#09090b] text-zinc-100">
-      <Navbar />
-
+    <AppShell>
       <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6">
         {loading ? (
           <WorkspaceCockpitSkeleton />
@@ -485,14 +483,14 @@ function ProjectDetailContent() {
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
               <Link
                 href="/projects"
-                className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-800 px-5 py-2.5 text-xs font-semibold text-white transition-all hover:bg-zinc-700"
+                className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-800 px-5 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-zinc-700"
               >
                 <ArrowLeft className="h-4 w-4" />
                 <span>Back to Projects</span>
               </Link>
               <Link
                 href="/projects/new"
-                className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-xs font-semibold text-black transition-all hover:bg-zinc-200 active:scale-[0.99]"
+                className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-xs font-semibold text-black transition-[color,background-color,transform] duration-150 hover:bg-zinc-200 active:scale-[0.97]"
               >
                 <Plus className="h-4 w-4" />
                 <span>Create New Project</span>
@@ -1144,7 +1142,7 @@ function ProjectDetailContent() {
           </>
         )}
       </div>
-    </main>
+    </AppShell>
   );
 }
 

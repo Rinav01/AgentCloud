@@ -486,7 +486,7 @@ export default function FinalDeploymentView({
     <div className="space-y-6">
       {/* For deployed projects: Pipeline Rail & Waterfall is collapsed behind a separate button */}
       {isDeployedState ? (
-        <div className="rounded-xl border border-zinc-800 bg-[#121215] overflow-hidden transition-all">
+        <div className="rounded-xl border border-[#24262f] bg-[#111216] overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-zinc-950/40">
             <div className="flex items-center gap-3">
               <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
@@ -655,7 +655,7 @@ export default function FinalDeploymentView({
                 href={appUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-zinc-100 px-5 py-2.5 text-sm font-semibold text-zinc-950 transition-all hover:bg-white sm:w-auto"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-500 px-5 py-2.5 text-sm font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] transition-[color,background-color,transform] duration-150 hover:bg-indigo-400 active:scale-[0.97] sm:w-auto"
               >
                 <span>Open Application</span>
                 <ExternalLink className="h-4 w-4" />
@@ -703,7 +703,7 @@ export default function FinalDeploymentView({
               <span>CPU Usage</span>
               <Cpu className="h-4 w-4 text-indigo-400" />
             </div>
-            <div className="mt-2 text-sm font-semibold text-zinc-100">
+            <div className="mt-2 text-sm font-semibold text-zinc-100 tabular-nums">
               {liveCpu.toFixed(1)}% / 1.0 vCPU
             </div>
             <div className="mt-1 text-xs text-zinc-500">Normal load</div>
@@ -714,7 +714,7 @@ export default function FinalDeploymentView({
               <span>Memory Usage</span>
               <Activity className="h-4 w-4 text-blue-400" />
             </div>
-            <div className="mt-2 text-sm font-semibold text-zinc-100">
+            <div className="mt-2 text-sm font-semibold text-zinc-100 tabular-nums">
               {liveMemMb.toFixed(1)} MB / 512 MB
             </div>
             <div className="mt-1 text-xs text-zinc-500">Optimal memory ceiling</div>
@@ -731,7 +731,7 @@ export default function FinalDeploymentView({
             <button
               onClick={handleToggleState}
               disabled={isActionPending}
-              className={`inline-flex items-center gap-1.5 rounded-md border px-3.5 py-1.5 text-xs font-medium transition-all ${isRunning
+              className={`inline-flex items-center gap-1.5 rounded-md border px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${isRunning
                   ? "border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
                   : "border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
                 }`}
@@ -753,8 +753,8 @@ export default function FinalDeploymentView({
       </div>
 
       {/* Streaming Runtime Logs Viewer */}
-      <div className="overflow-hidden rounded-xl border border-zinc-800 bg-[#09090b]">
-        <div className="flex flex-col gap-3 border-b border-zinc-800 bg-[#121215] px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+      <div className="overflow-hidden rounded-xl border border-[#24262f] bg-[#09090b]">
+        <div className="flex flex-col gap-3 border-b border-[#24262f] bg-[#111216] px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
             <span className="flex items-center gap-2 font-mono text-xs text-zinc-200">
               <Terminal className="h-4 w-4 text-emerald-400" />

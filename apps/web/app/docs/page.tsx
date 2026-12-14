@@ -11,7 +11,7 @@ import {
   RotateCcw,
   KeyRound,
 } from "lucide-react";
-import Navbar from "@/components/layout/Navbar";
+import AppShell from "@/components/layout/AppShell";
 
 const QUICK_TASKS = [
   {
@@ -63,10 +63,8 @@ const QUICK_TASKS = [
 
 export default function DeveloperDocsPage() {
   return (
-    <main id="main-content" className="min-h-screen bg-[#09090b] text-zinc-100">
-      <Navbar />
-
-      <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 space-y-10">
+    <AppShell>
+      <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 space-y-10">
         <header className="border-b border-zinc-800 pb-6">
           <div className="inline-flex items-center gap-2 rounded-full border border-blue-500/30 bg-blue-500/10 px-3 py-1 text-[11px] font-mono text-blue-300 mb-3">
             <BookOpen className="h-3.5 w-3.5" />
@@ -174,13 +172,13 @@ export default function DeveloperDocsPage() {
             <Link href="/status" className="text-blue-400 hover:underline">Platform Status</Link>
             <Link href="/legal" className="hover:text-zinc-300">Privacy & Terms</Link>
           </div>
-          <Link href="/projects" className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-[#121215] px-3 py-1.5 text-zinc-200 hover:bg-zinc-900">
+          <Link href="/projects" className="inline-flex items-center gap-1.5 rounded-md border border-[#24262f] bg-[#111216] px-3 py-1.5 text-zinc-200 transition-colors hover:bg-zinc-900">
             <Terminal className="h-3.5 w-3.5" />
             <span>Open Workspace</span>
           </Link>
         </footer>
       </div>
-    </main>
+    </AppShell>
   );
 }
 

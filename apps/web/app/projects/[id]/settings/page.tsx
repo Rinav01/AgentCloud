@@ -11,7 +11,7 @@ import {
   ArrowRight,
   Database,
 } from "lucide-react";
-import Navbar from "@/components/layout/Navbar";
+import AppShell from "@/components/layout/AppShell";
 import ProjectWorkspaceHeader from "@/components/deployment/ProjectWorkspaceHeader";
 import DeploymentStageCanvas from "@/components/deployment/DeploymentStageCanvas";
 import SecretsTable, { SecretRow } from "@/components/settings/SecretsTable";
@@ -314,9 +314,7 @@ function ProjectSettingsContent() {
   };
 
   return (
-    <main id="main-content" className="min-h-screen bg-[#09090b] text-zinc-100">
-      <Navbar />
-
+    <AppShell>
       <div className="mx-auto max-w-[1440px] px-4 sm:px-6">
         <ProjectWorkspaceHeader
           projectId={id}
@@ -347,7 +345,7 @@ function ProjectSettingsContent() {
                   type="button"
                   onClick={handleDeployAndConfirm}
                   disabled={deploying}
-                  className="inline-flex min-h-9 w-full items-center justify-center gap-2 rounded-lg bg-emerald-400 px-4 py-2 text-xs font-semibold text-zinc-950 shadow-md shadow-emerald-500/10 transition-all hover:bg-emerald-300 disabled:opacity-50 sm:w-auto cursor-pointer"
+                  className="inline-flex min-h-9 w-full items-center justify-center gap-2 rounded-lg bg-emerald-400 px-4 py-2 text-xs font-semibold text-zinc-950 shadow-md shadow-emerald-500/10 transition-[color,background-color,transform] duration-150 hover:bg-emerald-300 active:scale-[0.97] disabled:opacity-50 sm:w-auto cursor-pointer"
                 >
                   <Rocket className="h-3.5 w-3.5" />
                   <span>
@@ -596,7 +594,7 @@ function ProjectSettingsContent() {
           </div>
         </section>
       </div>
-    </main>
+    </AppShell>
   );
 }
 

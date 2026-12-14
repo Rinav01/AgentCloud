@@ -19,7 +19,7 @@ import {
   Layers,
   Server,
 } from "lucide-react";
-import Navbar from "@/components/layout/Navbar";
+import AppShell from "@/components/layout/AppShell";
 import { GithubHandshakeWire } from "@/components/services/GithubHandshakeWire";
 import RepoPickerCard from "@/components/projects/new/RepoPickerCard";
 import WizardStepper from "@/components/projects/new/WizardStepper";
@@ -406,9 +406,7 @@ function NewProjectContent() {
   };
 
   return (
-    <main id="main-content" className="min-h-screen bg-[#09090b] text-zinc-100">
-      <Navbar />
-
+    <AppShell>
       <div className="mx-auto max-w-[1280px] px-4 py-6 pb-24 sm:px-6 sm:py-8">
         {/* Breadcrumb & Header */}
         <div className="flex items-center gap-1.5 font-mono text-xs text-zinc-400">
@@ -548,7 +546,7 @@ function NewProjectContent() {
                     <button
                       type="button"
                       onClick={() => setArchMode("MONO")}
-                      className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition-all cursor-pointer ${
+                      className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition-colors cursor-pointer ${
                         archMode === "MONO"
                           ? "border-emerald-500/60 bg-emerald-500/[0.07] text-zinc-100"
                           : "border-zinc-800 bg-[#09090b] text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
@@ -573,7 +571,7 @@ function NewProjectContent() {
                     <button
                       type="button"
                       onClick={() => setArchMode("DUAL")}
-                      className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition-all cursor-pointer ${
+                      className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition-colors cursor-pointer ${
                         archMode === "DUAL"
                           ? "border-emerald-500/60 bg-emerald-500/[0.07] text-zinc-100"
                           : "border-zinc-800 bg-[#09090b] text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
@@ -716,7 +714,7 @@ function NewProjectContent() {
                     type="button"
                     disabled={!canContinueStep1}
                     onClick={() => goToStep(2)}
-                    className="inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-zinc-100 px-5 text-xs font-semibold text-zinc-950 transition-all hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto cursor-pointer"
+                    className="inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-zinc-100 px-5 text-xs font-semibold text-zinc-950 transition-[color,background-color,transform] duration-150 hover:bg-white active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto cursor-pointer"
                   >
                     <span>Continue</span>
                     <ArrowRight className="h-3.5 w-3.5" />
@@ -930,7 +928,7 @@ function NewProjectContent() {
                           key={preset.id}
                           type="button"
                           onClick={() => setFrameworkPreset(preset.id)}
-                          className={`rounded-xl border p-3.5 text-left transition-all cursor-pointer ${
+                          className={`rounded-xl border p-3.5 text-left transition-colors cursor-pointer ${
                             selected
                               ? "border-blue-500/50 bg-blue-500/[0.08] text-zinc-50"
                               : "border-zinc-800 bg-[#09090b] text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
@@ -1131,7 +1129,7 @@ function NewProjectContent() {
                     type="button"
                     disabled={isSubmitting}
                     onClick={handleCreate}
-                    className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-emerald-400 px-5 text-xs font-semibold text-zinc-950 shadow-lg shadow-emerald-500/15 transition-all hover:bg-emerald-300 disabled:opacity-50 cursor-pointer"
+                    className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-indigo-500 px-5 text-xs font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] transition-[color,background-color,transform] duration-150 hover:bg-indigo-400 active:scale-[0.97] disabled:opacity-50 cursor-pointer"
                   >
                     <span>
                       {isSubmitting
@@ -1162,7 +1160,7 @@ function NewProjectContent() {
           </div>
         </div>
       </div>
-    </main>
+    </AppShell>
   );
 }
 
