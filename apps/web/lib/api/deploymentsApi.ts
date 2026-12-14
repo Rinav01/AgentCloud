@@ -34,6 +34,21 @@ export interface OrchestrationResponse {
   stream_url: string;
 }
 
+export interface PreviewPreflightResult {
+  deployment_id: string;
+  url: string;
+  final_url: string | null;
+  status: "allowed" | "blocked" | "unknown";
+  embeddable: boolean;
+  reason: string;
+  detail: string;
+  http_status: number | null;
+  x_frame_options: string | null;
+  frame_ancestors: string | null;
+  checked_at: string;
+  cached?: boolean;
+}
+
 export const deploymentsApi = {
   // Trigger deployment orchestration
   orchestrate: (options: OrchestrateOptions) =>
@@ -219,6 +234,12 @@ export const deploymentsApi = {
   // Logs
   getLogs: (id: string, tail: number = 200) =>
     apiRequest<string>(`/deployments/${id}/logs?tail=${tail}`),
+
+  // Live homepage preview embedding preflight
+  getPreviewPreflight: (id: string, options?: { refresh?: boolean }) =>
+    apiRequest<PreviewPreflightResult>(
+      `/deployments/${id}/preview-preflight${options?.refresh ? "?refresh=true" : ""}`
+    ),
 
   // Remediation Agent specific endpoints
   getRemediationStatus: (deploymentId: string) =>

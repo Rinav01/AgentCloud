@@ -27,7 +27,7 @@ import {
 import { DeploymentRecord, DeploymentState } from "@/lib/api/types";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
 import { servicesApi } from "@/lib/api/servicesApi";
-import { hasAuthToken } from "@/lib/api/client";
+import { ApiError, hasAuthToken } from "@/lib/api/client";
 import {
   DEPLOY_STAGES,
   DeploymentStageRail,
@@ -280,6 +280,7 @@ export default function FinalDeploymentView({
   };
 
   const handleToggleState = async () => {
+    if (!deployment) return;
     setIsActionPending(true);
     setActionFeedback(null);
     try {
@@ -292,6 +293,12 @@ export default function FinalDeploymentView({
       }
       if (onRefresh) onRefresh();
     } catch (err) {
+      if (!isRunning && err instanceof ApiError && err.status === 409) {
+        setIsRunning(true);
+        setActionFeedback("Container is already running; status synced.");
+        if (onRefresh) onRefresh();
+        return;
+      }
       setActionFeedback(
         err instanceof Error ? err.message : "Failed to update container state"
       );
@@ -730,8 +737,8 @@ export default function FinalDeploymentView({
           <div className="flex items-center gap-3">
             <button
               onClick={handleToggleState}
-              disabled={isActionPending}
-              className={`inline-flex items-center gap-1.5 rounded-md border px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${isRunning
+              disabled={isActionPending || !deployment}
+              className={`inline-flex items-center gap-1.5 rounded-md border px-3.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 cursor-pointer ${isRunning
                   ? "border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
                   : "border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
                 }`}

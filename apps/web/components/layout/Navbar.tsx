@@ -24,7 +24,8 @@ import {
   Settings,
 } from "lucide-react";
 import AgentCloudLogo from "@/components/ui/AgentCloudLogo";
-import { API_BASE_URL, hasAuthToken } from "@/lib/api/client";
+import { API_BASE_URL, ApiError, hasAuthToken } from "@/lib/api/client";
+import { authApi } from "@/lib/api/authApi";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
 import { projectsApi } from "@/lib/api/projectsApi";
 import {
@@ -126,7 +127,14 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
             setUnreadCount(res.unread_count || 0);
           }
         })
-        .catch(() => {});
+        .catch((err) => {
+          if (cancelled) return;
+          if (err instanceof ApiError && err.status === 401) {
+            authApi.logout();
+            setNotifications([]);
+            setUnreadCount(0);
+          }
+        });
     }
 
     return () => {

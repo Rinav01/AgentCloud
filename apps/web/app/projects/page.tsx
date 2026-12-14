@@ -28,6 +28,7 @@ import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import EmptyState from "@/components/ui/EmptyState";
 import StatusBadge from "@/components/ui/StatusBadge";
 import GettingStartedCard from "@/components/onboarding/GettingStartedCard";
+import DeploymentLivePreview from "@/components/deployment/DeploymentLivePreview";
 import { useToast } from "@/components/ui/ToastProvider";
 import ProjectCardGridSkeleton from "@/components/skeletons/ProjectCardGridSkeleton";
 import AstScannerGraphic from "@/components/graphics/AstScannerGraphic";
@@ -50,6 +51,9 @@ import {
   useFlipShared,
   useMotionEngine,
 } from "@/lib/motion-engine";
+
+const PROJECT_LIST_DESKTOP_COLS =
+  "lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1.05fr)_88px_172px] lg:gap-x-3 lg:gap-y-0 2xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1.15fr)_96px_188px] 2xl:gap-x-4";
 
 function StatusDot({ status }: { status: Project["status"] }) {
   if (status === "Deployed") {
@@ -151,39 +155,48 @@ function ProjectListRow({
           onSelect();
         }
       }}
-      className={`group flex cursor-pointer items-center justify-between gap-3 px-4 py-3.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500/60 ${
+      className={`group grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-4 py-3.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500/60 ${PROJECT_LIST_DESKTOP_COLS} ${
         selected
           ? "bg-[#181920] ring-1 ring-inset ring-indigo-500/40"
           : "hover:bg-[#15161c]"
       }`}
     >
-      <div className="min-w-0 flex-1 space-y-1">
+      {/* Column 1: Deployment & Repository */}
+      <div className="col-start-1 row-start-1 min-w-0 space-y-0.5">
         <div className="flex items-center gap-2.5">
           <StatusDot status={project.status} />
           <span className="truncate font-heading text-sm font-semibold text-zinc-100">
             {project.name}
           </span>
-          {project.url && project.status === "Deployed" && (
-            <span className="hidden truncate rounded border border-[#24262f] bg-[#09090b] px-1.5 py-0.5 font-mono text-[10px] text-emerald-300 sm:inline">
-              {project.url.replace(/^https?:\/\//, "")}
-            </span>
-          )}
         </div>
-
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 pl-5 text-xs text-zinc-400">
-          <span className="truncate max-w-[320px]">
-            {stateDescriptor && project.status !== "Deployed"
-              ? stateDescriptor.headline
-              : project.repo || project.description}
-          </span>
-          <span className="text-zinc-700">&middot;</span>
-          <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
-            {project.updated}
-          </span>
-        </div>
+        <p className="truncate pl-[18px] text-xs text-zinc-400">
+          {project.repo || project.description}
+        </p>
       </div>
 
-      <div className="flex shrink-0 items-center gap-2.5">
+      {/* Column 2: Endpoint */}
+      <div className="col-start-1 row-start-2 min-w-0 pl-[18px] lg:col-start-2 lg:row-start-1 lg:pl-0">
+        {project.url && project.status === "Deployed" ? (
+          <span
+            title={project.url}
+            className="inline-block max-w-full truncate rounded border border-[#24262f] bg-[#09090b] px-2 py-0.5 font-mono text-[11px] text-emerald-300"
+          >
+            {project.url.replace(/^https?:\/\//, "")}
+          </span>
+        ) : (
+          <span className="block truncate font-mono text-[11px] text-zinc-500">
+            {stateDescriptor ? stateDescriptor.headline : "Not live yet"}
+          </span>
+        )}
+      </div>
+
+      {/* Column 3: Last Updated */}
+      <div className="col-start-2 row-start-2 whitespace-nowrap text-right font-mono text-[11px] text-zinc-500 tabular-nums lg:col-start-3 lg:row-start-1 lg:text-left lg:text-zinc-400">
+        {project.updated}
+      </div>
+
+      {/* Column 4: Status & Open Action */}
+      <div className="col-start-2 row-start-1 flex shrink-0 items-center justify-end gap-2 lg:col-start-4 lg:row-start-1">
         <StatusBadge
           state={
             project.state ||
@@ -194,6 +207,7 @@ function ProjectListRow({
                 : "BUILDING")
           }
           size="sm"
+          className="whitespace-nowrap"
         />
         <Link
           href={projectHref}
@@ -277,6 +291,19 @@ function ProjectInspector({
           <span>Open Workspace</span>
           <ArrowUpRight className="h-3.5 w-3.5" />
         </Link>
+      </div>
+
+      {/* Live Homepage Preview */}
+      <div className="border-b border-[#1e2029] bg-[#0e0f13] p-4">
+        <DeploymentLivePreview
+          projectId={project.id}
+          deploymentId={targetId}
+          projectName={project.name}
+          url={project.url}
+          status={project.status}
+          state={project.state}
+          updated={project.updated}
+        />
       </div>
 
       {/* Pipeline Status & Progress */}
@@ -667,7 +694,7 @@ export default function ProjectsPage() {
 
   return (
     <AppShell>
-      <div className="mx-auto max-w-[1440px] space-y-5 px-4 py-6 sm:px-6">
+      <div className="mx-auto w-full max-w-[1800px] space-y-5 px-4 py-6 sm:px-6 lg:px-8">
         {/* Compact Console Header */}
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[#24262f] pb-4">
           <div className="min-w-0 space-y-1.5">
@@ -859,15 +886,25 @@ export default function ProjectsPage() {
 
         {/* Option B: Split Master-Detail Operations Console */}
         {!isLoading && filteredProjects.length > 0 && selectedProject && (
-          <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
+          <div className="grid grid-cols-1 items-stretch gap-5 xl:grid-cols-[minmax(0,1fr)_396px] xl:gap-6 2xl:grid-cols-[minmax(0,1fr)_440px]">
             {/* Left Pane: Deployment List */}
             <section
               aria-label="Deployments list"
-              className="overflow-hidden rounded-xl border border-[#24262f] bg-[#111216] lg:col-span-7"
+              data-testid="deployments-list-panel"
+              className="flex flex-col overflow-hidden rounded-xl border border-[#24262f] bg-[#111216]"
             >
-              <div className="flex items-center justify-between border-b border-[#1e2029] bg-[#14151b] px-4 py-2.5 font-mono text-[11px] text-zinc-400">
+              <div className="flex items-center justify-between border-b border-[#1e2029] bg-[#14151b] px-4 py-2.5 font-mono text-[11px] text-zinc-400 lg:hidden">
                 <span>Deployment</span>
                 <span>Status &amp; Workspace</span>
+              </div>
+              <div
+                data-testid="projects-table-header"
+                className={`hidden border-b border-[#1e2029] bg-[#14151b] px-4 py-2.5 font-mono text-[11px] text-zinc-400 lg:grid lg:items-center ${PROJECT_LIST_DESKTOP_COLS}`}
+              >
+                <span>Deployment &amp; Repository</span>
+                <span>Endpoint</span>
+                <span>Last Updated</span>
+                <span className="text-right">Status &amp; Open</span>
               </div>
               <div
                 role="listbox"
@@ -891,17 +928,28 @@ export default function ProjectsPage() {
                   />
                 ))}
               </div>
+              <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[#1e2029] bg-[#0e0f13]/70 px-4 py-2.5 font-mono text-[11px] text-zinc-500">
+                <span className="tabular-nums">
+                  Showing {filteredProjects.length} of {projects.length}{" "}
+                  {projects.length === 1 ? "deployment" : "deployments"}
+                </span>
+                <span className="hidden sm:inline">
+                  &uarr;/&darr; navigate &middot; Enter select &middot; Double-click open
+                </span>
+              </div>
             </section>
 
             {/* Right Pane: Sticky Live Project Inspector */}
-            <div className="lg:sticky lg:top-16 lg:col-span-5">
-              <ProjectInspector
-                project={selectedProject}
-                onRedeploy={handleRedeployProject}
-                onRequestDelete={setProjectPendingDelete}
-                isRedeploying={redeployingId === selectedProject.id}
-                isDeleting={deletingId === selectedProject.id}
-              />
+            <div data-testid="inspector-column" className="min-w-0">
+              <div className="xl:sticky xl:top-16">
+                <ProjectInspector
+                  project={selectedProject}
+                  onRedeploy={handleRedeployProject}
+                  onRequestDelete={setProjectPendingDelete}
+                  isRedeploying={redeployingId === selectedProject.id}
+                  isDeleting={deletingId === selectedProject.id}
+                />
+              </div>
             </div>
           </div>
         )}

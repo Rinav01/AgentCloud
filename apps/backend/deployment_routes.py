@@ -60,6 +60,11 @@ from deployment_events import event_broker
 from deployment_state import ALLOWED_TRANSITIONS, DeploymentState as DurableDeploymentState, DurableDeploymentStore
 from orchestrator import PipelineOrchestrator, OrchestratorConfig
 
+try:
+    from apps.backend.services.preview_preflight import check_deployment_preview_preflight
+except ImportError:
+    from services.preview_preflight import check_deployment_preview_preflight
+
 logger = logging.getLogger("agentcloud.backend.deployment_routes")
 
 router = APIRouter(prefix="/deployments", tags=["deployments"])
@@ -2121,3 +2126,46 @@ async def deployment_alerts(
     except Exception as exc:
         logger.debug("Alerts lookup unavailable for '%s': %s", deployment.id, exc)
         return {"alerts": []}
+
+
+@router.get(
+    "/{deployment_id}/preview-preflight",
+    dependencies=[Depends(rate_limited("preview_preflight", lambda: 60, window_seconds=60))],
+)
+async def get_deployment_preview_preflight(
+    request: Request,
+    refresh: bool = Query(default=False),
+    deployment: Deployment = Depends(get_owned_deployment),
+) -> dict[str, Any]:
+    """Check whether a verified live deployment allows iframe embedding."""
+    dep_result = getattr(deployment, "deployment_result", None)
+    target_url = (
+        getattr(deployment, "url", None)
+        or (dep_result.get("url") if isinstance(dep_result, dict) else None)
+    )
+    raw_state = getattr(deployment, "state", None)
+    state_str = str(raw_state.value if hasattr(raw_state, "value") else raw_state or "")
+
+    updated_val = getattr(deployment, "updated_at", None)
+    if hasattr(updated_val, "isoformat"):
+        updated_str: str | None = updated_val.isoformat()
+    elif updated_val:
+        updated_str = str(updated_val)
+    else:
+        updated_str = None
+
+    dashboard_origin = (
+        request.headers.get("origin")
+        or request.headers.get("referer")
+        or settings.FRONTEND_URL
+    )
+
+    result = await check_deployment_preview_preflight(
+        deployment_id=deployment.id,
+        url=target_url,
+        deployment_state=state_str,
+        updated_at=updated_str,
+        dashboard_origin=dashboard_origin,
+        refresh=refresh,
+    )
+    return result.to_dict()

@@ -31,6 +31,12 @@ const connectSources = [
   "wss:",
 ].join(" ");
 
+const frameSources = [
+  "'self'",
+  ...(isDev ? ["http://localhost:*", "http://127.0.0.1:*"] : []),
+  "https:",
+].join(" ");
+
 const securityHeaders = [
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
@@ -48,6 +54,7 @@ const securityHeaders = [
       "img-src 'self' data: blob: https:",
       "font-src 'self' data:",
       `connect-src ${connectSources}`,
+      `frame-src ${frameSources}`,
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self'",
