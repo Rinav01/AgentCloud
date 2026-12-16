@@ -1323,7 +1323,67 @@ class DeploymentOrchestrator:
 
             self.store.transition(deployment_id, S.PASSED, test_result=test_result)
             deployment = self.store.transition(deployment_id, S.DEPLOYING)
-            deployment_result = _merge_deploy(await self.services.deploy(deployment, env))
+            try:
+                raw_dep = await self.services.deploy(deployment, env)
+            except Exception as exc:
+                c_logs = str(getattr(exc, "container_logs", "") or "")
+                is_timeout = bool(getattr(exc, "timed_out", False))
+                prev_kept = bool(getattr(exc, "previous_revision_kept", False))
+                _save_timeline({
+                    "attempt": heal_attempts,
+                    "stage": "deploy",
+                    "failure_class": FailureClass.APP_RUNTIME_ERROR.value if not is_timeout else "DEPLOY_STARTUP_TIMEOUT",
+                    "short_root_cause": str(exc)[:500],
+                    "action": "Replacement container failed startup check",
+                    "container_logs": c_logs,
+                    "previous_revision_kept": prev_kept,
+                    "files_changed": [],
+                    "git_diff": "",
+                    "outcome": "failed",
+                    "duration_sec": 0.0,
+                })
+                if is_timeout:
+                    _emit("[DEPLOY] Replacement container startup timed out; retrying once with double timeout (120s)...", level="WARN")
+                    try:
+                        retry_env = {**env, "_DEPLOY_STARTUP_TIMEOUT_SECONDS": "120"}
+                        raw_dep = await self.services.deploy(deployment, retry_env)
+                    except Exception as retry_exc:
+                        c_logs2 = str(getattr(retry_exc, "container_logs", "") or c_logs)
+                        err_msg = str(retry_exc)
+                        _save_timeline({
+                            "attempt": heal_attempts,
+                            "stage": "deploy",
+                            "failure_class": FailureClass.APP_RUNTIME_ERROR.value,
+                            "short_root_cause": err_msg[:500],
+                            "action": "Replacement container startup timed out after double-timeout retry",
+                            "container_logs": c_logs2,
+                            "previous_revision_kept": bool(getattr(retry_exc, "previous_revision_kept", prev_kept)),
+                            "files_changed": [],
+                            "git_diff": "",
+                            "outcome": "failed",
+                            "duration_sec": 0.0,
+                        })
+                        failed = self.store.transition(
+                            deployment_id,
+                            S.FAILED,
+                            deployment_result=_merge_deploy({"failure_class": FailureClass.APP_RUNTIME_ERROR.value, "container_logs": c_logs2, "previous_revision_kept": True}),
+                            error=err_msg,
+                        )
+                        await self._cleanup(deployment_id)
+                        return failed
+                else:
+                    # Container exited early or failed non-timeout check -> classify as APP_RUNTIME_ERROR
+                    classified_dep = classify_failure("test", str(exc), c_logs)
+                    fc_val = FailureClass.APP_RUNTIME_ERROR.value if c_logs or getattr(exc, "exit_code", None) is not None else classified_dep.failure_class.value
+                    failed = self.store.transition(
+                        deployment_id,
+                        S.FAILED,
+                        deployment_result=_merge_deploy({"failure_class": fc_val, "container_logs": c_logs, "previous_revision_kept": prev_kept}),
+                        error=str(exc),
+                    )
+                    await self._cleanup(deployment_id)
+                    return failed
+            deployment_result = _merge_deploy(raw_dep)
 
             if verify_health_fn is not None:
                 deployment = self.store.transition(

@@ -1829,7 +1829,8 @@ class AgentCloudDeploymentServices:
                 self._log(deployment.id, f"[ENV] Warning: {w}", level="WARNING")
             if auto_set_keys:
                 self._log(deployment.id, f"[ENV] Auto-set to live URL ({live_url}): {', '.join(auto_set_keys)}")
-            payload = {
+            startup_timeout_override = final_env.pop("_DEPLOY_STARTUP_TIMEOUT_SECONDS", None)
+            payload: dict[str, Any] = {
                 "image": build_res.get("image"),
                 "slug": deployment.slug,
                 "port": int(port),
@@ -1837,6 +1838,13 @@ class AgentCloudDeploymentServices:
                 "env": final_env,
                 "db_network": db_net,
             }
+            if test_res.get("health_endpoint"):
+                payload["health_endpoint"] = test_res.get("health_endpoint")
+            if startup_timeout_override:
+                try:
+                    payload["startup_timeout_seconds"] = float(startup_timeout_override)
+                except ValueError:
+                    pass
             if deployment.owner_key:
                 payload["tenant_id"] = deployment.owner_key
             self._log(deployment.id, f"[DEPLOY] Deploying container slug={deployment.slug} image={payload['image']} port={port}...")
