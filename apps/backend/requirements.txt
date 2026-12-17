@@ -21,3 +21,4 @@ redis==8.1.0
 # Remediation agent (services/repo-scanner/agent) runs inside the worker.
 google-genai==2.32.0
 openai>=1.0.0
+hindsight-client>=0.4.0

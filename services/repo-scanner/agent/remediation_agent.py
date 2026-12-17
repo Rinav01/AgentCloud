@@ -108,6 +108,7 @@ class RemediationAgent:
         attempt: int = 1,
         test_failure_summary: str | None = None,
         previous_files_changed: list[str] | None = None,
+        recalled_memories_block: str | None = None,
     ) -> RemediationResult:
         """
         Run the remediation agent for one attempt.
@@ -150,6 +151,7 @@ class RemediationAgent:
         )
 
         # 2. Run the agent loop (LLM or dry-run)
+        self._last_agent_summary: str | None = None
         if self._provider is not None:
             post_analysis, resolved_ids, files_changed, diff = self._run_llm_loop(
                 agent_issues,
@@ -157,6 +159,7 @@ class RemediationAgent:
                 test_failure_summary=test_failure_summary,
                 previous_files_changed=previous_files_changed,
                 attempt=attempt,
+                recalled_memories_block=recalled_memories_block,
             )
         else:
             # Dry-run mode: simulate what the agent would do
@@ -178,6 +181,8 @@ class RemediationAgent:
         if user_actions and status == RemediationStatus.COMPLETED:
             status = RemediationStatus.BLOCKED_BY_USER
 
+        citations = _extract_memory_citations(self._last_agent_summary) if recalled_memories_block else []
+
         return RemediationResult(
             sandbox_id=self.sandbox_id,
             status=status,
@@ -189,6 +194,8 @@ class RemediationAgent:
             files_changed=files_changed,
             git_diff=diff,
             post_analysis=post_analysis,
+            agent_summary=self._last_agent_summary,
+            memory_citations=citations,
         )
 
     # ------------------------------------------------------------------
@@ -202,6 +209,7 @@ class RemediationAgent:
         test_failure_summary: str | None = None,
         previous_files_changed: list[str] | None = None,
         attempt: int = 1,
+        recalled_memories_block: str | None = None,
     ) -> tuple[dict | None, list[str], list[str], str]:
         """
         Execute the LLM function-calling loop via the ProviderAdapter.
@@ -212,6 +220,7 @@ class RemediationAgent:
             test_failure_summary=test_failure_summary,
             previous_files_changed=previous_files_changed,
             attempt=attempt,
+            recalled_memories_block=recalled_memories_block,
         )
         files_changed: list[str] = []
         tool_call_count = 0
@@ -261,6 +270,14 @@ class RemediationAgent:
             function_calls = self._provider.send_tool_results(tool_results)
 
         diff = self._get_final_diff()
+        try:
+            msgs = getattr(self._provider, "messages", None) or []
+            for m in reversed(msgs):
+                if isinstance(m, dict) and m.get("role") == "assistant" and m.get("content"):
+                    self._last_agent_summary = str(m["content"])
+                    break
+        except Exception:
+            pass
         if post_analysis and isinstance(post_analysis, dict):
             remaining_blocking = {
                 i.get("id")
@@ -473,6 +490,7 @@ class RemediationOrchestrator:
         analysis: dict[str, Any],
         test_failure_summary: str | None = None,
         attempt_offset: int = 0,
+        recalled_memories_block: str | None = None,
     ) -> RemediationResult:
         """
         Run the full remediation loop with circuit-breaker protection and 3-minute total budget.
@@ -504,6 +522,7 @@ class RemediationOrchestrator:
                 attempt=display_attempt,
                 test_failure_summary=test_failure_summary,
                 previous_files_changed=previous_files_changed or None,
+                recalled_memories_block=recalled_memories_block,
             )
             for f in result.files_changed:
                 if f not in previous_files_changed:
@@ -551,3 +570,20 @@ class RemediationOrchestrator:
                 f"Remaining blocking issues: {result.post_analysis.get('readiness', {}).get('blocking_count', '?') if result.post_analysis else 'unknown'}"
             )
         return result
+
+
+def _extract_memory_citations(summary: str | None) -> list[str]:
+    if not summary:
+        return []
+    citations: list[str] = []
+    markers = ("memory", "recalled", "similar failure", "fixed by", "previously", "[worked]", "hindsight")
+    for raw_line in summary.splitlines():
+        line = raw_line.strip(" -*\t")
+        if not line:
+            continue
+        lower = line.lower()
+        if any(m in lower for m in markers):
+            citations.append(line[:240])
+        if len(citations) >= 5:
+            break
+    return citations

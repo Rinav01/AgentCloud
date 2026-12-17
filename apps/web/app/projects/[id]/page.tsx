@@ -24,6 +24,7 @@ import DeploymentProgressHero from "@/components/deployment/DeploymentProgressHe
 import GatekeeperModal from "@/components/deployment/GatekeeperModal";
 import RepositoryScannerView from "@/components/scanner/RepositoryScannerView";
 import RemediationAgentView from "@/components/remediation/RemediationAgentView";
+import MemoryPanel from "@/components/remediation/MemoryPanel";
 import SandboxTesterView from "@/components/sandbox/SandboxTesterView";
 import AnsiTerminal from "@/components/sandbox/AnsiTerminal";
 import FinalDeploymentView from "@/components/deployment/FinalDeploymentView";
@@ -973,6 +974,8 @@ function ProjectDetailContent() {
                   }
                 />
               )}
+
+              <MemoryPanel projectId={id} />
 
               {/* If project is successfully deployed (RUNNING / LIVE): Display Observability & Metrics first */}
               {deployment?.state === "RUNNING" || deployment?.state === "LIVE" ? (

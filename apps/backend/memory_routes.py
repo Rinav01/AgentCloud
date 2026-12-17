@@ -1,0 +1,84 @@
+"""
+memory_routes.py
+----------------
+API endpoints for Hindsight Memory visibility, ON/OFF toggle, learning curve,
+and reproducible Demo Mode (isolated to the dedicated demo bank).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Query
+from pydantic import BaseModel
+
+try:
+    from hindsight_memory import default_memory_service
+    from memory_demo import run_seeded_demo_sequence
+except ImportError:
+    from apps.backend.hindsight_memory import default_memory_service
+    from apps.backend.memory_demo import run_seeded_demo_sequence
+
+router = APIRouter(prefix="/memory", tags=["memory"])
+
+
+class ToggleMemoryRequest(BaseModel):
+    enabled: bool
+
+
+class RunDemoRequest(BaseModel):
+    reset_first: bool = True
+    memory_enabled: bool | None = None
+
+
+@router.get("/status")
+def get_memory_status() -> dict[str, Any]:
+    return {
+        "enabled": default_memory_service.enabled,
+        "configured": default_memory_service._get_client() is not None,
+        "base_url": default_memory_service.base_url,
+        "workspace_bank_id": default_memory_service.default_bank_id,
+        "demo_bank_id": default_memory_service.demo_bank_id,
+    }
+
+
+@router.post("/toggle")
+def toggle_memory(body: ToggleMemoryRequest) -> dict[str, Any]:
+    default_memory_service.enabled = bool(body.enabled)
+    return {"enabled": default_memory_service.enabled}
+
+
+@router.get("/items")
+def list_memories(
+    demo: bool = Query(default=False),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> dict[str, Any]:
+    return default_memory_service.list_bank_memories(demo=demo, limit=limit)
+
+
+@router.get("/metrics")
+def get_memory_metrics(demo: bool = Query(default=False)) -> dict[str, Any]:
+    return {
+        "demo": demo,
+        "learning_curve": default_memory_service.get_learning_curve(demo=demo),
+    }
+
+
+@router.post("/demo/run")
+def run_demo(body: RunDemoRequest | None = None) -> dict[str, Any]:
+    req = body or RunDemoRequest()
+    mem_on = default_memory_service.enabled if req.memory_enabled is None else req.memory_enabled
+    return run_seeded_demo_sequence(
+        memory_service=default_memory_service,
+        reset_first=req.reset_first,
+        memory_enabled=mem_on,
+    )
+
+
+@router.post("/demo/reset")
+def reset_demo_memory() -> dict[str, Any]:
+    ok = default_memory_service.reset_bank(demo=True)
+    return {
+        "reset": ok,
+        "demo_bank_id": default_memory_service.demo_bank_id,
+    }

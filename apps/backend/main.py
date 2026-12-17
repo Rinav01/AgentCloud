@@ -54,6 +54,7 @@ except ImportError:
     from routers.webhook_routes import router as webhook_router, webhooks_root_router
 
 from remediation_routes import router as remediation_router
+from memory_routes import router as memory_router
 
 configure_logging(settings.LOG_LEVEL)
 logger = logging.getLogger("agentcloud.backend.main")
@@ -179,6 +180,7 @@ app.include_router(user_router)
 app.include_router(project_router)
 app.include_router(repository_router)
 app.include_router(remediation_router)
+app.include_router(memory_router)
 app.include_router(webhook_router)
 app.include_router(webhooks_root_router)
 
