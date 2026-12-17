@@ -38,3 +38,5 @@ ci.env
 logs/
 apps/web/test-results/
 apps/web/playwright-report/
+videos
+.agents/skills
