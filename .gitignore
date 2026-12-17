@@ -20,8 +20,6 @@ __pycache__/
 *.pem
 
 # Node / Frontend build outputs
-.agent/skills/impeccable/
-.agents/
 node_modules/
 **/node_modules/
 .next/
@@ -40,3 +38,5 @@ ci.env
 logs/
 apps/web/test-results/
 apps/web/playwright-report/
+videos
+.agents/skills
