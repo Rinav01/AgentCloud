@@ -136,7 +136,30 @@ async def _resolve_user(
 
     session_rec = sessions.get(token) if sessions is not None else None
     if session_rec is not None:
-        return await _resolve_user_from_session_record(session_rec, db)
+        try:
+            from session_lifecycle import session_lifecycle
+            if not session_lifecycle.is_sid_active(session_rec.owner_key, session_rec.id):
+                if strict:
+                    raise HTTPException(
+                        status_code=status.HTTP_401_UNAUTHORIZED,
+                        detail="Session has been revoked",
+                        headers={"WWW-Authenticate": "Bearer"},
+                    )
+                return None
+        except HTTPException:
+            raise
+        except Exception:
+            pass
+        user = await _resolve_user_from_session_record(session_rec, db)
+        if not user.is_active:
+            if strict:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="User not found or inactive",
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+            return None
+        return user
 
     if strict:
         raise HTTPException(
@@ -147,14 +170,22 @@ async def _resolve_user(
     return None
 
 
+def _cookie_token(request: Request) -> str:
+    try:
+        from session_auth import COOKIE_NAME, LEGACY_COOKIE_NAME
+    except ImportError:
+        from apps.backend.session_auth import COOKIE_NAME, LEGACY_COOKIE_NAME
+    return (request.cookies.get(COOKIE_NAME) or request.cookies.get(LEGACY_COOKIE_NAME) or "").strip()
+
+
 async def get_current_user(
     request: Request,
     token: Annotated[str | None, Depends(oauth2_scheme_optional)],
     db: Annotated[AsyncSession, Depends(get_db)],
     sessions: Annotated[Any, Depends(get_session_store)],
 ) -> User:
-    """Retrieve the authenticated AgentCloud user from a JWT or opaque session token."""
-    resolved_token = token or (request.cookies.get("agentcloud_session_token") or "").strip()
+    """Retrieve the authenticated AgentCloud user from a verified session cookie or Bearer token."""
+    resolved_token = token or _cookie_token(request)
     if not resolved_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -169,6 +200,9 @@ async def get_current_user(
             detail="User account is inactive",
         )
     return user
+
+
+require_authenticated_user = get_current_user
 
 
 async def require_admin_user(
@@ -190,7 +224,7 @@ async def get_optional_current_user(
     sessions: Annotated[Any, Depends(get_session_store)],
 ) -> User | None:
     """Retrieve the authenticated user if token present, or None if anonymous."""
-    resolved_token = token or (request.cookies.get("agentcloud_session_token") or "").strip()
+    resolved_token = token or _cookie_token(request)
     if not resolved_token:
         return None
     try:

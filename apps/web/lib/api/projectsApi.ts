@@ -10,7 +10,7 @@ export interface CreateProjectPayload {
 
 export const projectsApi = {
   // List projects (single source of truth: GET /api/projects)
-  list: async (): Promise<Project[]> => {
+  list: async (signal?: AbortSignal): Promise<Project[]> => {
     const res = await apiRequest<Array<{
       id: string;
       name: string;
@@ -24,7 +24,7 @@ export const projectsApi = {
       created_at?: string;
       updated_at?: string;
       repositories?: Array<{ name: string; url: string }>;
-    }>>("/api/projects");
+    }>>("/api/projects", { signal });
 
     if (!Array.isArray(res)) {
       return [];
@@ -35,9 +35,11 @@ export const projectsApi = {
       const mappedStatus: Project["status"] =
         depState === "RUNNING" || depState === "LIVE" || (!depState && p.status === "ACTIVE")
           ? "Deployed"
-          : depState === "FAILED" || p.status === "FAILED"
-            ? "Failed"
-            : "Processing";
+          : depState === "STOPPED" || p.status === "STOPPED"
+            ? "Stopped"
+            : depState === "FAILED" || depState === "ERROR" || p.status === "FAILED"
+              ? "Failed"
+              : "Processing";
       return {
         id: p.id,
         name: p.name,
@@ -53,7 +55,7 @@ export const projectsApi = {
   },
 
   // Get project by ID (throws real errors rather than masking missing records)
-  getById: async (id: string): Promise<Project> => {
+  getById: async (id: string, signal?: AbortSignal): Promise<Project> => {
     const p = await apiRequest<{
       id: string;
       name: string;
@@ -61,13 +63,19 @@ export const projectsApi = {
       status?: string;
       created_at?: string;
       repositories?: Array<{ name: string; url: string }>;
-    }>(`/api/projects/${id}`);
+    }>(`/api/projects/${id}`, { signal });
 
     return {
       id: p.id,
       name: p.name,
       description: p.description || "",
-      status: (p.status === "ACTIVE" ? "Deployed" : "Processing") as Project["status"],
+      status: (p.status === "ACTIVE"
+        ? "Deployed"
+        : p.status === "STOPPED"
+          ? "Stopped"
+          : p.status === "FAILED"
+            ? "Failed"
+            : "Processing") as Project["status"],
       updated: p.created_at ? new Date(p.created_at).toLocaleDateString() : "Recently",
       repo: p.repositories?.[0]?.url || "",
     };

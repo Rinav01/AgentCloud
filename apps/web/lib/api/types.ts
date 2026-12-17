@@ -251,7 +251,7 @@ export interface Project {
   id: string;
   name: string;
   description: string;
-  status: "Deployed" | "Processing" | "Failed" | "Pending";
+  status: "Deployed" | "Stopped" | "Processing" | "Failed" | "Pending";
   updated: string;
   repo: string;
   deployment_id?: string;

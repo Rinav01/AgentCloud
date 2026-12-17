@@ -3,6 +3,7 @@ worker mints its own short-lived GitHub installation token when it needs to clon
 """
 
 import asyncio
+from contextlib import contextmanager
 import logging
 import sys
 from datetime import datetime, timedelta, timezone
@@ -28,26 +29,37 @@ STUCK_AFTER = timedelta(hours=3)
 WAITING_EXPIRES_AFTER = timedelta(hours=24)
 
 
+class _DeploymentLockBusy(RuntimeError):
+    """Raised when another worker actively holds the Redis lock for a deployment."""
+
+
 @worker_process_init.connect
 def _init_logging(**_):
     configure_logging(settings.LOG_LEVEL)
 
 
-from contextlib import contextmanager
+def _acquire_redis_client():
+    import redis
+    client = redis.Redis.from_url(settings.REDIS_URL, socket_connect_timeout=1, socket_timeout=2)
+    client.ping()
+    return client
+
 
 @contextmanager
 def _deployment_lock(deployment_id: str, timeout: int = 900):
-    """Best-effort Redis distributed lock complementing Postgres OCC checks."""
+    """Redis distributed lock; fails closed when contended and falls back only if Redis is unreachable."""
     lock = None
     try:
-        import redis
-        client = redis.Redis.from_url(settings.REDIS_URL, socket_connect_timeout=1, socket_timeout=2)
+        client = _acquire_redis_client()
+    except Exception:
+        client = None
+
+    if client is not None:
         lock = client.lock(f"lock:deployment:{deployment_id}", timeout=timeout, blocking_timeout=5)
         if not lock.acquire(blocking=True):
-            logger.warning("deployment lock busy; continuing under OCC protection", extra={"deployment_id": deployment_id})
-            lock = None
-    except Exception:
-        lock = None
+            logger.warning("deployment lock busy; skipping concurrent run", extra={"deployment_id": deployment_id})
+            raise _DeploymentLockBusy(f"Lock busy for deployment {deployment_id}")
+
     try:
         yield
     finally:
@@ -56,6 +68,21 @@ def _deployment_lock(deployment_id: str, timeout: int = 900):
                 lock.release()
             except Exception:
                 pass
+
+
+def _consume_clone_token(deployment_id: str, explicit_token: str | None) -> str:
+    if explicit_token:
+        return explicit_token
+    try:
+        client = _acquire_redis_client()
+        key = f"agentcloud:clone_token:{deployment_id}"
+        tok = client.get(key)
+        if tok:
+            client.delete(key)
+            return tok.decode("utf-8") if isinstance(tok, bytes) else str(tok)
+    except Exception:
+        pass
+    return ""
 
 
 @celery_app.task(bind=True, name="run_deployment_pipeline")
@@ -68,51 +95,80 @@ def run_deployment_pipeline(
     require_manual_approval: bool = False,
 ):
     """Advance one deployment through the pipeline (resumes after approval/secrets)."""
-    with _deployment_lock(deployment_id):
-        if repository is not None:
-            from deployment_routes import _run_pipeline_background
+    try:
+        with _deployment_lock(deployment_id):
+            if repository is not None:
+                from deployment_routes import _run_pipeline_background
 
-            logger.info("orchestrator pipeline start", extra={"deployment_id": deployment_id})
-            asyncio.run(_run_pipeline_background(deployment_id, access_token or "", require_manual_approval))
-            return {"status": "completed", "deployment_id": deployment_id}
+                resolved_token = _consume_clone_token(deployment_id, access_token)
+                logger.info("orchestrator pipeline start", extra={"deployment_id": deployment_id})
+                asyncio.run(_run_pipeline_background(deployment_id, resolved_token, require_manual_approval))
+                return {"status": "completed", "deployment_id": deployment_id}
 
-        from dependencies import build_orchestrator
+            from dependencies import build_orchestrator
 
-        logger.info("pipeline start", extra={"deployment_id": deployment_id})
-        deployment = asyncio.run(build_orchestrator().run(deployment_id))
-        logger.info("pipeline stop", extra={"deployment_id": deployment_id, "state": str(deployment.state)})
-        return {"status": str(deployment.state), "deployment_id": deployment_id}
+            logger.info("pipeline start", extra={"deployment_id": deployment_id})
+            deployment = asyncio.run(build_orchestrator().run(deployment_id))
+            logger.info("pipeline stop", extra={"deployment_id": deployment_id, "state": str(deployment.state)})
+            return {"status": str(deployment.state), "deployment_id": deployment_id}
+    except _DeploymentLockBusy:
+        return {"status": "locked_skip", "deployment_id": deployment_id}
+
+
+@celery_app.task(bind=True, name="retry_deployment_test")
+def retry_deployment_test(self, deployment_id: str):
+    """Retry TESTING -> DEPLOYING -> HEALTH_CHECKING from last good image inside Celery worker."""
+    try:
+        with _deployment_lock(deployment_id):
+            from dependencies import build_orchestrator
+
+            deployment = asyncio.run(build_orchestrator().retry_from_last_good_image(deployment_id))
+            return {"status": str(deployment.state), "deployment_id": deployment_id}
+    except _DeploymentLockBusy:
+        return {"status": "locked_skip", "deployment_id": deployment_id}
+
+
+@celery_app.task(bind=True, name="run_deployment_remediation")
+def run_deployment_remediation(self, deployment_id: str):
+    """Run manual AI remediation inside Celery worker."""
+    try:
+        with _deployment_lock(deployment_id):
+            from dependencies import build_orchestrator
+
+            deployment = asyncio.run(build_orchestrator().trigger_remediation(deployment_id))
+            return {"status": str(deployment.state), "deployment_id": deployment_id}
+    except _DeploymentLockBusy:
+        return {"status": "locked_skip", "deployment_id": deployment_id}
 
 
 @celery_app.task(name="reconcile_apps")
 def reconcile_apps():
-    """Compare app containers with the database.
+    """Compare app containers with the database (single-leader reconciler).
 
     - containers whose deployment no longer exists are removed;
-    - RUNNING deployments whose container vanished go to ERROR;
-    - deployments stuck in a worker stage with no worker behind them (e.g. after a crash and
-      a lost message) are moved to ERROR so the user can redeploy;
+    - RUNNING/LIVE deployments whose container vanished/stopped transition to STOPPED;
+    - deployments stuck in a worker stage with no worker behind them go to ERROR;
     - deployments waiting for approval/secrets for more than a day release their sandbox.
     """
     from dependencies import get_deployment_store, get_docker_tester, get_session_store
 
     store = get_deployment_store()
     client = get_docker_tester()
-    report = {"removed_orphans": [], "marked_error": []}
+    report = {"removed_orphans": [], "marked_stopped": [], "marked_error": []}
 
     apps = {a["slug"]: a for a in client.list_apps() if a.get("slug")}
-    known = {d.slug: d for d in store.list_by_state(set(DeploymentState))}
+    known = {d.slug: d for d in store.list_by_state(set(DeploymentState)) if d.slug}
 
     for slug in apps:
         if slug not in known:
             client.remove_app(slug)
             report["removed_orphans"].append(slug)
 
-    for deployment in store.list_by_state({DeploymentState.RUNNING}):
+    for deployment in store.list_by_state({DeploymentState.RUNNING, DeploymentState.LIVE}):
         app = apps.get(deployment.slug)
         if app is None or app.get("status") not in {"running", "restarting"}:
-            store.transition(deployment.id, DeploymentState.ERROR, error="App container is not running")
-            report["marked_error"].append(deployment.id)
+            store.transition(deployment.id, DeploymentState.STOPPED, error="App container is not running")
+            report["marked_stopped"].append(deployment.id)
 
     now = datetime.now(timezone.utc)
     expiries = [
@@ -139,6 +195,21 @@ def reconcile_apps():
 
     logger.info("reconciliation", extra={"report": report})
     return report
+
+
+@celery_app.task(name="evaluate_runtime_alerts", ignore_result=True)
+def evaluate_runtime_alerts():
+    """Periodic task evaluating container metrics and dispatching runtime alerts."""
+    try:
+        from services.alerting import run_scheduled_alert_sweep
+    except ImportError:
+        from apps.backend.services.alerting import run_scheduled_alert_sweep
+
+    try:
+        with _deployment_lock("alert-sweep", ttl_seconds=55):
+            return run_scheduled_alert_sweep()
+    except _DeploymentLockBusy:
+        return {"checked": 0, "alerts_emitted": 0, "errors": 0, "skipped": True}
 
 
 @worker_ready.connect

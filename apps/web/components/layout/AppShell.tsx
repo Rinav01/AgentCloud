@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -18,21 +18,11 @@ import AgentCloudLogo from "@/components/ui/AgentCloudLogo";
 import Navbar from "@/components/layout/Navbar";
 import PublicNavbar from "@/components/layout/PublicNavbar";
 import Tooltip from "@/components/ui/Tooltip";
-import {
-  AUTH_CHANGED_EVENT,
-  readClientAuthState,
-  type ClientAuthState,
-} from "@/lib/api/authApi";
+import { useAuth } from "@/context/AuthContext";
 import { cn } from "@/lib/utils";
 
 const SIDEBAR_STORAGE_KEY = "agentcloud_sidebar_collapsed";
 const PUBLIC_ROUTES = new Set(["/services", "/docs", "/status", "/legal"]);
-const UNAUTHENTICATED_STATE: ClientAuthState = {
-  authenticated: false,
-  isAdmin: false,
-  username: null,
-  email: null,
-};
 
 interface NavGroup {
   label: string;
@@ -105,53 +95,49 @@ export interface AppShellProps {
   contentClassName?: string;
 }
 
+const AppShellContext = createContext(false);
+
 export function AppShell({ children, contentClassName }: AppShellProps) {
+  const isNested = useContext(AppShellContext);
+  if (isNested) {
+    return <>{children}</>;
+  }
+  return (
+    <AppShellContext.Provider value={true}>
+      <AppShellInner contentClassName={contentClassName}>
+        {children}
+      </AppShellInner>
+    </AppShellContext.Provider>
+  );
+}
+
+function AppShellInner({ children, contentClassName }: AppShellProps) {
   const pathname = usePathname() || "/projects";
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
-  const [authState, setAuthState] = useState<ClientAuthState>(UNAUTHENTICATED_STATE);
+  const authState = useAuth();
   const wasAuthenticatedRef = useRef(false);
 
   const isPublicRoute = PUBLIC_ROUTES.has(pathname);
 
   useEffect(() => {
-    let active = true;
-    const syncState = () => {
-      if (!active) return;
+    const id = setTimeout(() => {
       try {
         setCollapsed(localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1");
       } catch {
         // Ignore storage restrictions
       }
-      const next = readClientAuthState();
-      if (wasAuthenticatedRef.current && !next.authenticated && !PUBLIC_ROUTES.has(pathname)) {
-        router.replace(`/login?next=${encodeURIComponent(pathname)}`);
-      }
-      wasAuthenticatedRef.current = next.authenticated;
-      setAuthState(next);
-    };
+    }, 0);
+    return () => clearTimeout(id);
+  }, []);
 
-    const t = setTimeout(syncState, 0);
-
-    const onStorage = (e: StorageEvent) => {
-      if (
-        e.key === null ||
-        e.key === "agentcloud_session_token" ||
-        e.key === "agentcloud_user_profile"
-      ) {
-        syncState();
-      }
-    };
-
-    window.addEventListener(AUTH_CHANGED_EVENT, syncState);
-    window.addEventListener("storage", onStorage);
-    return () => {
-      active = false;
-      clearTimeout(t);
-      window.removeEventListener(AUTH_CHANGED_EVENT, syncState);
-      window.removeEventListener("storage", onStorage);
-    };
-  }, [pathname, router]);
+  useEffect(() => {
+    if (authState.loading) return;
+    if (wasAuthenticatedRef.current && !authState.authenticated && !PUBLIC_ROUTES.has(pathname)) {
+      router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+    }
+    wasAuthenticatedRef.current = authState.authenticated;
+  }, [authState.authenticated, authState.loading, pathname, router]);
 
   const isAdmin = authState.isAdmin;
 

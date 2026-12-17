@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     DateTime,
     ForeignKey,
@@ -11,7 +12,6 @@ from sqlalchemy import (
     JSON,
     String,
     Text,
-    Uuid,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -19,9 +19,9 @@ _sys.modules.setdefault("apps.backend.models.deployment", _sys.modules[__name__]
 _sys.modules.setdefault("models.deployment", _sys.modules[__name__])
 
 try:
-    from apps.backend.db.base import Base
+    from apps.backend.db.base import Base, FlexibleUUID
 except ImportError:
-    from db.base import Base
+    from db.base import Base, FlexibleUUID
 
 if TYPE_CHECKING:
     from .project import Project
@@ -33,34 +33,78 @@ class Deployment(Base):
     __table_args__ = {"extend_existing": True}
 
     id: Mapped[uuid.UUID] = mapped_column(
-        Uuid,
+        FlexibleUUID(as_uuid=True),
         primary_key=True,
         default=uuid.uuid4,
     )
     project_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid,
+        FlexibleUUID(as_uuid=True),
         ForeignKey("projects.id", ondelete="SET NULL"),
         nullable=True,
         index=True,
     )
     repository_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid,
+        FlexibleUUID(as_uuid=True),
         ForeignKey("repositories.id", ondelete="SET NULL"),
         nullable=True,
         index=True,
     )
+    triggered_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        FlexibleUUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    github_installation_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        nullable=True,
+    )
     slug: Mapped[str | None] = mapped_column(
         String(64),
         nullable=True,
+        index=True,
     )
     url: Mapped[str | None] = mapped_column(
         String(255),
         nullable=True,
     )
+    repository: Mapped[dict[str, Any]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=dict,
+    )
     repository_info: Mapped[dict[str, Any]] = mapped_column(
         JSON,
         nullable=False,
         default=dict,
+    )
+    analysis: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON,
+        nullable=True,
+    )
+    primary_component: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON,
+        nullable=True,
+    )
+    build_result: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON,
+        nullable=True,
+    )
+    test_result: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON,
+        nullable=True,
+    )
+    deployment_result: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON,
+        nullable=True,
+    )
+    remediation_status: Mapped[str | None] = mapped_column(
+        String(32),
+        nullable=True,
+    )
+    commit_sha: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
     )
     state: Mapped[str] = mapped_column(
         String(50),
@@ -162,12 +206,12 @@ class RemediationAttempt(Base):
     __table_args__ = {"extend_existing": True}
 
     id: Mapped[uuid.UUID] = mapped_column(
-        Uuid,
+        FlexibleUUID(as_uuid=True),
         primary_key=True,
         default=uuid.uuid4,
     )
     deployment_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid,
+        FlexibleUUID(as_uuid=True),
         ForeignKey("deployments.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
@@ -207,12 +251,12 @@ class DeploymentEvent(Base):
     __table_args__ = {"extend_existing": True}
 
     id: Mapped[uuid.UUID] = mapped_column(
-        Uuid,
+        FlexibleUUID(as_uuid=True),
         primary_key=True,
         default=uuid.uuid4,
     )
     deployment_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid,
+        FlexibleUUID(as_uuid=True),
         ForeignKey("deployments.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
@@ -225,6 +269,7 @@ class DeploymentEvent(Base):
     version: Mapped[int] = mapped_column(
         Integer,
         nullable=False,
+        default=1,
     )
     event_type: Mapped[str | None] = mapped_column(
         String(50),

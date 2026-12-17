@@ -33,7 +33,6 @@ const DEFAULT_PREFS: UserPreferences = {
 
 export const preferencesApi = {
   getPreferences: async (): Promise<UserPreferences> => {
-    if (!hasAuthToken()) return { ...DEFAULT_PREFS };
     try {
       return await apiRequest<UserPreferences>("/api/users/me/preferences");
     } catch {
@@ -50,13 +49,16 @@ export const preferencesApi = {
     });
   },
 
-  listNotifications: async (limit = 30): Promise<NotificationListResponse> => {
-    if (!hasAuthToken()) return { notifications: [], unread_count: 0 };
+  listNotifications: async (limit = 30, signal?: AbortSignal): Promise<NotificationListResponse> => {
     try {
       return await apiRequest<NotificationListResponse>(
-        `/api/users/me/notifications?limit=${limit}`
+        `/api/users/me/notifications?limit=${limit}`,
+        { signal }
       );
-    } catch {
+    } catch (err) {
+      if ((err instanceof DOMException || err instanceof Error) && err.name === "AbortError") {
+        throw err;
+      }
       return { notifications: [], unread_count: 0 };
     }
   },

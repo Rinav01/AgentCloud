@@ -22,6 +22,8 @@ class RouterSettings:
     rate_limit_per_ip_per_min: int = 600
     rate_limit_per_app_per_min: int = 3000
     max_concurrent_per_app: int = 200
+    state_path: str = ""
+    reconcile_interval_seconds: float = 30.0
 
     @property
     def listen_host(self) -> str:
@@ -61,4 +63,6 @@ class RouterSettings:
             rate_limit_per_ip_per_min=int(env.get("RATE_LIMIT_PER_IP_PER_MIN", "600")),
             rate_limit_per_app_per_min=int(env.get("RATE_LIMIT_PER_APP_PER_MIN", "3000")),
             max_concurrent_per_app=int(env.get("MAX_CONCURRENT_PER_APP", "200")),
+            state_path=env.get("APP_ROUTER_STATE_PATH", "").strip(),
+            reconcile_interval_seconds=max(5.0, float(env.get("RECONCILE_INTERVAL_SECONDS", "30"))),
         )

@@ -1,7 +1,7 @@
 import json as _json
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
@@ -46,6 +46,7 @@ async def get_my_profile(
 )
 async def update_my_profile(
     user_update: UserUpdateRequest,
+    response: Response,
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> User:
@@ -99,9 +100,39 @@ async def update_my_profile(
 
     await db.refresh(current_user)
     if changing_password:
+        owner_key = f"user:{current_user.id}"
         try:
-            from session_lifecycle import session_lifecycle
-            session_lifecycle.revoke_all_for_owner(f"user:{current_user.id}")
+            try:
+                from apps.backend.dependencies import get_deployment_store, get_session_store
+                from apps.backend.session_auth import set_session_cookies
+                from apps.backend.session_lifecycle import session_lifecycle
+                from apps.backend.deployment_events import event_broker
+                from apps.backend.deployment_routes import deployment_store
+            except ImportError:
+                from dependencies import get_deployment_store, get_session_store
+                from session_auth import set_session_cookies
+                from session_lifecycle import session_lifecycle
+                from deployment_events import event_broker
+                from deployment_routes import deployment_store
+
+            sessions = get_session_store()
+            if hasattr(sessions, "revoke_all_for_owner"):
+                sessions.revoke_all_for_owner(owner_key)
+            session_lifecycle.revoke_all_for_owner(owner_key)
+            new_token, rec = sessions.create_direct(
+                owner_key=owner_key,
+                role="admin" if current_user.is_superuser else "user",
+                github_login=current_user.username,
+            )
+            session_lifecycle.register_new_session(
+                owner_key,
+                sid=rec.id,
+                session_store=sessions,
+                deployment_store=deployment_store,
+                sql_store=get_deployment_store(),
+                event_broker=event_broker,
+            )
+            set_session_cookies(response, new_token)
         except Exception:
             pass
     return current_user

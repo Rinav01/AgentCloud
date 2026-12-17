@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from typing import Any
+import secrets
 import uuid
-from fastapi import Depends, Header, HTTPException, Request
+from fastapi import Depends, Header, HTTPException, Request, Response
 from sqlalchemy.exc import SQLAlchemyError
 
 from dependencies import get_database, get_deployment_store, get_session_store
@@ -15,6 +16,57 @@ from config import settings as _settings
 
 COOKIE_NAME = "__Host-agentcloud_session_token" if _settings.is_production else "agentcloud_session_token"
 LEGACY_COOKIE_NAME = "agentcloud_session_token"
+CSRF_COOKIE_NAME = "__Host-agentcloud_csrf" if _settings.is_production else "agentcloud_csrf"
+SESSION_MAX_AGE = max(3600, int(_settings.SESSION_TTL_HOURS) * 3600)
+
+
+def extract_session_token(request: Request, authorization: str = "") -> str:
+    """Extract session token from Authorization Bearer header (priority) or HttpOnly session cookie."""
+    auth_header = authorization or request.headers.get("authorization", "")
+    if auth_header:
+        scheme, _, raw = auth_header.partition(" ")
+        if scheme.lower() == "bearer" and raw.strip():
+            return raw.strip()
+    return (request.cookies.get(COOKIE_NAME) or request.cookies.get(LEGACY_COOKIE_NAME) or "").strip()
+
+
+def set_session_cookies(
+    response: Response,
+    session_token: str,
+    csrf_token: str | None = None,
+) -> str:
+    """Set HttpOnly session cookie and readable double-submit CSRF cookie."""
+    csrf_val = csrf_token or secrets.token_urlsafe(32)
+    response.set_cookie(
+        COOKIE_NAME,
+        session_token,
+        max_age=SESSION_MAX_AGE,
+        httponly=True,
+        secure=_settings.is_production,
+        samesite="lax",
+        path="/",
+    )
+    response.set_cookie(
+        CSRF_COOKIE_NAME,
+        csrf_val,
+        max_age=SESSION_MAX_AGE,
+        httponly=False,
+        secure=_settings.is_production,
+        samesite="lax",
+        path="/",
+    )
+    return csrf_val
+
+
+def clear_session_cookies(response: Response) -> None:
+    """Clear session and CSRF cookies across both production __Host- and dev names."""
+    for name in (COOKIE_NAME, LEGACY_COOKIE_NAME, CSRF_COOKIE_NAME, "agentcloud_csrf"):
+        response.delete_cookie(
+            name,
+            path="/",
+            samesite="lax",
+            secure=_settings.is_production,
+        )
 
 
 def bearer_token(authorization: str = Header(default="")) -> str:
@@ -93,14 +145,69 @@ def _resolve_jwt_session(token: str) -> SessionRecord | None:
 def _resolve_session_from_token(token: str, sessions) -> SessionRecord | None:
     session = sessions.get(token)
     if session is not None:
+        try:
+            from session_lifecycle import session_lifecycle
+            if not session_lifecycle.is_sid_active(session.owner_key, session.id):
+                return None
+        except Exception:
+            pass
+        owner_key = getattr(session, "owner_key", "") or ""
+        if owner_key.startswith("user:"):
+            raw_uid = owner_key.split(":", 1)[1]
+            try:
+                user_uuid = uuid.UUID(raw_uid)
+            except (ValueError, TypeError):
+                user_uuid = None
+            if user_uuid is not None:
+                try:
+                    try:
+                        from apps.backend.models.user import User
+                        from apps.backend.models.github_connection import GitHubConnection
+                    except ImportError:
+                        from models.user import User
+                        from models.github_connection import GitHubConnection
+                    from sqlalchemy import select
+
+                    with get_database().session() as s:
+                        user = s.execute(select(User).where(User.id == user_uuid)).scalar_one_or_none()
+                        if user is not None:
+                            if not user.is_active:
+                                return None
+                            session.role = "admin" if user.is_superuser else "user"
+                            if not getattr(session, "installation_id", 0):
+                                conn_inst = s.execute(
+                                    select(GitHubConnection.installation_id)
+                                    .where(
+                                        GitHubConnection.user_id == user.id,
+                                        GitHubConnection.is_active.is_(True),
+                                    )
+                                    .order_by(GitHubConnection.created_at.desc())
+                                ).scalar_one_or_none()
+                                if conn_inst:
+                                    session.installation_id = int(conn_inst)
+                except Exception:
+                    pass
         return session
     return _resolve_jwt_session(token)
 
 
 def get_current_session(
-    token: str = Depends(bearer_token),
+    request: Request,
+    authorization: str = Header(default=""),
     sessions=Depends(get_session_store),
 ) -> SessionRecord:
+    if isinstance(request, str):
+        token = request
+        if not isinstance(authorization, str):
+            sessions = authorization
+    else:
+        token = extract_session_token(request, authorization)
+    if not token:
+        raise HTTPException(
+            status_code=401,
+            detail="Missing bearer session token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     session = _resolve_session_from_token(token, sessions)
     if session is None:
         raise HTTPException(
@@ -116,15 +223,8 @@ def get_stream_session(
     authorization: str = Header(default=""),
     sessions=Depends(get_session_store),
 ) -> SessionRecord:
-    """Authenticate SSE stream via Bearer header OR HttpOnly/JS session cookie (never query param)."""
-    token = ""
-    if authorization:
-        scheme, _, raw = authorization.partition(" ")
-        if scheme.lower() == "bearer" and raw.strip():
-            token = raw.strip()
-    if not token:
-        token = (request.cookies.get(COOKIE_NAME) or request.cookies.get(LEGACY_COOKIE_NAME) or "").strip()
-
+    """Authenticate SSE stream via Bearer header OR HttpOnly session cookie (never query param)."""
+    token = extract_session_token(request, authorization)
     if not token:
         raise HTTPException(
             status_code=401,

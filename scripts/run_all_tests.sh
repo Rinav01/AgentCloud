@@ -135,10 +135,13 @@ run_suite() {
 
   local rc=0
   ( cd "${cwd}" && "$py" -m pytest "${abs_path}" --tb=short --no-header "${extra[@]+"${extra[@]}"}" ) || rc=$?
-  if [[ $rc -eq 0 || $rc -eq 5 ]]; then
-    # 5 = no tests collected (e.g. the manual smoke script), not a failure.
+  if [[ $rc -eq 0 ]]; then
     success "${label} -- all tests passed"
     SUITES_PASSED=$((SUITES_PASSED + 1))
+  elif [[ $rc -eq 5 ]]; then
+    fail "${label} -- no tests collected (pytest exit code 5)"
+    SUITES_FAILED=$((SUITES_FAILED + 1))
+    FAILED_SUITES+=("$label")
   else
     fail "${label} -- one or more tests FAILED"
     SUITES_FAILED=$((SUITES_FAILED + 1))
@@ -164,6 +167,11 @@ run_suite \
 run_suite \
   "Docker-tester -- unit tests" \
   "services/docker-tester/tests/unit" \
+  "${ROOT}"
+
+run_suite \
+  "App-router -- services/app-router/tests" \
+  "services/app-router/tests" \
   "${ROOT}"
 
 if [[ "$SKIP_INTEGRATION" == "true" ]]; then

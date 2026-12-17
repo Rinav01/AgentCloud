@@ -149,20 +149,28 @@ class RemediationAgent:
             attempt, len(agent_issues), len(blocked_issues)
         )
 
-        # 2. Run the agent loop (LLM or dry-run)
-        if self._provider is not None:
-            post_analysis, resolved_ids, files_changed, diff = self._run_llm_loop(
-                agent_issues,
-                analysis,
-                test_failure_summary=test_failure_summary,
-                previous_files_changed=previous_files_changed,
+        # 2. Run the agent loop (LLM required — never fake COMPLETED without an active provider)
+        if self._provider is None:
+            return RemediationResult(
+                sandbox_id=self.sandbox_id,
+                status=RemediationStatus.FAILED,
                 attempt=attempt,
+                issues_resolved=[],
+                issues_skipped=[i["id"] for i in blocked_issues],
+                user_actions=user_actions,
+                tool_calls=self._tool_call_log,
+                files_changed=[],
+                git_diff="",
+                post_analysis=analysis,
             )
-        else:
-            # Dry-run mode: simulate what the agent would do
-            post_analysis, resolved_ids, files_changed, diff = self._dry_run(
-                agent_issues, analysis
-            )
+
+        post_analysis, resolved_ids, files_changed, diff = self._run_llm_loop(
+            agent_issues,
+            analysis,
+            test_failure_summary=test_failure_summary,
+            previous_files_changed=previous_files_changed,
+            attempt=attempt,
+        )
 
         # 3. Determine final status
         remaining_blocking = 0

@@ -182,6 +182,10 @@ async def rerun_remediation(
         queue.enqueue_run(deployment.id)
         return RemediationJobStatus(deployment_id=deployment.id, status="pending")
 
+    if settings.USE_CELERY:
+        queue.enqueue_remediation(deployment.id)
+        return RemediationJobStatus(deployment_id=deployment.id, status="pending")
+
     async def _run_manual_heal() -> None:
         try:
             await orchestrator.trigger_remediation(deployment.id)

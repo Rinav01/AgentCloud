@@ -50,7 +50,8 @@ export const observabilityApi = {
    * Fetch live and historical host server and multi-component deployment telemetry.
    */
   getServerMetrics: async (
-    options: ServerMetricsOptions = {}
+    options: ServerMetricsOptions = {},
+    signal?: AbortSignal
   ): Promise<ServerObservabilityResponse> => {
     const history = options.history ?? true;
     const limit = options.limit ?? 60;
@@ -59,7 +60,8 @@ export const observabilityApi = {
       limit: String(limit),
     });
     return apiRequest<ServerObservabilityResponse>(
-      `/observability/server?${query.toString()}`
+      `/observability/server?${query.toString()}`,
+      { signal }
     );
   },
 
@@ -67,10 +69,12 @@ export const observabilityApi = {
    * Fetch live processes for a given component / deployment container.
    */
   getComponentProcesses: async (
-    name: string
+    name: string,
+    signal?: AbortSignal
   ): Promise<ComponentProcessesResponse> => {
     return apiRequest<ComponentProcessesResponse>(
-      `/observability/components/${encodeURIComponent(name)}/processes`
+      `/observability/components/${encodeURIComponent(name)}/processes`,
+      { signal }
     );
   },
 };

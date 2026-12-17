@@ -78,25 +78,66 @@ class SlugRegistry:
     def __init__(self) -> None:
         self._lock = RLock()
         self._cooldowns: dict[str, float] = {}
+        self._redis = None
+        self._redis_retry_after: float = 0.0
+
+    def _get_redis(self):
+        if self._redis is not None:
+            return self._redis
+        now = time.monotonic()
+        if now < self._redis_retry_after:
+            return None
+        try:
+            from env_validation import is_test_mode
+
+            if is_test_mode():
+                self._redis_retry_after = now + 30.0
+                return None
+            import redis
+            from config import settings
+            if not settings.REDIS_URL:
+                self._redis_retry_after = now + 30.0
+                return None
+            client = redis.Redis.from_url(settings.REDIS_URL, decode_responses=True, socket_connect_timeout=1)
+            client.ping()
+            self._redis = client
+        except Exception:
+            self._redis = None
+            self._redis_retry_after = now + 30.0
+        return self._redis
 
     def mark_deleted(self, slug: str, cooldown_seconds: float | None = None) -> None:
         if not slug:
             return
+        clean = slug.lower()
         ttl = self.COOLDOWN_SECONDS if cooldown_seconds is None else float(cooldown_seconds)
         with self._lock:
-            self._cooldowns[slug.lower()] = time.time() + ttl
+            self._cooldowns[clean] = time.time() + ttl
+        r = self._get_redis()
+        if r is not None and ttl > 0:
+            try:
+                r.setex(f"agentcloud:slug_cooldown:{clean}", max(1, int(ttl)), "1")
+            except Exception:
+                pass
 
     def cooldown_remaining(self, slug: str) -> int:
         s = (slug or "").strip().lower()
         with self._lock:
             until = self._cooldowns.get(s)
-            if until is None:
-                return 0
-            rem = int(until - time.time())
-            if rem <= 0:
+            if until is not None:
+                rem = int(until - time.time())
+                if rem > 0:
+                    return rem
                 self._cooldowns.pop(s, None)
-                return 0
-            return rem
+        r = self._get_redis()
+        if r is not None:
+            try:
+                ttl = int(r.ttl(f"agentcloud:slug_cooldown:{s}"))
+                if ttl > 0:
+                    return ttl
+            except Exception:
+                pass
+        return 0
 
     def check_availability(self, slug: str, store: Any = None, *, exclude_deployment_id: str | None = None) -> tuple[bool, str | None]:
         s = (slug or "").strip().lower()
@@ -108,6 +149,19 @@ class SlugRegistry:
         if rem > 0:
             hours = max(1, (rem + 3599) // 3600)
             return False, f"Slug '{s}' was recently deleted and is in a 24-hour cool-down (~{hours}h remaining)."
+
+        if store is not None and hasattr(store, "db"):
+            try:
+                from db_models import DeploymentRow
+                with store.db.session() as db_sess:
+                    q = db_sess.query(DeploymentRow.id).filter(DeploymentRow.slug == s)
+                    if exclude_deployment_id:
+                        q = q.filter(DeploymentRow.id != exclude_deployment_id)
+                    if q.first() is not None:
+                        return False, f"Slug '{s}' is already in use by another deployment."
+                return True, None
+            except Exception:
+                pass
 
         if store is not None and hasattr(store, "list_all"):
             for dep in store.list_all():

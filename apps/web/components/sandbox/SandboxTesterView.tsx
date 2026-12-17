@@ -22,10 +22,11 @@ import type {
   SandboxMetricSample,
   SecurityIsolationControl,
 } from "@/lib/services/serviceSimStore";
-import { useEffect, useState } from "react";
-import { deploymentsApi } from "@/lib/api/deploymentsApi";
-import { servicesApi } from "@/lib/api/servicesApi";
-import { hasAuthToken } from "@/lib/api/client";
+import { useMemo, useState } from "react";
+import {
+  useDeploymentLogsQuery,
+  useSandboxTelemetryQueries,
+} from "@/lib/hooks/useDeploymentQueries";
 import type { ProcessBubbleInput } from "@/lib/services/svgChartUtils";
 
 interface SandboxTesterViewProps {
@@ -48,129 +49,73 @@ export default function SandboxTesterView({
   onRerunTests,
 }: SandboxTesterViewProps) {
   const effectiveSandboxId = sandboxId || "Pending sandbox allocation";
-  const [liveSamples, setLiveSamples] = useState<SandboxMetricSample[]>([]);
-  const [liveProcesses, setLiveProcesses] = useState<ProcessBubbleInput[]>([]);
-  const [liveSecurity, setLiveSecurity] = useState<SecurityIsolationControl[]>([]);
-  const [liveLogs, setLiveLogs] = useState<string[]>([]);
-  const [fetchedDeploymentLogs, setFetchedDeploymentLogs] = useState<string[]>([]);
+  const isActiveLogState = [
+    "QUEUED",
+    "CLONING",
+    "INSTALLING",
+    "SCANNING",
+    "REMEDIATING",
+    "BUILDING",
+    "TESTING",
+    "DEPLOYING",
+    "HEALTH_CHECKING",
+  ].includes(pipelineState);
 
-  useEffect(() => {
-    if (!deploymentId) return;
-    let cancelled = false;
+  const deploymentLogsQuery = useDeploymentLogsQuery(deploymentId, {
+    tail: 500,
+    enabled: Boolean(deploymentId),
+    pollIntervalMs: isActiveLogState && logs.length === 0 ? 3500 : false,
+  });
 
-    const loadDeploymentLogs = () => {
-      if (!hasAuthToken()) return;
-      deploymentsApi
-        .getLogs(deploymentId, 500)
-        .then((text) => {
-          if (cancelled || typeof text !== "string" || !text.trim()) return;
-          const lines = text
-            .split("\n")
-            .map((l) => l.trimEnd())
-            .filter(Boolean);
-          if (lines.length > 0) {
-            setFetchedDeploymentLogs(lines);
-          }
-        })
-        .catch(() => {});
-    };
+  const fetchedDeploymentLogs = useMemo(() => {
+    const text = deploymentLogsQuery.data;
+    if (typeof text !== "string" || !text.trim()) return [];
+    return text
+      .split("\n")
+      .map((l) => l.trimEnd())
+      .filter(Boolean);
+  }, [deploymentLogsQuery.data]);
 
-    loadDeploymentLogs();
-    const isActive = [
-      "QUEUED",
-      "CLONING",
-      "INSTALLING",
-      "SCANNING",
-      "REMEDIATING",
-      "BUILDING",
-      "TESTING",
-      "DEPLOYING",
-      "HEALTH_CHECKING",
-    ].includes(pipelineState);
-    if (!isActive) {
-      return () => {
-        cancelled = true;
-      };
-    }
-    const timer = setInterval(loadDeploymentLogs, 3500);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [deploymentId, pipelineState]);
-
-  useEffect(() => {
-    // Only poll /sandboxes/{sandboxId} for SandboxManager containers (sbx-cnt-*), not ephemeral workspaces
-    const isRealSandbox = Boolean(
-      sandboxId &&
+  // Only poll /sandboxes/{sandboxId} for SandboxManager containers (sbx-cnt-*), not ephemeral workspaces
+  const isRealSandbox = Boolean(
+    sandboxId &&
       sandboxId.startsWith("sbx-cnt-") &&
       ["CLONING", "INSTALLING", "SCANNING", "REMEDIATING", "BUILDING", "TESTING"].includes(
         pipelineState
       )
+  );
+
+  const {
+    metricsQuery,
+    processesQuery,
+    securityQuery,
+    logsQuery: sandboxLogsQuery,
+  } = useSandboxTelemetryQueries(sandboxId, isRealSandbox);
+
+  const liveSamples = useMemo<SandboxMetricSample[]>(() => {
+    const res = metricsQuery.data;
+    return Array.isArray(res) ? (res as SandboxMetricSample[]) : [];
+  }, [metricsQuery.data]);
+
+  const liveProcesses = useMemo<ProcessBubbleInput[]>(() => {
+    const res = processesQuery.data;
+    const list = Array.isArray(res) ? res : res?.processes;
+    return Array.isArray(list) ? list : [];
+  }, [processesQuery.data]);
+
+  const liveSecurity = useMemo<SecurityIsolationControl[]>(() => {
+    const res = securityQuery.data;
+    return Array.isArray(res?.controls) ? res.controls : [];
+  }, [securityQuery.data]);
+
+  const liveLogs = useMemo<string[]>(() => {
+    const res = sandboxLogsQuery.data;
+    const list = Array.isArray(res) ? res : res?.logs;
+    if (!Array.isArray(list)) return [];
+    return list.map((item) =>
+      typeof item === "string" ? item : item.message || JSON.stringify(item)
     );
-    if (!isRealSandbox || !sandboxId) return;
-    let cancelled = false;
-    const targetId = sandboxId;
-
-    const fetchTelemetry = () => {
-      if (!hasAuthToken()) return;
-      servicesApi
-        .getSandboxMetrics(targetId, true, 50)
-        .then((res) => {
-          if (cancelled) return;
-          if (Array.isArray(res) && res.length > 0) {
-            setLiveSamples(res);
-          }
-        })
-        .catch(() => { });
-
-      servicesApi
-        .getSandboxProcesses(targetId)
-        .then((res) => {
-          if (cancelled) return;
-          const list = Array.isArray(res) ? res : res?.processes;
-          if (Array.isArray(list) && list.length > 0) {
-            setLiveProcesses(list);
-          }
-        })
-        .catch(() => { });
-
-      servicesApi
-        .getSandboxSecurity(targetId)
-        .then((res) => {
-          if (cancelled) return;
-          if (Array.isArray(res?.controls) && res.controls.length > 0) {
-            setLiveSecurity(res.controls);
-          }
-        })
-        .catch(() => { });
-
-      servicesApi
-        .getSandboxLogs(targetId, 80)
-        .then((res) => {
-          if (cancelled) return;
-          const list = Array.isArray(res) ? res : res?.logs;
-          if (Array.isArray(list) && list.length > 0) {
-            setLiveLogs(
-              list.map((item) =>
-                typeof item === "string"
-                  ? item
-                  : item.message || JSON.stringify(item)
-              )
-            );
-          }
-        })
-        .catch(() => { });
-    };
-
-    fetchTelemetry();
-    const timer = setInterval(fetchTelemetry, 3500);
-
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [deploymentId, sandboxId]);
+  }, [sandboxLogsQuery.data]);
 
   const activePort = testResult?.port || detectedPort || 8000;
   const isHealthyState =

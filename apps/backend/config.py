@@ -143,6 +143,13 @@ class Settings:
     SMTP_HOST = os.getenv("SMTP_HOST", "")
     SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
     SMTP_FROM = os.getenv("SMTP_FROM", "alerts@agentcloud.local")
+    SMTP_USERNAME = os.getenv("SMTP_USERNAME", "")
+    SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
+    SMTP_USE_TLS = _bool("SMTP_USE_TLS", True)
+
+    # Observability & Testing
+    METRICS_TOKEN = os.getenv("METRICS_TOKEN", "")
+    AGENTCLOUD_TEST_MODE = _bool("AGENTCLOUD_TEST_MODE", False)
 
     @property
     def is_production(self) -> bool:

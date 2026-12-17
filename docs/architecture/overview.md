@@ -31,11 +31,12 @@ flowchart TB
     end
 
     subgraph PlatformNet["Internal Docker Network: platform (No Public Ports)"]
-        Web["Next.js Web App<br/>apps/web :3000"]
-        Backend["FastAPI Control Plane<br/>apps/backend :8000"]
-        Worker["Celery Worker + Beat"]
-        Postgres[("PostgreSQL 16<br/>Users, Projects, Deployments,<br/>Secrets, Security Audit Chain")]
-        Redis[("Redis 7 (--requirepass)<br/>Celery Broker, Rate Limits,<br/>JWT Revocation")]
+        Web["Next.js 16 Web App<br/>apps/web :3000 ((workspace), proxy.ts, TanStack Query)"]
+        Backend["FastAPI Control Plane<br/>apps/backend :8000 (X-Request-ID, /metrics)"]
+        Worker["Celery Worker (concurrency=2)"]
+        Beat["Dedicated Celery Beat (reconcile + alerts)"]
+        Postgres[("PostgreSQL 16<br/>Single Alembic Tree (/alembic/versions/)<br/>Users, Projects, Deployments, Secrets, Audit")]
+        Redis[("Redis 7 (--requirepass, --maxmemory)<br/>Celery Broker, Pub/Sub SSE, Locks, Sessions")]
         DockerTester["docker-tester :9999<br/>ONLY /var/run/docker.sock holder"]
     end
 
@@ -59,6 +60,7 @@ flowchart TB
     Worker --> Postgres
     Worker --> DockerTester
     Worker --> LLM
+    Beat --> Redis
     DockerTester --> Sandbox
     DockerTester --> UserApp
     UserApp --> UserDB

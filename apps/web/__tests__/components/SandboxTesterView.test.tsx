@@ -1,6 +1,10 @@
+import type { ReactElement } from "react";
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render as rtlRender, screen, fireEvent } from "@testing-library/react";
+import { TestQueryProvider } from "../testUtils";
 import SandboxTesterView from "../../components/sandbox/SandboxTesterView";
+
+const render = (ui: ReactElement) => rtlRender(ui, { wrapper: TestQueryProvider });
 import { TestResult } from "../../lib/api/types";
 
 describe("SandboxTesterView Component", () => {

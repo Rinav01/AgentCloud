@@ -8,7 +8,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import urlencode
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
@@ -34,7 +34,13 @@ from github_auth import (
 )
 from rate_limit import rate_limited, rate_limited_ip
 from sandbox_cloner import SandboxedRepositoryAnalyzer
-from session_auth import bearer_token, get_current_session, require_admin
+from session_auth import (
+    clear_session_cookies,
+    extract_session_token,
+    get_current_session,
+    require_admin,
+    set_session_cookies,
+)
 from stores import SessionRecord
 from deployment_routes import router as deployment_router
 from sandbox_routes import router as sandbox_router
@@ -103,7 +109,15 @@ app.add_middleware(
     allow_origins=sorted(_CONTROL_PLANE_ORIGINS),
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "X-CSRF-Token", "X-Requested-With"],
+    allow_headers=[
+        "Authorization",
+        "Content-Type",
+        "X-CSRF-Token",
+        "X-Requested-With",
+        "X-Request-ID",
+        "X-AgentCloud-Impersonate-ReadOnly",
+    ],
+    expose_headers=["X-Request-ID"],
 )
 
 
@@ -136,6 +150,14 @@ async def control_plane_origin_and_csrf_guard(request: Request, call_next):
             content={"detail": "Mutations are blocked during read-only support view"},
         )
 
+    _csrf_exempt_auth_paths = {
+        "/api/auth/login",
+        "/api/auth/register",
+        "/api/auth/forgot-password",
+        "/api/auth/reset-password",
+        "/auth/session",
+    }
+
     if request.method in {"POST", "PUT", "PATCH", "DELETE"} and not request.url.path.startswith("/webhooks"):
         from urllib.parse import urlsplit
         import hmac as _hmac
@@ -149,22 +171,62 @@ async def control_plane_origin_and_csrf_guard(request: Request, call_next):
                 return JSONResponse(status_code=403, content={"detail": "Forbidden origin for control-plane endpoint"})
 
         if referer:
-            ref_host = urlsplit(referer).hostname or ""
+            ref_parts = urlsplit(referer)
+            ref_host = ref_parts.hostname or ""
             if _is_app_host(ref_host):
                 return JSONResponse(status_code=403, content={"detail": "Requests from deployed app origins are forbidden"})
+            if not origin:
+                ref_origin = f"{ref_parts.scheme}://{ref_parts.netloc}".rstrip("/")
+                if ref_origin and ref_origin not in _CONTROL_PLANE_ORIGINS:
+                    return JSONResponse(status_code=403, content={"detail": "Forbidden referer for control-plane endpoint"})
 
         has_bearer = request.headers.get("authorization", "").lower().startswith("bearer ")
         has_session_cookie = bool(
             request.cookies.get("__Host-agentcloud_session_token")
             or request.cookies.get("agentcloud_session_token")
         )
-        if has_session_cookie and not has_bearer:
+        if has_session_cookie and not has_bearer and request.url.path not in _csrf_exempt_auth_paths:
             cookie_csrf = request.cookies.get(CSRF_COOKIE) or ""
             header_csrf = request.headers.get("x-csrf-token") or ""
             if not cookie_csrf or not header_csrf or not _hmac.compare_digest(cookie_csrf, header_csrf):
                 return JSONResponse(status_code=403, content={"detail": "Missing or invalid CSRF token"})
 
     return await call_next(request)
+
+
+@app.middleware("http")
+async def request_id_and_metrics_middleware(request: Request, call_next):
+    """Outermost middleware: propagate X-Request-ID and record Prometheus HTTP metrics."""
+    import hmac as _hmac
+    import re as _re
+    import time as _time
+    from observability_metrics import (
+        dec_in_flight,
+        inc_in_flight,
+        record_http_request,
+        reset_request_id,
+        set_request_id,
+    )
+
+    incoming = (request.headers.get("x-request-id") or "").strip()
+    req_id = incoming if _re.fullmatch(r"[A-Za-z0-9._-]{1,64}", incoming) else uuid.uuid4().hex[:16]
+    request.state.request_id = req_id
+    token = set_request_id(req_id)
+    start = _time.perf_counter()
+    inc_in_flight()
+    status_code = 500
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        response.headers["X-Request-ID"] = req_id
+        return response
+    finally:
+        dec_in_flight()
+        duration = _time.perf_counter() - start
+        route = request.scope.get("route")
+        path_template = getattr(route, "path", None) or "unmatched"
+        record_http_request(request.method, path_template, status_code, duration)
+        reset_request_id(token)
 
 
 @app.get("/auth/csrf")
@@ -209,18 +271,34 @@ async def _validate_startup_config():
 
     asyncio.create_task(periodic_self_check_loop(300))
 
+    from env_validation import is_test_mode
+
+    if not settings.USE_CELERY and not is_test_mode():
+        try:
+            from services.runtime_reconciler import periodic_runtime_reconcile_loop
+        except ImportError:
+            from apps.backend.services.runtime_reconciler import periodic_runtime_reconcile_loop
+
+        asyncio.create_task(periodic_runtime_reconcile_loop(60))
+
 
 @app.exception_handler(Exception)
 async def unhandled_error(request: Request, exc: Exception):
     """Generic message to clients; details only in server logs with secret redaction."""
-    request_id = uuid.uuid4().hex[:12]
+    from observability_metrics import get_request_id
+
+    request_id = getattr(request.state, "request_id", None) or get_request_id() or uuid.uuid4().hex[:12]
     try:
         from guardrails.secret_redactor import scrub_secrets
         redacted_exc = scrub_secrets(str(exc))
     except Exception:
         redacted_exc = f"<{type(exc).__name__}: secret redactor unavailable>"
     logger.error("unhandled error: %s", redacted_exc, extra={"request_id": request_id, "path": request.url.path})
-    return JSONResponse(status_code=500, content={"detail": "Internal server error", "request_id": request_id})
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error", "request_id": request_id},
+        headers={"X-Request-ID": request_id},
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -235,6 +313,44 @@ def root():
 @app.get("/healthz")
 def healthz():
     return {"status": "ok"}
+
+
+@app.get("/metrics")
+def prometheus_metrics(request: Request):
+    """Prometheus text exposition endpoint (protected in production via METRICS_TOKEN or admin session)."""
+    import hmac as _hmac
+    from fastapi.responses import PlainTextResponse
+    from observability_metrics import render_prometheus_metrics
+    from session_auth import COOKIE_NAME, LEGACY_COOKIE_NAME, _resolve_session_from_token
+
+    expected_token = (getattr(settings, "METRICS_TOKEN", "") or "").strip()
+    auth_header = (request.headers.get("authorization") or "").strip()
+    bearer = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
+    header_token = (request.headers.get("x-metrics-token") or "").strip()
+    provided_token = bearer or header_token
+
+    authorized = False
+    if expected_token and provided_token and _hmac.compare_digest(expected_token, provided_token):
+        authorized = True
+    elif not settings.is_production and not expected_token:
+        authorized = True
+    else:
+        cookie_tok = (
+            bearer
+            or request.cookies.get(COOKIE_NAME)
+            or request.cookies.get(LEGACY_COOKIE_NAME)
+            or ""
+        ).strip()
+        if cookie_tok:
+            sess = _resolve_session_from_token(cookie_tok, get_session_store())
+            if sess and (getattr(sess, "role", "") or "").lower() == "admin":
+                authorized = True
+
+    if not authorized:
+        return JSONResponse(status_code=401, content={"detail": "Metrics access unauthorized"})
+
+    body = render_prometheus_metrics(get_deployment_store())
+    return PlainTextResponse(body, media_type="text/plain; version=0.0.4; charset=utf-8")
 
 
 @app.get("/readyz")
@@ -465,6 +581,7 @@ class LoginCodeExchange(BaseModel):
 )
 def create_session(
     body: LoginCodeExchange,
+    response: Response,
     sessions=Depends(get_session_store),
     sql_store=Depends(get_deployment_store),
 ):
@@ -487,33 +604,10 @@ def create_session(
         )
     except Exception:
         pass
-    access_token: str | None = None
-    if record.owner_key.startswith("user:") and "-" in record.owner_key:
-        try:
-            from sqlalchemy import select as _sa_select
-            from core.security import create_access_token
-            from models.user import User as _UserModel
-
-            user_sub = record.owner_key.split(":", 1)[1]
-            role = getattr(record, "role", "user")
-            try:
-                with get_database().session() as _s:
-                    _u = _s.execute(
-                        _sa_select(_UserModel).where(_UserModel.id == uuid.UUID(user_sub))
-                    ).scalar_one_or_none()
-                    if _u is not None and getattr(_u, "is_superuser", False):
-                        role = "admin"
-            except Exception:
-                pass
-            access_token = create_access_token(
-                subject=user_sub,
-                extra_claims={"role": role, "sid": record.id},
-            )
-        except Exception:
-            access_token = None
+    set_session_cookies(response, token)
     return {
         "session_token": token,
-        "access_token": access_token,
+        "access_token": token,
         "token_type": "bearer",
         "session_id": record.id,
         "expires_at": record.expires_at,
@@ -524,46 +618,36 @@ def create_session(
 
 @app.post("/api/sessions/new")
 def start_fresh_session(
+    response: Response,
     session: SessionRecord = Depends(get_current_session),
     sessions=Depends(get_session_store),
     sql_store=Depends(get_deployment_store),
 ):
-    """Close previous active sessions for the user, cancel running jobs/streams, and return a fresh session token."""
-    from core.security import create_access_token
+    """Close previous active sessions for the user, cancel running jobs/streams, and issue a rotated session cookie."""
     from session_lifecycle import session_lifecycle
     from deployment_events import event_broker
     from deployment_routes import deployment_store
 
-    new_sid = str(uuid.uuid4())
+    if hasattr(sessions, "revoke_all_for_owner"):
+        sessions.revoke_all_for_owner(session.owner_key)
+
+    fresh_token, rec = sessions.create_direct(
+        owner_key=session.owner_key,
+        role=session.role,
+        installation_id=session.installation_id,
+        github_user_id=session.github_user_id,
+        github_login=session.github_login,
+    )
     summary = session_lifecycle.register_new_session(
         session.owner_key,
-        sid=new_sid,
+        sid=rec.id,
         session_store=sessions,
         deployment_store=deployment_store,
         sql_store=sql_store,
         event_broker=event_broker,
     )
-    if session.owner_key.startswith("user:") and "-" in session.owner_key:
-        user_sub = session.owner_key.split(":", 1)[1]
-        token = create_access_token(
-            subject=user_sub,
-            extra_claims={"role": session.role, "sid": new_sid},
-        )
-        return {**summary, "access_token": token, "token_type": "bearer"}
-    code, rec = sessions.create(session.installation_id, session.github_user_id, session.github_login)
-    redeemed = sessions.redeem_login_code(code)
-    if redeemed:
-        opaque, rec = redeemed
-        session_lifecycle.register_new_session(
-            rec.owner_key,
-            sid=rec.id,
-            session_store=sessions,
-            deployment_store=deployment_store,
-            sql_store=sql_store,
-            event_broker=event_broker,
-        )
-        return {**summary, "session_id": rec.id, "access_token": opaque, "token_type": "bearer"}
-    return summary
+    set_session_cookies(response, fresh_token)
+    return {**summary, "session_id": rec.id, "access_token": fresh_token, "token_type": "bearer"}
 
 
 @app.get("/auth/me")
@@ -579,7 +663,19 @@ def whoami(session: SessionRecord = Depends(get_current_session)):
 
 
 @app.post("/auth/logout", status_code=204)
-def logout(token: str = Depends(bearer_token), sessions=Depends(get_session_store)):
+def logout(
+    request: Request,
+    response: Response,
+    authorization: str = Header(default=""),
+    sessions=Depends(get_session_store),
+):
+    token = extract_session_token(request, authorization)
+    if not token:
+        raise HTTPException(
+            status_code=401,
+            detail="Missing session token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     existing = sessions.get(token)
     sessions.revoke(token)
     try:
@@ -598,6 +694,7 @@ def logout(token: str = Depends(bearer_token), sessions=Depends(get_session_stor
                     session_lifecycle.revoke_all_for_owner(owner_key)
     except Exception:
         pass
+    clear_session_cookies(response)
 
 
 @app.get("/github/repositories")

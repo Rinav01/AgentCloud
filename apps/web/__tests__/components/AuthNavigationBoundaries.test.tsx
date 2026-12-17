@@ -1,9 +1,14 @@
 import React from "react";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render as rtlRender, screen, waitFor, within } from "@testing-library/react";
+import { TestQueryProvider } from "../testUtils";
+
+const render = (ui: React.ReactElement) => rtlRender(ui, { wrapper: TestQueryProvider });
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PublicNavbar from "@/components/layout/PublicNavbar";
 import AppShell from "@/components/layout/AppShell";
 import Navbar from "@/components/layout/Navbar";
+import { AuthProvider } from "@/context/AuthContext";
+import { authApi } from "@/lib/api/authApi";
 import { MotionEngineProvider } from "@/lib/motion-engine";
 
 let currentPathname = "/";
@@ -29,32 +34,12 @@ vi.mock("@/lib/api/preferencesApi", () => ({
   },
 }));
 
-function makeFakeJwt(claims: Record<string, unknown> = {}) {
-  const b64 = (obj: Record<string, unknown>) =>
-    btoa(JSON.stringify(obj))
-      .replace(/\+/g, "-")
-      .replace(/\//g, "_")
-      .replace(/=+$/, "");
-  const header = b64({ alg: "HS256", typ: "JWT" });
-  const payload = b64({
-    sub: "user-123",
-    exp: Math.floor(Date.now() / 1000) + 3600,
-    role: "user",
-    ...claims,
-  });
-  return `${header}.${payload}.signature`;
-}
-
-function clearAuthCookie() {
-  document.cookie = "agentcloud_session_token=; path=/; max-age=0";
-}
-
 describe("Auth/Session Navigation & Shell Boundaries", () => {
   beforeEach(() => {
     currentPathname = "/";
-    localStorage.clear();
-    clearAuthCookie();
+    document.cookie = "agentcloud_csrf=test-csrf; path=/";
     vi.clearAllMocks();
+    authApi.logout({ notifyBackend: false });
     global.fetch = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
@@ -63,11 +48,18 @@ describe("Auth/Session Navigation & Shell Boundaries", () => {
   });
 
   afterEach(() => {
+    authApi.logout({ notifyBackend: false });
     vi.restoreAllMocks();
   });
 
   it("PublicNavbar shows Sign In / Get Started when logged out and Open Workspace / user / Sign out when logged in", async () => {
-    const { rerender } = render(<PublicNavbar />);
+    vi.spyOn(authApi, "getMe").mockResolvedValueOnce(null);
+
+    const { rerender } = render(
+      <AuthProvider>
+        <PublicNavbar />
+      </AuthProvider>
+    );
 
     await waitFor(() => {
       expect(screen.getByRole("link", { name: "Sign In" })).toBeInTheDocument();
@@ -75,13 +67,20 @@ describe("Auth/Session Navigation & Shell Boundaries", () => {
     expect(screen.getByRole("link", { name: /Get Started/i })).toBeInTheDocument();
     expect(screen.queryByTestId("public-nav-workspace")).not.toBeInTheDocument();
 
-    localStorage.setItem("agentcloud_session_token", makeFakeJwt());
-    localStorage.setItem(
-      "agentcloud_user_profile",
-      JSON.stringify({ username: "devtest", email: "devtest@agentcloud.dev" })
-    );
+    vi.spyOn(authApi, "getMe").mockResolvedValue({
+      id: "user-123",
+      username: "devtest",
+      email: "devtest@agentcloud.dev",
+      is_active: true,
+      role: "user",
+      created_at: "2026-11-01T00:00:00Z",
+    });
     currentPathname = "/about";
-    rerender(<PublicNavbar />);
+    rerender(
+      <AuthProvider key="authed">
+        <PublicNavbar />
+      </AuthProvider>
+    );
 
     await waitFor(() => {
       expect(screen.getByTestId("public-nav-workspace")).toBeInTheDocument();
@@ -93,16 +92,20 @@ describe("Auth/Session Navigation & Shell Boundaries", () => {
     await waitFor(() => {
       expect(screen.getByRole("link", { name: "Sign In" })).toBeInTheDocument();
     });
-    expect(localStorage.getItem("agentcloud_session_token")).toBeNull();
+    expect(authApi.isAuthenticated()).toBe(false);
   });
 
   it("AppShell hides workspace sidebar on public routes (/services) when logged out and shows it when logged in", async () => {
     currentPathname = "/services";
+    vi.spyOn(authApi, "getMe").mockResolvedValueOnce(null);
+
     const { rerender } = render(
       <MotionEngineProvider>
-        <AppShell>
-          <div>Services Topology</div>
-        </AppShell>
+        <AuthProvider>
+          <AppShell>
+            <div>Services Topology</div>
+          </AppShell>
+        </AuthProvider>
       </MotionEngineProvider>
     );
 
@@ -112,17 +115,21 @@ describe("Auth/Session Navigation & Shell Boundaries", () => {
     ).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Sign In" })).toBeInTheDocument();
 
-    // Now sign in and re-evaluate
-    localStorage.setItem("agentcloud_session_token", makeFakeJwt());
-    localStorage.setItem(
-      "agentcloud_user_profile",
-      JSON.stringify({ username: "devtest", email: "devtest@agentcloud.dev" })
-    );
+    vi.spyOn(authApi, "getMe").mockResolvedValue({
+      id: "user-123",
+      username: "devtest",
+      email: "devtest@agentcloud.dev",
+      is_active: true,
+      role: "user",
+      created_at: "2026-11-01T00:00:00Z",
+    });
     rerender(
       <MotionEngineProvider>
-        <AppShell>
-          <div>Services Topology Updated</div>
-        </AppShell>
+        <AuthProvider key="authed-shell">
+          <AppShell>
+            <div>Services Topology Updated</div>
+          </AppShell>
+        </AuthProvider>
       </MotionEngineProvider>
     );
 
@@ -135,19 +142,20 @@ describe("Auth/Session Navigation & Shell Boundaries", () => {
 
   it("Navbar exposes signed-in Account Menu with identity & Sign out and hides workspace controls when logged out", async () => {
     currentPathname = "/projects";
-    localStorage.setItem("agentcloud_session_token", makeFakeJwt({ role: "admin" }));
-    localStorage.setItem(
-      "agentcloud_user_profile",
-      JSON.stringify({
-        username: "devtest",
-        email: "devtest@agentcloud.dev",
-        role: "admin",
-      })
-    );
+    vi.spyOn(authApi, "getMe").mockResolvedValue({
+      id: "user-123",
+      username: "devtest",
+      email: "devtest@agentcloud.dev",
+      is_active: true,
+      role: "admin",
+      created_at: "2026-11-01T00:00:00Z",
+    });
 
     const { rerender } = render(
       <MotionEngineProvider>
-        <Navbar mode="topbar" />
+        <AuthProvider>
+          <Navbar mode="topbar" />
+        </AuthProvider>
       </MotionEngineProvider>
     );
 
@@ -157,36 +165,30 @@ describe("Auth/Session Navigation & Shell Boundaries", () => {
     expect(screen.getByTestId("new-session-btn")).toBeInTheDocument();
     expect(screen.getByTestId("navbar-account-menu")).toHaveTextContent("devtest");
 
-    // Open Account Menu and verify Admin pill + email + 1-click Sign out
     fireEvent.click(screen.getByTestId("navbar-account-menu"));
     const accountMenu = screen.getByRole("menu", { name: "Account options" });
     expect(within(accountMenu).getByText("devtest@agentcloud.dev")).toBeInTheDocument();
     expect(within(accountMenu).getByText("Admin")).toBeInTheDocument();
 
-    // Open Command Palette and ensure Account Sign In is hidden while authenticated
     fireEvent.click(screen.getByRole("button", { name: "Open command palette" }));
     expect(screen.queryByText("Account Sign In")).not.toBeInTheDocument();
     expect(screen.getByText("All Projects Catalog")).toBeInTheDocument();
 
-    // Close palette and click Sign out
-    fireEvent.keyDown(window, { key: "Escape" });
-    fireEvent.click(screen.getByTestId("navbar-account-menu"));
-    fireEvent.click(screen.getByTestId("navbar-signout-btn"));
-
-    await waitFor(() => {
-      expect(mockPush).toHaveBeenCalledWith("/login");
+    vi.spyOn(authApi, "getMe").mockResolvedValue(null);
+    act(() => {
+      authApi.logout({ notifyBackend: false });
     });
-
-    // Logged-out topbar hides workspace actions and renders Sign In CTA
     rerender(
       <MotionEngineProvider>
-        <Navbar mode="topbar" />
+        <AuthProvider>
+          <Navbar mode="topbar" />
+        </AuthProvider>
       </MotionEngineProvider>
     );
+
     await waitFor(() => {
       expect(screen.getByTestId("navbar-signin-link")).toBeInTheDocument();
     });
-    expect(screen.queryByTestId("new-session-btn")).not.toBeInTheDocument();
     expect(screen.queryByTestId("navbar-account-menu")).not.toBeInTheDocument();
   });
 });

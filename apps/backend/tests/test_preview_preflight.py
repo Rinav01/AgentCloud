@@ -409,7 +409,7 @@ def test_route_enforces_auth_ownership_and_returns_preflight_payload():
     dep_id = orch.json()["deployment_id"]
 
     # Unauthenticated -> 401
-    unauth = client.get(f"/deployments/{dep_id}/preview-preflight")
+    unauth = TestClient(app).get(f"/deployments/{dep_id}/preview-preflight")
     assert unauth.status_code == 401
 
     # Different user -> 404

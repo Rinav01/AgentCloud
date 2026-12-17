@@ -26,8 +26,11 @@ import {
 } from "lucide-react";
 import { DeploymentRecord, DeploymentState } from "@/lib/api/types";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
-import { servicesApi } from "@/lib/api/servicesApi";
-import { ApiError, hasAuthToken } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/client";
+import {
+  useDeploymentLogsQuery,
+  useSandboxTelemetryQueries,
+} from "@/lib/hooks/useDeploymentQueries";
 import {
   DEPLOY_STAGES,
   DeploymentStageRail,
@@ -57,34 +60,14 @@ export default function FinalDeploymentView({
   const [searchFilter, setSearchFilter] = useState("");
   const [streamActive, setStreamActive] = useState(true);
   const [showPipelineDetails, setShowPipelineDetails] = useState(false);
-  const [fetchedLogsText, setFetchedLogsText] = useState<string>("");
   const terminalRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!deploymentId || typeof window === "undefined" || !hasAuthToken()) return;
-    let cancelled = false;
-    const loadLogs = () => {
-      deploymentsApi
-        .getLogs(deploymentId, 500)
-        .then((text) => {
-          if (!cancelled && typeof text === "string" && text.trim()) {
-            setFetchedLogsText(text);
-          }
-        })
-        .catch(() => {});
-    };
-    loadLogs();
-    if (!streamActive) {
-      return () => {
-        cancelled = true;
-      };
-    }
-    const timer = setInterval(loadLogs, 5000);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [deploymentId, streamActive]);
+  const logsQuery = useDeploymentLogsQuery(deploymentId, {
+    tail: 500,
+    enabled: Boolean(deploymentId),
+    pollIntervalMs: streamActive ? 5000 : false,
+  });
+  const fetchedLogsText = typeof logsQuery.data === "string" ? logsQuery.data : "";
 
   const prevDeploymentStateRef = useRef(deployment?.state);
   useEffect(() => {
@@ -144,8 +127,26 @@ export default function FinalDeploymentView({
   const activeStageIdx = getStageIndex(deployment?.state);
 
   const host = appUrl ? appUrl.replace(/^https?:\/\//, "") : "pending";
-  const [liveCpu, setLiveCpu] = useState<number>(0);
-  const [liveMemMb, setLiveMemMb] = useState<number>(0);
+  const sbxId = deployment?.sandbox_id;
+  const shouldPollSandboxMetrics = Boolean(
+    sbxId && sbxId.startsWith("sbx-cnt-") && !isLiveState
+  );
+  const { metricsQuery: sandboxMetricsQuery } = useSandboxTelemetryQueries(
+    sbxId,
+    shouldPollSandboxMetrics,
+    { pollIntervalMs: 4000 }
+  );
+  const { liveCpu, liveMemMb } = useMemo(() => {
+    const res = sandboxMetricsQuery.data;
+    if (Array.isArray(res) && res.length > 0) {
+      const latest = res[res.length - 1] as { cpu?: number; mem_mb?: number };
+      return {
+        liveCpu: typeof latest.cpu === "number" ? latest.cpu : 0,
+        liveMemMb: typeof latest.mem_mb === "number" ? latest.mem_mb : 0,
+      };
+    }
+    return { liveCpu: 0, liveMemMb: 0 };
+  }, [sandboxMetricsQuery.data]);
   const runtimeLogs = useMemo(() => {
     const fallbackTime = "00:00:00";
     const entries: Array<{
@@ -239,33 +240,6 @@ export default function FinalDeploymentView({
 
     return entries;
   }, [deployment, deploymentId, host, fetchedLogsText]);
-
-  useEffect(() => {
-    // Only poll /sandboxes/{sandboxId}/metrics for SandboxManager containers (sbx-cnt-*), never workspace IDs
-    const sbx = deployment?.sandbox_id;
-    if (!sbx || !sbx.startsWith("sbx-cnt-") || isLiveState) return;
-    let cancelled = false;
-    const fetchMetrics = () => {
-      if (!hasAuthToken()) return;
-      servicesApi
-        .getSandboxMetrics(sbx, true, 5)
-        .then((res) => {
-          if (cancelled) return;
-          if (Array.isArray(res) && res.length > 0) {
-            const latest = res[res.length - 1];
-            if (typeof latest.cpu === "number") setLiveCpu(latest.cpu);
-            if (typeof latest.mem_mb === "number") setLiveMemMb(latest.mem_mb);
-          }
-        })
-        .catch(() => {});
-    };
-    fetchMetrics();
-    const timer = setInterval(fetchMetrics, 4000);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [deployment?.sandbox_id, isLiveState]);
 
   useEffect(() => {
     if (terminalRef.current) {

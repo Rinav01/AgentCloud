@@ -5,47 +5,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowRight, LogOut, User } from "lucide-react";
 import AgentCloudLogo from "@/components/ui/AgentCloudLogo";
-import {
-  AUTH_CHANGED_EVENT,
-  authApi,
-  readClientAuthState,
-  type ClientAuthState,
-} from "@/lib/api/authApi";
-
-const UNAUTHENTICATED_STATE: ClientAuthState = {
-  authenticated: false,
-  isAdmin: false,
-  username: null,
-  email: null,
-};
+import { useAuth } from "@/context/AuthContext";
+import { authApi } from "@/lib/api/authApi";
 
 export default function PublicNavbar() {
   const pathname = usePathname();
-  const [auth, setAuth] = useState<ClientAuthState>(UNAUTHENTICATED_STATE);
-
-  useEffect(() => {
-    let active = true;
-    const syncAuth = () => {
-      if (!active) return;
-      setAuth(readClientAuthState());
-    };
-
-    Promise.resolve().then(syncAuth);
-
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === null || e.key === "agentcloud_session_token" || e.key === "agentcloud_user_profile") {
-        syncAuth();
-      }
-    };
-
-    window.addEventListener(AUTH_CHANGED_EVENT, syncAuth);
-    window.addEventListener("storage", onStorage);
-    return () => {
-      active = false;
-      window.removeEventListener(AUTH_CHANGED_EVENT, syncAuth);
-      window.removeEventListener("storage", onStorage);
-    };
-  }, [pathname]);
+  const auth = useAuth();
 
   const displayIdentity = auth.username || auth.email || "Signed in";
 

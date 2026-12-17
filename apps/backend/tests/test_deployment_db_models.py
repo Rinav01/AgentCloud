@@ -216,9 +216,9 @@ class DeploymentRoutesWorkerTests(unittest.TestCase):
             self.assertEqual(response.status_code, 202)
             mock_celery_delay.assert_called_once()
             args = mock_celery_delay.call_args[0]
-            # args: (deployment_id, repository, access_token, target_revision, require_manual_approval)
+            # args: (deployment_id, repository, access_token=None, target_revision, require_manual_approval)
             self.assertEqual(args[1]["name"], "celery-test")
-            self.assertEqual(args[2], "token_test_123")
+            self.assertIsNone(args[2])
             self.assertEqual(args[3], "rev_celery")
             self.assertFalse(args[4])
         finally:

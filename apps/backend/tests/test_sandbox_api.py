@@ -16,6 +16,7 @@ from sandbox.config import SandboxConfig
 from sandbox.manager import SandboxManager
 from sandbox.base import SandboxProvider
 from sandbox.lifecycle import SandboxState
+from dependencies import get_session_store
 from sandbox_routes import set_sandbox_manager
 from main import app
 
@@ -84,12 +85,25 @@ class MockProvider(SandboxProvider):
 def test_client():
     manager = SandboxManager(provider_factory=lambda: MockProvider())
     set_sandbox_manager(manager)
+    token, _ = get_session_store().create_direct(owner_key="user:test", role="admin")
     client = TestClient(app)
+    client.headers.update({"Authorization": f"Bearer {token}"})
     yield client, manager
     set_sandbox_manager(None)
 
 
 class TestSandboxAPI:
+    def test_unauthenticated_sandbox_request_rejected(self):
+        manager = SandboxManager(provider_factory=lambda: MockProvider())
+        set_sandbox_manager(manager)
+        try:
+            sandbox_id = manager.create_sandbox()
+            unauth_client = TestClient(app)
+            resp = unauth_client.get(f"/sandboxes/{sandbox_id}")
+            assert resp.status_code == 401
+        finally:
+            set_sandbox_manager(None)
+
     def test_endpoints_on_active_sandbox(self, test_client):
         client, manager = test_client
         sandbox_id = manager.create_sandbox()

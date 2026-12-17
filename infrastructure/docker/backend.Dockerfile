@@ -15,6 +15,8 @@ RUN pip install -r apps/backend/requirements.txt
 COPY apps/backend apps/backend
 COPY services/repo-scanner services/repo-scanner
 COPY guardrails guardrails
+COPY alembic.ini alembic.ini
+COPY alembic alembic
 ENV PYTHONPATH="/app:/app/apps/backend:/app/services/repo-scanner"
 
 RUN useradd --uid 10001 --user-group --no-create-home --shell /usr/sbin/nologin agentcloud
@@ -25,5 +27,5 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"
 
-# Migrations run on start so a fresh database is usable immediately.
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips '127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16'"]
+# Migrations run via the dedicated init-migrate service before backend/worker start.
+CMD ["sh", "-c", "exec uvicorn main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips '127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16'"]

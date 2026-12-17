@@ -1,12 +1,15 @@
 import React from "react";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render as rtlRender, screen, waitFor, within } from "@testing-library/react";
+import { TestQueryProvider } from "../testUtils";
+
+const render = (ui: React.ReactElement) => rtlRender(ui, { wrapper: TestQueryProvider });
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import DeploymentLivePreview, {
   LOAD_TIMEOUT_MS,
   clearClientPreflightCache,
   validatePreviewUrl,
 } from "@/components/deployment/DeploymentLivePreview";
-import ProjectsPage from "@/app/projects/page";
+import ProjectsPage from "@/app/(workspace)/projects/page";
 import { ToastProvider } from "@/components/ui/ToastProvider";
 import { MotionEngineProvider } from "@/lib/motion-engine";
 import {
@@ -52,6 +55,7 @@ vi.mock("@/lib/api/preferencesApi", () => ({
 
 vi.mock("@/lib/api/deploymentsApi", () => ({
   deploymentsApi: {
+    start: vi.fn(() => Promise.resolve({})),
     redeploy: vi.fn(),
     getPreviewPreflight: vi.fn(),
   },
@@ -362,6 +366,17 @@ describe("ProjectsPage Master-Detail & Preflight Integration", () => {
       url: null,
       state: "BUILDING",
     },
+    {
+      id: "p4",
+      name: "stopped-app",
+      description: "Exited container",
+      status: "Stopped",
+      updated: "09/12/2026",
+      repo: "github.com/org/stopped-app",
+      deployment_id: "dep-4",
+      url: "https://stopped.example.com",
+      state: "STOPPED",
+    },
   ];
 
   beforeEach(() => {
@@ -433,6 +448,16 @@ describe("ProjectsPage Master-Detail & Preflight Integration", () => {
     expect(inspector).toHaveTextContent("Redeploy");
     expect(inspector).toHaveTextContent("Delete");
 
+    const openLiveAppLink = within(inspector).getByRole("link", {
+      name: /Open Live App/i,
+    });
+    expect(openLiveAppLink).toHaveAttribute(
+      "href",
+      "https://watchtower.example.com/"
+    );
+    expect(openLiveAppLink).toHaveAttribute("target", "_blank");
+    expect(openLiveAppLink).toHaveAttribute("rel", "noopener noreferrer");
+
     // Selecting blocked paypal project swaps to blocked card with zero iframes
     fireEvent.click(screen.getByText("paypal"));
     await waitFor(() => {
@@ -446,5 +471,18 @@ describe("ProjectsPage Master-Detail & Preflight Integration", () => {
     expect(document.querySelectorAll("iframe")).toHaveLength(0);
     expect(screen.getByTestId("preview-unavailable")).toBeInTheDocument();
     expect(deploymentsApi.getPreviewPreflight).toHaveBeenCalledTimes(2);
+
+    // Selecting Stopped project shows STOPPED badge, Start Container CTA, and zero iframes/preflight
+    fireEvent.click(screen.getByText("stopped-app"));
+    expect(document.querySelectorAll("iframe")).toHaveLength(0);
+    expect(screen.getByTestId("preview-unavailable")).toHaveTextContent(/STOPPED/i);
+    expect(deploymentsApi.getPreviewPreflight).toHaveBeenCalledTimes(2);
+
+    const startBtn = screen.getByRole("button", { name: "Start stopped-app" });
+    expect(startBtn).toHaveTextContent("Start Container");
+    fireEvent.click(startBtn);
+    await waitFor(() => {
+      expect(deploymentsApi.start).toHaveBeenCalledWith("dep-4");
+    });
   });
 });

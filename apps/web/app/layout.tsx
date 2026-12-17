@@ -4,6 +4,8 @@ import "./globals.css";
 import PageTransition from "@/components/ui/pagetrans";
 import { ToastProvider } from "@/components/ui/ToastProvider";
 import ImpersonateBanner from "@/components/layout/ImpersonateBanner";
+import { AuthProvider } from "@/context/AuthContext";
+import { QueryProvider } from "@/components/providers/QueryProvider";
 import { MotionEngineProvider } from "@/lib/motion-engine";
 
 const inter = Inter({
@@ -49,10 +51,14 @@ export default function RootLayout({
           Skip to main content
         </a>
         <MotionEngineProvider>
-          <ToastProvider>
-            <ImpersonateBanner />
-            <PageTransition>{children}</PageTransition>
-          </ToastProvider>
+          <QueryProvider>
+            <AuthProvider>
+              <ToastProvider>
+                <ImpersonateBanner />
+                <PageTransition>{children}</PageTransition>
+              </ToastProvider>
+            </AuthProvider>
+          </QueryProvider>
         </MotionEngineProvider>
       </body>
     </html>

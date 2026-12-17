@@ -27,12 +27,13 @@ import {
 } from "lucide-react";
 import AgentCloudLogo from "@/components/ui/AgentCloudLogo";
 import { API_BASE_URL, ApiError } from "@/lib/api/client";
+import { useAuth } from "@/context/AuthContext";
 import {
-  AUTH_CHANGED_EVENT,
-  authApi,
-  readClientAuthState,
-  type ClientAuthState,
-} from "@/lib/api/authApi";
+  CommandPaletteModal,
+  type CommandPaletteItem,
+} from "@/components/layout/CommandPaletteModal";
+import { NotificationsPopover } from "@/components/layout/NotificationsPopover";
+import { authApi } from "@/lib/api/authApi";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
 import { projectsApi } from "@/lib/api/projectsApi";
 import {
@@ -70,13 +71,6 @@ const quickJumpCommands = [
   { label: "Account Sign In", href: "/login", category: "Account", icon: User, guestOnly: true },
 ];
 
-const UNAUTHENTICATED_STATE: ClientAuthState = {
-  authenticated: false,
-  isAdmin: false,
-  username: null,
-  email: null,
-};
-
 export interface NavbarProps {
   mode?: "standalone" | "topbar";
 }
@@ -92,7 +86,6 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
     setOpenMenuPath(resolved ? pathname : null);
   };
   const [query, setQuery] = useState("");
-  const [authState, setAuthState] = useState<ClientAuthState>(UNAUTHENTICATED_STATE);
   const [accountOpen, setAccountOpen] = useState(false);
   const [apiHealthy, setApiHealthy] = useState<boolean | null>(null);
   const [startingSession, setStartingSession] = useState(false);
@@ -101,44 +94,13 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
   const [paletteSelectedIdx, setPaletteSelectedIdx] = useState(0);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
-  const [notifications, setNotifications] = useState<InAppNotification[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
   const [resolvedProjectName, setResolvedProjectName] = useState<string | null>(null);
 
+  const authState = useAuth();
   const isAdmin = authState.isAdmin;
 
   useEffect(() => {
     let cancelled = false;
-
-    const syncAuthAndNotifications = () => {
-      if (cancelled) return;
-      const nextAuth = readClientAuthState();
-      setAuthState(nextAuth);
-
-      if (nextAuth.authenticated) {
-        preferencesApi
-          .listNotifications(25)
-          .then((res) => {
-            if (!cancelled) {
-              setNotifications(res.notifications || []);
-              setUnreadCount(res.unread_count || 0);
-            }
-          })
-          .catch((err) => {
-            if (cancelled) return;
-            if (err instanceof ApiError && err.status === 401) {
-              authApi.logout();
-              setNotifications([]);
-              setUnreadCount(0);
-            }
-          });
-      } else {
-        setNotifications([]);
-        setUnreadCount(0);
-      }
-    };
-
-    Promise.resolve().then(syncAuthAndNotifications);
 
     fetch(`${API_BASE_URL}/healthz`)
       .then((res) => {
@@ -148,25 +110,10 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
         if (!cancelled) setApiHealthy(false);
       });
 
-    const onStorage = (e: StorageEvent) => {
-      if (
-        e.key === null ||
-        e.key === "agentcloud_session_token" ||
-        e.key === "agentcloud_user_profile"
-      ) {
-        syncAuthAndNotifications();
-      }
-    };
-
-    window.addEventListener(AUTH_CHANGED_EVENT, syncAuthAndNotifications);
-    window.addEventListener("storage", onStorage);
-
     return () => {
       cancelled = true;
-      window.removeEventListener(AUTH_CHANGED_EVENT, syncAuthAndNotifications);
-      window.removeEventListener("storage", onStorage);
     };
-  }, [pathname]);
+  }, [pathname, authState.authenticated]);
 
   useEffect(() => {
     let cancelled = false;
@@ -535,87 +482,15 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
                 </Link>
 
                 {/* In-App Notifications Bell */}
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNotifOpen((v) => !v);
-                      setAccountOpen(false);
-                    }}
-                    aria-label="Open notifications"
-                    aria-expanded={notifOpen}
-                    className="relative flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-md border border-zinc-800 bg-[#121215] text-zinc-300 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-white cursor-pointer"
-                  >
-                    <Bell className="h-3.5 w-3.5" />
-                    {unreadCount > 0 && (
-                      <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-indigo-500 px-1 font-mono text-[9px] font-bold text-white">
-                        {unreadCount > 9 ? "9+" : unreadCount}
-                      </span>
-                    )}
-                  </button>
-
-                  <PopoverSurface
-                    isOpen={notifOpen}
-                    role="dialog"
-                    aria-label="In-app notifications"
-                    className="absolute right-0 top-9 z-50 w-80 origin-top-right overflow-hidden rounded-xl border border-zinc-700 bg-[#14151b] shadow-2xl"
-                  >
-                      <div className="flex items-center justify-between border-b border-zinc-800 px-3.5 py-2.5">
-                        <span className="font-mono text-xs font-semibold text-zinc-200">
-                          Notifications
-                        </span>
-                        {unreadCount > 0 && (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await preferencesApi.markAllNotificationsRead();
-                              setUnreadCount(0);
-                              setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-                            }}
-                            className="font-mono text-[11px] text-indigo-300 hover:text-indigo-200 cursor-pointer"
-                          >
-                            Mark all read
-                          </button>
-                        )}
-                      </div>
-                      <div className="max-h-72 divide-y divide-zinc-800/70 overflow-y-auto">
-                        {notifications.length === 0 ? (
-                          <div className="px-4 py-6 text-center text-xs text-zinc-500">
-                            You&apos;re all caught up. Deployment alerts &amp; support updates appear here.
-                          </div>
-                        ) : (
-                          notifications.map((n) => (
-                            <button
-                              key={n.id}
-                              type="button"
-                              onClick={async () => {
-                                if (!n.read) {
-                                  await preferencesApi.markNotificationRead(n.id).catch(() => {});
-                                  setNotifications((prev) =>
-                                    prev.map((x) => (x.id === n.id ? { ...x, read: true } : x))
-                                  );
-                                  setUnreadCount((c) => Math.max(0, c - 1));
-                                }
-                                setNotifOpen(false);
-                                if (n.href) router.push(n.href);
-                              }}
-                              className={`flex w-full flex-col gap-1 px-3.5 py-2.5 text-left transition-colors hover:bg-zinc-900/70 cursor-pointer ${
-                                n.read ? "opacity-70" : "bg-indigo-500/5"
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-xs font-semibold text-zinc-100">{n.title}</span>
-                                {!n.read && <span className="h-2 w-2 shrink-0 rounded-full bg-indigo-400" />}
-                              </div>
-                              {n.body && (
-                                <p className="text-[11px] leading-relaxed text-zinc-400">{n.body}</p>
-                              )}
-                            </button>
-                          ))
-                        )}
-                      </div>
-                  </PopoverSurface>
-                </div>
+                <NotificationsPopover
+                  authenticated={authState.authenticated}
+                  isOpen={notifOpen}
+                  onToggle={() => {
+                    setNotifOpen((v) => !v);
+                    setAccountOpen(false);
+                  }}
+                  onClose={() => setNotifOpen(false)}
+                />
               </>
             )}
 
@@ -799,102 +674,15 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
       </header>
 
       {/* Command Palette Modal (⌘K) — zero animation for high-frequency keyboard trigger */}
-      <ModalSurface
+      <CommandPaletteModal
         isOpen={commandOpen}
-        instant={true}
-        align="top"
-        onBackdropClick={() => setCommandOpen(false)}
-        backdropClassName="fixed inset-0 z-50 flex justify-center bg-black/85 px-4"
-        panelClassName="w-full max-w-lg overflow-hidden rounded-xl border border-zinc-700 bg-[#18181b] shadow-2xl"
-      >
-            <div className="flex items-center border-b border-zinc-800 px-3.5 py-2.5">
-              <Command className="mr-2.5 h-4 w-4 shrink-0 text-zinc-400" />
-              <input
-                type="text"
-                autoFocus
-                value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  setPaletteSelectedIdx(0);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "ArrowDown") {
-                    e.preventDefault();
-                    setPaletteSelectedIdx((i) =>
-                      filteredCommands.length ? (i + 1) % filteredCommands.length : 0
-                    );
-                  } else if (e.key === "ArrowUp") {
-                    e.preventDefault();
-                    setPaletteSelectedIdx((i) =>
-                      filteredCommands.length
-                        ? (i - 1 + filteredCommands.length) % filteredCommands.length
-                        : 0
-                    );
-                  } else if (e.key === "Enter" && filteredCommands.length > 0) {
-                    e.preventDefault();
-                    const picked = filteredCommands[paletteSelectedIdx] || filteredCommands[0];
-                    setCommandOpen(false);
-                    setQuery("");
-                    if (picked.onSelect) picked.onSelect();
-                    else if (picked.href) router.push(picked.href);
-                  }
-                }}
-                placeholder="Jump to a project, route, or action..."
-                className="w-full bg-transparent text-[13px] text-zinc-100 placeholder-zinc-500 focus:outline-none"
-              />
-              <button
-                type="button"
-                onClick={() => setCommandOpen(false)}
-                className="rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-300"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            <div className="max-h-72 overflow-y-auto p-1.5">
-              {filteredCommands.length === 0 ? (
-                <div className="py-8 text-center text-xs text-zinc-500">
-                  No matching projects, commands, or routes found.
-                </div>
-              ) : (
-                filteredCommands.map((cmd, idx) => {
-                  const Icon = cmd.icon;
-                  const active = idx === paletteSelectedIdx;
-                  return (
-                    <button
-                      key={cmd.key}
-                      type="button"
-                      onClick={() => {
-                        setCommandOpen(false);
-                        setQuery("");
-                        if (cmd.onSelect) cmd.onSelect();
-                        else if (cmd.href) router.push(cmd.href);
-                      }}
-                      className={`flex w-full items-center justify-between rounded-md px-3 py-2.5 text-left text-xs transition-colors cursor-pointer ${
-                        active
-                          ? "bg-zinc-800 text-white"
-                          : "text-zinc-300 hover:bg-zinc-800 hover:text-white"
-                      }`}
-                    >
-                      <span className="flex items-center gap-2.5 min-w-0">
-                        <Icon className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-                        <span className="truncate">{cmd.label}</span>
-                      </span>
-                      <span className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] text-zinc-500">
-                        <span>{cmd.category}</span>
-                        <ArrowRight className="h-3 w-3" />
-                      </span>
-                    </button>
-                  );
-                })
-              )}
-            </div>
-
-            <div className="flex items-center justify-between border-t border-zinc-800 bg-zinc-950/60 px-3.5 py-1.5 text-[11px] text-zinc-500">
-              <span>↑/↓ select &middot; Enter jump</span>
-              <span className="font-mono">ESC to close</span>
-            </div>
-      </ModalSurface>
+        query={query}
+        selectedIdx={paletteSelectedIdx}
+        items={filteredCommands as CommandPaletteItem[]}
+        onQueryChange={setQuery}
+        onSelectedIdxChange={setPaletteSelectedIdx}
+        onClose={() => setCommandOpen(false)}
+      />
 
       {/* Keyboard Shortcuts Modal (?) — zero animation for keyboard trigger */}
       <ModalSurface

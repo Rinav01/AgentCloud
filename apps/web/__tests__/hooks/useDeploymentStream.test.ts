@@ -139,5 +139,92 @@ describe("useDeploymentStream Hook (useDeploymentStream.ts)", () => {
     unmount();
     expect(es.closed).toBe(true);
   });
+
+  it("should close EventSource when receiving COMPLETED or ERROR", async () => {
+    const { result: res1 } = renderHook(() => useDeploymentStream("dep-done"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    const es1 = MockEventSource.instances[0];
+    act(() => {
+      es1.emitMessage({ event: "COMPLETED", data: { state: "LIVE" } });
+    });
+    expect(es1.closed).toBe(true);
+    expect(res1.current.connectionStatus).toBe("disconnected");
+
+    const { result: res2 } = renderHook(() => useDeploymentStream("dep-err"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    const es2 = MockEventSource.instances[1];
+    act(() => {
+      es2.emitMessage({ event: "ERROR", data: { error: "Boom" } });
+    });
+    expect(es2.closed).toBe(true);
+    expect(res2.current.connectionStatus).toBe("disconnected");
+    expect(res2.current.error).toBe("Boom");
+  });
+
+  it("should close reconnected EventSource on unmount without leaking", async () => {
+    const { unmount } = renderHook(() => useDeploymentStream("dep-reconnect"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    const first = MockEventSource.instances[0];
+    act(() => {
+      first.emitError();
+    });
+    expect(first.closed).toBe(true);
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+    });
+
+    expect(MockEventSource.instances.length).toBe(2);
+    const second = MockEventSource.instances[1];
+    expect(second.closed).toBe(false);
+
+    unmount();
+    expect(second.closed).toBe(true);
+  });
+
+  it("should reset state and logs when deploymentId changes and deduplicate identical logs", async () => {
+    const { result, rerender } = renderHook(
+      ({ id }) => useDeploymentStream(id),
+      { initialProps: { id: "dep-a" } }
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    const esA = MockEventSource.instances[0];
+    act(() => {
+      esA.emitMessage({
+        event: "LOG",
+        data: { message: "dup-line", timestamp: "12:00:00", level: "INFO" },
+      });
+      esA.emitMessage({
+        event: "LOG",
+        data: { message: "dup-line", timestamp: "12:00:00", level: "INFO" },
+      });
+    });
+    expect(result.current.rawLogs.filter((l) => l.includes("dup-line")).length).toBe(1);
+
+    rerender({ id: "dep-b" });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    });
+    expect(esA.closed).toBe(true);
+    expect(result.current.rawLogs.some((l) => l.includes("dup-line"))).toBe(false);
+  });
+
+  it("should skip opening EventSource when initialState is already terminal", async () => {
+    const { result } = renderHook(() => useDeploymentStream("dep-live", "LIVE"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(MockEventSource.instances.length).toBe(0);
+    expect(result.current.connectionStatus).toBe("disconnected");
+  });
 });
 

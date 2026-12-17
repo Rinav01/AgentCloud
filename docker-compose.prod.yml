@@ -2,8 +2,8 @@
 #   docker compose -f docker-compose.prod.yml up -d
 # See infrastructure/deployment/README.md for the full runbook (DNS, GitHub App, backups).
 #
-# Only ports 80/443 are published. Platform:  https://${PLATFORM_DOMAIN}/ (frontend) and /api (backend)
-# Apps:      https://<slug>.${APPS_DOMAIN}
+# Only ports 80/443 are published. Platform:  https://${PLATFORM_DOMAIN}/ (Next.js) and /api (backend)
+# Apps:      https://<slug>.${APPS_DOMAIN} (routed via Traefik -> app-router -> tenant containers)
 #
 # DATABASE_URL is never hardcoded here — config.py assembles it from
 # POSTGRES_HOST/PORT/USER/PASSWORD/DB to avoid triggering GitHub secret scanning.
@@ -26,8 +26,7 @@ x-python-env: &python-env
 
 x-backend-env: &backend-env
   ENVIRONMENT: production
-  # Individual POSTGRES_* vars — config.py assembles DATABASE_URL at runtime.
-  # This avoids a postgresql://user:password@host/db URI in a committed file.
+  PIPELINE_EXECUTOR: celery
   POSTGRES_HOST: postgres
   POSTGRES_PORT: "5432"
   POSTGRES_USER: ${POSTGRES_USER:-agentcloud}
@@ -35,8 +34,12 @@ x-backend-env: &backend-env
   POSTGRES_DB: ${POSTGRES_DB:-agentcloud}
   REDIS_URL: redis://:${REDIS_PASSWORD:-change-me-redis}@redis:6379/0
   DOCKER_TESTER_URL: http://docker-tester:9999
-  BACKEND_URL: https://${PLATFORM_DOMAIN}/api
+  APP_ROUTER_CONTROL_URL: http://app-router:8082
+  APP_ROUTER_TOKEN: ${APP_ROUTER_TOKEN:-${DOCKER_TESTER_TOKEN:-}}
+  BACKEND_URL: https://${PLATFORM_DOMAIN}
   FRONTEND_URL: https://${PLATFORM_DOMAIN}
+  CONTROL_PLANE_HOST: ${PLATFORM_DOMAIN}
+  APPS_DOMAIN: ${APPS_DOMAIN}
 
 services:
   sandbox-image:
@@ -62,6 +65,9 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-agentcloud}
     volumes:
       - pgdata:/var/lib/postgresql/data
+    mem_limit: 1g
+    cpus: "1.0"
+    stop_grace_period: 30s
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-agentcloud} -d ${POSTGRES_DB:-agentcloud}"]
       interval: 10s
@@ -73,9 +79,23 @@ services:
 
   redis:
     image: redis:7-alpine
-    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:-change-me-redis}"]
+    command:
+      [
+        "redis-server",
+        "--appendonly",
+        "yes",
+        "--maxmemory",
+        "${REDIS_MAXMEMORY:-384mb}",
+        "--maxmemory-policy",
+        "allkeys-lru",
+        "--requirepass",
+        "${REDIS_PASSWORD:-change-me-redis}",
+      ]
     volumes:
       - redisdata:/data
+    mem_limit: 512m
+    cpus: "0.5"
+    stop_grace_period: 15s
     healthcheck:
       test: ["CMD-SHELL", "redis-cli -a \"${REDIS_PASSWORD:-change-me-redis}\" ping | grep -q PONG"]
       interval: 10s
@@ -83,6 +103,22 @@ services:
       retries: 30
     networks: [platform]
     restart: unless-stopped
+    <<: *logging
+
+  init-migrate:
+    image: ${IMAGE_PREFIX:-agentcloud}/backend:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: infrastructure/docker/backend.Dockerfile
+    env_file:
+      - path: .env
+        required: false
+    environment: *backend-env
+    command: ["alembic", "-c", "/app/alembic.ini", "upgrade", "head"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    networks: [platform]
+    restart: "no"
     <<: *logging
 
   docker-tester:
@@ -102,11 +138,43 @@ services:
       - "${DOCKER_GID:?set DOCKER_GID (stat -c %g /var/run/docker.sock)}"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - sandboxes:/var/lib/agentcloud/sandboxes
+      - /var/lib/agentcloud/sandboxes:/var/lib/agentcloud/sandboxes
     depends_on:
       sandbox-image: {condition: service_completed_successfully}
       sandbox-root: {condition: service_completed_successfully}
+    mem_limit: 1g
+    cpus: "1.0"
+    stop_grace_period: 30s
     networks: [platform]
+
+  app-router:
+    <<: *python-env
+    image: ${IMAGE_PREFIX:-agentcloud}/app-router:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: infrastructure/docker/app-router.Dockerfile
+    environment:
+      APPS_DOMAIN: ${APPS_DOMAIN:?set APPS_DOMAIN}
+      CONTROL_PLANE_HOST: ${PLATFORM_DOMAIN:?set PLATFORM_DOMAIN}
+      APPS_ROUTER_BIND: 0.0.0.0:8081
+      APP_ROUTER_CONTROL_BIND: 0.0.0.0:8082
+      APP_ROUTER_TOKEN: ${APP_ROUTER_TOKEN:-${DOCKER_TESTER_TOKEN:?set APP_ROUTER_TOKEN or DOCKER_TESTER_TOKEN}}
+      DOCKER_TESTER_URL: http://docker-tester:9999
+      DOCKER_TESTER_TOKEN: ${DOCKER_TESTER_TOKEN:?set DOCKER_TESTER_TOKEN}
+      APP_ROUTER_STATE_PATH: /var/lib/app-router/routes_state.json
+    volumes:
+      - app_router_data:/var/lib/app-router
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8082/healthz', timeout=3)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      docker-tester: {condition: service_healthy}
+    mem_limit: 256m
+    cpus: "0.5"
+    stop_grace_period: 15s
+    networks: [platform, agentcloud-apps]
 
   backend:
     <<: *python-env
@@ -116,16 +184,23 @@ services:
       dockerfile: infrastructure/docker/backend.Dockerfile
     environment: *backend-env
     depends_on:
+      init-migrate: {condition: service_completed_successfully}
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
       docker-tester: {condition: service_healthy}
+    mem_limit: 1g
+    cpus: "1.0"
+    stop_grace_period: 30s
     networks: [platform]
 
   worker:
     <<: *python-env
     image: ${IMAGE_PREFIX:-agentcloud}/backend:${IMAGE_TAG:-latest}
-    command: ["celery", "-A", "worker.celery_app", "worker", "--beat", "--loglevel=INFO", "--concurrency=2"]
+    command: ["celery", "-A", "worker.celery_app", "worker", "--loglevel=INFO", "--concurrency=2"]
     environment: *backend-env
+    mem_limit: 1536m
+    cpus: "1.5"
+    stop_grace_period: 60s
     healthcheck:
       test: ["CMD-SHELL", "celery -A worker.celery_app inspect ping -d celery@$$HOSTNAME --timeout 5 | grep -q pong"]
       interval: 60s
@@ -135,17 +210,37 @@ services:
       backend: {condition: service_healthy}
     networks: [platform]
 
-  frontend:
+  beat:
     <<: *python-env
-    image: ${IMAGE_PREFIX:-agentcloud}/frontend:${IMAGE_TAG:-latest}
-    build:
-      context: .
-      dockerfile: infrastructure/docker/frontend.Dockerfile
-    environment:
-      BACKEND_URL: http://backend:8000
-      PUBLIC_BACKEND_URL: https://${PLATFORM_DOMAIN}/api
+    image: ${IMAGE_PREFIX:-agentcloud}/backend:${IMAGE_TAG:-latest}
+    command: ["celery", "-A", "worker.celery_app", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
+    environment: *backend-env
+    mem_limit: 256m
+    cpus: "0.5"
+    stop_grace_period: 15s
     depends_on:
       backend: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    networks: [platform]
+
+  web:
+    <<: *python-env
+    image: ${IMAGE_PREFIX:-agentcloud}/web:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_BACKEND_URL: ""
+        NEXT_PUBLIC_APPS_DOMAIN: ${APPS_DOMAIN}
+    environment:
+      BACKEND_INTERNAL_URL: http://backend:8000
+      NEXT_PUBLIC_BACKEND_URL: ""
+      NEXT_PUBLIC_APPS_DOMAIN: ${APPS_DOMAIN}
+    depends_on:
+      backend: {condition: service_healthy}
+    mem_limit: 768m
+    cpus: "1.0"
+    stop_grace_period: 15s
     networks: [platform]
 
   traefik:
@@ -160,12 +255,11 @@ services:
       - --certificatesresolvers.le.acme.httpchallenge=true
       - --certificatesresolvers.le.acme.httpchallenge.entrypoint=web
       - --providers.file.filename=/etc/traefik/platform.yml
-      - --providers.http.endpoint=http://docker-tester:9999/traefik/dynamic?token=${TRAEFIK_PROVIDER_TOKEN:?set TRAEFIK_PROVIDER_TOKEN}
-      - --providers.http.pollInterval=5s
       - --log.level=INFO
       - --accesslog=true
     environment:
       PLATFORM_DOMAIN: ${PLATFORM_DOMAIN:?set PLATFORM_DOMAIN}
+      APPS_DOMAIN: ${APPS_DOMAIN:?set APPS_DOMAIN}
     ports:
       - "80:80"
       - "443:443"
@@ -173,8 +267,36 @@ services:
       - ./infrastructure/traefik/platform.yml:/etc/traefik/platform.yml:ro
       - letsencrypt:/letsencrypt
     depends_on:
-      docker-tester: {condition: service_healthy}
+      backend: {condition: service_healthy}
+      web: {condition: service_healthy}
+      app-router: {condition: service_healthy}
+    mem_limit: 256m
+    cpus: "0.5"
+    stop_grace_period: 15s
     networks: [platform, agentcloud-apps]
+    restart: unless-stopped
+    <<: *logging
+
+  postgres-backup:
+    image: postgres:16-alpine
+    profiles: ["backups"]
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: ${POSTGRES_USER:-agentcloud}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-agentcloud}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+    command: ["sh", "-c", "while true; do /usr/local/bin/backup_postgres.sh; sleep 86400; done"]
+    volumes:
+      - ./scripts/backup_postgres.sh:/usr/local/bin/backup_postgres.sh:ro
+      - pgbackups:/var/backups/agentcloud
+    depends_on:
+      postgres: {condition: service_healthy}
+    mem_limit: 256m
+    cpus: "0.25"
+    stop_grace_period: 15s
+    networks: [platform]
     restart: unless-stopped
     <<: *logging
 
@@ -185,13 +307,7 @@ networks:
 
 volumes:
   pgdata: {}
+  pgbackups: {}
   redisdata: {}
   letsencrypt: {}
-  # Named, but bound to the fixed host path: sandboxes bind-mount sub-directories of it by
-  # host path, so the path must be identical inside docker-tester and on the host.
-  sandboxes:
-    driver: local
-    driver_opts:
-      type: none
-      o: bind
-      device: /var/lib/agentcloud/sandboxes
+  app_router_data: {}

@@ -6,13 +6,13 @@ from contextlib import contextmanager
 from typing import Iterator
 
 from sqlalchemy import create_engine, text
-from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
-
-class DbBase(DeclarativeBase):
-    """Base class for database storage models (db_models.py)."""
-    pass
+try:
+    from apps.backend.db.base import Base as DbBase
+except ImportError:
+    from db.base import Base as DbBase
 
 
 class Database:
@@ -23,6 +23,8 @@ class Database:
             kwargs["connect_args"] = {"check_same_thread": False}
             if ":memory:" in url or url in {"sqlite://", "sqlite+pysqlite://"}:
                 kwargs["poolclass"] = StaticPool
+        else:
+            kwargs.update({"pool_size": 5, "max_overflow": 5, "pool_recycle": 300})
         self.engine = create_engine(url, **kwargs)
         self._sessionmaker = sessionmaker(self.engine, expire_on_commit=False)
 
@@ -40,34 +42,22 @@ class Database:
     def create_all(self) -> None:
         try:
             import db_models  # noqa: F401
+            from models.deployment import Deployment, DeploymentEvent, RemediationAttempt  # noqa: F401
+            from models.github_connection import GitHubConnection  # noqa: F401
+            from models.observability import AlertEvent, LlmUsageLog, MetricSample  # noqa: F401
+            from models.project import Project  # noqa: F401
+            from models.repository import Repository  # noqa: F401
+            from models.user import User  # noqa: F401
         except ImportError:
             from apps.backend import db_models  # noqa: F401
+            from apps.backend.models.deployment import Deployment, DeploymentEvent, RemediationAttempt  # noqa: F401
+            from apps.backend.models.github_connection import GitHubConnection  # noqa: F401
+            from apps.backend.models.observability import AlertEvent, LlmUsageLog, MetricSample  # noqa: F401
+            from apps.backend.models.project import Project  # noqa: F401
+            from apps.backend.models.repository import Repository  # noqa: F401
+            from apps.backend.models.user import User  # noqa: F401
 
         DbBase.metadata.create_all(self.engine)
-
-        try:
-            from apps.backend.models.github_connection import GitHubConnection
-            from apps.backend.models.observability import AlertEvent, LlmUsageLog, MetricSample
-            from apps.backend.models.project import Project
-            from apps.backend.models.repository import Repository
-            from apps.backend.models.user import User
-        except ImportError:
-            from models.github_connection import GitHubConnection
-            from models.observability import AlertEvent, LlmUsageLog, MetricSample
-            from models.project import Project
-            from models.repository import Repository
-            from models.user import User
-
-        for table in (
-            User.__table__,
-            GitHubConnection.__table__,
-            Project.__table__,
-            Repository.__table__,
-            MetricSample.__table__,
-            LlmUsageLog.__table__,
-            AlertEvent.__table__,
-        ):
-            table.create(self.engine, checkfirst=True)
 
         if self.url.startswith("sqlite"):
             self._sync_sqlite_columns()
@@ -85,7 +75,15 @@ class Database:
                 "project_id": "VARCHAR(36)",
                 "triggered_by_user_id": "VARCHAR(36)",
                 "github_installation_id": "BIGINT",
+                "repository": "JSON NOT NULL DEFAULT '{}'",
                 "repository_info": "JSON NOT NULL DEFAULT '{}'",
+                "analysis": "JSON",
+                "primary_component": "JSON",
+                "build_result": "JSON",
+                "test_result": "JSON",
+                "deployment_result": "JSON",
+                "remediation_status": "VARCHAR(32)",
+                "commit_sha": "VARCHAR(64)",
                 "version": "INTEGER NOT NULL DEFAULT 1",
             },
             "deployment_events": {
