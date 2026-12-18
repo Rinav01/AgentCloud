@@ -8,9 +8,24 @@ import httpx
 
 
 class DockerTesterError(RuntimeError):
-    def __init__(self, message: str, status_code: int | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        status_code: int | None = None,
+        *,
+        error_code: str | None = None,
+        container_logs: str = "",
+        timed_out: bool = False,
+        exit_code: int | None = None,
+        previous_revision_kept: bool = False,
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
+        self.error_code = error_code
+        self.container_logs = container_logs
+        self.timed_out = timed_out
+        self.exit_code = exit_code
+        self.previous_revision_kept = previous_revision_kept
 
 
 class DockerTesterClient:
@@ -40,11 +55,33 @@ class DockerTesterClient:
         except httpx.HTTPError as exc:
             raise DockerTesterError(f"Docker service request to {path} failed: {type(exc).__name__}") from exc
         if response.status_code >= 400:
+            err_body: dict[str, Any] = {}
             try:
-                detail = response.json().get("detail")
+                parsed = response.json()
+                if isinstance(parsed, dict):
+                    err_body = parsed
             except ValueError:
-                detail = None
-            raise DockerTesterError(f"Docker service {method} {path} returned {response.status_code}: {detail or 'error'}", response.status_code)
+                pass
+            detail = err_body.get("detail")
+            err_code = err_body.get("error")
+            c_logs = str(err_body.get("container_logs") or "")
+            timed_out = bool(err_body.get("timed_out"))
+            exit_code = err_body.get("exit_code")
+            prev_kept = bool(err_body.get("previous_revision_kept"))
+            prefix = "Previous version is still live; new version failed to start. " if prev_kept else ""
+            msg = f"{prefix}Docker service {method} {path} returned {response.status_code}: {detail or 'error'}"
+            if c_logs:
+                tail = "\n".join(c_logs.strip().splitlines()[-15:])
+                msg = f"{msg}\nContainer logs:\n{tail}"
+            raise DockerTesterError(
+                msg,
+                response.status_code,
+                error_code=err_code,
+                container_logs=c_logs,
+                timed_out=timed_out,
+                exit_code=exit_code,
+                previous_revision_kept=prev_kept,
+            )
         if response.headers.get("content-type", "").startswith("application/json"):
             return response.json()
         return response.text
@@ -132,6 +169,9 @@ class DockerTesterClient:
 
     def deploy(self, payload: dict[str, Any]) -> dict[str, Any]:
         return self._request("POST", "/deploy", json=payload, timeout=300)
+
+    def rollback_app(self, slug: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return self._request("POST", f"/apps/{slug}/rollback", json=payload, timeout=300)
 
     def list_apps(self) -> list[dict[str, Any]]:
         return self._request("GET", "/apps")["apps"]

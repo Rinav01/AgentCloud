@@ -60,6 +60,11 @@ from deployment_events import event_broker
 from deployment_state import ALLOWED_TRANSITIONS, DeploymentState as DurableDeploymentState, DurableDeploymentStore
 from orchestrator import PipelineOrchestrator, OrchestratorConfig
 
+try:
+    from apps.backend.services.preview_preflight import check_deployment_preview_preflight
+except ImportError:
+    from services.preview_preflight import check_deployment_preview_preflight
+
 logger = logging.getLogger("agentcloud.backend.deployment_routes")
 
 router = APIRouter(prefix="/deployments", tags=["deployments"])
@@ -132,7 +137,7 @@ class OrchestrationRequest(BaseModel):
 
 
 class DatabaseChoiceRequest(BaseModel):
-    mode: str = Field(..., pattern=r"^(provisioned|external)$")
+    mode: str = Field(..., pattern=r"^(provisioned|external|none)$")
     database_url: Optional[str] = Field(default=None, repr=False)
 
 
@@ -437,7 +442,7 @@ class _OrchestratorEventBridgeStore:
         try:
             _sync_deployment_to_durable(self._durable, res)
         except Exception as exc:
-            logger.debug("Failed syncing durable store on update: %s", exc)
+            logger.warning("Failed syncing durable store on update (deployment_id=%s): %s", deployment_id, exc)
         return res
 
     def transition(self, deployment_id: str, target: Any, *, error: Optional[str] = None, **data: Any) -> Any:
@@ -446,7 +451,7 @@ class _OrchestratorEventBridgeStore:
         try:
             _sync_deployment_to_durable(self._durable, res, error=error)
         except Exception as exc:
-            logger.debug("Failed updating durable store fields: %s", exc)
+            logger.warning("Failed updating durable store fields (deployment_id=%s, target=%s): %s", deployment_id, target_str, exc)
         try:
             self._broker.record_log(
                 deployment_id,
@@ -460,7 +465,7 @@ class _OrchestratorEventBridgeStore:
                 {"state": target_str, "error": error},
             ))
         except Exception as exc:
-            logger.debug("Failed publishing STATE_CHANGED to event_broker: %s", exc)
+            logger.warning("Failed publishing STATE_CHANGED to event_broker (deployment_id=%s): %s", deployment_id, exc)
         return res
 
 
@@ -477,8 +482,9 @@ async def _run_pipeline_background(deployment_id: str, access_token: str, requir
             deployment_store.update_fields(deployment_id, requires_manual_approval=False)
 
         if _is_demo_repo(record.repository):
-            in_pytest = "pytest" in sys.modules or bool(os.getenv("PYTEST_CURRENT_TEST"))
-            if not in_pytest:
+            from env_validation import is_test_mode
+
+            if not is_test_mode():
                 from demo_runtime import run_real_demo_pipeline
                 from dependencies import get_remediation_store, get_secret_store
 
@@ -633,6 +639,58 @@ def _seed_repo_secrets(
     return []
 
 
+def _normalize_github_repo_dict(raw_repo: dict[str, Any]) -> tuple[dict[str, Any], Optional[str]]:
+    """Normalize pasted GitHub URLs (HTTPS, trailing slash, /tree/<branch>, SSH) into canonical owner/repo."""
+    import re as _re
+    from urllib.parse import urlparse
+
+    repo = dict(raw_repo or {})
+    extracted_branch: Optional[str] = None
+    raw_ref = str(repo.get("full_name") or repo.get("clone_url") or repo.get("name") or "").strip()
+
+    if raw_ref and not _is_demo_repo(repo):
+        candidate = raw_ref
+        # Handle SSH URL: git@github.com:owner/repo.git
+        ssh_match = _re.match(r"^git@github\.com:([^/\s]+/[^/\s#?]+?)(?:\.git)?/?$", candidate, _re.IGNORECASE)
+        if ssh_match:
+            candidate = ssh_match.group(1)
+        else:
+            if candidate.startswith(("http://", "https://")):
+                parsed = urlparse(candidate)
+                if (parsed.hostname or "").lower() in {"github.com", "www.github.com"}:
+                    candidate = parsed.path.lstrip("/")
+            elif candidate.lower().startswith(("github.com/", "www.github.com/")):
+                candidate = candidate.split("/", 1)[1]
+            # Strip query/fragment if raw string wasn't a full URL
+            candidate = candidate.split("?", 1)[0].split("#", 1)[0].strip("/")
+
+            # Handle /owner/repo/tree/<branch> or /owner/repo/blob/<branch>/...
+            tree_match = _re.match(r"^([^/]+/[^/]+)/(?:tree|blob)/([^/]+)(?:/.*)?$", candidate)
+            if tree_match:
+                candidate = tree_match.group(1)
+                extracted_branch = tree_match.group(2)
+
+        if candidate.endswith(".git"):
+            candidate = candidate[:-4]
+        candidate = candidate.strip("/")
+
+        if "/" in candidate:
+            owner, name = candidate.split("/", 1)
+            owner = owner.strip()
+            name = name.split("/", 1)[0].strip()
+            if owner and name:
+                repo["full_name"] = f"{owner}/{name}"
+                repo["name"] = name
+                repo["clone_url"] = f"https://github.com/{owner}/{name}.git"
+
+    full_name = repo.get("full_name") or repo.get("name") or "repo"
+    if not repo.get("clone_url"):
+        repo["clone_url"] = f"https://github.com/{full_name}.git"
+    if not repo.get("name"):
+        repo["name"] = full_name.split("/")[-1] if "/" in full_name else full_name
+    return repo, extracted_branch
+
+
 @router.post(
     "/orchestrate",
     status_code=status.HTTP_202_ACCEPTED,
@@ -647,12 +705,9 @@ async def start_orchestration(
 ) -> dict[str, Any]:
     active_sql_store = sql_store or get_deployment_store()
 
-    repo = dict(request.repository)
+    repo, extracted_branch = _normalize_github_repo_dict(request.repository)
     full_name = repo.get("full_name") or repo.get("name") or "repo"
-    if not repo.get("clone_url"):
-        repo["clone_url"] = f"https://github.com/{full_name}.git"
-    if not repo.get("name"):
-        repo["name"] = full_name.split("/")[-1] if "/" in full_name else full_name
+    effective_revision = request.target_revision or extracted_branch
     if request.architecture:
         repo["architecture"] = request.architecture
     if request.backend_dir:
@@ -660,14 +715,9 @@ async def start_orchestration(
     if request.frontend_dir:
         repo["frontend_dir"] = request.frontend_dir
     if request.frontend_repository:
-        fe_repo = dict(request.frontend_repository)
-        fe_full = fe_repo.get("full_name") or fe_repo.get("name") or "frontend"
-        if not fe_repo.get("clone_url"):
-            fe_repo["clone_url"] = f"https://github.com/{fe_full}.git"
-        if not fe_repo.get("name"):
-            fe_repo["name"] = fe_full.split("/")[-1] if "/" in fe_full else fe_full
-        if request.frontend_revision:
-            fe_repo["branch"] = request.frontend_revision
+        fe_repo, fe_extracted_branch = _normalize_github_repo_dict(request.frontend_repository)
+        if request.frontend_revision or fe_extracted_branch:
+            fe_repo["branch"] = request.frontend_revision or fe_extracted_branch
         repo["frontend_repository"] = fe_repo
 
     if _is_demo_repo(repo):
@@ -719,6 +769,10 @@ async def start_orchestration(
         except Exception as e:
             logger.warning("Could not mint installation token: %s", e)
 
+    # Never pass placeholder "dummy-token" as a real GitHub Basic Auth header on public repos
+    if access_token == "dummy-token":
+        access_token = ""
+
     effective_manual_approval = False if _is_demo_repo(repo) else request.require_manual_approval
 
     sql_dep = active_sql_store.create(
@@ -726,8 +780,8 @@ async def start_orchestration(
         owner_key=session.owner_key,
         installation_id=int(inst_id) if inst_id else None,
     )
-    init_analysis = {"_db_mode": request.db_mode} if request.db_mode in ("provisioned", "external") else None
-    update_kwargs: dict[str, Any] = {"commit_sha": request.target_revision or "HEAD"}
+    init_analysis = {"_db_mode": request.db_mode} if request.db_mode in ("provisioned", "external", "none") else None
+    update_kwargs: dict[str, Any] = {"commit_sha": effective_revision or "HEAD"}
     if init_analysis is not None:
         update_kwargs["analysis"] = init_analysis
     active_sql_store.update(sql_dep.id, **update_kwargs)
@@ -768,14 +822,26 @@ async def start_orchestration(
         pass
 
     if settings.USE_CELERY and not _is_demo_repo(repo):
+        if access_token and access_token not in {"dummy-token", "dummy"}:
+            try:
+                import redis
+                r = redis.Redis.from_url(settings.REDIS_URL, socket_connect_timeout=1)
+                r.setex(f"agentcloud:clone_token:{record.id}", 600, access_token)
+            except Exception:
+                pass
         from tasks import run_deployment_pipeline
-        run_deployment_pipeline.delay(
+        async_res = run_deployment_pipeline.delay(
             record.id,
             repo,
-            access_token,
+            None,
             request.target_revision,
             effective_manual_approval,
         )
+        try:
+            from pipeline_queue import get_pipeline_queue
+            get_pipeline_queue()._record_task_id(record.id, getattr(async_res, "id", None))
+        except Exception:
+            pass
     else:
         background_tasks.add_task(
             _run_pipeline_background,
@@ -899,32 +965,10 @@ async def get_deployment(
     session: SessionRecord = Depends(get_current_session),
     store=Depends(get_deployment_store),
 ):
-    # 1. Check DurableDeploymentStore (used by orchestrator)
+    # 1. Check DurableDeploymentStore (used by orchestrator) — strictly read-only
     record = deployment_store.get(deployment_id)
     if record is not None:
         _require_owned_durable(record, session)
-        in_pytest = "pytest" in sys.modules or bool(os.getenv("PYTEST_CURRENT_TEST"))
-        cur_state = record.state.value if isinstance(record.state, Enum) else str(record.state)
-        should_resume_queued = (
-            cur_state == DurableDeploymentState.QUEUED.value
-            and record.scan_report is None
-        )
-        should_resume_config = (
-            cur_state == "CONFIGURATION_READY"
-            and not _is_demo_repo(record.repository)
-        )
-        if (
-            not in_pytest
-            and (not settings.USE_CELERY or _is_demo_repo(record.repository))
-            and (should_resume_queued or should_resume_config)
-            and record.id not in _active_background_runs
-        ):
-            t = asyncio.create_task(_run_pipeline_background(record.id, "", False))
-            try:
-                from session_lifecycle import session_lifecycle
-                session_lifecycle.track_task(session.owner_key, t)
-            except Exception:
-                pass
 
         from live_container_inspector import inspect_live_deployment
         from demo_runtime import get_demo_process_info
@@ -1241,8 +1285,9 @@ async def approve_deployment(
             except Exception:
                 pass
             await event_broker.publish(deployment_id, "APPROVED", {"approved_by": approved_by})
-            in_pytest = "pytest" in sys.modules or bool(os.getenv("PYTEST_CURRENT_TEST"))
-            if not in_pytest and _is_demo_repo(updated_rec.repository):
+            from env_validation import is_test_mode
+
+            if not is_test_mode() and _is_demo_repo(updated_rec.repository):
                 deployment_store.transition(
                     deployment_id,
                     DurableDeploymentState.RUNNING,
@@ -1410,8 +1455,8 @@ async def list_secret_keys(deployment: Deployment = Depends(get_owned_deployment
         except Exception:
             pass
     missing = missing_secret_keys(analysis, keys)
-    if eff_db_mode == "provisioned":
-        missing = [k for k in missing if k != "DATABASE_URL"]
+    if eff_db_mode in ("provisioned", "none"):
+        missing = [k for k in missing if k not in ("DATABASE_URL", "DB_URL")]
     elif eff_db_mode == "external" and "DATABASE_URL" in (keys or []):
         missing = [k for k in missing if k != "DATABASE_URL"]
     masked_entries = (
@@ -1682,6 +1727,8 @@ async def configure_database_mode(
         )
         for lw in detect_localhost_url_issues({"DATABASE_URL": body.database_url}):
             event_broker.record_log(deployment.id, f"[DB:WARN] {lw['message']}", level="WARN")
+    elif body.mode == "none":
+        event_broker.record_log(deployment.id, "[DB] Database skipped by user (db_mode=none)")
     else:
         event_broker.record_log(deployment.id, f"[DB] Selected database mode: {body.mode}")
 
@@ -1748,13 +1795,17 @@ async def retry_from_last_good_image(
     orchestrator.store.transition(deployment.id, DeploymentState.TESTING)
     event_broker.record_log(deployment.id, f"[PIPELINE] Retrying TESTING stage from last good image {build_res.get('image')}...")
 
-    async def _run_retry() -> None:
-        try:
-            await orchestrator.retry_from_last_good_image(deployment.id)
-        except Exception as exc:
-            logger.warning("retry-test failed for %s: %s", deployment.id, exc)
+    if settings.USE_CELERY:
+        from pipeline_queue import get_pipeline_queue
+        get_pipeline_queue().enqueue_retry_test(deployment.id)
+    else:
+        async def _run_retry() -> None:
+            try:
+                await orchestrator.retry_from_last_good_image(deployment.id)
+            except Exception as exc:
+                logger.warning("retry-test failed for %s: %s", deployment.id, exc)
 
-    asyncio.create_task(_run_retry())
+        asyncio.create_task(_run_retry())
     return {"deployment_id": deployment.id, "state": "TESTING", "reused_image": build_res.get("image")}
 
 
@@ -2071,3 +2122,46 @@ async def deployment_alerts(
     except Exception as exc:
         logger.debug("Alerts lookup unavailable for '%s': %s", deployment.id, exc)
         return {"alerts": []}
+
+
+@router.get(
+    "/{deployment_id}/preview-preflight",
+    dependencies=[Depends(rate_limited("preview_preflight", lambda: 60, window_seconds=60))],
+)
+async def get_deployment_preview_preflight(
+    request: Request,
+    refresh: bool = Query(default=False),
+    deployment: Deployment = Depends(get_owned_deployment),
+) -> dict[str, Any]:
+    """Check whether a verified live deployment allows iframe embedding."""
+    dep_result = getattr(deployment, "deployment_result", None)
+    target_url = (
+        getattr(deployment, "url", None)
+        or (dep_result.get("url") if isinstance(dep_result, dict) else None)
+    )
+    raw_state = getattr(deployment, "state", None)
+    state_str = str(raw_state.value if hasattr(raw_state, "value") else raw_state or "")
+
+    updated_val = getattr(deployment, "updated_at", None)
+    if hasattr(updated_val, "isoformat"):
+        updated_str: str | None = updated_val.isoformat()
+    elif updated_val:
+        updated_str = str(updated_val)
+    else:
+        updated_str = None
+
+    dashboard_origin = (
+        request.headers.get("origin")
+        or request.headers.get("referer")
+        or settings.FRONTEND_URL
+    )
+
+    result = await check_deployment_preview_preflight(
+        deployment_id=deployment.id,
+        url=target_url,
+        deployment_state=state_str,
+        updated_at=updated_str,
+        dashboard_origin=dashboard_origin,
+        refresh=refresh,
+    )
+    return result.to_dict()

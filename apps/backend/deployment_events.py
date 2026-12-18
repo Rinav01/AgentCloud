@@ -1,7 +1,7 @@
 """deployment_events.py
 -----------------------
-Lightweight event broker supporting pub/sub for real-time frontend streaming (SSE / WebSocket).
-Works in-memory with optional Redis pub/sub support.
+Event broker supporting real-time SSE streaming across both single-process (in-memory)
+and multi-worker/Celery deployments (via Redis pub/sub).
 """
 
 from __future__ import annotations
@@ -11,13 +11,18 @@ from collections import defaultdict, deque
 from datetime import datetime, timezone
 import json
 import logging
+import os
+import sys
 import threading
+import time
 from typing import Any, AsyncGenerator, Dict, Set
+import uuid
 
 logger = logging.getLogger("agentcloud.backend.deployment_events")
 
 MAX_LOG_HISTORY_PER_DEPLOYMENT = 2500
 MAX_LOG_LINE_CHARS = 4000
+_SEEN_EVENT_IDS_MAX = 512
 
 
 def _scrub_text(text: str) -> str:
@@ -51,7 +56,6 @@ class DeploymentEventBroker:
     """Manages subscribers, dispatches events, and retains recent per-deployment logs."""
 
     def __init__(self) -> None:
-        # deployment_id -> set of asyncio.Queue
         self._subscribers: Dict[str, Set[asyncio.Queue]] = {}
         self._lock = asyncio.Lock()
         self._history_lock = threading.RLock()
@@ -59,12 +63,58 @@ class DeploymentEventBroker:
             lambda: deque(maxlen=MAX_LOG_HISTORY_PER_DEPLOYMENT)
         )
         self._loop: asyncio.AbstractEventLoop | None = None
+        self._redis_pub = None
+        self._redis_retry_after: float = 0.0
 
     def _capture_loop(self) -> None:
         try:
             self._loop = asyncio.get_running_loop()
         except RuntimeError:
             pass
+
+    @staticmethod
+    def _in_pytest() -> bool:
+        from env_validation import is_test_mode
+
+        return is_test_mode()
+
+    def _get_sync_redis(self):
+        if self._in_pytest():
+            return None
+        now = time.monotonic()
+        if self._redis_pub is not None:
+            return self._redis_pub
+        if now < self._redis_retry_after:
+            return None
+        try:
+            import redis
+            from config import settings
+            if not settings.REDIS_URL:
+                self._redis_retry_after = now + 30.0
+                return None
+            client = redis.Redis.from_url(
+                settings.REDIS_URL,
+                decode_responses=True,
+                socket_connect_timeout=1,
+                socket_timeout=1,
+            )
+            client.ping()
+            self._redis_pub = client
+            return self._redis_pub
+        except Exception:
+            self._redis_pub = None
+            self._redis_retry_after = now + 30.0
+            return None
+
+    def _publish_redis_sync(self, deployment_id: str, event_obj: dict[str, Any]) -> None:
+        client = self._get_sync_redis()
+        if client is None:
+            return
+        try:
+            client.publish(f"deployment_updates:{deployment_id}", json.dumps(event_obj))
+        except Exception:
+            self._redis_pub = None
+            self._redis_retry_after = time.monotonic() + 30.0
 
     def _dispatch_to_queues_sync(self, deployment_id: str, event_obj: dict[str, Any]) -> None:
         with self._history_lock:
@@ -106,6 +156,7 @@ class DeploymentEventBroker:
                 buf.append(entry)
                 events.append(
                     {
+                        "event_id": uuid.uuid4().hex,
                         "deployment_id": deployment_id,
                         "event": "LOG",
                         "data": {
@@ -143,6 +194,9 @@ class DeploymentEventBroker:
                 except RuntimeError:
                     pass
 
+        for ev in events:
+            self._publish_redis_sync(deployment_id, ev)
+
     def get_logs(self, deployment_id: str, tail: int = 500) -> list[dict[str, Any]]:
         """Return up to the most recent `tail` log entries for a deployment."""
         with self._history_lock:
@@ -173,6 +227,7 @@ class DeploymentEventBroker:
         *,
         replay_logs: bool = False,
         tail: int = 500,
+        redis_client: Any = None,
     ) -> AsyncGenerator[dict, None]:
         self._capture_loop()
         queue: asyncio.Queue = asyncio.Queue()
@@ -185,6 +240,7 @@ class DeploymentEventBroker:
 
         for entry in replay_entries:
             yield {
+                "event_id": uuid.uuid4().hex,
                 "deployment_id": deployment_id,
                 "event": "LOG",
                 "data": {
@@ -195,13 +251,78 @@ class DeploymentEventBroker:
                 "is_final": False,
             }
 
+        seen_ids: deque[str] = deque(maxlen=_SEEN_EVENT_IDS_MAX)
+        seen_set: set[str] = set()
+        redis_task: asyncio.Task | None = None
+        async_redis_client = redis_client
+        owns_async_redis = False
+
+        if async_redis_client is None and not self._in_pytest():
+            try:
+                import redis.asyncio as aioredis
+                from config import settings
+                if settings.REDIS_URL:
+                    async_redis_client = aioredis.from_url(
+                        settings.REDIS_URL,
+                        decode_responses=True,
+                        socket_connect_timeout=1,
+                    )
+                    owns_async_redis = True
+            except Exception:
+                async_redis_client = None
+
+        async def _pump_redis() -> None:
+            pubsub = async_redis_client.pubsub()
+            channel = f"deployment_updates:{deployment_id}"
+            await pubsub.subscribe(channel)
+            try:
+                async for raw_msg in pubsub.listen():
+                    if not isinstance(raw_msg, dict) or raw_msg.get("type") != "message":
+                        continue
+                    data_str = raw_msg.get("data")
+                    if not isinstance(data_str, str):
+                        continue
+                    try:
+                        parsed = json.loads(data_str)
+                    except json.JSONDecodeError:
+                        continue
+                    if isinstance(parsed, dict):
+                        await queue.put(parsed)
+            finally:
+                try:
+                    await pubsub.unsubscribe(channel)
+                    await pubsub.close()
+                except Exception:
+                    pass
+
+        if async_redis_client is not None:
+            redis_task = asyncio.create_task(_pump_redis())
+
         try:
             while True:
                 data = await queue.get()
+                ev_id = data.get("event_id") if isinstance(data, dict) else None
+                if isinstance(ev_id, str) and ev_id:
+                    if ev_id in seen_set:
+                        continue
+                    if len(seen_ids) == seen_ids.maxlen:
+                        evicted = seen_ids.popleft()
+                        seen_set.discard(evicted)
+                    seen_ids.append(ev_id)
+                    seen_set.add(ev_id)
+
                 yield data
-                if data.get("is_final", False):
+                if isinstance(data, dict) and data.get("is_final", False):
                     break
         finally:
+            if redis_task is not None:
+                redis_task.cancel()
+                await asyncio.gather(redis_task, return_exceptions=True)
+            if owns_async_redis and async_redis_client is not None:
+                try:
+                    await async_redis_client.aclose()
+                except Exception:
+                    pass
             async with self._lock:
                 with self._history_lock:
                     if deployment_id in self._subscribers:
@@ -223,6 +344,7 @@ class DeploymentEventBroker:
             for ev in events:
                 for q in queues:
                     await q.put(ev)
+                self._publish_redis_sync(deployment_id, ev)
             return
 
         payload = _scrub_payload(payload) if isinstance(payload, dict) else payload
@@ -234,6 +356,7 @@ class DeploymentEventBroker:
             "ERROR",
         }
         message = {
+            "event_id": uuid.uuid4().hex,
             "deployment_id": deployment_id,
             "event": event_type,
             "data": payload,
@@ -246,14 +369,7 @@ class DeploymentEventBroker:
         for q in queues:
             await q.put(message)
 
-        # Also publish to Redis if available
-        try:
-            import redis
-            from config import settings
-            r = redis.Redis.from_url(settings.REDIS_URL)
-            r.publish(f"deployment_updates:{deployment_id}", json.dumps(message))
-        except Exception:
-            pass
+        self._publish_redis_sync(deployment_id, message)
 
     async def close_deployment(self, deployment_id: str, reason: str = "Session closed") -> None:
         self.record_log(deployment_id, f"[SESSION] {reason}", level="WARN")

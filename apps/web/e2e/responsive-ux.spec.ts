@@ -52,6 +52,14 @@ test.describe("Responsive Deployment Flow UX & Animated SVG Telemetry", () => {
       await route.continue();
     });
 
+    await page.route(`**/deployments/${depId}/stream`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "text/event-stream",
+        body: `event: SNAPSHOT\ndata: ${JSON.stringify({ state: currentState })}\n\n`,
+      });
+    });
+
     await page.route(`**/deployments/${depId}`, async (route) => {
       await route.fulfill({
         status: 200,
@@ -247,9 +255,10 @@ test.describe("Responsive Deployment Flow UX & Animated SVG Telemetry", () => {
     await page.getByRole("button", { name: /Create Account/i }).click();
     await page.waitForURL(/\/projects/, { timeout: 20_000 });
 
-    // 1. Projects Catalog (Desktop & Mobile) with Animated SVG Status Glyphs
-    await expect(page.getByText(/PROJECTS & DEPLOYMENTS/i)).toBeVisible();
+    // 1. Projects Catalog (Desktop, Tablet & Mobile) with Option B Master-Detail Inspector
+    await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
     await expect(page.getByText("demo-fastapi")).toBeVisible();
+    await expect(page.getByTestId("project-inspector")).toBeVisible();
     await page.screenshot({
       path: path.join(
         ARTIFACT_SCREENSHOT_DIR,
@@ -257,6 +266,13 @@ test.describe("Responsive Deployment Flow UX & Animated SVG Telemetry", () => {
       ),
       fullPage: false,
     });
+
+    await page.setViewportSize({ width: 768, height: 1024 });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth + 1
+      )
+    ).toBe(false);
 
     await page.setViewportSize({ width: 390, height: 844 });
     expect(

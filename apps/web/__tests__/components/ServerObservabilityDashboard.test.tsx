@@ -1,6 +1,10 @@
+import type { ReactElement } from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
+import { render as rtlRender, screen, fireEvent, waitFor, act } from "@testing-library/react";
+import { TestQueryProvider } from "../testUtils";
 import ServerObservabilityDashboard from "../../components/observability/ServerObservabilityDashboard";
+
+const render = (ui: ReactElement) => rtlRender(ui, { wrapper: TestQueryProvider });
 import { observabilityApi } from "../../lib/api/observabilityApi";
 
 describe("ServerObservabilityDashboard Component", () => {

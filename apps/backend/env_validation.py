@@ -15,8 +15,12 @@ _RUNTIME_SECRETS_FILE = Path(__file__).resolve().parents[2] / ".agentcloud.runti
 _GENERATED_KEYS = ("JWT_SECRET_KEY", "SESSION_SECRET", "SECRETS_ENCRYPTION_KEY")
 
 
+def is_test_mode() -> bool:
+    return os.getenv("AGENTCLOUD_TEST_MODE", "").strip().lower() in {"1", "true", "yes"}
+
+
 def _in_pytest() -> bool:
-    return bool(os.getenv("PYTEST_CURRENT_TEST")) or "pytest" in os.sys.modules
+    return is_test_mode()
 
 
 def _load_persisted_runtime_secrets(path: Path = _RUNTIME_SECRETS_FILE) -> dict[str, str]:

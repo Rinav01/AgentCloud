@@ -24,7 +24,7 @@ export interface OrchestrateOptions {
   frontend_dir?: string;
   frontend_repository?: OrchestrateRepository;
   frontend_revision?: string;
-  db_mode?: "provisioned" | "external";
+  db_mode?: "provisioned" | "external" | "none";
 }
 
 export interface OrchestrationResponse {
@@ -32,6 +32,21 @@ export interface OrchestrationResponse {
   state: string;
   version: number;
   stream_url: string;
+}
+
+export interface PreviewPreflightResult {
+  deployment_id: string;
+  url: string;
+  final_url: string | null;
+  status: "allowed" | "blocked" | "unknown";
+  embeddable: boolean;
+  reason: string;
+  detail: string;
+  http_status: number | null;
+  x_frame_options: string | null;
+  frame_ancestors: string | null;
+  checked_at: string;
+  cached?: boolean;
 }
 
 export const deploymentsApi = {
@@ -58,12 +73,12 @@ export const deploymentsApi = {
     }),
 
   // Get single deployment
-  getDeployment: (id: string) =>
-    apiRequest<DeploymentRecord>(`/deployments/${id}`),
+  getDeployment: (id: string, signal?: AbortSignal) =>
+    apiRequest<DeploymentRecord>(`/deployments/${id}`, { signal }),
 
   // List all deployments
-  listDeployments: () =>
-    apiRequest<{ deployments: DeploymentRecord[] }>("/deployments"),
+  listDeployments: (signal?: AbortSignal) =>
+    apiRequest<{ deployments: DeploymentRecord[] }>("/deployments", { signal }),
 
   // Get status
   getStatus: (id: string) =>
@@ -104,7 +119,7 @@ export const deploymentsApi = {
     }),
 
   // Secrets management
-  getSecrets: (id: string) =>
+  getSecrets: (id: string, signal?: AbortSignal) =>
     apiRequest<{
       keys: string[];
       missing: string[];
@@ -112,9 +127,9 @@ export const deploymentsApi = {
       missing_details?: Array<{ key: string; description: string; where_to_get: string }>;
       auto_generated_keys?: string[];
       warnings?: Array<{ id: string; key: string; message: string; masked_url: string }>;
-      db_mode?: "provisioned" | "external" | string | null;
+      db_mode?: "provisioned" | "external" | "none" | string | null;
       db_config?: Record<string, unknown> | null;
-    }>(`/deployments/${id}/secrets`),
+    }>(`/deployments/${id}/secrets`, { signal }),
 
   submitSecrets: (id: string, values: Record<string, string>) =>
     apiRequest<{
@@ -134,7 +149,7 @@ export const deploymentsApi = {
 
   configureDatabase: (
     id: string,
-    mode: "provisioned" | "external",
+    mode: "provisioned" | "external" | "none",
     databaseUrl?: string
   ) =>
     apiRequest<{
@@ -168,17 +183,10 @@ export const deploymentsApi = {
   startFreshSession: async () => {
     const res = await apiRequest<{
       session_id?: string;
-      access_token?: string;
       closed_deployments?: string[];
       cancelled_tasks?: number;
     }>("/api/sessions/new", { method: "POST" });
     if (typeof window !== "undefined") {
-      if (res?.access_token) {
-        localStorage.setItem("agentcloud_session_token", res.access_token);
-        document.cookie = `agentcloud_session_token=${encodeURIComponent(
-          res.access_token
-        )}; path=/; max-age=${24 * 60 * 60}; SameSite=Lax`;
-      }
       // Clear transient UI state/keys so no stale state leaks across sessions
       localStorage.removeItem("agentcloud_selected_repo");
       localStorage.removeItem("agentcloud_wizard_draft");
@@ -217,19 +225,26 @@ export const deploymentsApi = {
     }),
 
   // Logs
-  getLogs: (id: string, tail: number = 200) =>
-    apiRequest<string>(`/deployments/${id}/logs?tail=${tail}`),
+  getLogs: (id: string, tail: number = 200, signal?: AbortSignal) =>
+    apiRequest<string>(`/deployments/${id}/logs?tail=${tail}`, { signal }),
+
+  // Live homepage preview embedding preflight
+  getPreviewPreflight: (id: string, options?: { refresh?: boolean }) =>
+    apiRequest<PreviewPreflightResult>(
+      `/deployments/${id}/preview-preflight${options?.refresh ? "?refresh=true" : ""}`
+    ),
 
   // Remediation Agent specific endpoints
-  getRemediationStatus: (deploymentId: string) =>
-    apiRequest<RemediationJobStatus>(`/remediate/${deploymentId}/status`),
+  getRemediationStatus: (deploymentId: string, signal?: AbortSignal) =>
+    apiRequest<RemediationJobStatus>(`/remediate/${deploymentId}/status`, { signal }),
 
-  getRemediationResult: (deploymentId: string) =>
-    apiRequest<RemediationJobResult>(`/remediate/${deploymentId}/result`),
+  getRemediationResult: (deploymentId: string, signal?: AbortSignal) =>
+    apiRequest<RemediationJobResult>(`/remediate/${deploymentId}/result`, { signal }),
 
-  getRemediationChanges: (deploymentId: string) =>
+  getRemediationChanges: (deploymentId: string, signal?: AbortSignal) =>
     apiRequest<RemediationChangesResponse>(
-      `/remediate/${deploymentId}/changes`
+      `/remediate/${deploymentId}/changes`,
+      { signal }
     ),
 
   rerunRemediation: (deploymentId: string) =>

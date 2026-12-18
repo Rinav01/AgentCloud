@@ -169,6 +169,7 @@ def build_user_prompt(
     test_failure_summary: str | None = None,
     previous_files_changed: list[str] | None = None,
     attempt: int = 1,
+    recalled_memories_block: str | None = None,
 ) -> str:
     """
     Build the agent's per-run user prompt from the list of agent-resolvable issues
@@ -216,6 +217,11 @@ def build_user_prompt(
         lines += [
             "",
             f"Files touched in previous attempts: {', '.join(previous_files_changed)}",
+        ]
+    if recalled_memories_block:
+        lines += [
+            "",
+            recalled_memories_block,
         ]
     lines += [
         "",

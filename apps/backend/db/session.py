@@ -1,4 +1,5 @@
 from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from sqlalchemy import create_engine
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
@@ -44,6 +45,16 @@ class _SyncSessionAsyncAdapter:
     async def close(self) -> None:
         self._session.close()
 
+    @asynccontextmanager
+    async def begin_nested(self):
+        nested = self._session.begin_nested()
+        try:
+            yield nested
+            nested.commit()
+        except Exception:
+            nested.rollback()
+            raise
+
     def add(self, instance, *args, **kwargs) -> None:
         self._session.add(instance, *args, **kwargs)
 
@@ -69,13 +80,15 @@ def _create_engine_and_sessionmaker():
         async_url = async_url.replace("sqlite://", "sqlite+aiosqlite://", 1)
 
     try:
-        eng = create_async_engine(
-            async_url,
-            echo=False,
-            future=True,
-            pool_pre_ping=True,
-            pool_recycle=300,
-        )
+        eng_kwargs: dict = {
+            "echo": False,
+            "future": True,
+            "pool_pre_ping": True,
+            "pool_recycle": 300,
+        }
+        if not async_url.startswith("sqlite"):
+            eng_kwargs.update({"pool_size": 5, "max_overflow": 5})
+        eng = create_async_engine(async_url, **eng_kwargs)
         session_factory = async_sessionmaker(
             bind=eng,
             class_=AsyncSession,

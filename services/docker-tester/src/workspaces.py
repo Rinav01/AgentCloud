@@ -113,6 +113,18 @@ class WorkspaceService:
                 timeout_seconds=self.settings.clone_timeout_seconds,
                 environment=git_auth_env(github_token, self.settings.git_host),
             )
+            # If requested branch (e.g. default "main") does not exist on remote (e.g. repo uses "master"), retry default branch
+            if result.exit_code != 0 and ref and (
+                "not found in upstream origin" in (result.stderr or "")
+                or "Remote branch" in (result.stderr or "")
+            ):
+                fallback_argv = ["git", "clone", "--depth", "1", "--single-branch", "--", clone_url, REPO_DIR]
+                result = self.manager.execute_in_sandbox(
+                    sandbox_id,
+                    fallback_argv,
+                    timeout_seconds=self.settings.clone_timeout_seconds,
+                    environment=git_auth_env(github_token, self.settings.git_host),
+                )
             if result.exit_code != 0:
                 raise WorkspaceError(f"git clone failed: {scrub(result.stderr).strip()[-2000:]}", status_code=422)
 

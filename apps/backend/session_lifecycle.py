@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 import uuid
 from datetime import datetime, timezone
 from threading import RLock
@@ -28,26 +29,31 @@ class SessionLifecycleManager:
         # owner_key -> unix timestamp before which all issued JWTs are revoked
         self._revoked_before_by_owner: dict[str, float] = {}
         self._redis = None
-        self._redis_checked = False
+        self._redis_retry_after: float = 0.0
 
     def _get_redis(self):
-        if self._redis_checked:
+        if self._redis is not None:
             return self._redis
-        self._redis_checked = True
+        now = time.monotonic()
+        if now < self._redis_retry_after:
+            return None
         try:
-            import os
-            import sys
-            if "pytest" in sys.modules or os.getenv("PYTEST_CURRENT_TEST"):
+            from env_validation import is_test_mode
+
+            if is_test_mode():
+                self._redis_retry_after = now + 30.0
                 return None
             import redis
             from config import settings
             if not settings.REDIS_URL:
+                self._redis_retry_after = now + 30.0
                 return None
             client = redis.Redis.from_url(settings.REDIS_URL, decode_responses=True, socket_connect_timeout=1)
             client.ping()
             self._redis = client
         except Exception:
             self._redis = None
+            self._redis_retry_after = now + 30.0
         return self._redis
 
     def _ttl_seconds(self) -> int:
@@ -87,6 +93,7 @@ class SessionLifecycleManager:
         if r is not None:
             try:
                 r.setex(f"agentcloud:revoked_before:{owner_key}", self._ttl_seconds(), str(now_ts))
+                r.delete(f"agentcloud:active_sid:{owner_key}")
             except Exception:
                 pass
 
@@ -138,6 +145,13 @@ class SessionLifecycleManager:
             tasks = list(self._active_tasks_by_owner.pop(owner_key, set()))
             self._active_sid_by_owner[owner_key] = new_sid
             self._session_deployments.setdefault(new_sid, set())
+
+        r = self._get_redis()
+        if r is not None:
+            try:
+                r.setex(f"agentcloud:active_sid:{owner_key}", self._ttl_seconds(), new_sid)
+            except Exception:
+                pass
 
         # Cancel active asyncio background tasks belonging to previous session
         for task in tasks:
@@ -241,6 +255,14 @@ class SessionLifecycleManager:
             with self._lock:
                 self._closed_sids.add(sid)
             return False
+        r = self._get_redis()
+        if r is not None:
+            try:
+                redis_active = r.get(f"agentcloud:active_sid:{owner_key}")
+                if redis_active and redis_active != sid:
+                    return False
+            except Exception:
+                pass
         return True
 
     def track_deployment(self, owner_key: str, deployment_id: str) -> None:

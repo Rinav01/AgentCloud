@@ -9,6 +9,9 @@ try:
 except ImportError:
     from apps.backend.config import settings
 
+JWT_ISSUER = "agentcloud-control-plane"
+JWT_AUDIENCE = "agentcloud-api"
+
 
 def hash_password(password: str) -> str:
     """
@@ -99,6 +102,8 @@ def create_access_token(
         "sub": str(subject),
         "iat": now,
         "exp": expire,
+        "iss": JWT_ISSUER,
+        "aud": JWT_AUDIENCE,
     }
 
     if extra_claims:
@@ -141,6 +146,8 @@ def decode_access_token(token: str) -> dict[str, Any] | None:
             token,
             settings.JWT_SECRET_KEY,
             algorithms=[settings.JWT_ALGORITHM],
+            issuer=JWT_ISSUER,
+            audience=JWT_AUDIENCE,
         )
         return payload
     except (jwt.ExpiredSignatureError, jwt.InvalidTokenError):

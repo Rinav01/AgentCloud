@@ -15,11 +15,11 @@ This is the single living tracker for current known issues, operational prerequi
 
 | ID | Severity | Area | Description | Recommended Resolution |
 | :--- | :--- | :--- | :--- | :--- |
-| **OPS-01** | High (Prod Ops) | Docker Compose | `docker-compose.prod.yml` still builds the legacy Streamlit `infrastructure/docker/frontend.Dockerfile` for the `frontend` service rather than the Next.js 16 dashboard (`apps/web`). | Add a production multi-stage `apps/web/Dockerfile` and point `docker-compose.prod.yml`'s `frontend` service to it. |
-| **OPS-02** | Medium | Database Migrations | `security_audit_events` (`SecurityAuditEventRow`) is created automatically via SQLAlchemy `create_all()` in SQLite/dev, but existing PostgreSQL production databases need an Alembic revision. | Generate an Alembic migration in `apps/backend/alembic/versions/` for `security_audit_events`. |
+| **OPS-01** | Resolved | Docker Compose | `docker-compose.prod.yml` now builds `apps/web/Dockerfile` (`web` service), runs `app-router`, `init-migrate`, dedicated `beat`, Redis `--maxmemory`, container resource limits, and `postgres-backup` profile. |
+| **OPS-02** | Resolved | Database Migrations | Consolidated onto `/alembic/versions/` (`001`–`011`) with single `ModelBase` metadata, verified in CI via `alembic upgrade head && alembic check`. |
 | **OPS-03** | Medium | Secrets / Git | Historical git commits (`6b403d9`, `e9cda25`) still retain deleted `.pem`, `agentcloud-dev.db`, and `logs/backend.log` blobs in git object history. | Rotate the GitHub App private key in GitHub settings and run `git filter-repo` before making the repository public. |
 | **OPS-04** | Medium | Domain Isolation | Default `.env.example` places `CONTROL_PLANE_HOST` and `APPS_DOMAIN` under the same parent domain. | Configure `APPS_DOMAIN` on a separate registrable domain (eTLD+1) in production to eliminate cross-subdomain cookie tossing. |
-| **TECH-01** | Low | Next.js 16 | `next build` logs a deprecation warning for `apps/web/middleware.ts` (`middleware` convention deprecated in favor of `proxy`). | Migrate `middleware.ts` to the Next.js `proxy.ts` convention and add HMAC JWT signature verification at the edge. |
+| **TECH-01** | Resolved | Next.js 16 | Migrated `middleware.ts` to `apps/web/proxy.ts` with server-verified `HttpOnly` opaque session cookies, `(workspace)` nested layouts, and TanStack Query. |
 | **TECH-02** | Low | FastAPI | `apps/backend/main.py` uses `@app.on_event("startup")` (deprecated in favor of ASGI `lifespan` context managers). | Migrate startup validation and periodic self-check loop into a `lifespan` handler. |
 | **TECH-03** | Low | Traefik Auth | `docker-compose.prod.yml` passes `TRAEFIK_PROVIDER_TOKEN` in the provider URL query string. | Move `TRAEFIK_PROVIDER_TOKEN` into an `Authorization: Bearer` header via Traefik HTTP provider headers config. |
 
@@ -48,7 +48,7 @@ flowchart LR
 
 | Milestone | Target Scope | Key Deliverables |
 | :--- | :--- | :--- |
-| **Milestone 1 — Production Polish** | Near-term | Next.js production Dockerfile in `docker-compose.prod.yml`; Alembic migration for `security_audit_events`; backend `HttpOnly` `__Host-` session cookie migration; FastAPI `lifespan` & Next.js `proxy.ts` upgrades. |
+| **Milestone 1 — Production Polish** | Completed | Next.js `apps/web/Dockerfile` in `docker-compose.prod.yml`; consolidated `/alembic/versions/` migrations; `HttpOnly` `__Host-` session cookies + `proxy.ts`; TanStack Query + bounded SSE; Prometheus `/metrics` & `X-Request-ID`; CI migration/boot/rollback gates. |
 | **Milestone 2 — Enterprise Isolation** | Mid-term | Dedicated egress-filtered BuildKit builder network; ephemeral off-platform Playwright smoke-test container; versioned `SECRETS_ENCRYPTION_KEY` rotation (`kid` support + KMS envelope). |
 | **Milestone 3 — Scale & Governance** | Long-term | Multi-host container scheduling; team/organization RBAC & OIDC/SAML SSO; per-tenant resource billing & custom domain TLS automation. |
 

@@ -1,6 +1,30 @@
 import type { Metadata } from "next";
+import { Inter, Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import PageTransition from "@/components/ui/pagetrans";
+import { ToastProvider } from "@/components/ui/ToastProvider";
+import ImpersonateBanner from "@/components/layout/ImpersonateBanner";
+import { AuthProvider } from "@/context/AuthContext";
+import { QueryProvider } from "@/components/providers/QueryProvider";
+import { MotionEngineProvider } from "@/lib/motion-engine";
+
+const inter = Inter({
+  subsets: ["latin"],
+  variable: "--font-inter",
+  display: "swap",
+});
+
+const plusJakartaSans = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  variable: "--font-plus-jakarta",
+  display: "swap",
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
+  variable: "--font-jetbrains-mono",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: "AgentCloud",
@@ -14,9 +38,28 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="dark" data-scroll-behavior="smooth">
-      <body className="min-h-screen bg-[#090a0d] text-white antialiased">
-        <PageTransition>{children}</PageTransition>
+    <html
+      lang="en"
+      className={`dark ${inter.variable} ${plusJakartaSans.variable} ${jetbrainsMono.variable}`}
+      data-scroll-behavior="smooth"
+    >
+      <body className="min-h-screen bg-[#09090b] text-white antialiased">
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-lg focus:bg-indigo-600 focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-white"
+        >
+          Skip to main content
+        </a>
+        <MotionEngineProvider>
+          <QueryProvider>
+            <AuthProvider>
+              <ToastProvider>
+                <ImpersonateBanner />
+                <PageTransition>{children}</PageTransition>
+              </ToastProvider>
+            </AuthProvider>
+          </QueryProvider>
+        </MotionEngineProvider>
       </body>
     </html>
   );

@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import GatekeeperDigestGraphic from "@/components/graphics/GatekeeperDigestGraphic";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
+import { ModalSurface } from "@/lib/motion-engine";
 
 interface GatekeeperModalProps {
   isOpen: boolean;
@@ -40,8 +41,6 @@ export default function GatekeeperModal({
   const [copiedHash, setCopiedHash] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-
-  if (!isOpen) return null;
 
   const displayHash = artifactHash || "Awaiting verified artifact digest";
   const displayCommit = commitSha || "pending";
@@ -93,15 +92,13 @@ export default function GatekeeperModal({
   };
 
   return (
-    <div
+    <ModalSurface
+      isOpen={isOpen}
+      onBackdropClick={onClose}
       data-testid="gatekeeper-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 overflow-y-auto"
-      onClick={onClose}
+      backdropClassName="fixed inset-0 z-50 flex justify-center bg-black/85 p-4 overflow-y-auto"
+      panelClassName="w-full max-w-xl overflow-hidden rounded-2xl border border-zinc-700 bg-[#16161a] shadow-2xl"
     >
-      <div
-        className="w-full max-w-xl overflow-hidden rounded-2xl border border-zinc-700 bg-[#16161a] shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
         {/* Modal Header */}
         <div className="flex items-center justify-between border-b border-zinc-800 bg-[#111216] px-4 py-3.5 sm:px-5">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -235,7 +232,6 @@ export default function GatekeeperModal({
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </div>
-      </div>
-    </div>
+    </ModalSurface>
   );
 }

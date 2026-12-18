@@ -236,46 +236,48 @@ class DockerSandboxProvider(SandboxProvider):
             )
             return exec_res
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-            future = executor.submit(_run_exec)
+        executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        future = executor.submit(_run_exec)
+        try:
+            exec_result = future.result(timeout=effective_timeout)
+            duration = round(time.monotonic() - start_time, 4)
+
+            exit_code = exec_result.exit_code
+            stdout_bytes, stderr_bytes = exec_result.output or (b"", b"")
+            stdout = stdout_bytes.decode("utf-8", errors="replace") if stdout_bytes else ""
+            stderr = stderr_bytes.decode("utf-8", errors="replace") if stderr_bytes else ""
+
+            return ExecutionResult(
+                exit_code=exit_code,
+                stdout=stdout,
+                stderr=stderr,
+                duration_seconds=duration,
+                timed_out=False
+            )
+
+        except concurrent.futures.TimeoutError:
+            duration = round(time.monotonic() - start_time, 4)
+            # Kill running child processes inside container on timeout
             try:
-                exec_result = future.result(timeout=effective_timeout)
-                duration = round(time.monotonic() - start_time, 4)
-
-                exit_code = exec_result.exit_code
-                stdout_bytes, stderr_bytes = exec_result.output or (b"", b"")
-                stdout = stdout_bytes.decode("utf-8", errors="replace") if stdout_bytes else ""
-                stderr = stderr_bytes.decode("utf-8", errors="replace") if stderr_bytes else ""
-
-                return ExecutionResult(
-                    exit_code=exit_code,
-                    stdout=stdout,
-                    stderr=stderr,
-                    duration_seconds=duration,
-                    timed_out=False
+                self._container.exec_run(
+                    cmd=["sh", "-c", "kill -9 -1 || true"],
+                    workdir="/workspace"
                 )
+            except Exception:
+                pass
 
-            except concurrent.futures.TimeoutError:
-                duration = round(time.monotonic() - start_time, 4)
-                # Kill running child processes inside container on timeout
-                try:
-                    self._container.exec_run(
-                        cmd=["sh", "-c", "kill -9 -1 || true"],
-                        workdir="/workspace"
-                    )
-                except Exception:
-                    pass
-
-                return ExecutionResult(
-                    exit_code=124,  # Standard timeout exit code
-                    stdout="",
-                    stderr=f"Command timed out and was killed after exceeding limit of {effective_timeout}s.",
-                    duration_seconds=duration,
-                    timed_out=True
-                )
-            except Exception as e:
-                duration = round(time.monotonic() - start_time, 4)
-                raise SandboxExecutionError(f"Command execution error: {e}") from e
+            return ExecutionResult(
+                exit_code=124,  # Standard timeout exit code
+                stdout="",
+                stderr=f"Command timed out and was killed after exceeding limit of {effective_timeout}s.",
+                duration_seconds=duration,
+                timed_out=True
+            )
+        except Exception as e:
+            duration = round(time.monotonic() - start_time, 4)
+            raise SandboxExecutionError(f"Command execution error: {e}") from e
+        finally:
+            executor.shutdown(wait=False, cancel_futures=True)
 
     def upload_file(self, source: bytes | str | Path | IO, destination_path: str) -> None:
         """Upload file content into the sandbox workspace directory."""

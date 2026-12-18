@@ -11,6 +11,7 @@ import asyncio
 import hmac
 import html
 import ipaddress
+import json
 import logging
 import re
 import time
@@ -18,6 +19,7 @@ import uuid
 from collections import defaultdict, deque
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 import aiohttp
@@ -28,6 +30,7 @@ from settings import RouterSettings
 logger = logging.getLogger("agentcloud.app_router")
 
 _SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+_UPSTREAM_HOST_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$")
 _COOKIE_DOMAIN_RE = re.compile(r";\s*Domain=[^;]*", re.IGNORECASE)
 _HOP_BY_HOP_REQ = frozenset({
     "connection",
@@ -65,6 +68,26 @@ def _is_loopback_or_tunnel(peer_ip: str | None) -> bool:
         return addr.is_loopback
     except ValueError:
         return False
+
+
+def validate_upstream_host(upstream_host: str) -> str:
+    """Validate upstream_host to allow only container DNS names or loopback/RFC1918 private IPs."""
+    host = (upstream_host or "").strip()
+    if not host or any(ch in host for ch in ":/\\@? #\r\n\t"):
+        raise ValueError("Invalid upstream_host")
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_link_local or ip.is_multicast or ip.is_unspecified:
+            raise ValueError("Disallowed upstream_host IP range")
+        if not (ip.is_loopback or ip.is_private):
+            raise ValueError("Public upstream_host IP is not allowed")
+        return host
+    except ValueError as exc:
+        if "not allowed" in str(exc) or "Disallowed" in str(exc):
+            raise
+    if not _UPSTREAM_HOST_RE.match(host) or ".." in host:
+        raise ValueError("Invalid upstream_host")
+    return host
 
 
 def strip_set_cookie_domain(cookie_val: str) -> str:
@@ -146,12 +169,43 @@ class RouteEntry:
 class RouteTable:
     """In-memory route table with audit log, rate-limit tracking, and concurrency counters."""
 
-    def __init__(self) -> None:
+    def __init__(self, state_path: str = "") -> None:
         self._routes: dict[str, RouteEntry] = {}
         self._audit: deque[dict[str, Any]] = deque(maxlen=500)
         self._ip_hits: dict[str, deque[float]] = defaultdict(deque)
         self._app_hits: dict[str, deque[float]] = defaultdict(deque)
         self._active_conns: dict[str, int] = defaultdict(int)
+        self._state_path: Path | None = Path(state_path) if state_path else None
+        self._suspended_slugs: set[str] = set()
+        self._load_state()
+
+    def _load_state(self) -> None:
+        if not self._state_path or not self._state_path.exists():
+            return
+        try:
+            data = json.loads(self._state_path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                self._suspended_slugs = {
+                    str(s).strip().lower()
+                    for s in (data.get("suspended_slugs") or [])
+                    if isinstance(s, str) and s.strip()
+                }
+        except Exception as exc:
+            logger.warning("Failed to load app-router state from %s: %s", self._state_path, exc)
+
+    def _save_state(self) -> None:
+        if not self._state_path:
+            return
+        try:
+            self._state_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self._state_path.with_suffix(".tmp")
+            tmp.write_text(
+                json.dumps({"suspended_slugs": sorted(self._suspended_slugs)}, indent=2),
+                encoding="utf-8",
+            )
+            tmp.replace(self._state_path)
+        except Exception as exc:
+            logger.warning("Failed to persist app-router state to %s: %s", self._state_path, exc)
 
     def upsert(
         self,
@@ -168,8 +222,11 @@ class RouteTable:
             upstream_host=upstream_host,
             port=int(port),
             network=network,
-            suspended=suspended,
+            suspended=suspended or (slug in self._suspended_slugs),
         )
+        if suspended:
+            self._suspended_slugs.add(slug)
+            self._save_state()
         existed = slug in self._routes
         if existed:
             prev = self._routes[slug]
@@ -182,6 +239,9 @@ class RouteTable:
 
     def remove(self, slug: str, *, actor: str = "pipeline") -> bool:
         removed = self._routes.pop(slug, None)
+        if slug in self._suspended_slugs:
+            self._suspended_slugs.discard(slug)
+            self._save_state()
         if removed is not None:
             self._record_audit("delete", slug, actor, {})
             return True
@@ -193,6 +253,11 @@ class RouteTable:
             return None
         entry.suspended = suspended
         entry.updated_at = _utc_iso()
+        if suspended:
+            self._suspended_slugs.add(slug)
+        else:
+            self._suspended_slugs.discard(slug)
+        self._save_state()
         self._record_audit("suspend" if suspended else "unsuspend", slug, actor, {})
         return entry
 
@@ -529,11 +594,12 @@ def create_control_app(settings: RouterSettings, table: RouteTable) -> web.Appli
         if request.path == "/healthz":
             return await handler(request)
         expected = settings.control_token
-        if expected:
-            auth = request.headers.get("Authorization", "")
-            token = auth[7:].strip() if auth.startswith("Bearer ") else ""
-            if not hmac.compare_digest(token, expected):
-                return web.json_response({"detail": "Unauthorized"}, status=401)
+        if not expected:
+            return web.json_response({"detail": "Control API token not configured"}, status=503)
+        auth = request.headers.get("Authorization", "")
+        token = auth[7:].strip() if auth.startswith("Bearer ") else ""
+        if not hmac.compare_digest(token, expected):
+            return web.json_response({"detail": "Unauthorized"}, status=401)
         return await handler(request)
 
     app.middlewares.append(_auth_middleware)
@@ -549,7 +615,11 @@ def create_control_app(settings: RouterSettings, table: RouteTable) -> web.Appli
         if not _SLUG_RE.match(slug):
             return web.json_response({"detail": "Invalid slug"}, status=400)
         body = await request.json()
-        upstream_host = str(body.get("upstream_host") or f"app-{slug}")
+        raw_host = str(body.get("upstream_host") or f"app-{slug}")
+        try:
+            upstream_host = validate_upstream_host(raw_host)
+        except ValueError as exc:
+            return web.json_response({"detail": str(exc)}, status=400)
         port = int(body["port"])
         network = str(body.get("network") or "")
         suspended = bool(body.get("suspended", False))

@@ -143,7 +143,7 @@ export default function DeploymentProgressHero({
     if (!action) return null;
     if (action.kind === "view-logs" && hideViewLogsAction) return null;
 
-    const btnClass = `inline-flex min-h-9 items-center justify-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-all cursor-pointer ${palette.cta}`;
+    const btnClass = `inline-flex min-h-9 items-center justify-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-[color,background-color,transform] duration-150 active:scale-[0.97] cursor-pointer ${palette.cta}`;
 
     if (action.kind === "open-live" && resolvedUrl) {
       return (
@@ -288,7 +288,7 @@ export default function DeploymentProgressHero({
               </div>
               <div className="h-2 w-full overflow-hidden rounded-full border border-zinc-800 bg-[#09090b]">
                 <div
-                  className={`h-full rounded-full transition-all duration-700 ease-out ${palette.bar}`}
+                  className={`h-full rounded-full transition-[width] duration-700 ease-out ${palette.bar}`}
                   style={{ width: `${descriptor.progressPct}%` }}
                 />
               </div>

@@ -650,8 +650,8 @@ class DeploymentOrchestrator:
 
         missing = missing_secret_keys(analysis, self.secrets.keys(deployment_id))
         eff_db_mode = deployment.db_mode or (analysis.get("_db_mode") if isinstance(analysis, dict) else None)
-        if eff_db_mode == "provisioned":
-            missing = [k for k in missing if k != "DATABASE_URL"]
+        if eff_db_mode in ("provisioned", "none"):
+            missing = [k for k in missing if k not in ("DATABASE_URL", "DB_URL")]
         if eff_db_mode == "external" and "DATABASE_URL" in (self.secrets.keys(deployment_id) or []):
             missing = [k for k in missing if k != "DATABASE_URL"]
         if missing:
@@ -799,6 +799,70 @@ class DeploymentOrchestrator:
             _persist_timeline()
             _record_heal_job(entry)
 
+        async def _retain_memory(
+            dep_obj: Deployment | None,
+            *,
+            outcome: str,
+            error_class: str = "",
+            error_signature: str = "",
+            log_excerpt: str = "",
+            remediation_action: str = "",
+            remediation_worked: bool = False,
+            duration_sec: float = 0.0,
+            retries: int = 0,
+        ) -> None:
+            if dep_obj is None:
+                return
+            analysis_obj = dep_obj.analysis or {}
+            memory_enabled = bool((analysis_obj.get("_memory_enabled") if isinstance(analysis_obj, dict) else True) is not False)
+            if not memory_enabled:
+                return
+            is_demo_mem = bool(analysis_obj.get("_demo_memory") if isinstance(analysis_obj, dict) else False)
+            comp = dep_obj.primary_component or {}
+            framework = str(comp.get("framework") or analysis_obj.get("application_type") or "unknown")
+            runtime = str(comp.get("language") or "unknown")
+            cfg_summary = {
+                "build_command": comp.get("build_command"),
+                "start_command": comp.get("start_command"),
+                "port": comp.get("port"),
+                "db_mode": dep_obj.db_mode,
+            }
+            try:
+                try:
+                    from hindsight_memory import DeploymentMemoryRecord, default_memory_service
+                except ImportError:
+                    from apps.backend.hindsight_memory import DeploymentMemoryRecord, default_memory_service
+
+                rec = DeploymentMemoryRecord(
+                    project_id=dep_obj.repo_url or dep_obj.id,
+                    framework=framework,
+                    runtime=runtime,
+                    platform="docker",
+                    config_summary=cfg_summary,
+                    outcome=outcome,
+                    error_class=error_class,
+                    error_signature=error_signature,
+                    log_excerpt=log_excerpt,
+                    remediation_action=remediation_action,
+                    remediation_worked=remediation_worked,
+                    duration_sec=duration_sec,
+                    retries=retries,
+                    deployment_id=dep_obj.id,
+                )
+                ok = await asyncio.to_thread(
+                    default_memory_service.retain_attempt,
+                    rec,
+                    user_id=getattr(dep_obj, "user_id", None),
+                    demo=is_demo_mem,
+                    memory_enabled=memory_enabled,
+                )
+                if ok:
+                    _emit(
+                        f"[MEMORY] Retained deploy memory to Hindsight (outcome={outcome}, worked={remediation_worked})"
+                    )
+            except Exception:
+                pass
+
         def _should_provision_db(dep_obj: Deployment | None) -> bool:
             if not dep_obj:
                 return False
@@ -896,6 +960,17 @@ class DeploymentOrchestrator:
                             timeline[-1]["result"] = "succeeded"
                             _persist_timeline()
                             _record_heal_job(timeline[-1])
+                            await _retain_memory(
+                                dep_now,
+                                outcome="success",
+                                error_class=str(timeline[-1].get("failure_class") or ""),
+                                error_signature=str(timeline[-1].get("short_root_cause") or ""),
+                                log_excerpt=raw_logs[-1200:],
+                                remediation_action=str(timeline[-1].get("action") or ""),
+                                remediation_worked=True,
+                                duration_sec=float(timeline[-1].get("duration_sec") or 0.0),
+                                retries=heal_attempts,
+                            )
                             last_attempt_pre_df = None
                         elif same_sig or earlier_or_broken:
                             if restore_df_fn is not None:
@@ -909,6 +984,17 @@ class DeploymentOrchestrator:
                             ).strip()
                             _persist_timeline()
                             _record_heal_job(timeline[-1])
+                            await _retain_memory(
+                                dep_now,
+                                outcome="failure",
+                                error_class=str(timeline[-1].get("failure_class") or classified.failure_class.value),
+                                error_signature=classified.short_root_cause,
+                                log_excerpt=raw_logs[-1200:],
+                                remediation_action=str(timeline[-1].get("action") or ""),
+                                remediation_worked=False,
+                                duration_sec=float(timeline[-1].get("duration_sec") or 0.0),
+                                retries=heal_attempts,
+                            )
                             last_attempt_pre_df = None
                             low_memory_mode = False
                             # If the reverted patch caused a different failure (e.g. DOCKERFILE_ERROR),
@@ -1323,7 +1409,67 @@ class DeploymentOrchestrator:
 
             self.store.transition(deployment_id, S.PASSED, test_result=test_result)
             deployment = self.store.transition(deployment_id, S.DEPLOYING)
-            deployment_result = _merge_deploy(await self.services.deploy(deployment, env))
+            try:
+                raw_dep = await self.services.deploy(deployment, env)
+            except Exception as exc:
+                c_logs = str(getattr(exc, "container_logs", "") or "")
+                is_timeout = bool(getattr(exc, "timed_out", False))
+                prev_kept = bool(getattr(exc, "previous_revision_kept", False))
+                _save_timeline({
+                    "attempt": heal_attempts,
+                    "stage": "deploy",
+                    "failure_class": FailureClass.APP_RUNTIME_ERROR.value if not is_timeout else "DEPLOY_STARTUP_TIMEOUT",
+                    "short_root_cause": str(exc)[:500],
+                    "action": "Replacement container failed startup check",
+                    "container_logs": c_logs,
+                    "previous_revision_kept": prev_kept,
+                    "files_changed": [],
+                    "git_diff": "",
+                    "outcome": "failed",
+                    "duration_sec": 0.0,
+                })
+                if is_timeout:
+                    _emit("[DEPLOY] Replacement container startup timed out; retrying once with double timeout (120s)...", level="WARN")
+                    try:
+                        retry_env = {**env, "_DEPLOY_STARTUP_TIMEOUT_SECONDS": "120"}
+                        raw_dep = await self.services.deploy(deployment, retry_env)
+                    except Exception as retry_exc:
+                        c_logs2 = str(getattr(retry_exc, "container_logs", "") or c_logs)
+                        err_msg = str(retry_exc)
+                        _save_timeline({
+                            "attempt": heal_attempts,
+                            "stage": "deploy",
+                            "failure_class": FailureClass.APP_RUNTIME_ERROR.value,
+                            "short_root_cause": err_msg[:500],
+                            "action": "Replacement container startup timed out after double-timeout retry",
+                            "container_logs": c_logs2,
+                            "previous_revision_kept": bool(getattr(retry_exc, "previous_revision_kept", prev_kept)),
+                            "files_changed": [],
+                            "git_diff": "",
+                            "outcome": "failed",
+                            "duration_sec": 0.0,
+                        })
+                        failed = self.store.transition(
+                            deployment_id,
+                            S.FAILED,
+                            deployment_result=_merge_deploy({"failure_class": FailureClass.APP_RUNTIME_ERROR.value, "container_logs": c_logs2, "previous_revision_kept": True}),
+                            error=err_msg,
+                        )
+                        await self._cleanup(deployment_id)
+                        return failed
+                else:
+                    # Container exited early or failed non-timeout check -> classify as APP_RUNTIME_ERROR
+                    classified_dep = classify_failure("test", str(exc), c_logs)
+                    fc_val = FailureClass.APP_RUNTIME_ERROR.value if c_logs or getattr(exc, "exit_code", None) is not None else classified_dep.failure_class.value
+                    failed = self.store.transition(
+                        deployment_id,
+                        S.FAILED,
+                        deployment_result=_merge_deploy({"failure_class": fc_val, "container_logs": c_logs, "previous_revision_kept": prev_kept}),
+                        error=str(exc),
+                    )
+                    await self._cleanup(deployment_id)
+                    return failed
+            deployment_result = _merge_deploy(raw_dep)
 
             if verify_health_fn is not None:
                 deployment = self.store.transition(
@@ -1333,6 +1479,17 @@ class DeploymentOrchestrator:
                 if not health.get("healthy", False):
                     reason = health.get("error") or "Post-deploy health check did not return HTTP 2xx"
                     classified = classify_failure("health_check", reason, reason)
+                    prev_image = deployment_result.get("previous_image")
+                    if prev_image and hasattr(self.services, "rollback"):
+                        try:
+                            rb_res = await self.services.rollback(deployment, prev_image, env)
+                            deployment_result = _merge_deploy({
+                                **deployment_result,
+                                "rolled_back": True,
+                                "rollback_result": rb_res,
+                            })
+                        except Exception as rb_exc:
+                            logger.warning("Auto-rollback failed for %s: %s", deployment_id, rb_exc)
                     _save_timeline({
                         "attempt": heal_attempts,
                         "stage": "health_check",
@@ -1359,11 +1516,33 @@ class DeploymentOrchestrator:
                     deployment_result=_merge_deploy({**deployment_result, "health_check": health}),
                     url=deployment_result.get("url"),
                 )
+                last_tl = timeline[-1] if timeline else {}
+                await _retain_memory(
+                    live,
+                    outcome="success",
+                    error_class=str(last_tl.get("failure_class") or ""),
+                    error_signature=str(last_tl.get("short_root_cause") or ""),
+                    remediation_action=str(last_tl.get("action") or "Initial deploy succeeded"),
+                    remediation_worked=bool(timeline),
+                    duration_sec=float(last_tl.get("duration_sec") or 0.0),
+                    retries=heal_attempts,
+                )
                 await self._cleanup(deployment_id)
                 return live
 
             running = self.store.transition(
                 deployment_id, S.RUNNING, deployment_result=deployment_result, url=deployment_result.get("url")
+            )
+            last_tl = timeline[-1] if timeline else {}
+            await _retain_memory(
+                running,
+                outcome="success",
+                error_class=str(last_tl.get("failure_class") or ""),
+                error_signature=str(last_tl.get("short_root_cause") or ""),
+                remediation_action=str(last_tl.get("action") or "Initial deploy succeeded"),
+                remediation_worked=bool(timeline),
+                duration_sec=float(last_tl.get("duration_sec") or 0.0),
+                retries=heal_attempts,
             )
             await self._cleanup(deployment_id)
             return running
@@ -1410,6 +1589,11 @@ class DeploymentOrchestrator:
 
     async def cancel(self, deployment_id: str) -> Deployment:
         self._require_state(deployment_id, set(IN_FLIGHT_STATES) | set(WAITING_STATES))
+        try:
+            from pipeline_queue import get_pipeline_queue
+            get_pipeline_queue().revoke(deployment_id)
+        except Exception:
+            pass
         cancelled = self.store.transition(deployment_id, S.ERROR, error="Deployment cancelled by user")
         await self._cleanup(deployment_id)
         return cancelled
@@ -1433,10 +1617,11 @@ class DeploymentOrchestrator:
             except Exception:
                 pass
         if deployment.state == S.AWAITING_SECRETS:
+            eff_db_mode = deployment.db_mode or (analysis.get("_db_mode") if isinstance(analysis, dict) else None)
             missing = missing_secret_keys(analysis, keys)
-            if deployment.db_mode == "provisioned":
-                missing = [k for k in missing if k != "DATABASE_URL"]
-            if deployment.db_mode == "external" and "DATABASE_URL" in (keys or []):
+            if eff_db_mode in ("provisioned", "none"):
+                missing = [k for k in missing if k not in ("DATABASE_URL", "DB_URL")]
+            if eff_db_mode == "external" and "DATABASE_URL" in (keys or []):
                 missing = [k for k in missing if k != "DATABASE_URL"]
             if not missing:
                 return self.store.transition(deployment_id, S.CONFIGURATION_READY)
