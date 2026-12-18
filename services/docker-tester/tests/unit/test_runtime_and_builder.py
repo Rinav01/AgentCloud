@@ -248,6 +248,8 @@ def test_deploy_blue_green_replaces_existing_and_renames():
     new_container = MagicMock()
     new_container.id = "new-cid"
     new_container.status = "running"
+    new_container.attrs = {"NetworkSettings": {"Networks": {"agentcloud-apps": {"IPAddress": "127.0.0.1"}}}}
+    new_container.exec_run.return_value = MagicMock(exit_code=0)
 
     client = MagicMock()
 
@@ -273,6 +275,7 @@ def test_deploy_blue_green_rolls_back_on_unhealthy_next():
     old_container = MagicMock()
     failed_next = MagicMock()
     failed_next.status = "exited"
+    failed_next.attrs = {"State": {"ExitCode": 1}}
 
     client = MagicMock()
 
@@ -284,7 +287,7 @@ def test_deploy_blue_green_rolls_back_on_unhealthy_next():
     client.containers.get.side_effect = get_side_effect
     client.containers.run.return_value = failed_next
 
-    with pytest.raises(RuntimeError, match="failed startup check"):
+    with pytest.raises(RuntimeError, match="exited early|failed startup check"):
         AppDeployer(lambda: client, SETTINGS).deploy(
             slug="demo", image="agentcloud/app-d1:bad", port=8000, env={}, deployment_id="d3"
         )

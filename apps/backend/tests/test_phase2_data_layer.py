@@ -65,6 +65,7 @@ def test_single_canonical_alembic_tree():
     assert not (repo_root / "apps" / "backend" / "alembic.ini").exists()
     assert not (repo_root / "apps" / "backend" / "migrations").exists()
     assert (repo_root / "alembic" / "versions" / "011_phase2_schema_consolidation.py").exists()
+    assert (repo_root / "alembic" / "versions" / "012_schema_parity.py").exists()
 
     proc = subprocess.run(
         [sys.executable, "-m", "alembic", "-c", "alembic.ini", "heads"],
@@ -76,7 +77,7 @@ def test_single_canonical_alembic_tree():
     assert proc.returncode == 0, proc.stderr
     heads = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
     assert len(heads) == 1
-    assert heads[0].startswith("011_phase2_schema_consolidation")
+    assert heads[0].startswith("012_schema_parity")
 
 
 def test_unified_stores_interoperate_with_uuid_and_str_ids():

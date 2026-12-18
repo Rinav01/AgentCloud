@@ -117,6 +117,10 @@ const nextConfig: NextConfig = {
         destination: `${backendUrl}/remediate/:path*`,
       },
       {
+        source: "/memory/:path*",
+        destination: `${backendUrl}/memory/:path*`,
+      },
+      {
         source: "/github/:path*",
         destination: `${backendUrl}/github/:path*`,
       },
