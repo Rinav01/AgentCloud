@@ -267,6 +267,17 @@ async def update_user_status(
     db.add(target)
     await db.commit()
     await db.refresh(target)
+    if not body.is_active:
+        owner_key = f"user:{target.id}"
+        try:
+            from dependencies import get_session_store
+            from session_lifecycle import session_lifecycle
+            sessions = get_session_store()
+            if hasattr(sessions, "revoke_all_for_owner"):
+                sessions.revoke_all_for_owner(owner_key)
+            session_lifecycle.revoke_all_for_owner(owner_key)
+        except Exception:
+            pass
     return {
         "id": str(target.id),
         "is_active": bool(target.is_active),

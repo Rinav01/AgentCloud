@@ -7,6 +7,7 @@ import json
 import logging
 import smtplib
 import socket
+import ssl
 import time
 from email.message import EmailMessage
 from typing import Any
@@ -95,7 +96,16 @@ def send_email_alert(to_email: str, subject: str, body: str) -> bool:
     msg.set_content(body)
     try:
         smtp_port = int(getattr(settings, "SMTP_PORT", 587) or 587)
+        smtp_user = (getattr(settings, "SMTP_USERNAME", "") or "").strip()
+        smtp_pass = getattr(settings, "SMTP_PASSWORD", "") or ""
+        use_tls = bool(getattr(settings, "SMTP_USE_TLS", True))
         with smtplib.SMTP(smtp_host, smtp_port, timeout=5.0) as server:
+            server.ehlo()
+            if use_tls:
+                server.starttls(context=ssl.create_default_context())
+                server.ehlo()
+            if smtp_user and smtp_pass:
+                server.login(smtp_user, smtp_pass)
             server.send_message(msg)
         return True
     except Exception as exc:
@@ -150,6 +160,13 @@ def record_and_dispatch_alert(
     alert_email = getattr(settings, "ALERT_EMAIL_TO", "") or ""
     if alert_email:
         send_email_alert(alert_email, f"{severity.upper()}: {target_id} {resource}", message)
+
+    try:
+        from observability_metrics import record_alert_dispatched
+
+        record_alert_dispatched(severity, resource)
+    except Exception:
+        pass
 
     return ev
 
@@ -249,4 +266,47 @@ def record_llm_usage(
             s.commit()
     except Exception as exc:
         logger.debug("Skipping LLM usage persistence: %s", exc)
+
+
+def run_scheduled_alert_sweep(
+    *,
+    deployment_store=None,
+    docker_tester=None,
+    database=None,
+) -> dict[str, Any]:
+    """Evaluate runtime metrics for all active RUNNING/LIVE deployments on a schedule."""
+    from dependencies import get_deployment_store, get_docker_tester
+    from deployment import DeploymentState
+    from live_container_inspector import get_live_metrics_history
+
+    store = deployment_store or get_deployment_store()
+    client = docker_tester or get_docker_tester()
+    report = {"checked": 0, "alerts_emitted": 0, "errors": 0}
+
+    active = store.list_by_state({DeploymentState.RUNNING, DeploymentState.LIVE})
+    for dep in active:
+        report["checked"] += 1
+        repo_name = None
+        if getattr(dep, "repository", None):
+            repo_name = dep.repository.get("full_name") or dep.repository.get("name")
+        try:
+            hist = get_live_metrics_history(dep.id, repo_name, limit=1, client=client)
+            if not hist:
+                continue
+            latest = hist[-1]
+            emitted = evaluate_and_record_sample(
+                dep.id,
+                float(latest.get("cpu_percent") or 0.0),
+                float(latest.get("memory_mb") or 0.0),
+                int(latest.get("pids") or 0),
+                probe_latency_ms=latest.get("probe_latency_ms"),
+                probe_ok=bool(latest.get("probe_ok", True)),
+                database=database,
+            )
+            report["alerts_emitted"] += len(emitted)
+        except Exception as exc:
+            report["errors"] += 1
+            logger.debug("Scheduled alert sweep failed for '%s': %s", dep.id, exc)
+
+    return report
 

@@ -137,12 +137,27 @@ class Settings:
     REQUIRE_GEMINI = _bool("REQUIRE_GEMINI", ENVIRONMENT in {"production", "prod"})
     ENABLE_OPEN_PR = _bool("ENABLE_OPEN_PR", False)
 
+    # Hindsight Persistent Memory (Cloud or self-hosted)
+    HINDSIGHT_ENABLED = _bool("HINDSIGHT_ENABLED", True)
+    HINDSIGHT_BASE_URL = os.getenv("HINDSIGHT_BASE_URL", "https://api.hindsight.vectorize.io").rstrip("/")
+    HINDSIGHT_API_KEY = os.getenv("HINDSIGHT_API_KEY")
+    HINDSIGHT_BANK_ID = os.getenv("HINDSIGHT_BANK_ID", "agentcloud-workspace")
+    HINDSIGHT_DEMO_BANK_ID = os.getenv("HINDSIGHT_DEMO_BANK_ID", "agentcloud-demo")
+    HINDSIGHT_TIMEOUT_SECONDS = float(os.getenv("HINDSIGHT_TIMEOUT_SECONDS", "8.0"))
+
     # Alerting & Notifications
     ALERT_WEBHOOK_URL = os.getenv("ALERT_WEBHOOK_URL", "")
     ALERT_EMAIL_TO = os.getenv("ALERT_EMAIL_TO", "")
     SMTP_HOST = os.getenv("SMTP_HOST", "")
     SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
     SMTP_FROM = os.getenv("SMTP_FROM", "alerts@agentcloud.local")
+    SMTP_USERNAME = os.getenv("SMTP_USERNAME", "")
+    SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
+    SMTP_USE_TLS = _bool("SMTP_USE_TLS", True)
+
+    # Observability & Testing
+    METRICS_TOKEN = os.getenv("METRICS_TOKEN", "")
+    AGENTCLOUD_TEST_MODE = _bool("AGENTCLOUD_TEST_MODE", False)
 
     @property
     def is_production(self) -> bool:

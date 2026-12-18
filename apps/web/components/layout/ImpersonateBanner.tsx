@@ -12,16 +12,21 @@ import {
 
 export default function ImpersonateBanner() {
   const [state, setState] = useState<ImpersonationState | null>(null);
+  const [nowMs, setNowMs] = useState<number>(0);
   const [exiting, setExiting] = useState(false);
 
   useEffect(() => {
     const sync = () => {
       setState(getActiveImpersonation());
+      setNowMs(Date.now());
     };
     const t = setTimeout(sync, 0);
     window.addEventListener(IMPERSONATE_CHANGE_EVENT, sync);
     window.addEventListener("storage", sync);
-    const interval = setInterval(sync, 15000);
+    const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      sync();
+    }, 15000);
     return () => {
       clearTimeout(t);
       clearInterval(interval);
@@ -32,7 +37,7 @@ export default function ImpersonateBanner() {
 
   if (!state) return null;
 
-  const remainingMs = Math.max(0, Date.parse(state.expiresAt) - Date.now());
+  const remainingMs = nowMs > 0 ? Math.max(0, Date.parse(state.expiresAt) - nowMs) : 0;
   const remainingMin = Math.max(1, Math.ceil(remainingMs / 60000));
 
   const handleExit = async () => {

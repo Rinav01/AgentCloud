@@ -5,6 +5,7 @@ describe("Projects API (projectsApi.ts)", () => {
   const originalFetch = global.fetch;
 
   beforeEach(() => {
+    document.cookie = "agentcloud_csrf=test-csrf-token; path=/";
     vi.restoreAllMocks();
   });
 
@@ -36,6 +37,29 @@ describe("Projects API (projectsApi.ts)", () => {
     expect(list[0].id).toBe("proj-1");
     expect(list[0].status).toBe("Deployed");
     expect(list[0].repo).toBe("github.com/org/repo");
+  });
+
+  it("list() maps STOPPED deployment_state to Stopped", async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => [
+        {
+          id: "proj-stopped",
+          name: "Stopped App",
+          status: "STOPPED",
+          deployment_id: "dep-stopped",
+          deployment_state: "STOPPED",
+          url: "https://stopped.example.com",
+          repo_full_name: "org/stopped-app",
+        },
+      ],
+    });
+
+    const list = await projectsApi.list();
+    expect(list).toHaveLength(1);
+    expect(list[0].status).toBe("Stopped");
+    expect(list[0].state).toBe("STOPPED");
   });
 
   it("list() propagates API errors without injecting mock demo projects", async () => {

@@ -210,3 +210,51 @@ def test_delete_project_tears_down_deployments_and_records(tmp_path):
     with db.session() as s:
         assert s.get(Project, proj_id) is None
         assert s.execute(select(DeploymentRow)).scalars().all() == []
+
+
+def test_http_delete_project_removes_demo_project_and_deployment():
+    from fastapi.testclient import TestClient
+    from main import app
+
+    client = TestClient(app)
+    suffix = uuid.uuid4().hex[:8]
+    email = f"del_e2e_{suffix}@example.com"
+    password = "DemoPassword123!"
+
+    reg = client.post(
+        "/api/auth/register",
+        json={"email": email, "username": f"del_{suffix}", "password": password},
+    )
+    assert reg.status_code in (200, 201), reg.text
+
+    login = client.post("/api/auth/login", json={"email": email, "password": password})
+    assert login.status_code == 200, login.text
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    orch = client.post(
+        "/deployments/orchestrate",
+        headers=headers,
+        json={
+            "repository": {"full_name": "agentcloud/demo-fastapi"},
+            "access_token": "dummy-token",
+            "target_revision": "main",
+            "require_manual_approval": False,
+        },
+    )
+    assert orch.status_code == 202, orch.text
+    dep_id = orch.json()["deployment_id"]
+
+    listed = client.get("/api/projects", headers=headers)
+    assert listed.status_code == 200
+    assert len(listed.json()) == 1
+    proj_id = listed.json()[0]["id"]
+
+    deleted = client.delete(f"/api/projects/{proj_id}", headers=headers)
+    assert deleted.status_code == 204, deleted.text
+
+    listed_after = client.get("/api/projects", headers=headers)
+    assert listed_after.status_code == 200
+    assert listed_after.json() == []
+
+    dep_after = client.get(f"/deployments/{dep_id}", headers=headers)
+    assert dep_after.status_code == 404

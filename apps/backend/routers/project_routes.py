@@ -88,6 +88,18 @@ async def list_projects(
     from access_control import accessible_projects_async
     from db_models import DeploymentRow
 
+    import asyncio
+
+    try:
+        from services.runtime_reconciler import reconcile_runtime_states_async
+    except ImportError:
+        from apps.backend.services.runtime_reconciler import reconcile_runtime_states_async
+
+    try:
+        await asyncio.wait_for(reconcile_runtime_states_async(), timeout=3.0)
+    except Exception:
+        pass
+
     projects = await accessible_projects_async(current_user, db)
     if not projects:
         return []

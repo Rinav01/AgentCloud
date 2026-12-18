@@ -19,7 +19,10 @@ export default function PageTransition({
 
   useLayoutEffect(() => {
     const el = containerRef.current;
-    animateElement(
+    if (el && !reducedMotion) {
+      el.style.willChange = "opacity, transform";
+    }
+    const handle = animateElement(
       el,
       [
         { opacity: 0, transform: "translate3d(0, 6px, 0)" },
@@ -32,12 +35,22 @@ export default function PageTransition({
         reducedMotion,
       }
     );
+    void handle.finished.finally(() => {
+      if (el) {
+        el.style.willChange = "";
+      }
+    });
 
-    return () => cancelElementAnimations(el, "page-enter");
+    return () => {
+      cancelElementAnimations(el, "page-enter");
+      if (el) {
+        el.style.willChange = "";
+      }
+    };
   }, [reducedMotion]);
 
   return (
-    <div ref={containerRef} style={{ willChange: "opacity, transform" }}>
+    <div ref={containerRef}>
       {children}
     </div>
   );

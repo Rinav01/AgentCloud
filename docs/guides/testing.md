@@ -15,19 +15,21 @@ This guide covers all automated test suites executed locally and in [`.github/wo
 
 | CI Job | Command | What It Verifies |
 | :--- | :--- | :--- |
-| **`test` — Lint** | `ruff check apps services tests guardrails --select E9,F63,F7,F82` | Python syntax errors and undefined names across all packages |
-| **`test` — Unit & Security** | `bash scripts/run_all_tests.sh --unit` | 4 suites: `tests/security` (20), Backend (225+), Repo-scanner (62), Docker-tester unit (164) |
+| **`test` — Lint** | `ruff check apps services tests --select E9,F63,F7,F82` + `"pytest" in sys.modules` ban | Python syntax/undefined-name checks and forbidding `sys.modules` test-mode sniffing |
+| **`test` — Unit & Security** | `bash scripts/run_all_tests.sh --unit` | 5 suites (fails on empty collection / exit code `5`): `tests/security` (20), Backend (288), Repo-scanner (62), Docker-tester unit (164), App-router (11) |
 | **`test` — Compose** | `docker compose --env-file ci.env -f docker-compose*.yml config -q` | Validates both dev and prod Compose files |
-| **`web-checks`** | `cd apps/web && npx tsc --noEmit && npm test -- --run && npm run build` | TypeScript strict check, 18 Vitest suites (104+ tests), Next.js 16 production build (30 routes) |
-| **`build-images`** | `docker build` across 4 Dockerfiles | `backend`, `frontend`, `docker-tester`, `analyzer-sandbox` (with bundled `guardrails/`) |
+| **`migrations-check`** | `alembic -c alembic.ini upgrade head && alembic -c alembic.ini check` | Verifies clean PostgreSQL 16 migration upgrade and ORM schema parity |
+| **`web-checks`** | `cd apps/web && npm run lint && npx tsc --noEmit && npm test -- --run && npm run build` | ESLint, TypeScript check, 27 Vitest suites (160 tests; `vitest.setup.ts` stubs `global.fetch`), Next.js 16 build (30 routes) |
+| **`build-images`** | `docker build` + container boot/import smoke tests | `backend`, `web` (`apps/web/Dockerfile`), `app-router`, `docker-tester`, `analyzer-sandbox` |
 | **`integration`** | `cd services/docker-tester && python -m pytest tests/integration -v` | 10 live Docker sandbox and build → test → deploy integration tests |
+| **`deploy`** | Serialized SSH deploy (`concurrency: production-deploy`) | Runs `init-migrate`, `up -d --no-build`, `/healthz` + `/readyz` checks, and automatic `.last_good_sha` rollback on failure |
 
 ---
 
 ## Running Suites Locally
 
 ```bash
-# Run all 4 Python unit & security suites
+# Run all 5 Python unit & security suites (including app-router)
 bash scripts/run_all_tests.sh --unit
 
 # Run with verbose output or stop on first failure

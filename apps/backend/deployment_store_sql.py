@@ -17,6 +17,7 @@ from events import publish_deployment_event
 from stores import as_utc
 
 _MUTABLE_FIELDS = {
+    "slug",
     "analysis", "primary_component", "build_result", "test_result", "deployment_result",
     "remediation_status", "sandbox_id", "commit_sha", "url", "error",
 }
@@ -47,11 +48,11 @@ class PostgresDeploymentStore:
             or (f"user:{trig_uid}" if trig_uid else (f"installation:{gh_inst}" if gh_inst is not None else ""))
         )
         return Deployment(
-            id=row.id,
-            repository=row.repository,
+            id=str(row.id),
+            repository=row.repository or row.repository_info or {},
             owner_key=derived_owner,
             installation_id=gh_inst,
-            slug=row.slug,
+            slug=row.slug or "",
             state=_safe_state(row.state),  # type: ignore[arg-type]
             created_at=as_utc(row.created_at),
             updated_at=as_utc(row.updated_at),
@@ -80,6 +81,21 @@ class PostgresDeploymentStore:
             .all()
         )
         return self._to_domain(row, events)
+
+    def _load_many(self, session, rows: list[DeploymentRow]) -> list[Deployment]:
+        if not rows:
+            return []
+        dep_ids = [r.id for r in rows]
+        events = (
+            session.query(DeploymentEventRow)
+            .filter(DeploymentEventRow.deployment_id.in_(dep_ids))
+            .order_by(DeploymentEventRow.created_at)
+            .all()
+        )
+        events_by_dep: dict[str, list[DeploymentEventRow]] = {}
+        for ev in events:
+            events_by_dep.setdefault(str(ev.deployment_id), []).append(ev)
+        return [self._to_domain(r, events_by_dep.get(str(r.id), [])) for r in rows]
 
     # -- interface -----------------------------------------------------------
 
@@ -144,8 +160,8 @@ class PostgresDeploymentStore:
 
     def list_all(self) -> list[Deployment]:
         with self.db.session() as s:
-            ids = [r.id for r in s.query(DeploymentRow.id).order_by(DeploymentRow.created_at.desc())]
-            return [d for i in ids if (d := self._load(s, i)) is not None]
+            rows = s.query(DeploymentRow).order_by(DeploymentRow.created_at.desc()).all()
+            return self._load_many(s, rows)
 
     def list_for_owner(self, owner_key: str) -> list[Deployment]:
         from access_control import _as_uuid
@@ -153,37 +169,37 @@ class PostgresDeploymentStore:
         with self.db.session() as s:
             if owner_key.startswith("user:"):
                 uid = _as_uuid(owner_key)
-                rows = (
-                    s.query(DeploymentRow.id, DeploymentRow.triggered_by_user_id, DeploymentRow.repository_info)
-                    .order_by(DeploymentRow.created_at.desc())
-                    .all()
-                )
+                all_rows = s.query(DeploymentRow).order_by(DeploymentRow.created_at.desc()).all()
                 uid_str = str(uid) if uid else None
-                ids = [
-                    r.id
-                    for r in rows
-                    if (uid_str and r.triggered_by_user_id == uid_str)
+                matching = [
+                    r
+                    for r in all_rows
+                    if (uid_str and r.triggered_by_user_id is not None and str(r.triggered_by_user_id) == uid_str)
                     or (isinstance(r.repository_info, dict) and r.repository_info.get("_owner_key") == owner_key)
                 ]
-                return [d for i in ids if (d := self._load(s, i)) is not None]
+                return self._load_many(s, matching)
             if owner_key.startswith("installation:"):
                 try:
                     inst_id = int(owner_key.split(":", 1)[1])
                 except ValueError:
                     return []
-                ids = [
-                    r.id
-                    for r in s.query(DeploymentRow.id)
+                rows = (
+                    s.query(DeploymentRow)
                     .filter(DeploymentRow.github_installation_id == inst_id)
                     .order_by(DeploymentRow.created_at.desc())
-                ]
-                return [d for i in ids if (d := self._load(s, i)) is not None]
+                    .all()
+                )
+                return self._load_many(s, rows)
             return []
 
     def list_by_state(self, states: set[DeploymentState]) -> list[Deployment]:
         with self.db.session() as s:
-            ids = [r.id for r in s.query(DeploymentRow.id).filter(DeploymentRow.state.in_([st.value for st in states]))]
-            return [self._load(s, i) for i in ids]
+            rows = (
+                s.query(DeploymentRow)
+                .filter(DeploymentRow.state.in_([st.value for st in states]))
+                .all()
+            )
+            return self._load_many(s, rows)
 
     def update(self, deployment_id: str, **data: Any) -> Deployment:
         unknown = set(data) - _MUTABLE_FIELDS

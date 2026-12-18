@@ -202,14 +202,8 @@ class RepositoryAnalyzer:
         # 2. Explicit route strings inside source files (FastAPI/Flask/Express)
         import re as _re
         route_re = _re.compile(r"""['"](/api/health|/healthz|/health)['"]""")
-        for path in self.repository_root.rglob("*"):
-            try:
-                rel = path.relative_to(self.repository_root)
-            except ValueError:
-                continue
-            if any(part in _SCAN_EXCLUDES or part in {"tests", "test", "e2e", "scripts"} for part in rel.parts):
-                continue
-            if not path.is_file() or path.suffix.lower() not in {".py", ".ts", ".js", ".go"}:
+        for path in self._iter_repo_files(extra_excludes={"tests", "test", "e2e", "scripts"}):
+            if path.suffix.lower() not in {".py", ".ts", ".js", ".go"}:
                 continue
             try:
                 text = path.read_text(encoding="utf-8", errors="replace")[:32_000]
@@ -256,18 +250,38 @@ class RepositoryAnalyzer:
     # Raw docker path scan (feeds InfrastructureDetector)
     # ------------------------------------------------------------------
 
+    def _iter_repo_files(
+        self,
+        *,
+        max_files: int = 5000,
+        max_depth: int = 10,
+        extra_excludes: set[str] | None = None,
+    ):
+        import os as _os
+
+        excludes = _SCAN_EXCLUDES | (extra_excludes or set())
+        seen = 0
+        root_str = str(self.repository_root)
+        for dirpath, dirnames, filenames in _os.walk(root_str, followlinks=False):
+            rel_dir = Path(dirpath).relative_to(self.repository_root)
+            if len(rel_dir.parts) >= max_depth:
+                dirnames[:] = []
+            else:
+                dirnames[:] = [d for d in dirnames if d not in excludes and not d.startswith(".git")]
+            for fname in filenames:
+                seen += 1
+                if seen > max_files:
+                    return
+                yield Path(dirpath) / fname
+
     def _raw_docker_paths(self) -> dict[str, list[str]]:
         dockerfiles: list[str] = []
         compose_files: list[str] = []
 
-        for path in self.repository_root.rglob("*"):
+        for path in self._iter_repo_files():
             try:
                 relative = path.relative_to(self.repository_root)
             except ValueError:
-                continue
-            if any(part in _SCAN_EXCLUDES for part in relative.parts):
-                continue
-            if not path.is_file():
                 continue
             if path.name == "Dockerfile" or path.name.startswith("Dockerfile."):
                 dockerfiles.append(str(relative))

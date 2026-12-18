@@ -61,6 +61,30 @@ const STATE_CONFIG: Record<string, StateStyleConfig> = {
     dotClass: "bg-zinc-400",
     pulsing: true,
   },
+  REPOSITORIES_UPLOADED: {
+    label: "UPLOADED",
+    badgeClass: "border-blue-500/30 bg-blue-500/10 text-blue-400",
+    dotClass: "bg-blue-500",
+    pulsing: true,
+  },
+  INSTALLING: {
+    label: "INSTALLING",
+    badgeClass: "border-blue-500/30 bg-blue-500/10 text-blue-400",
+    dotClass: "bg-blue-500",
+    pulsing: true,
+  },
+  CONFIGURATION_READY: {
+    label: "READY",
+    badgeClass: "border-blue-500/30 bg-blue-500/10 text-blue-400",
+    dotClass: "bg-blue-500",
+    pulsing: true,
+  },
+  HEALTH_CHECKING: {
+    label: "CHECKING",
+    badgeClass: "border-blue-500/30 bg-blue-500/10 text-blue-400",
+    dotClass: "bg-blue-500",
+    pulsing: true,
+  },
   CLONING: {
     label: "CLONING",
     badgeClass: "border-blue-500/30 bg-blue-500/10 text-blue-400",
@@ -217,7 +241,8 @@ export default function StatusBadge({
   return (
     <span
       data-testid="status-badge"
-      className={`inline-flex items-center gap-1.5 rounded-full border font-mono font-medium tracking-wide uppercase ${sizeClasses} ${config.badgeClass} ${className}`}
+      title={config.label}
+      className={`inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border font-mono font-medium tracking-wide uppercase ${sizeClasses} ${config.badgeClass} ${className}`}
     >
       <span className="relative flex h-1.5 w-1.5 shrink-0">
         {config.pulsing && (
@@ -229,7 +254,7 @@ export default function StatusBadge({
           className={`relative inline-flex h-1.5 w-1.5 rounded-full ${config.dotClass}`}
         />
       </span>
-      <span>{config.label}</span>
+      <span className="truncate">{config.label}</span>
     </span>
   );
 }

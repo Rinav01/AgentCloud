@@ -14,6 +14,7 @@ function getConfiguredBackendOrigin(): string {
 }
 
 const configuredBackendOrigin = getConfiguredBackendOrigin();
+const appsDomain = (process.env.NEXT_PUBLIC_APPS_DOMAIN || "").trim().toLowerCase();
 const connectSources = [
   "'self'",
   ...(isDev
@@ -23,13 +24,27 @@ const connectSources = [
         "ws://localhost:*",
         "ws://127.0.0.1:*",
         ...(configuredBackendOrigin ? [configuredBackendOrigin] : []),
+        "https:",
+        "wss:",
       ]
-    : configuredBackendOrigin && configuredBackendOrigin.startsWith("https://")
-      ? [configuredBackendOrigin]
-      : []),
-  "https:",
-  "wss:",
+    : [
+        ...(configuredBackendOrigin && configuredBackendOrigin.startsWith("https://")
+          ? [configuredBackendOrigin, configuredBackendOrigin.replace(/^https:/, "wss:")]
+          : []),
+        ...(appsDomain ? [`https://*.${appsDomain}`, `wss://*.${appsDomain}`] : []),
+      ]),
 ].join(" ");
+
+const frameSources = [
+  "'self'",
+  ...(isDev
+    ? ["http://localhost:*", "http://127.0.0.1:*", "https:"]
+    : appsDomain
+      ? [`https://*.${appsDomain}`]
+      : []),
+].join(" ");
+
+const scriptSrc = isDev ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'" : "script-src 'self' 'unsafe-inline'";
 
 const securityHeaders = [
   { key: "X-Frame-Options", value: "DENY" },
@@ -43,11 +58,12 @@ const securityHeaders = [
     key: "Content-Security-Policy",
     value: [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+      scriptSrc,
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https:",
       "font-src 'self' data:",
       `connect-src ${connectSources}`,
+      `frame-src ${frameSources}`,
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self'",
@@ -57,6 +73,7 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   /* config options here */
+  output: "standalone",
   poweredByHeader: false,
   allowedDevOrigins: ["100.90.114.98", "100.90.114.98:3000"],
   async headers() {
@@ -98,6 +115,10 @@ const nextConfig: NextConfig = {
       {
         source: "/remediate/:path*",
         destination: `${backendUrl}/remediate/:path*`,
+      },
+      {
+        source: "/memory/:path*",
+        destination: `${backendUrl}/memory/:path*`,
       },
       {
         source: "/github/:path*",

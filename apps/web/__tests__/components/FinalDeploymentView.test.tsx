@@ -1,6 +1,10 @@
+import type { ReactElement } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render as rtlRender, screen, fireEvent, waitFor } from "@testing-library/react";
+import { TestQueryProvider } from "../testUtils";
 import FinalDeploymentView from "../../components/deployment/FinalDeploymentView";
+
+const render = (ui: ReactElement) => rtlRender(ui, { wrapper: TestQueryProvider });
 import { deploymentsApi } from "../../lib/api/deploymentsApi";
 import { DeploymentRecord } from "../../lib/api/types";
 

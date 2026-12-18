@@ -1,8 +1,8 @@
 from datetime import timedelta
 from typing import Annotated
-from uuid import UUID, uuid4
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -115,22 +115,16 @@ async def register(
 @router.post(
     "/login",
     response_model=TokenResponse,
-    summary="Authenticate and receive access token",
+    summary="Authenticate and establish HttpOnly session cookie",
     dependencies=[Depends(rate_limited_ip("auth", lambda: settings.RATE_LIMIT_AUTH_PER_MINUTE, window_seconds=60))],
 )
 async def login(
     credentials: UserLoginRequest,
+    response: Response,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> TokenResponse:
     """
-    Authenticate user credentials and issue a JWT access token.
-
-    - Looks up user by email
-    - Verifies password with bcrypt
-    - Rejects invalid credentials with HTTP 401 Unauthorized
-    - Rejects inactive users with HTTP 403 Forbidden
-    - Issues JWT with user UUID in 'sub' claim
-    - Returns token payload {"access_token": "...", "token_type": "bearer"}
+    Authenticate user credentials, rotate/create a server-side session, and set HttpOnly cookies.
     """
     from rate_limit import enforce_email_rate_limit
     enforce_email_rate_limit(credentials.email, name="login_email")
@@ -157,23 +151,57 @@ async def login(
             detail="User account is inactive",
         )
 
-    sid = str(uuid4())
     owner_key = f"user:{user.id}"
+    linked_inst_id = 0
+    try:
+        try:
+            from apps.backend.models.github_connection import GitHubConnection
+        except ImportError:
+            from models.github_connection import GitHubConnection
+        inst_res = await db.execute(
+            select(GitHubConnection.installation_id)
+            .where(GitHubConnection.user_id == user.id, GitHubConnection.is_active.is_(True))
+            .order_by(GitHubConnection.created_at.desc())
+        )
+        conn_inst = inst_res.scalar_one_or_none()
+        if conn_inst:
+            linked_inst_id = int(conn_inst)
+    except Exception:
+        linked_inst_id = 0
+
+    try:
+        from apps.backend.dependencies import get_session_store
+        from apps.backend.session_auth import set_session_cookies
+    except ImportError:
+        from dependencies import get_session_store
+        from session_auth import set_session_cookies
+
+    sessions = get_session_store()
+    if hasattr(sessions, "revoke_all_for_owner"):
+        sessions.revoke_all_for_owner(owner_key)
+
+    opaque_token, record = sessions.create_direct(
+        owner_key=owner_key,
+        role="admin" if user.is_superuser else "user",
+        installation_id=linked_inst_id,
+        github_login=user.username,
+    )
+
     try:
         try:
             from apps.backend.session_lifecycle import session_lifecycle
-            from apps.backend.dependencies import get_deployment_store, get_session_store
+            from apps.backend.dependencies import get_deployment_store
             from apps.backend.deployment_events import event_broker
             from apps.backend.deployment_routes import deployment_store
         except ImportError:
             from session_lifecycle import session_lifecycle
-            from dependencies import get_deployment_store, get_session_store
+            from dependencies import get_deployment_store
             from deployment_events import event_broker
             from deployment_routes import deployment_store
         session_lifecycle.register_new_session(
             owner_key,
-            sid=sid,
-            session_store=get_session_store(),
+            sid=record.id,
+            session_store=sessions,
             deployment_store=deployment_store,
             sql_store=get_deployment_store(),
             event_broker=event_broker,
@@ -181,11 +209,8 @@ async def login(
     except Exception:
         pass
 
-    access_token = create_access_token(
-        subject=str(user.id),
-        extra_claims={"role": user.role, "sid": sid},
-    )
-    return TokenResponse(access_token=access_token, token_type="bearer")
+    set_session_cookies(response, opaque_token)
+    return TokenResponse(access_token=opaque_token, token_type="bearer")
 
 
 @router.get(
@@ -341,7 +366,17 @@ async def reset_password(
     await db.commit()
     await db.refresh(user)
 
-    # Revoke all active JWT sessions issued before the password reset
+    # Revoke all active sessions issued before the password reset
+    try:
+        try:
+            from apps.backend.dependencies import get_session_store
+        except ImportError:
+            from dependencies import get_session_store
+        sessions = get_session_store()
+        if hasattr(sessions, "revoke_all_for_owner"):
+            sessions.revoke_all_for_owner(f"user:{user.id}")
+    except Exception:
+        pass
     try:
         from session_lifecycle import session_lifecycle
         session_lifecycle.revoke_all_for_owner(f"user:{user.id}")
@@ -361,4 +396,34 @@ async def reset_password(
     return PasswordResetResponse(
         message="Password has been successfully reset. You may now log in with your new password.",
     )
+
+
+@router.post(
+    "/logout",
+    summary="Revoke the current user session and clear cookies",
+)
+async def logout(
+    request: Request,
+    response: Response,
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> dict[str, str]:
+    """Revoke all active sessions for the authenticated user and clear HttpOnly cookies."""
+    try:
+        from apps.backend.dependencies import get_session_store
+        from apps.backend.session_auth import clear_session_cookies, extract_session_token
+        from apps.backend.session_lifecycle import session_lifecycle
+    except ImportError:
+        from dependencies import get_session_store
+        from session_auth import clear_session_cookies, extract_session_token
+        from session_lifecycle import session_lifecycle
+
+    sessions = get_session_store()
+    token = extract_session_token(request)
+    if token:
+        sessions.revoke(token)
+    if hasattr(sessions, "revoke_all_for_owner"):
+        sessions.revoke_all_for_owner(f"user:{current_user.id}")
+    session_lifecycle.revoke_all_for_owner(f"user:{current_user.id}")
+    clear_session_cookies(response)
+    return {"status": "logged_out"}
 

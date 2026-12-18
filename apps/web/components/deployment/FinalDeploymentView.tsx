@@ -26,8 +26,11 @@ import {
 } from "lucide-react";
 import { DeploymentRecord, DeploymentState } from "@/lib/api/types";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
-import { servicesApi } from "@/lib/api/servicesApi";
-import { hasAuthToken } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/client";
+import {
+  useDeploymentLogsQuery,
+  useSandboxTelemetryQueries,
+} from "@/lib/hooks/useDeploymentQueries";
 import {
   DEPLOY_STAGES,
   DeploymentStageRail,
@@ -57,34 +60,14 @@ export default function FinalDeploymentView({
   const [searchFilter, setSearchFilter] = useState("");
   const [streamActive, setStreamActive] = useState(true);
   const [showPipelineDetails, setShowPipelineDetails] = useState(false);
-  const [fetchedLogsText, setFetchedLogsText] = useState<string>("");
   const terminalRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!deploymentId || typeof window === "undefined" || !hasAuthToken()) return;
-    let cancelled = false;
-    const loadLogs = () => {
-      deploymentsApi
-        .getLogs(deploymentId, 500)
-        .then((text) => {
-          if (!cancelled && typeof text === "string" && text.trim()) {
-            setFetchedLogsText(text);
-          }
-        })
-        .catch(() => {});
-    };
-    loadLogs();
-    if (!streamActive) {
-      return () => {
-        cancelled = true;
-      };
-    }
-    const timer = setInterval(loadLogs, 5000);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [deploymentId, streamActive]);
+  const logsQuery = useDeploymentLogsQuery(deploymentId, {
+    tail: 500,
+    enabled: Boolean(deploymentId),
+    pollIntervalMs: streamActive ? 5000 : false,
+  });
+  const fetchedLogsText = typeof logsQuery.data === "string" ? logsQuery.data : "";
 
   const prevDeploymentStateRef = useRef(deployment?.state);
   useEffect(() => {
@@ -144,8 +127,26 @@ export default function FinalDeploymentView({
   const activeStageIdx = getStageIndex(deployment?.state);
 
   const host = appUrl ? appUrl.replace(/^https?:\/\//, "") : "pending";
-  const [liveCpu, setLiveCpu] = useState<number>(0);
-  const [liveMemMb, setLiveMemMb] = useState<number>(0);
+  const sbxId = deployment?.sandbox_id;
+  const shouldPollSandboxMetrics = Boolean(
+    sbxId && sbxId.startsWith("sbx-cnt-") && !isLiveState
+  );
+  const { metricsQuery: sandboxMetricsQuery } = useSandboxTelemetryQueries(
+    sbxId,
+    shouldPollSandboxMetrics,
+    { pollIntervalMs: 4000 }
+  );
+  const { liveCpu, liveMemMb } = useMemo(() => {
+    const res = sandboxMetricsQuery.data;
+    if (Array.isArray(res) && res.length > 0) {
+      const latest = res[res.length - 1] as { cpu?: number; mem_mb?: number };
+      return {
+        liveCpu: typeof latest.cpu === "number" ? latest.cpu : 0,
+        liveMemMb: typeof latest.mem_mb === "number" ? latest.mem_mb : 0,
+      };
+    }
+    return { liveCpu: 0, liveMemMb: 0 };
+  }, [sandboxMetricsQuery.data]);
   const runtimeLogs = useMemo(() => {
     const fallbackTime = "00:00:00";
     const entries: Array<{
@@ -241,33 +242,6 @@ export default function FinalDeploymentView({
   }, [deployment, deploymentId, host, fetchedLogsText]);
 
   useEffect(() => {
-    // Only poll /sandboxes/{sandboxId}/metrics for SandboxManager containers (sbx-cnt-*), never workspace IDs
-    const sbx = deployment?.sandbox_id;
-    if (!sbx || !sbx.startsWith("sbx-cnt-") || isLiveState) return;
-    let cancelled = false;
-    const fetchMetrics = () => {
-      if (!hasAuthToken()) return;
-      servicesApi
-        .getSandboxMetrics(sbx, true, 5)
-        .then((res) => {
-          if (cancelled) return;
-          if (Array.isArray(res) && res.length > 0) {
-            const latest = res[res.length - 1];
-            if (typeof latest.cpu === "number") setLiveCpu(latest.cpu);
-            if (typeof latest.mem_mb === "number") setLiveMemMb(latest.mem_mb);
-          }
-        })
-        .catch(() => {});
-    };
-    fetchMetrics();
-    const timer = setInterval(fetchMetrics, 4000);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [deployment?.sandbox_id, isLiveState]);
-
-  useEffect(() => {
     if (terminalRef.current) {
       terminalRef.current.scrollTop = terminalRef.current.scrollHeight;
     }
@@ -280,6 +254,7 @@ export default function FinalDeploymentView({
   };
 
   const handleToggleState = async () => {
+    if (!deployment) return;
     setIsActionPending(true);
     setActionFeedback(null);
     try {
@@ -292,6 +267,12 @@ export default function FinalDeploymentView({
       }
       if (onRefresh) onRefresh();
     } catch (err) {
+      if (!isRunning && err instanceof ApiError && err.status === 409) {
+        setIsRunning(true);
+        setActionFeedback("Container is already running; status synced.");
+        if (onRefresh) onRefresh();
+        return;
+      }
       setActionFeedback(
         err instanceof Error ? err.message : "Failed to update container state"
       );
@@ -486,7 +467,7 @@ export default function FinalDeploymentView({
     <div className="space-y-6">
       {/* For deployed projects: Pipeline Rail & Waterfall is collapsed behind a separate button */}
       {isDeployedState ? (
-        <div className="rounded-xl border border-zinc-800 bg-[#121215] overflow-hidden transition-all">
+        <div className="rounded-xl border border-[#24262f] bg-[#111216] overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-zinc-950/40">
             <div className="flex items-center gap-3">
               <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
@@ -655,7 +636,7 @@ export default function FinalDeploymentView({
                 href={appUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-zinc-100 px-5 py-2.5 text-sm font-semibold text-zinc-950 transition-all hover:bg-white sm:w-auto"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-500 px-5 py-2.5 text-sm font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] transition-[color,background-color,transform] duration-150 hover:bg-indigo-400 active:scale-[0.97] sm:w-auto"
               >
                 <span>Open Application</span>
                 <ExternalLink className="h-4 w-4" />
@@ -703,7 +684,7 @@ export default function FinalDeploymentView({
               <span>CPU Usage</span>
               <Cpu className="h-4 w-4 text-indigo-400" />
             </div>
-            <div className="mt-2 text-sm font-semibold text-zinc-100">
+            <div className="mt-2 text-sm font-semibold text-zinc-100 tabular-nums">
               {liveCpu.toFixed(1)}% / 1.0 vCPU
             </div>
             <div className="mt-1 text-xs text-zinc-500">Normal load</div>
@@ -714,7 +695,7 @@ export default function FinalDeploymentView({
               <span>Memory Usage</span>
               <Activity className="h-4 w-4 text-blue-400" />
             </div>
-            <div className="mt-2 text-sm font-semibold text-zinc-100">
+            <div className="mt-2 text-sm font-semibold text-zinc-100 tabular-nums">
               {liveMemMb.toFixed(1)} MB / 512 MB
             </div>
             <div className="mt-1 text-xs text-zinc-500">Optimal memory ceiling</div>
@@ -730,8 +711,8 @@ export default function FinalDeploymentView({
           <div className="flex items-center gap-3">
             <button
               onClick={handleToggleState}
-              disabled={isActionPending}
-              className={`inline-flex items-center gap-1.5 rounded-md border px-3.5 py-1.5 text-xs font-medium transition-all ${isRunning
+              disabled={isActionPending || !deployment}
+              className={`inline-flex items-center gap-1.5 rounded-md border px-3.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 cursor-pointer ${isRunning
                   ? "border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
                   : "border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
                 }`}
@@ -753,8 +734,8 @@ export default function FinalDeploymentView({
       </div>
 
       {/* Streaming Runtime Logs Viewer */}
-      <div className="overflow-hidden rounded-xl border border-zinc-800 bg-[#09090b]">
-        <div className="flex flex-col gap-3 border-b border-zinc-800 bg-[#121215] px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+      <div className="overflow-hidden rounded-xl border border-[#24262f] bg-[#09090b]">
+        <div className="flex flex-col gap-3 border-b border-[#24262f] bg-[#111216] px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
             <span className="flex items-center gap-2 font-mono text-xs text-zinc-200">
               <Terminal className="h-4 w-4 text-emerald-400" />

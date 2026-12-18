@@ -15,7 +15,7 @@ const VARIANT_CLASSES: Record<CardVariant, string> = {
   elevated:
     "rounded-xl border border-[#2b2e3a] bg-[#181920] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]",
   interactive:
-    "rounded-xl border border-[#24262f] bg-[#111216] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition-all hover:border-[#3b3e4c] hover:bg-[#15161c]",
+    "rounded-xl border border-[#24262f] bg-[#111216] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition-[border-color,background-color] duration-150 hover:border-[#3b3e4c] hover:bg-[#15161c]",
   danger:
     "rounded-xl border border-rose-500/30 bg-rose-950/15",
 };

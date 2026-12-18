@@ -35,8 +35,10 @@ def get_deployment_store() -> PostgresDeploymentStore:
 
 @lru_cache
 def get_durable_deployment_store():
-    """PostgreSQL-backed durable orchestration store (in-memory during pytest isolation)."""
-    if "pytest" in sys.modules or os.getenv("PYTEST_CURRENT_TEST"):
+    """PostgreSQL-backed durable orchestration store (in-memory during test isolation)."""
+    from env_validation import is_test_mode
+
+    if is_test_mode():
         return DurableDeploymentStore()
     db = get_database()
     if db.url.startswith("sqlite"):

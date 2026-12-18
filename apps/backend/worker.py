@@ -27,11 +27,15 @@ celery_app.conf.update(
     # the orchestrator then sees the interrupted state and records it instead of losing it.
     task_acks_late=True,
     task_reject_on_worker_lost=True,
+    task_track_started=True,
+    task_soft_time_limit=1800,
+    task_time_limit=2100,
     worker_prefetch_multiplier=1,
     broker_transport_options={"visibility_timeout": 7200},
     result_expires=86400,
     beat_schedule={
-        "reconcile-apps": {"task": "reconcile_apps", "schedule": 600.0},
+        "reconcile-apps": {"task": "reconcile_apps", "schedule": 120.0},
+        "evaluate-runtime-alerts": {"task": "evaluate_runtime_alerts", "schedule": 60.0},
     },
 )
 

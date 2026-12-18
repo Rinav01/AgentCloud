@@ -3,7 +3,7 @@ from logging.config import fileConfig
 import sys
 from pathlib import Path
 
-from sqlalchemy import pool
+from sqlalchemy import engine_from_config, pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
@@ -18,52 +18,40 @@ backend_dir = root_dir / "apps" / "backend"
 if str(backend_dir) not in sys.path:
     sys.path.insert(0, str(backend_dir))
 
-# Import settings and models for Base.metadata detection
+# Import settings and all ORM models so Base.metadata is complete
 try:
     from apps.backend.config import settings
     from apps.backend.db.base import Base
-    from apps.backend.models.deployment import Deployment, DeploymentEvent, RemediationAttempt
-    from apps.backend.models.github_connection import GitHubConnection
-    from apps.backend.models.project import Project
-    from apps.backend.models.repository import Repository
-    from apps.backend.models.user import User
+    from apps.backend import db_models  # noqa: F401
+    from apps.backend.models.deployment import Deployment, DeploymentEvent, RemediationAttempt  # noqa: F401
+    from apps.backend.models.github_connection import GitHubConnection  # noqa: F401
+    from apps.backend.models.observability import AlertEvent, LlmUsageLog, MetricSample  # noqa: F401
+    from apps.backend.models.project import Project  # noqa: F401
+    from apps.backend.models.repository import Repository  # noqa: F401
+    from apps.backend.models.user import User  # noqa: F401
 except ImportError:
     from config import settings
     from db.base import Base
-    from models.deployment import Deployment, DeploymentEvent, RemediationAttempt
-    from models.github_connection import GitHubConnection
-    from models.project import Project
-    from models.repository import Repository
-    from models.user import User
+    import db_models  # noqa: F401
+    from models.deployment import Deployment, DeploymentEvent, RemediationAttempt  # noqa: F401
+    from models.github_connection import GitHubConnection  # noqa: F401
+    from models.observability import AlertEvent, LlmUsageLog, MetricSample  # noqa: F401
+    from models.project import Project  # noqa: F401
+    from models.repository import Repository  # noqa: F401
+    from models.user import User  # noqa: F401
 
-# this is the Alembic Config object, which provides
-# access to the values within the .ini file in use.
 config = context.config
 
-# Interpret the config file for Python logging.
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# Set database URL dynamically from existing config settings rather than hardcoding credentials
 if settings.DATABASE_URL:
     config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
 
-# add your model's MetaData object here for 'autogenerate' support
 target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:
-    """Run migrations in 'offline' mode.
-
-    This configures the context with just a URL
-    and not an Engine, though an Engine is acceptable
-    here as well.  By skipping the Engine creation
-    we don't even need a DBAPI to be available.
-
-    Calls to context.execute() here emit the given string to the
-    script output.
-
-    """
     url = config.get_main_option("sqlalchemy.url")
     context.configure(
         url=url,
@@ -84,11 +72,6 @@ def do_run_migrations(connection: Connection) -> None:
 
 
 async def run_async_migrations() -> None:
-    """In this scenario we need to create an Engine
-    and associate a connection with the context.
-
-    """
-
     connectable = async_engine_from_config(
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
@@ -102,9 +85,18 @@ async def run_async_migrations() -> None:
 
 
 def run_migrations_online() -> None:
-    """Run migrations in 'online' mode."""
+    url = config.get_main_option("sqlalchemy.url") or ""
+    if "+asyncpg" in url or "+aiosqlite" in url:
+        asyncio.run(run_async_migrations())
+        return
 
-    asyncio.run(run_async_migrations())
+    connectable = engine_from_config(
+        config.get_section(config.config_ini_section, {}),
+        prefix="sqlalchemy.",
+        poolclass=pool.NullPool,
+    )
+    with connectable.connect() as connection:
+        do_run_migrations(connection)
 
 
 if context.is_offline_mode():

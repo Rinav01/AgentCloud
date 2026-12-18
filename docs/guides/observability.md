@@ -31,7 +31,8 @@ flowchart LR
 | :--- | :--- | :--- |
 | `GET /healthz` | Public | Liveness probe for load balancers and container healthchecks. |
 | `GET /readyz` | Public | Readiness probe verifying PostgreSQL, Redis, and `docker-tester` connectivity. |
-| `GET /deployments/{id}/stream` | Owner / Admin | Real-time SSE deployment stage updates and secret-redacted logs. |
+| `GET /metrics` | Admin / `METRICS_TOKEN` | Prometheus text exposition (`agentcloud_http_requests_total`, latency, in-flight, alerts, `agentcloud_deployments_by_state`). |
+| `GET /deployments/{id}/stream` | Owner / Admin | Real-time SSE deployment stage updates and secret-redacted logs (cross-worker via Redis pub/sub). |
 | `GET /api/admin/sandboxes` | Admin Only | Live container CPU, memory, PIDs, and state aggregation. |
 | `GET /api/admin/llm-usage` | Admin Only | AI remediation token counts and estimated cost breakdown. |
 | `GET /api/admin/security-audit` | Admin Only | Filterable hash-chained security audit events (`decision`, `action`, `limit`). |
@@ -41,9 +42,12 @@ flowchart LR
 
 ## Alerting & SSRF Protection
 
-- `apps/backend/services/alerting.py` evaluates CPU/memory/health thresholds with a 60-second per-target cooldown and persists `MetricSample` and `AlertEvent` rows.
-- Outbound alert webhooks are validated by `validate_webhook_url()`: blocks non-HTTP(S) schemes (HTTPS-only in production), resolves DNS, rejects loopback/RFC1918/link-local/reserved IPs, and uses a no-redirect HTTP opener.
-- All structured JSON server logs (`apps/backend/logging_config.py`) redact both message bodies and `extra` dict fields via `guardrails.secret_redactor.scrub_secrets`.
+- **Scheduled Beat Sweep:** Alert evaluation runs every 60s via Celery Beat task `evaluate_runtime_alerts` (`run_scheduled_alert_sweep()` in `apps/backend/services/alerting.py`) under a non-overlapping Redis lock — `GET /sandboxes/{id}/metrics` is strictly read-only.
+- **Thresholds & Cooldown:** Evaluates CPU/memory/health thresholds with a 60-second per-target cooldown and persists `MetricSample` and `AlertEvent` rows.
+- **SMTP STARTTLS & Auth:** `send_email_alert()` negotiates `EHLO` + `STARTTLS` (`SMTP_USE_TLS=true`) and authenticates with `SMTP_USERNAME`/`SMTP_PASSWORD` when configured.
+- **SSRF-Validated Webhooks:** `validate_webhook_url()` blocks non-HTTP(S) schemes (HTTPS-only in production), resolves DNS, rejects loopback/RFC1918/link-local/reserved IPs, and uses a no-redirect HTTP opener.
+- **Request-ID & Structured Logs:** `request_id_and_metrics_middleware` propagates `X-Request-ID` across responses and `JsonFormatter` (`apps/backend/logging_config.py`) attaches `request_id` while scrubbing secrets via `guardrails.secret_redactor.scrub_secrets`.
+- **Automated PostgreSQL Backups:** `scripts/backup_postgres.sh` (and the optional `postgres-backup` Compose profile in `docker-compose.prod.yml`) writes gzip-verified dumps with configurable retention (`BACKUP_RETENTION_DAYS=14`).
 
 ---
 

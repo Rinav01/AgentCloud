@@ -76,6 +76,7 @@ class SandboxManager:
         self._warning_engine = warning_engine or WarningEngine()
         self._lock = threading.Lock()
         self._active_sandboxes: dict[str, SandboxInstance] = {}
+        self._pending_creations: int = 0
         self._lifecycle_history_store: dict[str, SandboxLifecycle] = {}
 
     @property
@@ -114,17 +115,18 @@ class SandboxManager:
 
         # 1. Enforce max_concurrent_sandboxes cap (auto-reaping dead/idle sandboxes first)
         with self._lock:
-            at_capacity = len(self._active_sandboxes) >= effective_config.max_concurrent_sandboxes
+            at_capacity = (len(self._active_sandboxes) + self._pending_creations) >= effective_config.max_concurrent_sandboxes
         if at_capacity:
             reaped = self.cleanup_stale_sandboxes(idle_ttl_seconds=900.0)
             if reaped:
                 logger.info("Auto-reaped %d stale/dead sandbox(es) before provisioning: %s", len(reaped), reaped)
         with self._lock:
-            if len(self._active_sandboxes) >= effective_config.max_concurrent_sandboxes:
+            if (len(self._active_sandboxes) + self._pending_creations) >= effective_config.max_concurrent_sandboxes:
                 raise MaxSandboxesExceededError(
-                    current_count=len(self._active_sandboxes),
+                    current_count=len(self._active_sandboxes) + self._pending_creations,
                     max_limit=effective_config.max_concurrent_sandboxes
                 )
+            self._pending_creations += 1
 
         provider = self._provider_factory()
         sandbox_id: str | None = None
@@ -177,6 +179,9 @@ class SandboxManager:
                 with self._lock:
                     self._lifecycle_history_store[sid] = lifecycle
             raise
+        finally:
+            with self._lock:
+                self._pending_creations = max(0, self._pending_creations - 1)
 
     def execute_in_sandbox(
         self,

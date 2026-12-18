@@ -20,9 +20,12 @@ export interface UsePresenceResult {
  * React 19 Compiler-safe mount/unmount presence hook.
  * Allows WAAPI exit animations to settle before unmounting while staying synchronous when reduced-motion is enabled.
  */
-export function usePresence(isOpen: boolean): UsePresenceResult {
+export function usePresence(
+  isOpen: boolean,
+  instant = false
+): UsePresenceResult {
   const { reducedMotion } = useMotionEngine();
-  const canAnimate = !reducedMotion && supportsWaapi();
+  const canAnimate = !instant && !reducedMotion && supportsWaapi();
 
   const [prevOpen, setPrevOpen] = useState(isOpen);
   const [exiting, setExiting] = useState(false);
@@ -47,6 +50,7 @@ export function usePresence(isOpen: boolean): UsePresenceResult {
 
 export interface ModalSurfaceProps {
   isOpen: boolean;
+  instant?: boolean;
   onBackdropClick?: () => void;
   align?: "center" | "top";
   backdropClassName?: string;
@@ -63,6 +67,7 @@ export interface ModalSurfaceProps {
 
 export function ModalSurface({
   isOpen,
+  instant = false,
   onBackdropClick,
   align = "center",
   backdropClassName = "fixed inset-0 z-50 flex justify-center bg-black/80 p-4",
@@ -77,7 +82,7 @@ export function ModalSurface({
   children,
 }: ModalSurfaceProps) {
   const { reducedMotion } = useMotionEngine();
-  const { mounted, phase, finishExit } = usePresence(isOpen);
+  const { mounted, phase, finishExit } = usePresence(isOpen, instant);
   const backdropElRef = useRef<HTMLDivElement | null>(null);
   const internalPanelRef = useRef<HTMLDivElement | null>(null);
   const finishExitRef = useRef(finishExit);
@@ -94,7 +99,7 @@ export function ModalSurface({
   };
 
   useLayoutEffect(() => {
-    if (!mounted) return;
+    if (!mounted || instant) return;
     const backdrop = backdropElRef.current;
     const panel = internalPanelRef.current;
 
@@ -152,7 +157,7 @@ export function ModalSurface({
       cancelElementAnimations(backdrop);
       cancelElementAnimations(panel);
     };
-  }, [mounted, phase, reducedMotion]);
+  }, [mounted, phase, reducedMotion, instant]);
 
   if (!mounted) return null;
 

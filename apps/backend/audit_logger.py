@@ -10,7 +10,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from db_models import SecurityAuditEventRow
 
@@ -73,7 +73,15 @@ def record_security_audit_event(
     database: Any = None,
 ) -> dict[str, Any]:
     """Emit a redacted structured JSON audit event and persist a hash-chained DB row."""
-    corr_id = correlation_id or uuid.uuid4().hex
+    req_id = ""
+    if not correlation_id:
+        try:
+            from observability_metrics import get_request_id
+
+            req_id = get_request_id()
+        except Exception:
+            req_id = ""
+    corr_id = correlation_id or req_id or uuid.uuid4().hex
     now = datetime.now(timezone.utc)
     ts_iso = now.isoformat()
     safe_details = _scrub(details or {})
@@ -107,6 +115,8 @@ def record_security_audit_event(
         with _CHAIN_LOCK:
             try:
                 with database.session() as s:
+                    if s.bind is not None and s.bind.dialect.name == "postgresql":
+                        s.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": 72491820341})
                     last_row = s.execute(
                         select(SecurityAuditEventRow)
                         .order_by(SecurityAuditEventRow.timestamp_utc.desc(), SecurityAuditEventRow.id.desc())

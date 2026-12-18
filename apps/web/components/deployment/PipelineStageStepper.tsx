@@ -378,7 +378,7 @@ export default function PipelineStageStepper({
           return (
             <div
               key={stage.id}
-              className={`group flex flex-col justify-between rounded-lg border px-3 py-2.5 transition-all ${cardBorder} ${interactiveClass}`}
+              className={`group flex flex-col justify-between rounded-lg border px-3 py-2.5 transition-[border-color,background-color] duration-150 ${cardBorder} ${interactiveClass}`}
             >
               <div className="flex items-center justify-between gap-2">
                 {targetHref ? (

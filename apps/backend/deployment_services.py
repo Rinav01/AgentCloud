@@ -1323,6 +1323,52 @@ class AgentCloudDeploymentServices:
             f"[REMEDIATE] Attempt {attempt}/{max_attempts} in {sandbox_id} (stage={stage}, class={classified.failure_class.value})...",
         )
 
+        # 0. Hindsight memory recall (if memory_enabled)
+        memory_enabled = bool((analysis.get("_memory_enabled") if isinstance(analysis, dict) else True) is not False)
+        is_demo_mem = bool(analysis.get("_demo_memory") if isinstance(analysis, dict) else False)
+        recalled_memories_block = ""
+        recalled_memories_payload: list[dict[str, Any]] = []
+        try:
+            try:
+                from hindsight_memory import default_memory_service
+            except ImportError:
+                from apps.backend.hindsight_memory import default_memory_service
+
+            recall_res = await asyncio.to_thread(
+                default_memory_service.recall_for_failure,
+                project_id=deployment.repo_url or deployment.id,
+                framework=str(target.get("framework") or analysis.get("application_type") or "unknown"),
+                platform="docker",
+                error_class=classified.failure_class.value,
+                error_summary=classified.short_root_cause or failure_summary,
+                user_id=getattr(deployment, "user_id", None),
+                demo=is_demo_mem,
+                memory_enabled=memory_enabled,
+            )
+            recalled_memories_block = recall_res.format_for_prompt()
+            recalled_memories_payload = [
+                {
+                    "memory_id": m.memory_id,
+                    "text": m.text[:400],
+                    "worked": m.worked,
+                    "same_project": m.same_project,
+                    "tags": m.tags,
+                }
+                for m in recall_res.memories[:5]
+            ]
+            if recall_res.memories:
+                default_memory_service.record_recalled_for_ui(
+                    deployment.repo_url or deployment.id, recall_res
+                )
+                self._log(
+                    deployment.id,
+                    f"[MEMORY] Recalled {len(recall_res.memories)} past memory item(s) from Hindsight ({recall_res.latency_ms:.0f}ms)",
+                )
+            elif recall_res.source == "disabled":
+                self._log(deployment.id, "[MEMORY] Memory OFF — skipping Hindsight recall")
+        except Exception as mem_exc:
+            logger.debug("Hindsight recall skipped: %s", mem_exc)
+
         context = target.get("context") or "."
         df_name = target.get("dockerfile") or "Dockerfile"
         rel_df = df_name if context == "." else posixpath.join(context, df_name)
@@ -1512,6 +1558,7 @@ class AgentCloudDeploymentServices:
                 analysis,
                 diag_input,
                 attempt_offset=attempt - 1,
+                recalled_memories_block=recalled_memories_block or None,
             )
             # Post-remediation guardrail: verify no node_modules / .next were created in workspace
             try:
@@ -1545,6 +1592,10 @@ class AgentCloudDeploymentServices:
                         "status": "rejected",
                     }
             files_changed = list(dumped.get("files_changed") or [])
+            citations = list(dumped.get("memory_citations") or [])
+            agent_summary = dumped.get("agent_summary")
+            if citations:
+                self._log(deployment.id, f"[MEMORY:CITE] {citations[0]}")
             return {
                 "changed": bool(files_changed) or dumped.get("status") == "completed",
                 "files_changed": files_changed,
@@ -1554,6 +1605,9 @@ class AgentCloudDeploymentServices:
                 "tool_calls": dumped.get("tool_calls") or [],
                 "error": dumped.get("error"),
                 "status": dumped.get("status"),
+                "agent_summary": agent_summary,
+                "memory_citations": citations,
+                "recalled_memories": recalled_memories_payload,
             }
         except Exception as exc:
             logger.warning("Gemini self-healing attempt failed: %s", exc)
@@ -1829,7 +1883,8 @@ class AgentCloudDeploymentServices:
                 self._log(deployment.id, f"[ENV] Warning: {w}", level="WARNING")
             if auto_set_keys:
                 self._log(deployment.id, f"[ENV] Auto-set to live URL ({live_url}): {', '.join(auto_set_keys)}")
-            payload = {
+            startup_timeout_override = final_env.pop("_DEPLOY_STARTUP_TIMEOUT_SECONDS", None)
+            payload: dict[str, Any] = {
                 "image": build_res.get("image"),
                 "slug": deployment.slug,
                 "port": int(port),
@@ -1837,6 +1892,13 @@ class AgentCloudDeploymentServices:
                 "env": final_env,
                 "db_network": db_net,
             }
+            if test_res.get("health_endpoint"):
+                payload["health_endpoint"] = test_res.get("health_endpoint")
+            if startup_timeout_override:
+                try:
+                    payload["startup_timeout_seconds"] = float(startup_timeout_override)
+                except ValueError:
+                    pass
             if deployment.owner_key:
                 payload["tenant_id"] = deployment.owner_key
             self._log(deployment.id, f"[DEPLOY] Deploying container slug={deployment.slug} image={payload['image']} port={port}...")
@@ -1893,6 +1955,23 @@ class AgentCloudDeploymentServices:
             "backend_url": be_public_url,
             "backend_slug": be_slug,
         }
+
+    async def rollback(self, deployment: Deployment, previous_image: str, env: dict[str, str] | None = None) -> dict[str, Any]:
+        components = self._components_for(deployment)
+        test_res = deployment.test_result or {}
+        target = deployment.primary_component or (components[0] if components else {})
+        port = test_res.get("port") or target.get("port") or 8000
+        db_net = _DB_NETWORKS.get(deployment.id) or (getattr(deployment, "db_config", None) or {}).get("network_name")
+        payload = {
+            "previous_image": previous_image,
+            "port": int(port),
+            "deployment_id": deployment.id,
+            "env": env or {},
+            "db_network": db_net,
+        }
+        if deployment.owner_key:
+            payload["tenant_id"] = deployment.owner_key
+        return await asyncio.to_thread(self.client.rollback_app, deployment.slug, payload)
 
     async def verify_live_health(self, deployment: Deployment, deployment_result: dict[str, Any]) -> dict[str, Any]:
         """Verify deployed container responds with HTTP 2xx before transitioning to LIVE."""

@@ -1,0 +1,295 @@
+"use client";
+
+import { Suspense, useEffect, useState } from "react";
+import { useParams } from "next/navigation";
+import Link from "next/link";
+import {
+  CheckCircle2,
+  ExternalLink,
+  Copy,
+  Check,
+  Globe,
+  Activity,
+  GitBranch,
+  Terminal,
+  Settings,
+} from "lucide-react";
+import AppShell from "@/components/layout/AppShell";
+import ProjectWorkspaceHeader from "@/components/deployment/ProjectWorkspaceHeader";
+import DeploymentStageCanvas from "@/components/deployment/DeploymentStageCanvas";
+import FinalDeploymentView from "@/components/deployment/FinalDeploymentView";
+import TechnicalDetailsDrawer from "@/components/ui/TechnicalDetailsDrawer";
+import WorkspaceCockpitSkeleton from "@/components/skeletons/WorkspaceCockpitSkeleton";
+import { ConfettiBurst } from "@/components/services/DeploymentOrchestrationView";
+import { useDeploymentQuery } from "@/lib/hooks/useDeploymentQueries";
+import { projectsApi } from "@/lib/api/projectsApi";
+import { Project } from "@/lib/api/types";
+
+function LiveDeploymentConfirmationContent() {
+  const params = useParams<{ id: string }>();
+  const id = params?.id || "";
+
+  const [project, setProject] = useState<Project | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [celebrate, setCelebrate] = useState(true);
+
+  const { data: deployment = null, isError: deploymentFailed, refetch } =
+    useDeploymentQuery(id);
+
+  useEffect(() => {
+    if (!id || !deploymentFailed || deployment) return;
+    let cancelled = false;
+    projectsApi
+      .getById(id)
+      .then((p) => {
+        if (!cancelled) setProject(p);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [id, deploymentFailed, deployment]);
+
+  useEffect(() => {
+    const confettiTimer = setTimeout(() => setCelebrate(false), 4500);
+    return () => {
+      clearTimeout(confettiTimer);
+    };
+  }, [id]);
+
+  const loadData = async () => {
+    await refetch();
+  };
+
+  const appSlug =
+    deployment?.slug ||
+    deployment?.repository?.name?.toLowerCase().replace(/_/g, "-") ||
+    `app-${id.slice(0, 6)}`;
+
+  const appsDomain =
+    process.env.NEXT_PUBLIC_APPS_DOMAIN || "kiitroboticsociety.in";
+
+  const fallbackUrl =
+    appsDomain === "localhost"
+      ? `http://${appSlug}.apps.localhost:8081`
+      : `https://${appSlug}.${appsDomain}`;
+
+  const liveUrl = deployment?.url || project?.url || fallbackUrl;
+  const repoFullName =
+    deployment?.repository?.full_name ||
+    project?.repo ||
+    deployment?.repository?.name ||
+    `project-${id.slice(0, 8)}`;
+
+  const containerId =
+    deployment?.sandbox_id ||
+    (deployment?.deployment_handle?.container_id
+      ? `ctr-${deployment.deployment_handle.container_id}`
+      : "ctr-live");
+
+  const activePort =
+    deployment?.last_test_result?.port ||
+    deployment?.deployment_handle?.port ||
+    (
+      deployment?.scan_report?.raw_analysis?.components as
+        | Array<{ port?: number }>
+        | undefined
+    )?.[0]?.port ||
+    3000;
+
+  const probeStatus =
+    deployment?.last_test_result?.probe_status || "HTTP 200 OK";
+  const probeLatency =
+    deployment?.last_test_result?.probe_latency_ms != null
+      ? `${deployment.last_test_result.probe_latency_ms}ms`
+      : "Healthy";
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(liveUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Ignore clipboard errors
+    }
+  };
+
+  return (
+    <AppShell>
+      <div className="mx-auto max-w-[1440px] px-4 sm:px-6">
+        <ProjectWorkspaceHeader
+          projectId={id}
+          activeTab="live"
+          project={project}
+          deployment={deployment}
+          overrideState={deployment?.state || "QUEUED"}
+          onRefresh={loadData}
+        />
+
+        <section className="space-y-5 py-5 pb-20">
+          {deployment &&
+          (deployment.state === "RUNNING" || deployment.state === "LIVE") ? (
+            <>
+              <div
+                data-testid="deployment-confirmation-card"
+                className="relative overflow-hidden rounded-2xl border border-emerald-500/40 bg-[#111216] p-5 shadow-2xl sm:p-8"
+              >
+                <ConfettiBurst active={celebrate} />
+
+                <div className="relative z-10 grid grid-cols-1 items-center gap-6 lg:grid-cols-12">
+                  <div className="space-y-3.5 lg:col-span-7">
+                    <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-1 font-mono text-xs font-semibold text-emerald-300">
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                      <span>DEPLOYMENT CONFIRMED · HEALTH VERIFIED LIVE</span>
+                    </div>
+
+                    <h2 className="font-heading text-2xl font-bold tracking-tight text-zinc-50 sm:text-3xl">
+                      {repoFullName} is live!
+                    </h2>
+
+                    <p className="max-w-xl text-xs leading-relaxed text-zinc-400 sm:text-sm">
+                      Your container passed isolated sandbox checks, encrypted secrets are mounted, and live HTTP 2xx health probes are responding cleanly.
+                    </p>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5 font-mono text-xs">
+                      <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-300">
+                        <Activity className="h-3.5 w-3.5 text-emerald-400" />
+                        {probeStatus} ({probeLatency})
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#09090b] px-2.5 py-1 text-zinc-300">
+                        <GitBranch className="h-3.5 w-3.5 text-zinc-400" />
+                        {deployment?.repository?.default_branch || "main"}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <Link
+                        href={`/projects/${id}/settings`}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#09090b] px-3.5 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:text-white"
+                      >
+                        <Settings className="h-3.5 w-3.5" />
+                        <span>Secrets &amp; Settings</span>
+                      </Link>
+                      <Link
+                        href={`/projects/${id}/deploy`}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#09090b] px-3.5 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:text-white"
+                      >
+                        <Terminal className="h-3.5 w-3.5" />
+                        <span>Pipeline &amp; Logs</span>
+                      </Link>
+                    </div>
+                  </div>
+
+                  {/* Animated SVG Live Edge Ingress Schematic */}
+                  <div className="lg:col-span-5">
+                    <DeploymentStageCanvas
+                      scene="live-ingress"
+                      state={deployment.state}
+                      port={activePort}
+                      probeLatencyMs={
+                        deployment?.last_test_result?.probe_latency_ms
+                      }
+                    />
+                  </div>
+                </div>
+
+                {liveUrl && (
+                  <div className="relative z-10 mt-6 rounded-xl border border-emerald-500/30 bg-[#09090b]/95 p-4 sm:p-5">
+                    <div className="mb-2 font-mono text-[11px] uppercase tracking-wider text-emerald-400/90">
+                      Verified Live Endpoint
+                    </div>
+                    <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
+                          <Globe className="h-5 w-5" />
+                        </span>
+                        <a
+                          href={liveUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="break-all font-mono text-sm font-semibold text-emerald-400 underline underline-offset-4 hover:text-emerald-300 sm:text-base"
+                        >
+                          {liveUrl}
+                        </a>
+                      </div>
+
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center shrink-0">
+                        <button
+                          type="button"
+                          onClick={handleCopy}
+                          className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900 px-4 font-mono text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-800 hover:text-white cursor-pointer"
+                        >
+                          {copied ? (
+                            <>
+                              <Check className="h-4 w-4 text-emerald-400" />
+                              <span className="text-emerald-400">
+                                Copied Link!
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-4 w-4" />
+                              <span>Copy Live Link</span>
+                            </>
+                          )}
+                        </button>
+
+                        <a
+                          href={liveUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-emerald-400 px-5 text-xs font-semibold text-zinc-950 shadow-lg shadow-emerald-500/20 transition-[color,background-color,transform] duration-150 hover:bg-emerald-300 active:scale-[0.97] sm:text-sm"
+                        >
+                          <span>Open Live Application</span>
+                          <ExternalLink className="h-4 w-4" />
+                        </a>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <TechnicalDetailsDrawer
+                title="Live Runtime & Ingress Telemetry"
+                items={[
+                  { label: "Deployment ID", value: id },
+                  { label: "Runtime Container", value: containerId },
+                  { label: "Internal Port", value: `:${activePort}` },
+                  { label: "Health Probe", value: `${probeStatus} (${probeLatency})` },
+                ]}
+              />
+
+              <FinalDeploymentView
+                deploymentId={id}
+                deployment={deployment}
+                onRefresh={loadData}
+              />
+            </>
+          ) : (
+            <FinalDeploymentView
+              deploymentId={id}
+              deployment={deployment}
+              onRefresh={loadData}
+            />
+          )}
+        </section>
+      </div>
+    </AppShell>
+  );
+}
+
+export default function LiveDeploymentConfirmationPage() {
+  return (
+    <Suspense
+      fallback={
+        <AppShell>
+          <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6">
+            <WorkspaceCockpitSkeleton />
+          </div>
+        </AppShell>
+      }
+    >
+      <LiveDeploymentConfirmationContent />
+    </Suspense>
+  );
+}

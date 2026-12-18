@@ -133,7 +133,7 @@ export default function GettingStartedCard({
   return (
     <section
       aria-label="Getting started checklist"
-      className="mt-6 overflow-hidden rounded-2xl border border-indigo-500/30 bg-gradient-to-br from-indigo-950/25 via-[#121215] to-[#121215] p-5 sm:p-6"
+      className="overflow-hidden rounded-xl border border-[#24262f] bg-[#111216] p-4 sm:p-5"
     >
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
@@ -182,10 +182,10 @@ export default function GettingStartedCard({
           const Icon = s.icon;
           const cardInner = (
             <div
-              className={`flex h-full flex-col justify-between rounded-xl border p-3.5 transition-all ${
+              className={`flex h-full flex-col justify-between rounded-xl border p-3.5 transition-[border-color,background-color] duration-150 ${
                 s.done
                   ? "border-emerald-500/25 bg-emerald-950/10"
-                  : "border-zinc-800 bg-[#0d0d11] hover:border-zinc-700"
+                  : "border-[#24262f] bg-[#0c0c0e] hover:border-[#3b3e4c]"
               }`}
             >
               <div>

@@ -60,6 +60,11 @@ from deployment_events import event_broker
 from deployment_state import ALLOWED_TRANSITIONS, DeploymentState as DurableDeploymentState, DurableDeploymentStore
 from orchestrator import PipelineOrchestrator, OrchestratorConfig
 
+try:
+    from apps.backend.services.preview_preflight import check_deployment_preview_preflight
+except ImportError:
+    from services.preview_preflight import check_deployment_preview_preflight
+
 logger = logging.getLogger("agentcloud.backend.deployment_routes")
 
 router = APIRouter(prefix="/deployments", tags=["deployments"])
@@ -437,7 +442,7 @@ class _OrchestratorEventBridgeStore:
         try:
             _sync_deployment_to_durable(self._durable, res)
         except Exception as exc:
-            logger.debug("Failed syncing durable store on update: %s", exc)
+            logger.warning("Failed syncing durable store on update (deployment_id=%s): %s", deployment_id, exc)
         return res
 
     def transition(self, deployment_id: str, target: Any, *, error: Optional[str] = None, **data: Any) -> Any:
@@ -446,7 +451,7 @@ class _OrchestratorEventBridgeStore:
         try:
             _sync_deployment_to_durable(self._durable, res, error=error)
         except Exception as exc:
-            logger.debug("Failed updating durable store fields: %s", exc)
+            logger.warning("Failed updating durable store fields (deployment_id=%s, target=%s): %s", deployment_id, target_str, exc)
         try:
             self._broker.record_log(
                 deployment_id,
@@ -460,7 +465,7 @@ class _OrchestratorEventBridgeStore:
                 {"state": target_str, "error": error},
             ))
         except Exception as exc:
-            logger.debug("Failed publishing STATE_CHANGED to event_broker: %s", exc)
+            logger.warning("Failed publishing STATE_CHANGED to event_broker (deployment_id=%s): %s", deployment_id, exc)
         return res
 
 
@@ -477,8 +482,9 @@ async def _run_pipeline_background(deployment_id: str, access_token: str, requir
             deployment_store.update_fields(deployment_id, requires_manual_approval=False)
 
         if _is_demo_repo(record.repository):
-            in_pytest = "pytest" in sys.modules or bool(os.getenv("PYTEST_CURRENT_TEST"))
-            if not in_pytest:
+            from env_validation import is_test_mode
+
+            if not is_test_mode():
                 from demo_runtime import run_real_demo_pipeline
                 from dependencies import get_remediation_store, get_secret_store
 
@@ -816,14 +822,26 @@ async def start_orchestration(
         pass
 
     if settings.USE_CELERY and not _is_demo_repo(repo):
+        if access_token and access_token not in {"dummy-token", "dummy"}:
+            try:
+                import redis
+                r = redis.Redis.from_url(settings.REDIS_URL, socket_connect_timeout=1)
+                r.setex(f"agentcloud:clone_token:{record.id}", 600, access_token)
+            except Exception:
+                pass
         from tasks import run_deployment_pipeline
-        run_deployment_pipeline.delay(
+        async_res = run_deployment_pipeline.delay(
             record.id,
             repo,
-            access_token,
+            None,
             request.target_revision,
             effective_manual_approval,
         )
+        try:
+            from pipeline_queue import get_pipeline_queue
+            get_pipeline_queue()._record_task_id(record.id, getattr(async_res, "id", None))
+        except Exception:
+            pass
     else:
         background_tasks.add_task(
             _run_pipeline_background,
@@ -947,32 +965,10 @@ async def get_deployment(
     session: SessionRecord = Depends(get_current_session),
     store=Depends(get_deployment_store),
 ):
-    # 1. Check DurableDeploymentStore (used by orchestrator)
+    # 1. Check DurableDeploymentStore (used by orchestrator) — strictly read-only
     record = deployment_store.get(deployment_id)
     if record is not None:
         _require_owned_durable(record, session)
-        in_pytest = "pytest" in sys.modules or bool(os.getenv("PYTEST_CURRENT_TEST"))
-        cur_state = record.state.value if isinstance(record.state, Enum) else str(record.state)
-        should_resume_queued = (
-            cur_state == DurableDeploymentState.QUEUED.value
-            and record.scan_report is None
-        )
-        should_resume_config = (
-            cur_state == "CONFIGURATION_READY"
-            and not _is_demo_repo(record.repository)
-        )
-        if (
-            not in_pytest
-            and (not settings.USE_CELERY or _is_demo_repo(record.repository))
-            and (should_resume_queued or should_resume_config)
-            and record.id not in _active_background_runs
-        ):
-            t = asyncio.create_task(_run_pipeline_background(record.id, "", False))
-            try:
-                from session_lifecycle import session_lifecycle
-                session_lifecycle.track_task(session.owner_key, t)
-            except Exception:
-                pass
 
         from live_container_inspector import inspect_live_deployment
         from demo_runtime import get_demo_process_info
@@ -1289,8 +1285,9 @@ async def approve_deployment(
             except Exception:
                 pass
             await event_broker.publish(deployment_id, "APPROVED", {"approved_by": approved_by})
-            in_pytest = "pytest" in sys.modules or bool(os.getenv("PYTEST_CURRENT_TEST"))
-            if not in_pytest and _is_demo_repo(updated_rec.repository):
+            from env_validation import is_test_mode
+
+            if not is_test_mode() and _is_demo_repo(updated_rec.repository):
                 deployment_store.transition(
                     deployment_id,
                     DurableDeploymentState.RUNNING,
@@ -1798,13 +1795,17 @@ async def retry_from_last_good_image(
     orchestrator.store.transition(deployment.id, DeploymentState.TESTING)
     event_broker.record_log(deployment.id, f"[PIPELINE] Retrying TESTING stage from last good image {build_res.get('image')}...")
 
-    async def _run_retry() -> None:
-        try:
-            await orchestrator.retry_from_last_good_image(deployment.id)
-        except Exception as exc:
-            logger.warning("retry-test failed for %s: %s", deployment.id, exc)
+    if settings.USE_CELERY:
+        from pipeline_queue import get_pipeline_queue
+        get_pipeline_queue().enqueue_retry_test(deployment.id)
+    else:
+        async def _run_retry() -> None:
+            try:
+                await orchestrator.retry_from_last_good_image(deployment.id)
+            except Exception as exc:
+                logger.warning("retry-test failed for %s: %s", deployment.id, exc)
 
-    asyncio.create_task(_run_retry())
+        asyncio.create_task(_run_retry())
     return {"deployment_id": deployment.id, "state": "TESTING", "reused_image": build_res.get("image")}
 
 
@@ -2121,3 +2122,46 @@ async def deployment_alerts(
     except Exception as exc:
         logger.debug("Alerts lookup unavailable for '%s': %s", deployment.id, exc)
         return {"alerts": []}
+
+
+@router.get(
+    "/{deployment_id}/preview-preflight",
+    dependencies=[Depends(rate_limited("preview_preflight", lambda: 60, window_seconds=60))],
+)
+async def get_deployment_preview_preflight(
+    request: Request,
+    refresh: bool = Query(default=False),
+    deployment: Deployment = Depends(get_owned_deployment),
+) -> dict[str, Any]:
+    """Check whether a verified live deployment allows iframe embedding."""
+    dep_result = getattr(deployment, "deployment_result", None)
+    target_url = (
+        getattr(deployment, "url", None)
+        or (dep_result.get("url") if isinstance(dep_result, dict) else None)
+    )
+    raw_state = getattr(deployment, "state", None)
+    state_str = str(raw_state.value if hasattr(raw_state, "value") else raw_state or "")
+
+    updated_val = getattr(deployment, "updated_at", None)
+    if hasattr(updated_val, "isoformat"):
+        updated_str: str | None = updated_val.isoformat()
+    elif updated_val:
+        updated_str = str(updated_val)
+    else:
+        updated_str = None
+
+    dashboard_origin = (
+        request.headers.get("origin")
+        or request.headers.get("referer")
+        or settings.FRONTEND_URL
+    )
+
+    result = await check_deployment_preview_preflight(
+        deployment_id=deployment.id,
+        url=target_url,
+        deployment_state=state_str,
+        updated_at=updated_str,
+        dashboard_origin=dashboard_origin,
+        refresh=refresh,
+    )
+    return result.to_dict()

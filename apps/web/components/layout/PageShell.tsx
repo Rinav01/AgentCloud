@@ -1,7 +1,7 @@
 import React from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import Navbar from "@/components/layout/Navbar";
+import AppShell from "@/components/layout/AppShell";
 import { cn } from "@/lib/utils";
 
 export interface PageShellHeader {
@@ -33,8 +33,7 @@ export function PageShell({
   className,
 }: PageShellProps) {
   return (
-    <main id="main-content" className="min-h-screen bg-[#09090b] text-zinc-100">
-      <Navbar />
+    <AppShell>
       <div
         className={cn(
           "mx-auto px-4 py-8 sm:px-6",
@@ -77,7 +76,7 @@ export function PageShell({
         )}
         {children}
       </div>
-    </main>
+    </AppShell>
   );
 }
 

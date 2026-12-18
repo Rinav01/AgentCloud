@@ -18,8 +18,8 @@ This document is the canonical security reference for AgentCloud. It details the
 
 ```mermaid
 flowchart TB
-    Client["Client Browser"] -->|"TLS + CSP + HSTS + X-Frame-Options"| Web["Next.js Web App<br/>• sanitizeNextPath (no XSS/open redirect)<br/>• Strict /apps/[slug] validation (307)"]
-    Web -->|"Bearer JWT + CSRF Origin Guard"| API["FastAPI Control Plane<br/>• TrustedHostMiddleware + 2MB body cap<br/>• Rightmost-untrusted XFF rate limits<br/>• Per-email login throttle"]
+    Client["Client Browser"] -->|"TLS + CSP + HSTS + X-Frame-Options<br/>HttpOnly; Secure; SameSite=Lax Cookie"| Web["Next.js Web App<br/>• proxy.ts server session & admin gate<br/>• sanitizeNextPath + strict /apps/[slug] (307)"]
+    Web -->|"HttpOnly Cookie + X-CSRF-Token + Origin Guard"| API["FastAPI Control Plane<br/>• TrustedHostMiddleware + 2MB body cap<br/>• Rightmost-untrusted XFF rate limits<br/>• AGENTCLOUD_TEST_MODE (no pytest sniffing)"]
     API -->|"Revocation Check (sid & iat)"| Redis[("Redis (--requirepass)<br/>Revoked SIDs & Cutoffs")]
     API -->|"AES-256-GCM AAD (gcm2:)<br/>Hash-Chained Audit Rows"| PG[("PostgreSQL")]
     API -->|"Constant-Time Bearer Token"| DT["docker-tester<br/>ONLY Docker Socket Holder"]
@@ -51,6 +51,7 @@ flowchart TB
 | **Phase 3 (P2/P3)** | Logging, Symlinks & Compose | Unredacted `extra` logs, symlink-to-`.env` read, unauthenticated Redis | `logging_config.py`, `workspaces.py`, `env_validation.py`, `docker-compose*.yml` | `test_security_guardrails.py`, `docker compose config` |
 | **Phase 4** | Cryptographic Approvals & Rollback | Approval TOCTOU tampering, expired approvals, broken deploys staying live | `deployment_state.py`, `deployment_routes.py`, `orchestrator.py`, `app_runtime.py` | `test_phase4_integrity.py` |
 | **Phase 5** | Hash-Chained Audit & CI Gate | Untraceable policy/auth actions; silent security regressions | `db_models.py`, `audit_logger.py`, `policy_engine.py`, `admin_routes.py`, `SecurityAuditPanel.tsx` | `test_phase5_audit_logging.py`, `SecurityAuditPanel.test.tsx` |
+| **System Design (Phases 1–5)** | Cookie Auth, `proxy.ts`, Distributed Locks & CI | Forgeable `atob()` middleware, CSRF, split DB trees, `"pytest" in sys.modules` branches, pull-only alerting | `apps/web/proxy.ts`, `session_auth.py`, `/alembic/versions/`, `tasks.py`, `audit_logger.py`, `observability_metrics.py`, `.github/workflows/ci.yml` | `test_phase1_auth_cookies.py`, `test_phase2_data_layer.py`, `test_phase3_distributed_runtime.py`, `test_phase5_observability_ci.py` |
 
 ---
 
@@ -73,6 +74,7 @@ Every `PolicyEngine` evaluation, deployment approval, and password reset emits a
 
 - **List Events (Admin Only):** `GET /api/admin/security-audit?limit=100&decision=BLOCK&action=approve`
 - **Verify Integrity (Admin Only):** `GET /api/admin/security-audit/verify` → `{ "intact": true, "checked_count": N, "error": null }`
+- **Multi-Worker Serialization:** On PostgreSQL, `record_security_audit_event()` acquires a transaction-scoped `pg_advisory_xact_lock` before reading the previous `entry_hash`, preventing hash-chain forks across concurrent API and Celery workers.
 - **Admin UI:** Navigate to `/admin` → **Security Audit Log** tab to filter events, inspect redacted details/hashes, and run live chain verification.
 
 ---
