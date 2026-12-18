@@ -29,7 +29,7 @@ jobs:
         run: ruff check apps services tests --select E9,F63,F7,F82
       - name: Forbid pytest sys.modules checks in production code
         run: |
-          if grep -rnE 'pytest.*sys\.modules|sys\.modules.*pytest' apps services; then
+          if grep -rnE --include='*.py' --exclude-dir=tests --exclude-dir=__pycache__ --exclude-dir=node_modules --exclude-dir=.next 'pytest.*sys\.modules|sys\.modules.*pytest' apps services; then
             echo "Found forbidden pytest in sys.modules branch in production code"
             exit 1
           fi
@@ -105,7 +105,7 @@ jobs:
         run: npm run lint
       - name: TypeScript check
         working-directory: apps/web
-        run: npx tsc --noEmit
+        run: npx next typegen && npx tsc --noEmit
       - name: Frontend unit tests
         working-directory: apps/web
         run: npm test -- --run

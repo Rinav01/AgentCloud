@@ -776,6 +776,26 @@ class AppTester:
             return ""
 
 
+class ReplacementStartupError(RuntimeError):
+    """Raised when a replacement (-next) container fails startup or readiness checks."""
+
+    def __init__(
+        self,
+        detail: str,
+        *,
+        container_logs: str = "",
+        exit_code: int | None = None,
+        timed_out: bool = False,
+        previous_revision_kept: bool = True,
+    ) -> None:
+        super().__init__(detail)
+        self.detail = detail
+        self.container_logs = container_logs
+        self.exit_code = exit_code
+        self.timed_out = timed_out
+        self.previous_revision_kept = previous_revision_kept
+
+
 class AppDeployer:
     """Long-lived app containers named ``app-<slug>`` on the shared apps network."""
 
@@ -906,6 +926,8 @@ class AppDeployer:
         deployment_id: str,
         tenant_id: str | None = None,
         db_network: str | None = None,
+        startup_timeout_seconds: float | None = None,
+        health_endpoint: str | None = None,
     ) -> dict[str, Any]:
         validate_slug(slug)
         env = validate_env(env)
@@ -958,48 +980,97 @@ class AppDeployer:
 
         if existing is not None:
             healthy = False
+            exited_early = False
+            exit_code: int | None = None
+            container_logs = ""
             if hasattr(container, "reload"):
-                import socket as _socket
+                import http.client as _http_client
+                import os as _os
 
-                for _ in range(20):
-                    try:
-                        container.reload()
-                        if getattr(container, "status", "running") in {"exited", "dead"}:
-                            healthy = False
+                default_timeout = float(_os.getenv("DEPLOY_STARTUP_TIMEOUT_SECONDS", "60") or "60")
+                timeout_s = max(1.0, float(startup_timeout_seconds if startup_timeout_seconds is not None else default_timeout))
+                probe_path = (health_endpoint or "/").strip() or "/"
+                if not probe_path.startswith("/"):
+                    probe_path = f"/{probe_path}"
+                deadline = time.monotonic() + timeout_s
+                interval = 0.5
+
+                try:
+                    while True:
+                        try:
+                            container.reload()
+                            status = getattr(container, "status", "running")
+                            if status in {"exited", "dead"}:
+                                exited_early = True
+                                state_info = (getattr(container, "attrs", None) or {}).get("State") or {}
+                                raw_code = state_info.get("ExitCode")
+                                exit_code = int(raw_code) if raw_code is not None else None
+                                break
+                            nets = ((getattr(container, "attrs", None) or {}).get("NetworkSettings", {}).get("Networks") or {})
+                            ip = next((v.get("IPAddress") for v in nets.values() if isinstance(v, dict) and v.get("IPAddress")), "")
+                            if ip:
+                                try:
+                                    conn = _http_client.HTTPConnection(ip, int(port), timeout=2.0)
+                                    try:
+                                        conn.request("GET", probe_path)
+                                        resp = conn.getresponse()
+                                        resp.read()
+                                        if resp.status < 500:
+                                            healthy = True
+                                            break
+                                    finally:
+                                        conn.close()
+                                except OSError:
+                                    # docker-tester sits on [platform], isolated from tenant bridges; verify inside container
+                                    if hasattr(container, "exec_run"):
+                                        ex = container.exec_run(
+                                            ["sh", "-c", f"wget -qO- http://127.0.0.1:{int(port)}{probe_path} >/dev/null 2>&1 || nc -z 127.0.0.1 {int(port)} 2>/dev/null"]
+                                        )
+                                        if getattr(container, "status", "") == "running" and getattr(ex, "exit_code", 1) == 0:
+                                            healthy = True
+                                            break
+                        except Exception:
+                            pass
+                        if time.monotonic() >= deadline:
                             break
-                        nets = ((getattr(container, "attrs", None) or {}).get("NetworkSettings", {}).get("Networks") or {})
-                        ip = next((v.get("IPAddress") for v in nets.values() if isinstance(v, dict) and v.get("IPAddress")), "")
-                        if ip:
-                            try:
-                                with _socket.create_connection((ip, int(port)), timeout=1.0):
-                                    healthy = True
-                                    break
-                            except OSError:
-                                # docker-tester sits on [platform], isolated from tenant bridges; verify inside container
-                                if hasattr(container, "exec_run"):
-                                    ex = container.exec_run(
-                                        ["sh", "-c", f"nc -z 127.0.0.1 {int(port)} 2>/dev/null || wget -qO- http://127.0.0.1:{int(port)}/ >/dev/null 2>&1 || true"]
-                                    )
-                                    if getattr(container, "status", "") == "running" and getattr(ex, "exit_code", 1) == 0:
-                                        healthy = True
-                                        break
-                                if getattr(container, "status", "") == "running":
-                                    healthy = True
-                                    break
-                        elif getattr(container, "status", "") == "running":
-                            healthy = True
-                            break
-                    except Exception:
-                        pass
-                    time.sleep(0.25)
+                        time.sleep(min(interval, max(0.05, deadline - time.monotonic())))
+                        interval = min(1.0, interval * 1.25)
+
+                    if not healthy:
+                        try:
+                            raw_logs = container.logs(tail=50)
+                            if isinstance(raw_logs, bytes):
+                                container_logs = raw_logs.decode("utf-8", errors="replace")
+                            else:
+                                container_logs = str(raw_logs or "")
+                        except Exception:
+                            container_logs = ""
+                        if exited_early:
+                            detail = (
+                                f"Replacement container for '{slug}' exited early (exit_code={exit_code}); "
+                                "kept previous revision live."
+                            )
+                        else:
+                            detail = (
+                                f"Replacement container for '{slug}' timed out after {timeout_s:.0f}s waiting for "
+                                f"TCP/HTTP readiness on port {port} ({probe_path}); kept previous revision live."
+                            )
+                        raise ReplacementStartupError(
+                            detail,
+                            container_logs=container_logs,
+                            exit_code=exit_code,
+                            timed_out=not exited_early,
+                            previous_revision_kept=True,
+                        )
+                finally:
+                    if not healthy:
+                        try:
+                            container.remove(force=True)
+                        except Exception:
+                            pass
+                        self._remove_container(launch_name)
             else:
                 healthy = True
-            if not healthy:
-                try:
-                    container.remove(force=True)
-                except Exception:
-                    pass
-                raise RuntimeError(f"Replacement container for '{slug}' failed startup check; kept previous revision live")
             self._remove_container(name)
             try:
                 container.rename(name)

@@ -214,9 +214,16 @@ export default function RemediationAgentView({
                 What to do next
               </h3>
               {errorMessage && (
-                <p className="mt-0.5 font-mono text-xs text-rose-200/90">
-                  {errorMessage}
-                </p>
+                <div className="mt-1 space-y-1.5">
+                  {errorMessage.includes("Previous version is still live") && (
+                    <div className="rounded border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs font-medium text-amber-200">
+                      Previous version is still live; new version failed to start
+                    </div>
+                  )}
+                  <p className="font-mono text-xs whitespace-pre-wrap text-rose-200/90">
+                    {errorMessage}
+                  </p>
+                </div>
               )}
             </div>
           </div>

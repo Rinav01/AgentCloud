@@ -63,16 +63,16 @@ class Repository(Base):
         nullable=False,
     )
     name: Mapped[str] = mapped_column(
-        String(150),
+        String(255),
         nullable=False,
     )
     full_name: Mapped[str] = mapped_column(
-        String(255),
+        String(512),
         index=True,
         nullable=False,
     )
     clone_url: Mapped[str] = mapped_column(
-        String(512),
+        String(1024),
         nullable=False,
     )
     html_url: Mapped[str | None] = mapped_column(
@@ -103,6 +103,14 @@ class Repository(Base):
         default=list,
     )
     last_scanned_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    metadata_json: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON,
+        nullable=True,
+    )
+    last_synced_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
     )

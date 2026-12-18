@@ -81,6 +81,8 @@ class DeployRequest(BaseModel):
     env: dict[str, str] = Field(default_factory=dict, repr=False)
     tenant_id: str | None = None
     db_network: str | None = None
+    startup_timeout_seconds: float | None = Field(default=None, ge=1, le=600)
+    health_endpoint: str | None = None
 
 
 class ProvisionDatabaseRequest(BaseModel):
@@ -312,7 +314,9 @@ def _build_router() -> APIRouter:
             raise HTTPException(status_code=400, detail=str(exc))
 
     @router.post("/deploy")
-    def run_deploy(body: DeployRequest, request: Request) -> dict[str, Any]:
+    def run_deploy(body: DeployRequest, request: Request) -> Any:
+        from app_runtime import ReplacementStartupError
+
         try:
             return request.app.state.deployer.deploy(
                 slug=body.slug,
@@ -322,9 +326,33 @@ def _build_router() -> APIRouter:
                 deployment_id=body.deployment_id,
                 tenant_id=body.tenant_id,
                 db_network=body.db_network,
+                startup_timeout_seconds=body.startup_timeout_seconds,
+                health_endpoint=body.health_endpoint,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
+        except ReplacementStartupError as exc:
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "error": "REPLACEMENT_STARTUP_FAILED",
+                    "detail": exc.detail,
+                    "container_logs": exc.container_logs,
+                    "exit_code": exc.exit_code,
+                    "timed_out": exc.timed_out,
+                    "previous_revision_kept": exc.previous_revision_kept,
+                },
+            )
+        except Exception as exc:
+            return JSONResponse(
+                status_code=500,
+                content={
+                    "error": "DEPLOY_INTERNAL_ERROR",
+                    "detail": str(exc),
+                    "container_logs": "",
+                    "previous_revision_kept": True,
+                },
+            )
 
     @router.post("/databases/provision")
     def provision_database(body: ProvisionDatabaseRequest, request: Request) -> dict[str, Any]:
