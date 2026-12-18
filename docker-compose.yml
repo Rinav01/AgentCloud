@@ -89,7 +89,7 @@ services:
         condition: service_completed_successfully
       sandbox-root:
         condition: service_completed_successfully
-    networks: [platform]
+    networks: [platform, agentcloud-apps]
     # Deliberately no published ports.
 
   backend:
