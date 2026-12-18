@@ -35,6 +35,9 @@ interface LearningCurvePoint {
 interface MemoryStatus {
   enabled: boolean;
   configured: boolean;
+  available?: boolean;
+  state?: string;
+  reason?: string | null;
   base_url: string;
   workspace_bank_id: string;
   demo_bank_id: string;
@@ -48,6 +51,7 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
   const [curve, setCurve] = useState<LearningCurvePoint[]>([]);
   const [bankId, setBankId] = useState<string>("");
   const [source, setSource] = useState<string>("hindsight");
+  const [sourceError, setSourceError] = useState<string | null>(null);
   const [runningDemo, setRunningDemo] = useState(false);
   const [toggling, setToggling] = useState(false);
   const [demoMessage, setDemoMessage] = useState<string | null>(null);
@@ -59,6 +63,7 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
         apiRequest<{
           bank_id: string;
           source: string;
+          error?: string | null;
           grouped: Record<string, MemoryItem[]>;
           recalled_by_project: Record<string, RecalledItem[]>;
         }>(`/memory/items?demo=${useDemo}`),
@@ -67,6 +72,7 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
       setStatus(st);
       setBankId(itemsRes.bank_id);
       setSource(itemsRes.source);
+      setSourceError(itemsRes.error ?? null);
       setGrouped(itemsRes.grouped || {});
       setRecalledMap(itemsRes.recalled_by_project || {});
       setCurve(metricsRes.learning_curve || []);
@@ -172,6 +178,11 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
               <span className="text-[10px] font-mono text-zinc-500">
                 bank={bankId || "agentcloud-workspace"} ({source})
               </span>
+              {status && status.state && status.state !== "available" && (status.reason || sourceError) && (
+                <span className="text-[10px] text-amber-300" title={status.base_url}>
+                  {status.reason || sourceError}
+                </span>
+              )}
             </div>
             <p className="text-[11px] text-zinc-400">
               Remembers deployment failures &amp; verified fixes across projects (secrets redacted)

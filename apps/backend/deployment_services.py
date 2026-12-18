@@ -997,7 +997,7 @@ class AgentCloudDeploymentServices:
         be_slug = _backend_slug_for(deployment) if is_multi else deployment.slug
         be_comp = next((c for c in components if c.get("component_type") == "backend"), None)
         be_port = int((be_comp or {}).get("port") or 8000)
-        be_public_url = settings.get_app_url(be_slug)
+        be_public_url = settings.get_app_url(be_slug) if be_slug else ""
         be_internal_url = f"http://app-{be_slug}:{be_port}"
 
         discovered_cmd = None

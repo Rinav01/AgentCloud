@@ -247,6 +247,98 @@ class HindsightMemoryService:
         self._ensured_banks: set[str] = set()
         self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="hindsight")
 
+    # ------------------------------------------------------------------
+    # Honest health reporting
+    # ------------------------------------------------------------------
+
+    _HEALTH_TTL_SECONDS = 15.0
+    _health_cache: dict[str, Any] | None = None
+    _health_cache_at: float = 0.0
+
+    @staticmethod
+    def describe_error(exc: BaseException, base_url: str) -> str:
+        """Short, secret-free reason, e.g. 'connection refused to http://hindsight:8888'."""
+        text = redact_memory_text(str(exc)) or type(exc).__name__
+        low = text.lower()
+        if "connection refused" in low or "errno 111" in low:
+            return f"connection refused to {base_url}"
+        if "name or service not known" in low or "nodename nor servname" in low or "temporary failure in name resolution" in low:
+            return f"DNS lookup failed for {base_url}"
+        if "timed out" in low or "timeout" in low:
+            return f"timed out contacting {base_url}"
+        if "401" in low or "unauthorized" in low:
+            return f"{base_url} rejected the API key (HTTP 401)"
+        if "403" in low or "forbidden" in low:
+            return f"{base_url} denied access (HTTP 403)"
+        return f"{type(exc).__name__}: {text[:200]}"
+
+    def health(self, *, force: bool = False, bank_id: str | None = None) -> dict[str, Any]:
+        """Probe Hindsight (service, auth, bank) and say exactly what is wrong.
+
+        Returns ``{"state": "available"|"unavailable"|"disabled"|"misconfigured", "reason": str|None, ...}``.
+        Cached for a few seconds so the UI polling it does not hammer the service.
+        """
+        now = time.monotonic()
+        if not force and self._health_cache is not None and now - self._health_cache_at < self._HEALTH_TTL_SECONDS:
+            return self._health_cache
+        bank = bank_id or self.default_bank_id
+        result: dict[str, Any] = {
+            "state": "unavailable",
+            "reason": None,
+            "base_url": self.base_url,
+            "bank_id": bank,
+            "bank_exists": None,
+            "latency_ms": None,
+        }
+        problem = self.config_problem()
+        if problem:
+            result["state"] = "disabled" if not self.enabled else "misconfigured"
+            result["reason"] = problem
+        else:
+            import httpx
+
+            headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+            t0 = time.monotonic()
+            try:
+                with httpx.Client(timeout=min(self.timeout_seconds, 5.0), headers=headers) as http:
+                    h = http.get(f"{self.base_url}/health")
+                    if h.status_code >= 400:
+                        raise RuntimeError(f"GET /health returned HTTP {h.status_code}")
+                    r = http.get(f"{self.base_url}/v1/default/banks")
+                    if r.status_code in (401, 403):
+                        result["reason"] = (
+                            f"{self.base_url} rejected the API key (HTTP {r.status_code}); check HINDSIGHT_API_KEY"
+                        )
+                    elif r.status_code >= 400:
+                        result["reason"] = f"GET /v1/default/banks returned HTTP {r.status_code}"
+                    else:
+                        ids = {b.get("bank_id") for b in (r.json().get("banks") or [])}
+                        result["bank_exists"] = bank in ids
+                        result["state"] = "available"
+                        if not result["bank_exists"]:
+                            result["reason"] = f"service reachable but bank '{bank}' does not exist yet (created on first use)"
+            except Exception as exc:
+                result["reason"] = self.describe_error(exc, self.base_url)
+            result["latency_ms"] = round((time.monotonic() - t0) * 1000.0, 1)
+        self._health_cache, self._health_cache_at = result, now
+        return result
+
+    def startup_check(self) -> dict[str, Any]:
+        """Run at backend startup: log reachability, and create the workspace bank when missing."""
+        report = self.health(force=True)
+        if report["state"] == "available":
+            if report["bank_exists"] is False and self.ensure_bank(self.default_bank_id):
+                report = self.health(force=True)
+            logger.info(
+                "Hindsight memory AVAILABLE base_url=%s bank=%s bank_exists=%s latency_ms=%s",
+                report["base_url"], report["bank_id"], report["bank_exists"], report["latency_ms"],
+            )
+        elif report["state"] == "disabled":
+            logger.info("Hindsight memory DISABLED: %s", report["reason"])
+        else:
+            logger.error("Hindsight memory %s: %s (base_url=%s bank=%s)", report["state"].upper(), report["reason"], report["base_url"], report["bank_id"])
+        return report
+
     def bank_id_for(self, *, user_id: str | None = None, demo: bool = False) -> str:
         if demo:
             return self.demo_bank_id
@@ -254,13 +346,21 @@ class HindsightMemoryService:
             return f"{self.default_bank_id}-{_sanitize_tag(user_id)}"
         return self.default_bank_id
 
+    def config_problem(self) -> str | None:
+        """Why the client cannot be built, or None when configuration is usable."""
+        if not self.enabled:
+            return "memory is disabled (HINDSIGHT_ENABLED=false or toggled OFF)"
+        # Cloud URL requires an API key; self-hosted (e.g. localhost) may not
+        if ("api.hindsight.ai" in self.base_url or "api.hindsight.vectorize.io" in self.base_url) and not self.api_key:
+            return "HINDSIGHT_API_KEY is not set for the Hindsight cloud URL"
+        return None
+
     def _get_client(self) -> Any | None:
         if not self.enabled:
             return None
         if self._client is not None:
             return self._client
-        # Cloud URL requires an API key; self-hosted (e.g. localhost) may not
-        if ("api.hindsight.ai" in self.base_url or "api.hindsight.vectorize.io" in self.base_url) and not self.api_key:
+        if self.config_problem():
             return None
         try:
             from hindsight_client import Hindsight
@@ -302,6 +402,7 @@ class HindsightMemoryService:
                 ),
             )
             self._ensured_banks.add(bank_id)
+            self._health_cache = None
             return True
         except Exception as exc:
             logger.warning("Hindsight create_bank(%s) failed (degrading gracefully): %s", bank_id, exc)
@@ -547,9 +648,19 @@ class HindsightMemoryService:
         client = self._get_client()
         items: list[dict[str, Any]] = []
         source = "unavailable"
+        error: str | None = self.config_problem() if client is None else None
         if client is not None:
             try:
-                resp = self._run_with_timeout(client.list_memories, bank_id=bank_id, limit=limit)
+                try:
+                    resp = self._run_with_timeout(client.list_memories, bank_id=bank_id, limit=limit)
+                except Exception as first_exc:
+                    if "404" in str(first_exc) or "not found" in str(first_exc).lower():
+                        # Bank not created yet: create it once and retry instead of reporting "unavailable".
+                        if not self.ensure_bank(bank_id):
+                            raise
+                        resp = self._run_with_timeout(client.list_memories, bank_id=bank_id, limit=limit)
+                    else:
+                        raise
                 raw = list(getattr(resp, "items", None) or getattr(resp, "results", None) or getattr(resp, "memories", None) or [])
                 source = "hindsight"
                 for m in raw:
@@ -571,7 +682,8 @@ class HindsightMemoryService:
                         }
                     )
             except Exception as exc:
-                logger.warning("Hindsight list_memories(%s) failed: %s", bank_id, exc)
+                error = self.describe_error(exc, self.base_url)
+                logger.warning("Hindsight list_memories(%s) failed: %s", bank_id, error)
 
         # Group by project
         grouped: dict[str, list[dict[str, Any]]] = {}
@@ -584,6 +696,7 @@ class HindsightMemoryService:
         return {
             "bank_id": bank_id,
             "source": source,
+            "error": error,
             "total": len(items),
             "grouped": grouped,
             "recalled_by_project": recalled_map,

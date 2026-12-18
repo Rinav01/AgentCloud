@@ -271,6 +271,14 @@ async def _validate_startup_config():
     import asyncio
     from routing_diagnostics import periodic_self_check_loop
 
+    # Make memory failures visible in the log at boot (and create the workspace bank if missing).
+    from hindsight_memory import default_memory_service
+    from env_validation import is_test_mode as _is_test_mode
+
+    if not _is_test_mode():
+        await asyncio.get_running_loop().run_in_executor(None, default_memory_service.startup_check)
+    logger.info("Public app URLs: %s (APPS_SCHEME=%s APPS_DOMAIN=%s)", settings.get_app_url("example"), settings.APPS_SCHEME, settings.APPS_DOMAIN)
+
     asyncio.create_task(periodic_self_check_loop(300))
 
     from env_validation import is_test_mode

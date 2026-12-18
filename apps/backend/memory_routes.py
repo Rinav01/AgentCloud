@@ -33,9 +33,15 @@ class RunDemoRequest(BaseModel):
 
 @router.get("/status")
 def get_memory_status() -> dict[str, Any]:
+    health = default_memory_service.health()
     return {
         "enabled": default_memory_service.enabled,
-        "configured": default_memory_service._get_client() is not None,
+        "configured": default_memory_service.config_problem() is None,
+        "available": health["state"] == "available",
+        "state": health["state"],
+        "reason": health["reason"],
+        "bank_exists": health["bank_exists"],
+        "latency_ms": health["latency_ms"],
         "base_url": default_memory_service.base_url,
         "workspace_bank_id": default_memory_service.default_bank_id,
         "demo_bank_id": default_memory_service.demo_bank_id,
@@ -45,6 +51,7 @@ def get_memory_status() -> dict[str, Any]:
 @router.post("/toggle")
 def toggle_memory(body: ToggleMemoryRequest) -> dict[str, Any]:
     default_memory_service.enabled = bool(body.enabled)
+    default_memory_service._health_cache = None
     return {"enabled": default_memory_service.enabled}
 
 

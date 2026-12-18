@@ -66,15 +66,8 @@ function LiveDeploymentConfirmationContent() {
     deployment?.repository?.name?.toLowerCase().replace(/_/g, "-") ||
     `app-${id.slice(0, 6)}`;
 
-  const appsDomain =
-    process.env.NEXT_PUBLIC_APPS_DOMAIN || "kiitroboticsociety.in";
-
-  const fallbackUrl =
-    appsDomain === "localhost"
-      ? `http://${appSlug}.apps.localhost:8081`
-      : `https://${appSlug}.${appsDomain}`;
-
-  const liveUrl = deployment?.url || project?.url || fallbackUrl;
+  // The URL always comes from the API (built server-side by shared/public_url.py); never reconstructed here.
+  const liveUrl = deployment?.url || project?.url || "";
   const repoFullName =
     deployment?.repository?.full_name ||
     project?.repo ||

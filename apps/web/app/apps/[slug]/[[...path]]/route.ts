@@ -12,9 +12,12 @@ function handleRedirect(
       return NextResponse.json({ detail: "Invalid application slug" }, { status: 400 });
     }
 
-    const domain = (process.env.NEXT_PUBLIC_APPS_DOMAIN || "kiitroboticsociety.in").trim().toLowerCase();
-    const scheme = domain === "localhost" ? "http" : "https";
-    const expectedHost = domain === "localhost" ? `${cleanSlug}.apps.localhost:8081` : `${cleanSlug}.${domain}`;
+    const domain = (process.env.NEXT_PUBLIC_APPS_DOMAIN || "").trim().toLowerCase();
+    const scheme = (process.env.NEXT_PUBLIC_APPS_SCHEME || "https").trim().toLowerCase();
+    if (!domain) {
+      return NextResponse.json({ detail: "NEXT_PUBLIC_APPS_DOMAIN is not configured" }, { status: 500 });
+    }
+    const expectedHost = `${cleanSlug}.${domain}`;
 
     const safeSegments = (path || []).filter((seg) => seg && seg !== ".." && !/[\x00-\x1f\x7f\\]/.test(seg));
     const subpath = safeSegments.length > 0 ? `/${safeSegments.map(encodeURIComponent).join("/")}` : "/";

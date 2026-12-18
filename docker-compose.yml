@@ -5,7 +5,13 @@
 #
 # Frontend  http://localhost:8501
 # Backend   http://localhost:8000
-# Apps      http://<slug>.localhost:8080   (Traefik, routes fed by docker-tester)
+# Apps      https://<slug>.${APPS_DOMAIN}   (edge = app-router on 127.0.0.1:8081 via the Cloudflare tunnel)
+# Control   https://${CONTROL_PLANE_HOST}   (Traefik, static route to the frontend; no provider, no token)
+#
+# URL rule: exactly one DNS label above APPS_DOMAIN, built only by shared/public_url.py.
+# APPS_DOMAIN / APPS_SCHEME have NO defaults anywhere: an unset value fails at `docker compose up`.
+#
+# Restart / recreate the edge only through scripts/restart-edge.sh (verifies afterwards).
 #
 # Only docker-tester mounts the Docker socket. Backend and worker reach it over HTTP.
 #
@@ -78,6 +84,11 @@ services:
       SANDBOX_WORKSPACE_ROOT: /var/lib/agentcloud/sandboxes
       APPS_NETWORK: agentcloud-apps
       BUILD_MEMORY_LIMIT: 4g
+      # Same variables, same .env, no defaults: URLs cannot diverge from the backend's.
+      APPS_DOMAIN: ${APPS_DOMAIN:?set APPS_DOMAIN in .env}
+      APPS_SCHEME: ${APPS_SCHEME:?set APPS_SCHEME in .env}
+      CONTROL_PLANE_HOST: ${CONTROL_PLANE_HOST:?set CONTROL_PLANE_HOST in .env}
+      APP_ROUTER_CONTROL_URL: http://app-router:8082
     group_add:
       - "${DOCKER_GID:-999}"
     volumes:
@@ -108,12 +119,15 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-agentcloud}
       REDIS_URL: redis://redis:6379/0
       DOCKER_TESTER_URL: http://docker-tester:9999
+      APPS_DOMAIN: ${APPS_DOMAIN:?set APPS_DOMAIN in .env}
+      APPS_SCHEME: ${APPS_SCHEME:?set APPS_SCHEME in .env}
+      CONTROL_PLANE_HOST: ${CONTROL_PLANE_HOST:?set CONTROL_PLANE_HOST in .env}
     ports:
       - "${BACKEND_PORT:-8001}:8000"
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
-      docker-tester: {condition: service_started}
+      docker-tester: {condition: service_healthy}
     networks: [platform]
 
   worker:
@@ -153,35 +167,54 @@ services:
       backend: {condition: service_started}
     networks: [platform]
 
+  # Control-plane proxy ONLY (Host(CONTROL_PLANE_HOST) -> frontend). Static file config, no HTTP
+  # provider and no token, so there is nothing that can drift out of sync with docker-tester.
+  # App subdomains (*.APPS_DOMAIN) never touch Traefik: Cloudflare sends them to app-router.
   traefik:
     image: traefik:v3.1
     command:
       - --entrypoints.web.address=:80
-      - --providers.http.endpoint=http://docker-tester:9999/traefik/dynamic?token=${TRAEFIK_PROVIDER_TOKEN:?set TRAEFIK_PROVIDER_TOKEN in .env}
-      - --providers.http.pollInterval=5s
+      - --providers.file.filename=/etc/traefik/control-plane.yml
+      - --providers.file.watch=true
+      - --ping=true
       - --log.level=INFO
+    configs:
+      - source: traefik-control-plane
+        target: /etc/traefik/control-plane.yml
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
-      - "${APPS_PUBLIC_PORT:-8080}:80"
-    depends_on:
-      docker-tester: {condition: service_started}
-    networks: [platform, agentcloud-apps]
+      - "127.0.0.1:${CONTROL_PLANE_PORT:-8080}:80"
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    networks: [platform]
     restart: unless-stopped
 
+  # THE edge for https://<slug>.${APPS_DOMAIN}: Host-header routing, websockets, branded 404 /
+  # "not running" pages. docker-tester pushes routes to it and re-attaches it to every tenant network.
   app-router:
     <<: *python-env
     build:
       context: .
       dockerfile: infrastructure/docker/app-router.Dockerfile
     environment:
-      APPS_DOMAIN: ${APPS_DOMAIN:-kiitroboticsociety.in}
-      CONTROL_PLANE_HOST: ${CONTROL_PLANE_HOST:-agentcloud.kiitroboticsociety.in}
+      APPS_DOMAIN: ${APPS_DOMAIN:?set APPS_DOMAIN in .env}
+      CONTROL_PLANE_HOST: ${CONTROL_PLANE_HOST:?set CONTROL_PLANE_HOST in .env}
       APPS_ROUTER_BIND: 0.0.0.0:8081
       APP_ROUTER_CONTROL_BIND: 0.0.0.0:8082
       DOCKER_TESTER_URL: http://docker-tester:9999
     ports:
       - "${APPS_ROUTER_BIND:-127.0.0.1:8081}:8081"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8082/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 4s
+      retries: 3
     depends_on:
-      docker-tester: {condition: service_started}
+      docker-tester: {condition: service_healthy}
     networks: [platform, agentcloud-apps]
     restart: unless-stopped
 
@@ -194,12 +227,27 @@ services:
     environment:
       - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN}
     depends_on:
-      backend: {condition: service_healthy}
-      traefik: {condition: service_started}
+      traefik: {condition: service_healthy}
+      app-router: {condition: service_healthy}
+
+configs:
+  traefik-control-plane:
+    content: |
+      http:
+        routers:
+          control-plane:
+            rule: "Host(`${CONTROL_PLANE_HOST:?set CONTROL_PLANE_HOST in .env}`) || Host(`localhost`)"
+            entryPoints: [web]
+            service: control-plane
+        services:
+          control-plane:
+            loadBalancer:
+              servers:
+                - url: "${CONTROL_PLANE_UPSTREAM:-http://host.docker.internal:3000}"
 
 networks:
   platform: {}
-  # Deployed apps and Traefik only; platform services are never attached to it.
+  # Test/probe containers only; real apps live on per-tenant networks the router is attached to.
   agentcloud-apps:
     name: agentcloud-apps
 
