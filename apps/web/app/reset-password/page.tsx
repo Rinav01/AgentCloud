@@ -1,5 +1,6 @@
 "use client";
 
+import BrandedLoader from "@/components/ui/BrandedLoader";
 import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -210,7 +211,7 @@ function ResetPasswordContent() {
 
 export default function ResetPasswordPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-[#090a0d] p-8 text-white">Loading recovery form...</div>}>
+    <Suspense fallback={<BrandedLoader message="Loading recovery form" />}>
       <ResetPasswordContent />
     </Suspense>
   );

@@ -146,6 +146,36 @@ class InMemorySessionStore:
                     row["record"].closed_at = now
                     del self._rows[key]
 
+    def create_direct(
+        self,
+        *,
+        owner_key: str,
+        role: str = "user",
+        installation_id: int = 0,
+        github_user_id: int | None = None,
+        github_login: str | None = None,
+    ) -> tuple[str, SessionRecord]:
+        token = pysecrets.token_urlsafe(32)
+        now = utcnow()
+        record = SessionRecord(
+            str(uuid.uuid4()),
+            int(installation_id),
+            github_user_id,
+            github_login,
+            now,
+            now + self.ttl,
+            owner_key_override=owner_key,
+            role=role,
+        )
+        with self._lock:
+            self._rows[record.id] = {
+                "record": record,
+                "token_hash": hash_token(token),
+                "code_hash": None,
+                "code_expires": now,
+            }
+        return token, record
+
     def close_for_owner(self, owner_key: str, *, keep_sid: str | None = None) -> int:
         closed = 0
         now = utcnow()
@@ -155,8 +185,12 @@ class InMemorySessionStore:
                 if rec.owner_key == owner_key and rec.id != keep_sid and rec.status == "ACTIVE":
                     rec.status = "CLOSED"
                     rec.closed_at = now
+                    row["token_hash"] = None
                     closed += 1
         return closed
+
+    def revoke_all_for_owner(self, owner_key: str) -> int:
+        return self.close_for_owner(owner_key, keep_sid=None)
 
 
 class SqlSessionStore:
@@ -241,6 +275,37 @@ class SqlSessionStore:
                 row.token_hash = None
             s.commit()
 
+    def create_direct(
+        self,
+        *,
+        owner_key: str,
+        role: str = "user",
+        installation_id: int = 0,
+        github_user_id: int | None = None,
+        github_login: str | None = None,
+    ) -> tuple[str, SessionRecord]:
+        from db_models import SessionRow
+
+        token = pysecrets.token_urlsafe(32)
+        now = utcnow()
+        row = SessionRow(
+            id=str(uuid.uuid4()),
+            installation_id=int(installation_id),
+            github_user_id=github_user_id,
+            github_login=github_login,
+            owner_key=owner_key,
+            status="ACTIVE",
+            token_hash=hash_token(token),
+            created_at=now,
+            expires_at=now + self.ttl,
+        )
+        with self.db.session() as s:
+            s.add(row)
+            s.commit()
+            rec = self._record(row)
+            rec.role = role
+            return token, rec
+
     def close_for_owner(self, owner_key: str, *, keep_sid: str | None = None) -> int:
         from db_models import SessionRow
 
@@ -253,8 +318,12 @@ class SqlSessionStore:
             for row in rows:
                 row.status = "CLOSED"
                 row.closed_at = now
+                row.token_hash = None
             s.commit()
             return len(rows)
+
+    def revoke_all_for_owner(self, owner_key: str) -> int:
+        return self.close_for_owner(owner_key, keep_sid=None)
 
     def purge_expired(self) -> int:
         from db_models import SessionRow
@@ -528,6 +597,7 @@ class SqlSecretStore:
 
         cleaned = {k: _strip_surrounding_quotes(v) if isinstance(v, str) else v for k, v in values.items()}
         validate_secret_values(cleaned)
+        self._cipher._require_aes()
         now = utcnow()
         with self.db.session() as s:
             existing = {r.key: r for r in s.query(AppSecretRow).filter(AppSecretRow.deployment_id == deployment_id)}

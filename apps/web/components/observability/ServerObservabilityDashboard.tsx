@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
   Cpu,
@@ -27,6 +28,8 @@ import {
   COMPONENT_COLORS,
   getComponentColor,
 } from "@/lib/api/observabilityApi";
+import { HostVitalsSection } from "@/components/observability/HostVitalsSection";
+import { ContainerProcessesSection } from "@/components/observability/ContainerProcessesSection";
 import {
   ServerObservabilityResponse,
   ComponentProcessesResponse,
@@ -43,109 +46,71 @@ export default function ServerObservabilityDashboard({
   compact = false,
 }: ServerObservabilityDashboardProps) {
   // State
-  const [data, setData] = useState<ServerObservabilityResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
-  const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
   const [metricType, setMetricType] = useState<"cpu" | "memory">("cpu");
   const [selectedComponents, setSelectedComponents] = useState<Set<string>>(
     new Set(["HOST_SYSTEM"])
   );
   const [selectedProcessContainer, setSelectedProcessContainer] =
     useState<string>("");
-  const [processesData, setProcessesData] =
-    useState<ComponentProcessesResponse | null>(null);
-  const [loadingProcesses, setLoadingProcesses] = useState(false);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const [activeSubTab, setActiveSubTab] = useState<"server" | "sandbox">(
     "server"
   );
 
-  // Initial load
-  const fetchData = async (showLoadingSpinner = false) => {
-    if (showLoadingSpinner) setLoading(true);
-    try {
-      const res = await observabilityApi.getServerMetrics({
-        history: true,
-        limit: 60,
-      });
-      setData(res);
-      setError(null);
-      setLastRefreshed(new Date());
+  const serverMetricsQuery = useQuery<ServerObservabilityResponse>({
+    queryKey: ["observability", "server"],
+    queryFn: ({ signal }) =>
+      observabilityApi.getServerMetrics({ history: true, limit: 60 }, signal),
+    refetchInterval: autoRefresh ? 3000 : false,
+    refetchIntervalInBackground: false,
+  });
 
-      // If no components selected yet, default to all available
-      if (res.latest_components) {
-        setSelectedComponents((prev) => {
-          if (prev.size <= 1) {
-            const next = new Set<string>(["HOST_SYSTEM"]);
-            Object.keys(res.latest_components).forEach((k) => next.add(k));
-            return next;
-          }
-          return prev;
-        });
+  const data = serverMetricsQuery.data ?? null;
+  const loading = serverMetricsQuery.isLoading;
+  const error = serverMetricsQuery.error
+    ? serverMetricsQuery.error instanceof Error
+      ? serverMetricsQuery.error.message
+      : "Failed to connect to backend observability telemetry."
+    : null;
+  const lastRefreshed = useMemo(
+    () => (serverMetricsQuery.dataUpdatedAt ? new Date(serverMetricsQuery.dataUpdatedAt) : null),
+    [serverMetricsQuery.dataUpdatedAt]
+  );
 
-        // Set default container for process inspection if not set
-        if (!selectedProcessContainer) {
-          const names = Object.keys(res.latest_components);
-          if (names.length > 0) {
-            setSelectedProcessContainer(names[0]);
-          }
-        }
-      }
-    } catch (err) {
-      console.error("Failed to load server telemetry:", err);
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Failed to connect to backend observability telemetry."
-      );
-    } finally {
-      setLoading(false);
-    }
+  const fetchData = async (_showLoadingSpinner = false) => {
+    await serverMetricsQuery.refetch();
   };
 
   useEffect(() => {
+    if (!data?.latest_components) return;
+    const componentNames = Object.keys(data.latest_components);
     const t = setTimeout(() => {
-      void fetchData(true);
+      setSelectedComponents((prev) => {
+        if (prev.size <= 1) {
+          const next = new Set<string>(["HOST_SYSTEM"]);
+          componentNames.forEach((k) => next.add(k));
+          return next;
+        }
+        return prev;
+      });
+      if (!selectedProcessContainer && componentNames.length > 0) {
+        setSelectedProcessContainer(componentNames[0]);
+      }
     }, 0);
     return () => clearTimeout(t);
-  }, []);
+  }, [data?.latest_components, selectedProcessContainer]);
 
-  // Auto-refresh interval
-  useEffect(() => {
-    if (!autoRefresh) return;
-    const interval = setInterval(() => {
-      fetchData(false);
-    }, 3000);
-    return () => clearInterval(interval);
-  }, [autoRefresh]);
+  const processesQuery = useQuery<ComponentProcessesResponse>({
+    queryKey: ["observability", "processes", selectedProcessContainer],
+    enabled: Boolean(selectedProcessContainer),
+    queryFn: ({ signal }) =>
+      observabilityApi.getComponentProcesses(selectedProcessContainer, signal),
+    refetchIntervalInBackground: false,
+  });
 
-  // Load processes when selected container changes
-  useEffect(() => {
-    if (!selectedProcessContainer) return;
-    let cancelled = false;
-    const fetchProcesses = async () => {
-      setLoadingProcesses(true);
-      try {
-        const res = await observabilityApi.getComponentProcesses(
-          selectedProcessContainer
-        );
-        if (!cancelled) setProcessesData(res);
-      } catch (err) {
-        if (!cancelled) {
-          console.warn("Failed to load processes:", err);
-          setProcessesData(null);
-        }
-      } finally {
-        if (!cancelled) setLoadingProcesses(false);
-      }
-    };
-    fetchProcesses();
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedProcessContainer]);
+  const processesData = processesQuery.data ?? null;
+  const loadingProcesses = processesQuery.isFetching || processesQuery.isLoading;
 
   // Computed data
   const latestHost: Partial<HostMetricPoint> = useMemo(() => {
@@ -399,127 +364,10 @@ export default function ServerObservabilityDashboard({
       {activeSubTab === "server" && (
         <>
           {/* 1. Host Server Resource Allocation KPI Cards */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-            {/* Host CPU */}
-            <div className="rounded-lg border border-zinc-800 bg-[#121215] p-3.5 transition-colors hover:border-zinc-700">
-              <div className="flex items-center justify-between text-xs text-zinc-400">
-                <span className="font-medium">Host CPU Usage</span>
-                <Cpu className="h-3.5 w-3.5 text-blue-400" />
-              </div>
-              <div className="mt-2 flex items-baseline gap-2">
-                <span className="font-mono text-xl font-bold tracking-tight text-zinc-100">
-                  {latestHost.cpu_percent != null
-                    ? `${latestHost.cpu_percent.toFixed(1)}%`
-                    : "--"}
-                </span>
-                <span className="font-mono text-[10px] text-zinc-500">
-                  {latestHost.cpu_cores ? `${latestHost.cpu_cores} Cores` : ""}
-                </span>
-              </div>
-              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
-                <div
-                  className="h-full rounded-full bg-blue-400 transition-all duration-500"
-                  style={{ width: `${Math.min(latestHost.cpu_percent || 0, 100)}%` }}
-                />
-              </div>
-            </div>
-
-            {/* Host RAM */}
-            <div className="rounded-lg border border-zinc-800 bg-[#121215] p-3.5 transition-colors hover:border-zinc-700">
-              <div className="flex items-center justify-between text-xs text-zinc-400">
-                <span className="font-medium">Host Memory (RAM)</span>
-                <Layers className="h-3.5 w-3.5 text-indigo-400" />
-              </div>
-              <div className="mt-2 flex items-baseline gap-2">
-                <span className="font-mono text-xl font-bold tracking-tight text-zinc-100">
-                  {latestHost.memory_percent != null
-                    ? `${latestHost.memory_percent.toFixed(1)}%`
-                    : "--"}
-                </span>
-                <span className="font-mono text-[10px] text-zinc-500">
-                  {latestHost.memory_used_mb != null
-                    ? `${Math.round(latestHost.memory_used_mb)} / ${Math.round(
-                        latestHost.memory_total_mb || 0
-                      )} MB`
-                    : ""}
-                </span>
-              </div>
-              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
-                <div
-                  className="h-full rounded-full bg-indigo-400 transition-all duration-500"
-                  style={{ width: `${Math.min(latestHost.memory_percent || 0, 100)}%` }}
-                />
-              </div>
-            </div>
-
-            {/* Host Disk */}
-            <div className="rounded-lg border border-zinc-800 bg-[#121215] p-3.5 transition-colors hover:border-zinc-700">
-              <div className="flex items-center justify-between text-xs text-zinc-400">
-                <span className="font-medium">Host Disk Usage</span>
-                <HardDrive className="h-3.5 w-3.5 text-blue-300" />
-              </div>
-              <div className="mt-2 flex items-baseline gap-2">
-                <span className="font-mono text-xl font-bold tracking-tight text-zinc-100">
-                  {latestHost.disk_percent != null
-                    ? `${latestHost.disk_percent.toFixed(1)}%`
-                    : "--"}
-                </span>
-                <span className="font-mono text-[10px] text-zinc-500">
-                  {latestHost.disk_used_gb != null
-                    ? `${latestHost.disk_used_gb.toFixed(0)} / ${latestHost.disk_total_gb?.toFixed(
-                        0
-                      )} GB`
-                    : ""}
-                </span>
-              </div>
-              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
-                <div
-                  className="h-full rounded-full bg-blue-300 transition-all duration-500"
-                  style={{ width: `${Math.min(latestHost.disk_percent || 0, 100)}%` }}
-                />
-              </div>
-            </div>
-
-            {/* Load Average */}
-            <div className="rounded-lg border border-zinc-800 bg-[#121215] p-3.5 transition-colors hover:border-zinc-700">
-              <div className="flex items-center justify-between text-xs text-zinc-400">
-                <span className="font-medium">Load Average</span>
-                <Activity className="h-3.5 w-3.5 text-emerald-400" />
-              </div>
-              <div className="mt-2 flex items-baseline gap-2">
-                <span className="font-mono text-xl font-bold tracking-tight text-zinc-100">
-                  {latestHost.load_1m != null ? latestHost.load_1m.toFixed(2) : "--"}
-                </span>
-                <span className="font-mono text-[10px] text-zinc-500">
-                  5m: {latestHost.load_5m?.toFixed(2) ?? "--"} • 15m:{" "}
-                  {latestHost.load_15m?.toFixed(2) ?? "--"}
-                </span>
-              </div>
-              <div className="mt-2 text-[10px] text-zinc-500 font-mono">
-                System run queue load
-              </div>
-            </div>
-
-            {/* Monitored Containers */}
-            <div className="rounded-lg border border-zinc-800 bg-[#121215] p-3.5 transition-colors hover:border-zinc-700">
-              <div className="flex items-center justify-between text-xs text-zinc-400">
-                <span className="font-medium">Active Components</span>
-                <Server className="h-3.5 w-3.5 text-blue-400" />
-              </div>
-              <div className="mt-2 flex items-baseline gap-2">
-                <span className="font-mono text-xl font-bold tracking-tight text-blue-400">
-                  {componentsList.length}
-                </span>
-                <span className="font-mono text-[10px] text-emerald-400">
-                  Containers Live
-                </span>
-              </div>
-              <div className="mt-2 flex items-center gap-1.5 text-[10px] text-zinc-400">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                <span>All Health Probes Passing</span>
-              </div>
-            </div>
-          </div>
+          <HostVitalsSection
+            latestHost={latestHost}
+            activeComponentCount={componentsList.length}
+          />
 
           {/* 2. Topology Overview Banner */}
           <div className="rounded-lg border border-zinc-800/80 bg-[#101014] p-3.5">
@@ -634,7 +482,7 @@ export default function ServerObservabilityDashboard({
                     : "border-zinc-800 bg-zinc-900/40 text-zinc-600 opacity-60"
                 }`}
               >
-                <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
+                <span className="h-1.5 w-1.5 rounded-full bg-zinc-400" />
                 <span>Host System</span>
               </button>
 
@@ -964,125 +812,14 @@ export default function ServerObservabilityDashboard({
           </div>
 
           {/* 5. Process Inspector Drill-Down */}
-          <div
-            id="process-inspector"
-            className="rounded-lg border border-zinc-800 bg-[#121215] p-4"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 pb-3">
-              <div>
-                <h3 className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
-                  <Terminal className="h-4 w-4 text-blue-400" />
-                  Component Process Telemetry Drill-Down
-                </h3>
-                <p className="mt-0.5 text-xs text-zinc-400">
-                  Inspect child process execution tables inside specific deployment containers via isolated Docker top() probes.
-                </p>
-              </div>
-
-              {/* Container Selector */}
-              <div className="flex items-center gap-2">
-                <label className="text-xs text-zinc-400 font-mono">
-                  Container:
-                </label>
-                <select
-                  value={selectedProcessContainer}
-                  onChange={(e) => setSelectedProcessContainer(e.target.value)}
-                  className="rounded border border-zinc-800 bg-zinc-900 px-3 py-1 font-mono text-xs text-zinc-100 focus:outline-none focus:border-zinc-700"
-                >
-                  {componentsList.map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    if (!selectedProcessContainer) return;
-                    setLoadingProcesses(true);
-                    try {
-                      const res = await observabilityApi.getComponentProcesses(
-                        selectedProcessContainer
-                      );
-                      setProcessesData(res);
-                    } catch {
-                      // ignore
-                    } finally {
-                      setLoadingProcesses(false);
-                    }
-                  }}
-                  className="rounded border border-zinc-800 bg-zinc-900 p-1 text-zinc-400 hover:text-white"
-                  title="Refresh process list"
-                >
-                  <RefreshCw
-                    className={`h-3.5 w-3.5 ${
-                      loadingProcesses ? "animate-spin text-blue-400" : ""
-                    }`}
-                  />
-                </button>
-              </div>
-            </div>
-
-            {/* Processes Table */}
-            <div className="mt-3 overflow-x-auto rounded border border-zinc-800/80 bg-[#0c0c0e]">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-zinc-800 bg-[#141418] font-mono text-[11px] text-zinc-400 uppercase">
-                    <th className="px-4 py-2.5">PID</th>
-                    <th className="px-4 py-2.5">Command Line</th>
-                    <th className="px-4 py-2.5">CPU %</th>
-                    <th className="px-4 py-2.5">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-800/60 font-mono">
-                  {loadingProcesses ? (
-                    <tr>
-                      <td colSpan={4} className="px-4 py-6 text-center text-zinc-500">
-                        <div className="flex items-center justify-center gap-2">
-                          <RefreshCw className="h-4 w-4 animate-spin text-blue-400" />
-                          <span>Scanning container process table...</span>
-                        </div>
-                      </td>
-                    </tr>
-                  ) : processesData?.processes &&
-                    processesData.processes.length > 0 ? (
-                    processesData.processes.map((proc, idx) => (
-                      <tr
-                        key={`${proc.pid}-${idx}`}
-                        className="hover:bg-[#18181f] transition-colors"
-                      >
-                        <td className="px-4 py-2.5 text-blue-400 font-semibold">
-                          {proc.pid}
-                        </td>
-                        <td
-                          className="px-4 py-2.5 text-zinc-200 max-w-lg truncate"
-                          title={proc.command}
-                        >
-                          {proc.command}
-                        </td>
-                        <td className="px-4 py-2.5 text-zinc-400">
-                          {proc.cpu_percent != null
-                            ? `${proc.cpu_percent}%`
-                            : "0.0%"}
-                        </td>
-                        <td className="px-4 py-2.5">
-                          <span className="rounded bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 text-[10px] text-emerald-400 font-medium">
-                            {proc.status || "Running"}
-                          </span>
-                        </td>
-                      </tr>
-                    ))
-                  ) : (
-                    <tr>
-                      <td colSpan={4} className="px-4 py-6 text-center text-zinc-500">
-                        No active child processes listed for {selectedProcessContainer} or container restricts top() inspection.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <ContainerProcessesSection
+            componentsList={componentsList}
+            selectedProcessContainer={selectedProcessContainer}
+            onSelectContainer={setSelectedProcessContainer}
+            loadingProcesses={loadingProcesses}
+            processesData={processesData}
+            onRefresh={() => void processesQuery.refetch()}
+          />
         </>
       )}
 

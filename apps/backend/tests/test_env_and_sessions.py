@@ -371,7 +371,7 @@ def test_remediation_orchestrator_preserves_patch_on_build_heal_with_remaining_s
         def __init__(self, *args, **kwargs):
             pass
 
-        def run(self, issues, analysis, attempt=1, test_failure_summary=None, previous_files_changed=None):
+        def run(self, issues, analysis, attempt=1, test_failure_summary=None, previous_files_changed=None, **kwargs):
             attempts_seen.append(attempt)
             return RemediationResult(
                 sandbox_id="sbx-test",

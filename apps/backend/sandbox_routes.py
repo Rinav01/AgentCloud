@@ -36,11 +36,7 @@ from live_container_inspector import (
     get_live_security_controls,
     inspect_live_deployment,
 )
-try:
-    from apps.backend.services.alerting import evaluate_and_record_sample
-except ImportError:
-    from services.alerting import evaluate_and_record_sample
-from session_auth import bearer_token, get_current_session, get_owned_deployment
+from session_auth import get_current_session, get_owned_deployment
 from stores import SessionRecord
 
 logger = logging.getLogger("agentcloud.backend.sandbox_routes")
@@ -71,21 +67,14 @@ def _repo_name_for_id(id: str) -> str | None:
 
 def resolve_deployment(
     id: str,
+    request: Request,
     authorization: str = Header(default=""),
     sessions=Depends(get_session_store),
     store=Depends(get_deployment_store),
 ) -> Deployment | None:
-    import os as _os
-    if _global_sandbox_manager is not None and ("pytest" in sys.modules or _os.getenv("PYTEST_CURRENT_TEST")):
+    session = get_current_session(request, authorization, sessions)
+    if _global_sandbox_manager is not None:
         return None
-    token = bearer_token(authorization) if authorization else ""
-    if not token:
-        raise HTTPException(
-            status_code=401,
-            detail="Missing bearer session token",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    session = get_current_session(token, sessions)
     if id.startswith("ctr-"):
         if not session.is_admin:
             raise HTTPException(status_code=403, detail="Admin access required for raw container inspection")
@@ -158,18 +147,6 @@ async def get_sandbox_metrics(
 
     live_hist = await asyncio.to_thread(get_live_metrics_history, id, _repo_name_for_id(id), limit)
     if live_hist is not None:
-        if live_hist:
-            latest = live_hist[-1]
-            try:
-                await asyncio.to_thread(
-                    evaluate_and_record_sample,
-                    id,
-                    float(latest.get("cpu_percent") or 0.0),
-                    float(latest.get("memory_mb") or 0.0),
-                    int(latest.get("pids") or 0),
-                )
-            except Exception as exc:
-                logger.debug("Alert evaluation skipped for '%s': %s", id, exc)
         return live_hist if history else (live_hist[-1] if live_hist else {})
 
     return await _proxy(client, deployment, "/metrics", {"history": history, "limit": limit})

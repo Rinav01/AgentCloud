@@ -170,6 +170,9 @@ class DockerTesterClient:
     def deploy(self, payload: dict[str, Any]) -> dict[str, Any]:
         return self._request("POST", "/deploy", json=payload, timeout=300)
 
+    def rollback_app(self, slug: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return self._request("POST", f"/apps/{slug}/rollback", json=payload, timeout=300)
+
     def list_apps(self) -> list[dict[str, Any]]:
         return self._request("GET", "/apps")["apps"]
 

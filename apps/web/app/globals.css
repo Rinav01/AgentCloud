@@ -7,9 +7,9 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: "Avenir Light", "Avenir", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
-  --font-mono: var(--font-geist-mono);
-  --font-heading: var(--font-sans);
+  --font-sans: var(--font-inter), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-heading: var(--font-plus-jakarta), var(--font-inter), -apple-system, BlinkMacSystemFont, sans-serif;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -49,17 +49,18 @@
 }
 
 :root {
-  /* Production Dark-Zinc Developer Console Tokens */
-  --bg-canvas: #09090b;            /* zinc-950: Main background */
-  --bg-surface: #121215;           /* Card & container background */
-  --bg-surface-hover: #18181b;     /* zinc-900: Row/button hover */
-  --bg-surface-active: #27272a;    /* zinc-800: Pressed state */
-  --bg-overlay: #18181b;           /* Modals, popovers, dropdowns */
+  /* Production Dark-Zinc Developer Console Tokens (3-tier surface ladder) */
+  --bg-canvas: #09090b;            /* Tier 0: Main canvas */
+  --bg-surface: #111216;           /* Tier 1: Primary card & panel surface */
+  --bg-elevated: #181920;          /* Tier 2: Raised rows, modals, popovers */
+  --bg-surface-hover: #181920;     /* Row/button hover */
+  --bg-surface-active: #27272a;    /* Pressed state */
+  --bg-overlay: #181920;           /* Modals, popovers, dropdowns */
 
   /* Borders & Dividers */
-  --border-subtle: #1e1e24;        /* Inner card dividers */
-  --border-default: #27272a;       /* zinc-800: Standard 1px container border */
-  --border-hover: #3f3f46;         /* zinc-700: Focus/hover border */
+  --border-subtle: rgba(255, 255, 255, 0.06);
+  --border-default: #24262f;       /* Standard 1px container border */
+  --border-hover: #3b3e4c;         /* Focus/hover border */
 
   /* Foreground / Typography */
   --text-primary: #fafafa;         /* zinc-50: Headers & primary text */
@@ -67,46 +68,53 @@
   --text-muted: #71717a;           /* zinc-500: Timestamps & inactive states */
   --text-disabled: #52525b;        /* zinc-600: Inactive buttons */
 
-  /* Functional Status Indicators */
+  /* Semantic Status Indicators */
   --status-success: #10b981;       /* emerald-500 */
-  --status-success-bg: rgba(16, 185, 129, 0.1);
-  --status-warning: #60a5fa;       /* blue-400 */
-  --status-warning-bg: rgba(96, 165, 250, 0.1);
-  --status-error: #818cf8;         /* indigo-400 */
-  --status-error-bg: rgba(129, 140, 248, 0.1);
+  --status-success-bg: rgba(16, 185, 129, 0.12);
+  --status-warning: #f59e0b;       /* amber-500 */
+  --status-warning-bg: rgba(245, 158, 11, 0.12);
+  --status-error: #f43f5e;         /* rose-500 */
+  --status-error-bg: rgba(244, 63, 94, 0.12);
+  --status-info: #60a5fa;          /* blue-400 */
+  --status-info-bg: rgba(96, 165, 250, 0.12);
   --status-progress: #60a5fa;      /* blue-400 */
-  --status-progress-bg: rgba(96, 165, 250, 0.1);
+  --status-progress-bg: rgba(96, 165, 250, 0.12);
   --status-ai: #818cf8;            /* indigo-400 */
-  --status-ai-bg: rgba(129, 140, 248, 0.1);
+  --status-ai-bg: rgba(129, 140, 248, 0.12);
 
   /* Shadcn/Tailwind compatibility mappings (Dark-first) */
   --background: #09090b;
   --foreground: #fafafa;
-  --card: #121215;
+  --card: #111216;
   --card-foreground: #fafafa;
-  --popover: #18181b;
+  --popover: #181920;
   --popover-foreground: #fafafa;
   --primary: #fafafa;
   --primary-foreground: #09090b;
-  --secondary: #18181b;
+  --secondary: #181920;
   --secondary-foreground: #fafafa;
-  --muted: #18181b;
+  --muted: #181920;
   --muted-foreground: #a1a1aa;
   --accent: #27272a;
   --accent-foreground: #fafafa;
-  --destructive: #ef4444;
-  --border: #27272a;
-  --input: #27272a;
-  --ring: #52525b;
-  --radius: 0.375rem;
+  --destructive: #f43f5e;
+  --border: #24262f;
+  --input: #24262f;
+  --ring: #6366f1;
+  --radius: 0.5rem;
   --sidebar: #0c0c0e;
   --sidebar-foreground: #fafafa;
   --sidebar-primary: #fafafa;
   --sidebar-primary-foreground: #09090b;
-  --sidebar-accent: #18181b;
+  --sidebar-accent: #181920;
   --sidebar-accent-foreground: #fafafa;
-  --sidebar-border: #27272a;
-  --sidebar-ring: #52525b;
+  --sidebar-border: #24262f;
+  --sidebar-ring: #6366f1;
+
+  /* Emil Design-Engineering Motion Curves */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 @layer base {
@@ -121,33 +129,46 @@
   }
 
   p {
-    font-family: var(--font-sans);
-    font-weight: 300;
     line-height: 1.6;
   }
 
-  p.text-xs, p[class*="text-xs"] {
-    font-size: 14px;
-  }
-
-  p.text-sm, p[class*="text-sm"] {
-    font-size: 16px;
-  }
-
-  p.text-base, p[class*="text-base"] {
-    font-size: 18px;
-  }
-
-  p:not([class*="text-"]) {
-    font-size: 18px;
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid rgba(99, 102, 241, 0.65);
+    outline-offset: 2px;
   }
 
   body {
     @apply bg-background text-foreground antialiased selection:bg-zinc-800 selection:text-zinc-100;
     background-color: var(--bg-canvas);
     color: var(--text-primary);
+    caret-color: #818cf8;
     font-family: var(--font-sans);
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    scrollbar-width: thin;
+    scrollbar-color: #27272a transparent;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #27272a;
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #3f3f46;
   }
 
   /* Autofill dark styling override to eliminate bright white browser autofill */
@@ -623,5 +644,33 @@
 
 .ac-logo-loading .ac-glyph-right {
   animation-delay: 0.24s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
+  .animate-shimmer-wave,
+  .animate-loop-orbit,
+  .ac-logo-ambient *,
+  .ac-logo-backdrop *,
+  .ac-logo-loading * {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Touch-safe hover lift (only active on pointer-fine devices) */
+@media (hover: hover) and (pointer: fine) {
+  .hover-lift {
+    transition:
+      transform 160ms var(--ease-out),
+      border-color 150ms ease,
+      background-color 150ms ease;
+  }
+  .hover-lift:hover {
+    transform: translateY(-2px);
+  }
 }
 

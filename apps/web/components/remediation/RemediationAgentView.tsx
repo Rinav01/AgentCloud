@@ -23,6 +23,7 @@ import {
   DeploymentState,
 } from "@/lib/api/types";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import GitDiffStudio from "@/components/remediation/GitDiffStudio";
 import RemediationLoopGraphic from "@/components/graphics/RemediationLoopGraphic";
 
@@ -60,6 +61,7 @@ export default function RemediationAgentView({
   const [isRerunning, setIsRerunning] = useState(false);
   const [isRetryingTest, setIsRetryingTest] = useState(false);
   const [isOpeningPr, setIsOpeningPr] = useState(false);
+  const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
   const [approvedSuccess, setApprovedSuccess] = useState(false);
   const [actionNotice, setActionNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
@@ -108,12 +110,12 @@ export default function RemediationAgentView({
     }
   };
 
-  const handleReject = async () => {
-    if (!confirm("Are you sure you want to reject the AI proposals? The pipeline will halt.")) return;
+  const executeReject = async () => {
     setIsRejecting(true);
     setActionNotice(null);
     try {
       await deploymentsApi.reject(deploymentId);
+      setRejectDialogOpen(false);
       if (onActionComplete) onActionComplete();
     } catch (err: unknown) {
       setActionNotice({
@@ -274,10 +276,10 @@ export default function RemediationAgentView({
       )}
       {/* Header & Action Gatekeeper Bar with Animated SVG Synthesis Schematic */}
       <div
-        className={`rounded-2xl border p-4 sm:p-5 ${
+        className={`rounded-xl border p-4 sm:p-5 ${
           pipelineState === "AWAITING_APPROVAL"
-            ? "border-indigo-500/40 bg-[#121215]"
-            : "border-zinc-800 bg-[#121215]"
+            ? "border-indigo-500/40 bg-[#111216]"
+            : "border-[#24262f] bg-[#111216]"
         }`}
       >
         <div className="grid grid-cols-1 items-center gap-4 lg:grid-cols-12">
@@ -333,9 +335,9 @@ export default function RemediationAgentView({
 
                 <button
                   type="button"
-                  onClick={handleReject}
+                  onClick={() => setRejectDialogOpen(true)}
                   disabled={isRejecting || approvedSuccess}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-red-500/30 bg-red-500/10 px-3 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/20 disabled:opacity-50"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-rose-500/35 bg-rose-500/10 px-3 text-xs font-medium text-rose-300 transition-colors hover:bg-rose-500/20 disabled:opacity-50 cursor-pointer"
                 >
                   <XCircle className="h-3.5 w-3.5" />
                   <span>Reject Fixes</span>
@@ -376,7 +378,7 @@ export default function RemediationAgentView({
         {actionNotice && (
           <div
             className={`mt-3 rounded-md border px-3 py-2 text-xs font-mono ${actionNotice.kind === "err"
-                ? "border-red-500/40 bg-red-500/10 text-red-200"
+                ? "border-rose-500/40 bg-rose-500/10 text-rose-200"
                 : "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
               }`}
           >
@@ -385,8 +387,78 @@ export default function RemediationAgentView({
         )}
       </div>
 
+      {/* 4-Stage Agent Reasoning Strip */}
+      <div
+        data-testid="agent-reasoning-flow"
+        className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4"
+      >
+        <div className="rounded-xl border border-[#24262f] bg-[#111216] p-3.5">
+          <div className="font-mono text-[11px] text-zinc-400">
+            1 &middot; Diagnosis &amp; Evidence
+          </div>
+          <div className="mt-1 truncate text-xs font-semibold text-zinc-100">
+            {failureClass ||
+              attempts[attempts.length - 1]?.failure_class ||
+              "Automated inspection"}
+          </div>
+          <div className="mt-0.5 truncate text-[11px] text-zinc-400">
+            {errorMessage ||
+              attempts[attempts.length - 1]?.short_root_cause ||
+              "Inspecting sandbox failure signals"}
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-[#24262f] bg-[#111216] p-3.5">
+          <div className="font-mono text-[11px] text-zinc-400">
+            2 &middot; Tool Trace
+          </div>
+          <div className="mt-1 text-xs font-semibold text-zinc-100 tabular-nums">
+            {toolCalls.length} {toolCalls.length === 1 ? "tool call" : "tool calls"}
+          </div>
+          <div className="mt-0.5 text-[11px] text-zinc-400 tabular-nums">
+            Across {Math.max(1, attempts.length)}{" "}
+            {Math.max(1, attempts.length) === 1 ? "attempt" : "attempts"}
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-[#24262f] bg-[#111216] p-3.5">
+          <div className="font-mono text-[11px] text-zinc-400">
+            3 &middot; Patch Diff
+          </div>
+          <div className="mt-1 text-xs font-semibold text-zinc-100 tabular-nums">
+            {changes.changes.length}{" "}
+            {changes.changes.length === 1 ? "file modified" : "files modified"}
+          </div>
+          <div className="mt-0.5 font-mono text-[11px] text-emerald-400 tabular-nums">
+            +{changes.summary.total_insertions} / -{changes.summary.total_deletions} lines
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-[#24262f] bg-[#111216] p-3.5">
+          <div className="font-mono text-[11px] text-zinc-400">
+            4 &middot; Verification
+          </div>
+          <div className="mt-1 text-xs font-semibold text-zinc-100">
+            {pipelineState === "AWAITING_APPROVAL"
+              ? "Passed Sandbox Gate"
+              : pipelineState === "LIVE" || pipelineState === "RUNNING"
+                ? "Verified Live"
+                : isFailedState
+                  ? "Needs Attention"
+                  : pipelineState.replace(/_/g, " ")}
+          </div>
+          <div className="mt-0.5 text-[11px] text-zinc-400">
+            {canApproveOrReject
+              ? "Ready for sign-off"
+              : isFailedState
+                ? "Review failure & retry"
+                : "Tracked in pipeline"}
+          </div>
+        </div>
+      </div>
+
       {/* Real Remediation Attempts Timeline */}
-      <div className="rounded-lg border border-zinc-800 bg-[#121215] p-5">
+      <div className="rounded-xl border border-[#24262f] bg-[#111216] p-5">
         <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
           <div>
             <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-300">
@@ -418,7 +490,7 @@ export default function RemediationAgentView({
                   ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
                   : outcome === "reverted" || outcome === "skipped-infra"
                     ? "bg-amber-500/10 text-amber-300 border border-amber-500/30"
-                    : "bg-red-500/10 text-red-300 border border-red-500/30";
+                    : "bg-rose-500/10 text-rose-300 border border-rose-500/30";
               return (
                 <div
                   key={`${att.attempt}-${idx}`}
@@ -448,7 +520,7 @@ export default function RemediationAgentView({
                     </span>
                   </div>
                   {(att.short_root_cause || att.failure_reason) && (
-                    <p className="mt-2 text-red-300 font-mono text-[11px]">
+                    <p className="mt-2 text-rose-300 font-mono text-[11px]">
                       Root cause: {att.short_root_cause || att.failure_reason}
                     </p>
                   )}
@@ -472,7 +544,7 @@ export default function RemediationAgentView({
       {/* Main Grid: Git Diff Studio on Top/Right + Agent Audit Stream on Left */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         {/* Tool Call Audit Stream */}
-        <div className="rounded-lg border border-zinc-800 bg-[#121215] p-4 lg:col-span-4">
+        <div className="rounded-xl border border-[#24262f] bg-[#111216] p-4 lg:col-span-4">
           <div className="flex items-center justify-between border-b border-zinc-800 pb-2.5">
             <span className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-300">
               <Terminal className="h-3.5 w-3.5 text-zinc-400" />
@@ -530,6 +602,18 @@ export default function RemediationAgentView({
           />
         </div>
       </div>
+
+      <ConfirmDialog
+        isOpen={rejectDialogOpen}
+        title="Reject AI remediation fixes?"
+        description="Are you sure you want to reject the AI proposals? The pipeline will halt."
+        confirmLabel={isRejecting ? "Rejecting..." : "Reject & Halt Pipeline"}
+        cancelLabel="Cancel"
+        tone="danger"
+        busy={isRejecting}
+        onConfirm={() => void executeReject()}
+        onClose={() => setRejectDialogOpen(false)}
+      />
     </div>
   );
 }

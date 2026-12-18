@@ -76,7 +76,15 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
   }, []);
 
   useEffect(() => {
-    void loadMemory(demoMode);
+    let active = true;
+    const run = async () => {
+      if (!active) return;
+      await loadMemory(demoMode);
+    };
+    void run();
+    return () => {
+      active = false;
+    };
   }, [demoMode, loadMemory]);
 
   const handleToggleMemory = async () => {

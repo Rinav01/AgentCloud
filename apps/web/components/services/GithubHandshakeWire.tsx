@@ -52,10 +52,6 @@ export function GithubHandshakeWire({
   const isConnected = controlledConnected ?? internalConnected;
 
   React.useEffect(() => {
-    if (!hasAuthToken()) {
-      return;
-    }
-
     let cancelled = false;
     servicesApi
       .listGithubRepositories()

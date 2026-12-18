@@ -57,9 +57,6 @@ export const servicesApi = {
     apiRequest<{ expires_at: string; token_generated: boolean }>('/github/token'),
 
   listGithubRepositories: async (): Promise<DemoRepoItem[]> => {
-    if (!hasAuthToken()) {
-      return [];
-    }
     try {
       const res = await apiRequest<{ repositories: DemoRepoItem[] }>(
         '/github/repositories'
@@ -92,17 +89,20 @@ export const servicesApi = {
   getSandboxMetrics: (
     sandboxOrDeploymentId: string,
     history = true,
-    limit = 100
+    limit = 100,
+    signal?: AbortSignal
   ) =>
     apiRequest<SandboxMetricSample[] | Record<string, unknown>>(
       `/sandboxes/${encodeURIComponent(
         sandboxOrDeploymentId
-      )}/metrics?history=${history}&limit=${limit}`
+      )}/metrics?history=${history}&limit=${limit}`,
+      { signal }
     ),
 
-  getSandboxProcesses: (sandboxOrDeploymentId: string) =>
+  getSandboxProcesses: (sandboxOrDeploymentId: string, signal?: AbortSignal) =>
     apiRequest<{ processes?: ProcessBubbleInput[] } | ProcessBubbleInput[]>(
-      `/sandboxes/${encodeURIComponent(sandboxOrDeploymentId)}/processes`
+      `/sandboxes/${encodeURIComponent(sandboxOrDeploymentId)}/processes`,
+      { signal }
     ),
 
   getSandboxTimeline: (sandboxOrDeploymentId: string) =>
@@ -110,14 +110,16 @@ export const servicesApi = {
       `/sandboxes/${encodeURIComponent(sandboxOrDeploymentId)}/timeline`
     ),
 
-  getSandboxSecurity: (sandboxOrDeploymentId: string) =>
+  getSandboxSecurity: (sandboxOrDeploymentId: string, signal?: AbortSignal) =>
     apiRequest<{ controls?: SecurityIsolationControl[] } & Record<string, unknown>>(
-      `/sandboxes/${encodeURIComponent(sandboxOrDeploymentId)}/security`
+      `/sandboxes/${encodeURIComponent(sandboxOrDeploymentId)}/security`,
+      { signal }
     ),
 
-  getSandboxLogs: (sandboxOrDeploymentId: string, limit = 100) =>
+  getSandboxLogs: (sandboxOrDeploymentId: string, limit = 100, signal?: AbortSignal) =>
     apiRequest<{ logs?: Array<{ message?: string } | string> } | string[]>(
-      `/sandboxes/${encodeURIComponent(sandboxOrDeploymentId)}/logs?limit=${limit}`
+      `/sandboxes/${encodeURIComponent(sandboxOrDeploymentId)}/logs?limit=${limit}`,
+      { signal }
     ),
 
   getSandboxEventsUrl: (sandboxOrDeploymentId: string) =>

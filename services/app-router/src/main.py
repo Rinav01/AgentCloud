@@ -11,11 +11,21 @@ from router import RouteTable, create_control_app, create_public_app
 from settings import RouterSettings
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logger = logging.getLogger("agentcloud.app_router")
+
+
+async def _periodic_reconcile(table: RouteTable, settings: RouterSettings) -> None:
+    while True:
+        await asyncio.sleep(settings.reconcile_interval_seconds)
+        try:
+            await table.rebuild_from_docker_tester(settings.docker_tester_url, settings.docker_tester_token)
+        except Exception as exc:
+            logger.warning("Periodic route reconciliation error: %s", exc)
 
 
 async def run_servers(settings: RouterSettings | None = None) -> None:
     settings = settings or RouterSettings.from_env()
-    table = RouteTable()
+    table = RouteTable(state_path=settings.state_path)
     for _ in range(5):
         count = await table.rebuild_from_docker_tester(settings.docker_tester_url, settings.docker_tester_token)
         if count > 0:
@@ -25,8 +35,8 @@ async def run_servers(settings: RouterSettings | None = None) -> None:
     public_app = create_public_app(settings, table)
     control_app = create_control_app(settings, table)
 
-    public_runner = web.AppRunner(public_app, access_log=None)
-    control_runner = web.AppRunner(control_app, access_log=None)
+    public_runner = web.AppRunner(public_app, access_log=logger)
+    control_runner = web.AppRunner(control_app, access_log=logger)
 
     await public_runner.setup()
     await control_runner.setup()
@@ -36,7 +46,7 @@ async def run_servers(settings: RouterSettings | None = None) -> None:
 
     await public_site.start()
     await control_site.start()
-    logging.getLogger("agentcloud.app_router").info(
+    logger.info(
         "app-router listening on %s:%s (public) and %s:%s (control)",
         settings.listen_host,
         settings.listen_port,
@@ -44,10 +54,13 @@ async def run_servers(settings: RouterSettings | None = None) -> None:
         settings.control_port,
     )
 
+    reconcile_task = asyncio.create_task(_periodic_reconcile(table, settings))
     try:
         while True:
             await asyncio.sleep(3600)
     finally:
+        reconcile_task.cancel()
+        await asyncio.gather(reconcile_task, return_exceptions=True)
         await public_runner.cleanup()
         await control_runner.cleanup()
 

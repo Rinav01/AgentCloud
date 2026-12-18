@@ -1479,6 +1479,17 @@ class DeploymentOrchestrator:
                 if not health.get("healthy", False):
                     reason = health.get("error") or "Post-deploy health check did not return HTTP 2xx"
                     classified = classify_failure("health_check", reason, reason)
+                    prev_image = deployment_result.get("previous_image")
+                    if prev_image and hasattr(self.services, "rollback"):
+                        try:
+                            rb_res = await self.services.rollback(deployment, prev_image, env)
+                            deployment_result = _merge_deploy({
+                                **deployment_result,
+                                "rolled_back": True,
+                                "rollback_result": rb_res,
+                            })
+                        except Exception as rb_exc:
+                            logger.warning("Auto-rollback failed for %s: %s", deployment_id, rb_exc)
                     _save_timeline({
                         "attempt": heal_attempts,
                         "stage": "health_check",
@@ -1578,6 +1589,11 @@ class DeploymentOrchestrator:
 
     async def cancel(self, deployment_id: str) -> Deployment:
         self._require_state(deployment_id, set(IN_FLIGHT_STATES) | set(WAITING_STATES))
+        try:
+            from pipeline_queue import get_pipeline_queue
+            get_pipeline_queue().revoke(deployment_id)
+        except Exception:
+            pass
         cancelled = self.store.transition(deployment_id, S.ERROR, error="Deployment cancelled by user")
         await self._cleanup(deployment_id)
         return cancelled

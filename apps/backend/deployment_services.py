@@ -1956,6 +1956,23 @@ class AgentCloudDeploymentServices:
             "backend_slug": be_slug,
         }
 
+    async def rollback(self, deployment: Deployment, previous_image: str, env: dict[str, str] | None = None) -> dict[str, Any]:
+        components = self._components_for(deployment)
+        test_res = deployment.test_result or {}
+        target = deployment.primary_component or (components[0] if components else {})
+        port = test_res.get("port") or target.get("port") or 8000
+        db_net = _DB_NETWORKS.get(deployment.id) or (getattr(deployment, "db_config", None) or {}).get("network_name")
+        payload = {
+            "previous_image": previous_image,
+            "port": int(port),
+            "deployment_id": deployment.id,
+            "env": env or {},
+            "db_network": db_net,
+        }
+        if deployment.owner_key:
+            payload["tenant_id"] = deployment.owner_key
+        return await asyncio.to_thread(self.client.rollback_app, deployment.slug, payload)
+
     async def verify_live_health(self, deployment: Deployment, deployment_result: dict[str, Any]) -> dict[str, Any]:
         """Verify deployed container responds with HTTP 2xx before transitioning to LIVE."""
         import httpx

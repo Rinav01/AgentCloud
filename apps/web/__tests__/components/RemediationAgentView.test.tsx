@@ -144,7 +144,6 @@ describe("RemediationAgentView Component", () => {
   });
 
   it("handles reject button click after confirmation", async () => {
-    vi.mocked(window.confirm).mockReturnValue(true);
     vi.mocked(deploymentsApi.reject).mockResolvedValue({
       deployment_id: "dep-test",
       state: "FAILED",
@@ -161,6 +160,11 @@ describe("RemediationAgentView Component", () => {
 
     const rejectBtn = screen.getByRole("button", { name: /Reject Fixes/i });
     fireEvent.click(rejectBtn);
+
+    const confirmBtn = screen.getByRole("button", {
+      name: /Reject & Halt Pipeline/i,
+    });
+    fireEvent.click(confirmBtn);
 
     await waitFor(() => {
       expect(deploymentsApi.reject).toHaveBeenCalledWith("dep-test");

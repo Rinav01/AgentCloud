@@ -3,18 +3,55 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   CheckCircle2,
-  ChevronDown,
   ChevronRight,
+  Download,
   RefreshCw,
   Search,
   ShieldAlert,
   ShieldCheck,
 } from "lucide-react";
+import { CollapseReveal } from "@/lib/motion-engine";
 import {
   adminApi,
   type SecurityAuditEvent,
   type SecurityAuditVerifyResponse,
 } from "@/lib/api/adminApi";
+
+function describeAuditEvent(ev: SecurityAuditEvent): string {
+  const actor = ev.user_id || "System";
+  const decision = (ev.policy_decision || "ALLOW").toUpperCase();
+  const action = ev.action || "event";
+  if (action === "deployment.approve") {
+    return `${actor} approved a deployment gate`;
+  }
+  if (action === "deployment.deploy") {
+    return `${actor} triggered a live deployment (${decision})`;
+  }
+  if (action === "admin.impersonate.start") {
+    const target = String(ev.details?.target_username || ev.details?.target_email || "user");
+    return `Admin ${actor} started read-only support view of ${target}`;
+  }
+  if (action === "admin.impersonate.stop") {
+    return `Admin ${actor} exited read-only support view`;
+  }
+  if (action === "admin.impersonate.view_projects") {
+    return `Admin ${actor} viewed user's project list (read-only)`;
+  }
+  if (action.startsWith("tool.")) {
+    return decision === "BLOCK"
+      ? `Policy blocked sandbox tool ${action.slice(5)}`
+      : `Sandbox tool ${action.slice(5)} (${decision})`;
+  }
+  if (action.startsWith("auth.")) {
+    return `Authentication action ${action.slice(5)} by ${actor}`;
+  }
+  return `${action} (${decision}) by ${actor}`;
+}
+
+function csvCell(val: unknown): string {
+  const str = String(val ?? "");
+  return `"${str.replace(/"/g, '""')}"`;
+}
 
 function decisionBadgeClass(decision: string): string {
   const norm = decision.toUpperCase();
@@ -70,12 +107,43 @@ export default function SecurityAuditPanel() {
   }, []);
 
   useEffect(() => {
-    loadEvents();
+    const t = setTimeout(() => {
+      void loadEvents();
+    }, 0);
+    return () => clearTimeout(t);
   }, [loadEvents]);
 
   useEffect(() => {
-    runVerify();
+    const t = setTimeout(() => {
+      void runVerify();
+    }, 0);
+    return () => clearTimeout(t);
   }, [runVerify]);
+
+  const exportCsv = () => {
+    const headers = ["timestamp_utc", "summary", "action", "policy_decision", "user_id", "project_id", "entry_hash"];
+    const lines = [
+      headers.join(","),
+      ...events.map((ev) =>
+        [
+          csvCell(ev.timestamp_utc || ""),
+          csvCell(describeAuditEvent(ev)),
+          csvCell(ev.action),
+          csvCell(ev.policy_decision),
+          csvCell(ev.user_id || "system"),
+          csvCell(ev.project_id || ""),
+          csvCell(ev.entry_hash),
+        ].join(",")
+      ),
+    ];
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `security-audit-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <section className="mt-5 space-y-4">
@@ -119,6 +187,15 @@ export default function SecurityAuditPanel() {
           >
             <CheckCircle2 className="h-3.5 w-3.5" />
             <span>{verifying ? "Verifying..." : "Verify Chain"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={exportCsv}
+            disabled={events.length === 0}
+            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-zinc-800 bg-[#121215] px-2.5 text-xs text-zinc-300 hover:border-zinc-700 hover:text-white disabled:opacity-50 cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>Export CSV</span>
           </button>
           <button
             type="button"
@@ -205,18 +282,23 @@ export default function SecurityAuditPanel() {
                     onClick={() => setExpandedId(isOpen ? null : ev.id)}
                   >
                     <td className="px-3 py-2.5 text-zinc-500">
-                      {isOpen ? (
-                        <ChevronDown className="h-3.5 w-3.5" />
-                      ) : (
-                        <ChevronRight className="h-3.5 w-3.5" />
-                      )}
+                      <ChevronRight
+                        className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                          isOpen ? "rotate-90 text-zinc-300" : ""
+                        }`}
+                      />
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[11px] text-zinc-400">
+                    <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[11px] text-zinc-400 tabular-nums">
                       {ev.timestamp_utc ? new Date(ev.timestamp_utc).toISOString().replace("T", " ").slice(0, 19) : "—"}
                     </td>
-                    <td className="px-3 py-2.5 font-mono text-zinc-200">
-                      <div>{ev.action}</div>
-                      {isOpen && (
+                    <td className="px-3 py-2.5 text-zinc-200">
+                      <div className="font-sans text-xs font-medium text-zinc-100">
+                        {describeAuditEvent(ev)}
+                      </div>
+                      <div className="mt-0.5 font-mono text-[11px] text-zinc-400">
+                        {ev.action}
+                      </div>
+                      <CollapseReveal isOpen={isOpen}>
                         <pre className="mt-2 max-w-xl overflow-x-auto rounded-md border border-zinc-800 bg-[#09090b] p-2.5 text-[11px] text-zinc-300">
                           {JSON.stringify(
                             {
@@ -230,7 +312,7 @@ export default function SecurityAuditPanel() {
                             2
                           )}
                         </pre>
-                      )}
+                      </CollapseReveal>
                     </td>
                     <td className="whitespace-nowrap px-3 py-2.5">
                       <span
@@ -241,7 +323,7 @@ export default function SecurityAuditPanel() {
                         {ev.policy_decision}
                       </span>
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[11px] text-zinc-400">
+                    <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[11px] text-zinc-400 tabular-nums">
                       {ev.user_id || "system"}
                     </td>
                     <td

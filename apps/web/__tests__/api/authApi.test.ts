@@ -7,46 +7,67 @@ describe("Auth API (authApi.ts)", () => {
 
   beforeEach(() => {
     localStorage.clear();
+    document.cookie = "agentcloud_csrf=test-csrf-token; path=/";
     vi.restoreAllMocks();
   });
 
   afterEach(() => {
+    authApi.logout({ notifyBackend: false });
     global.fetch = originalFetch;
   });
 
-  it("login() sends credentials to /api/auth/login and stores session token", async () => {
-    const mockToken = { access_token: "jwt-test-token-xyz", token_type: "bearer" };
+  it("login() sends credentials with credentials: include and does not store tokens in localStorage", async () => {
+    const mockUser = {
+      id: "user-123",
+      email: "developer@example.com",
+      username: "developer",
+      is_active: true,
+      role: "user",
+      created_at: "2026-11-03T10:00:00Z",
+    };
 
-    global.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: async () => mockToken,
-    });
+    global.fetch = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ access_token: "opaque-session-xyz", token_type: "bearer" }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => mockUser,
+      });
 
-    const res = await authApi.login({ email: "developer@example.com", password: "securepassword123" });
+    await authApi.login({ email: "developer@example.com", password: "securepassword123" });
 
-    expect(global.fetch).toHaveBeenCalledWith(
+    expect(global.fetch).toHaveBeenNthCalledWith(
+      1,
       `${API_BASE_URL}/api/auth/login`,
       expect.objectContaining({
         method: "POST",
+        credentials: "include",
         body: JSON.stringify({ email: "developer@example.com", password: "securepassword123" }),
       })
     );
-    expect(res.access_token).toBe("jwt-test-token-xyz");
-    expect(localStorage.getItem("agentcloud_session_token")).toBe("jwt-test-token-xyz");
+    expect(localStorage.getItem("agentcloud_session_token")).toBeNull();
+    expect(localStorage.getItem("agentcloud_user_profile")).toBeNull();
     expect(authApi.isAuthenticated()).toBe(true);
+    expect(authApi.getCachedUser()?.email).toBe("developer@example.com");
   });
 
-  it("register() sends payload to /api/auth/register and auto-logs in", async () => {
+  it("register() sends payload to /api/auth/register and hydrates session via getMe()", async () => {
     const mockUser = {
       id: "user-123",
       email: "newuser@example.com",
       username: "newuser",
       is_active: true,
+      role: "user",
       created_at: "2026-11-03T10:00:00Z",
     };
 
-    global.fetch = vi.fn()
+    global.fetch = vi
+      .fn()
       .mockResolvedValueOnce({
         ok: true,
         status: 201,
@@ -55,7 +76,12 @@ describe("Auth API (authApi.ts)", () => {
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
-        json: async () => ({ access_token: "jwt-auto-login-token", token_type: "bearer" }),
+        json: async () => ({ access_token: "opaque-auto-login", token_type: "bearer" }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => mockUser,
       });
 
     const res = await authApi.register({
@@ -65,20 +91,13 @@ describe("Auth API (authApi.ts)", () => {
     });
 
     expect(res.email).toBe("newuser@example.com");
-    expect(localStorage.getItem("agentcloud_session_token")).toBe("jwt-auto-login-token");
-  });
-
-  it("loginGuest() creates local demo session token", () => {
-    const res = authApi.loginGuest();
-    expect(res.access_token).toContain("demo-session-token");
+    expect(localStorage.getItem("agentcloud_session_token")).toBeNull();
     expect(authApi.isAuthenticated()).toBe(true);
   });
 
   it("requestPasswordReset() sends email to /api/auth/forgot-password", async () => {
     const mockResponse = {
-      message: "Password reset instructions have been generated.",
-      reset_token: "reset-jwt-token-abc",
-      reset_url: "/reset-password?token=reset-jwt-token-abc",
+      message: "If an account is associated with user@example.com, password reset instructions have been sent.",
     };
 
     global.fetch = vi.fn().mockResolvedValue({
@@ -93,11 +112,11 @@ describe("Auth API (authApi.ts)", () => {
       `${API_BASE_URL}/api/auth/forgot-password`,
       expect.objectContaining({
         method: "POST",
+        credentials: "include",
         body: JSON.stringify({ email: "user@example.com" }),
       })
     );
-    expect(res.reset_token).toBe("reset-jwt-token-abc");
-    expect(res.reset_url).toContain("/reset-password?token=");
+    expect(res.message).toContain("user@example.com");
   });
 
   it("resetPassword() sends token and new password to /api/auth/reset-password", async () => {
@@ -113,6 +132,7 @@ describe("Auth API (authApi.ts)", () => {
       `${API_BASE_URL}/api/auth/reset-password`,
       expect.objectContaining({
         method: "POST",
+        credentials: "include",
         body: JSON.stringify({
           token: "reset-jwt-token-abc",
           new_password: "NewSecurePassword789!",
@@ -122,11 +142,44 @@ describe("Auth API (authApi.ts)", () => {
     expect(res.message).toBe("Password updated successfully");
   });
 
-  it("logout() cleans up storage", () => {
-    authApi.loginGuest();
+  it("logout() notifies backend with CSRF header and clears in-memory session state", async () => {
+    const mockUser = {
+      id: "user-123",
+      email: "developer@example.com",
+      username: "developer",
+      is_active: true,
+      role: "user",
+      created_at: "2026-11-03T10:00:00Z",
+    };
+
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => mockUser,
+    });
+
+    await authApi.getMe();
     expect(authApi.isAuthenticated()).toBe(true);
-    authApi.logout();
+
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ status: "logged_out" }),
+    });
+
+    authApi.logout({ notifyBackend: true });
+    await vi.waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith(
+        `${API_BASE_URL}/api/auth/logout`,
+        expect.objectContaining({
+          method: "POST",
+          credentials: "include",
+          headers: expect.objectContaining({
+            "X-CSRF-Token": "test-csrf-token",
+          }),
+        })
+      );
+    });
     expect(authApi.isAuthenticated()).toBe(false);
   });
 });
-

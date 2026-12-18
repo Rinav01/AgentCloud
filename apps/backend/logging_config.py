@@ -50,6 +50,14 @@ class JsonFormatter(logging.Formatter):
             "logger": record.name,
             "msg": redact(record.getMessage()),
         }
+        try:
+            from observability_metrics import get_request_id
+
+            req_id = get_request_id()
+            if req_id:
+                payload["request_id"] = req_id
+        except Exception:
+            pass
         for key, value in record.__dict__.items():
             if key not in _STANDARD_ATTRS and not key.startswith("_"):
                 payload[key] = _redact_value(value)

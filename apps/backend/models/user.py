@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
-from sqlalchemy import BigInteger, Boolean, DateTime, Index, String, Uuid, text
+from sqlalchemy import JSON, BigInteger, Boolean, DateTime, Index, String, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 _sys.modules.setdefault("apps.backend.models.user", _sys.modules[__name__])
@@ -39,6 +39,7 @@ class User(Base):
     email: Mapped[str] = mapped_column(
         String(255),
         unique=True,
+        index=True,
         nullable=False,
     )
     email_verified: Mapped[bool] = mapped_column(
@@ -53,6 +54,7 @@ class User(Base):
     username: Mapped[str] = mapped_column(
         String(100),
         unique=True,
+        index=True,
         nullable=False,
     )
     hashed_password: Mapped[str | None] = mapped_column(
@@ -68,6 +70,11 @@ class User(Base):
         Boolean,
         default=False,
         nullable=False,
+    )
+    preferences: Mapped[dict | None] = mapped_column(
+        JSON,
+        nullable=True,
+        default=dict,
     )
 
     @property

@@ -1,7 +1,21 @@
-import sys
+import atexit
+import os
 from pathlib import Path
+import shutil
+import sys
+import tempfile
+
+os.environ.setdefault("AGENTCLOUD_TEST_MODE", "1")
 
 import pytest
+
+# Force pytest onto an isolated temporary SQLite database unless explicitly opted out.
+# Must run before importing backend config/db/main so no test leaks users or demo projects
+# into the developer's live PostgreSQL instance.
+if os.getenv("AGENTCLOUD_PYTEST_ALLOW_LIVE_DB") != "1":
+    _pytest_tmp_dir = tempfile.mkdtemp(prefix="agentcloud-pytest-")
+    os.environ["DATABASE_URL"] = f"sqlite:///{Path(_pytest_tmp_dir) / 'pytest.db'}"
+    atexit.register(shutil.rmtree, _pytest_tmp_dir, True)
 
 backend_dir = Path(__file__).resolve().parents[1]
 if str(backend_dir) not in sys.path:
@@ -12,6 +26,15 @@ if str(repo_scanner_dir) not in sys.path:
     sys.path.insert(0, str(repo_scanner_dir))
 
 import events  # noqa: E402
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _init_isolated_test_schema():
+    if os.getenv("AGENTCLOUD_PYTEST_ALLOW_LIVE_DB") != "1":
+        from dependencies import get_database
+
+        get_database().create_all()
+    yield
 
 
 @pytest.fixture(autouse=True)

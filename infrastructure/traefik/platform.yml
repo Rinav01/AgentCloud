@@ -1,43 +1,52 @@
-# Traefik dynamic config for the AgentCloud platform itself (file provider, Go-templated).
-# User apps are NOT here: Traefik polls docker-tester's /traefik/dynamic for those, so
-# Traefik never needs the Docker socket.
+# Traefik dynamic config for AgentCloud platform and wildcard tenant apps.
+# Platform API paths are forwarded intact (without stripping /api) to FastAPI,
+# the Next.js UI serves all other platform paths, and wildcard app traffic
+# routes through app-router.
 http:
   routers:
     platform-api:
-      rule: 'Host(`{{ env "PLATFORM_DOMAIN" }}`) && PathPrefix(`/api`)'
+      rule: 'Host(`{{ env "PLATFORM_DOMAIN" }}`) && (PathPrefix(`/api`) || PathPrefix(`/auth`) || PathPrefix(`/deployments`) || PathPrefix(`/sandboxes`) || PathPrefix(`/remediate`) || PathPrefix(`/github`) || PathPrefix(`/webhooks`) || PathPrefix(`/observability`) || Path(`/healthz`) || Path(`/readyz`))'
       entryPoints: [websecure]
       service: backend
-      middlewares: [strip-api, security-headers]
+      middlewares: [security-headers]
       priority: 100
       tls:
         certResolver: le
-    platform-frontend:
+    platform-web:
       rule: 'Host(`{{ env "PLATFORM_DOMAIN" }}`)'
       entryPoints: [websecure]
-      service: frontend
+      service: web
       middlewares: [security-headers]
+      priority: 50
+      tls:
+        certResolver: le
+    tenant-apps:
+      rule: 'HostRegexp(`^[a-z0-9-]+\.{{ env "APPS_DOMAIN" }}$`)'
+      entryPoints: [websecure]
+      service: app-router
       priority: 10
       tls:
         certResolver: le
 
   middlewares:
-    strip-api:
-      stripPrefix:
-        prefixes: ["/api"]
     security-headers:
       headers:
         stsSeconds: 31536000
         stsIncludeSubdomains: true
         contentTypeNosniff: true
         referrerPolicy: strict-origin-when-cross-origin
-        customFrameOptionsValue: SAMEORIGIN
+        customFrameOptionsValue: DENY
 
   services:
     backend:
       loadBalancer:
         servers:
           - url: http://backend:8000
-    frontend:
+    web:
       loadBalancer:
         servers:
-          - url: http://frontend:8501
+          - url: http://web:3000
+    app-router:
+      loadBalancer:
+        servers:
+          - url: http://app-router:8081

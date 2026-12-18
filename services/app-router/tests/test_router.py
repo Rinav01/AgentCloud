@@ -217,3 +217,54 @@ async def test_100mb_upload_limit_configured_and_large_payload_streamed():
             r = await client.post("/upload", data=payload, headers={"Host": "upload-app.kiitroboticsociety.in"})
             assert r.status == 200
             assert (await r.json())["bytes"] == len(payload)
+
+
+@pytest.mark.asyncio
+async def test_control_api_fails_closed_when_token_empty():
+    empty_token_settings = RouterSettings(
+        apps_domain="kiitroboticsociety.in",
+        control_plane_host="agentcloud.kiitroboticsociety.in",
+        control_token="",
+    )
+    table = RouteTable()
+    ctrl = create_control_app(empty_token_settings, table)
+    async with TestClient(TestServer(ctrl)) as client:
+        hz = await client.get("/healthz")
+        assert hz.status == 200
+        routes = await client.get("/_router/routes")
+        assert routes.status == 503
+
+
+@pytest.mark.asyncio
+async def test_upsert_route_rejects_ssrf_and_invalid_upstream_hosts():
+    table = RouteTable()
+    ctrl = create_control_app(SETTINGS, table)
+    hdrs = {"Authorization": "Bearer secret-token"}
+    async with TestClient(TestServer(ctrl)) as client:
+        for bad_host in ("169.254.169.254", "8.8.8.8", "http://evil.com", "app-demo/path", "bad host"):
+            resp = await client.put(
+                "/_router/routes/demo-ssrf",
+                json={"upstream_host": bad_host, "port": 3000},
+                headers=hdrs,
+            )
+            assert resp.status == 400, f"Expected 400 for {bad_host}, got {resp.status}"
+
+        ok = await client.put(
+            "/_router/routes/demo-ok",
+            json={"upstream_host": "172.24.0.5", "port": 3000},
+            headers=hdrs,
+        )
+        assert ok.status == 200
+
+
+def test_suspended_routes_persist_across_restart_and_rebuild(tmp_path):
+    state_file = tmp_path / "routes_state.json"
+    t1 = RouteTable(state_path=str(state_file))
+    t1.upsert("app-a", "app-a", 3000)
+    t1.suspend("app-a", True, actor="admin")
+    assert state_file.exists()
+
+    t2 = RouteTable(state_path=str(state_file))
+    entry = t2.upsert("app-a", "app-a", 3000, actor="startup-rebuild")
+    assert entry.suspended is True
+

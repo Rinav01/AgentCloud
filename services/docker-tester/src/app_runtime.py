@@ -852,8 +852,7 @@ class AppDeployer:
             _os.getenv("REQUIRE_EGRESS_FIREWALL", "").strip().lower() in {"1", "true", "yes"}
             or (
                 _os.getenv("ENVIRONMENT", "").strip().lower() in {"production", "prod"}
-                and "pytest" not in _sys.modules
-                and not _os.getenv("PYTEST_CURRENT_TEST")
+                and _os.getenv("AGENTCLOUD_TEST_MODE", "").strip().lower() not in {"1", "true", "yes"}
             )
         )
         try:
@@ -987,7 +986,6 @@ class AppDeployer:
             if hasattr(container, "reload"):
                 import http.client as _http_client
                 import os as _os
-                import socket as _socket
 
                 default_timeout = float(_os.getenv("DEPLOY_STARTUP_TIMEOUT_SECONDS", "60") or "60")
                 timeout_s = max(1.0, float(startup_timeout_seconds if startup_timeout_seconds is not None else default_timeout))
@@ -1011,16 +1009,26 @@ class AppDeployer:
                             nets = ((getattr(container, "attrs", None) or {}).get("NetworkSettings", {}).get("Networks") or {})
                             ip = next((v.get("IPAddress") for v in nets.values() if isinstance(v, dict) and v.get("IPAddress")), "")
                             if ip:
-                                conn = _http_client.HTTPConnection(ip, int(port), timeout=2.0)
                                 try:
-                                    conn.request("GET", probe_path)
-                                    resp = conn.getresponse()
-                                    resp.read()
-                                    if resp.status < 500:
-                                        healthy = True
-                                        break
-                                finally:
-                                    conn.close()
+                                    conn = _http_client.HTTPConnection(ip, int(port), timeout=2.0)
+                                    try:
+                                        conn.request("GET", probe_path)
+                                        resp = conn.getresponse()
+                                        resp.read()
+                                        if resp.status < 500:
+                                            healthy = True
+                                            break
+                                    finally:
+                                        conn.close()
+                                except OSError:
+                                    # docker-tester sits on [platform], isolated from tenant bridges; verify inside container
+                                    if hasattr(container, "exec_run"):
+                                        ex = container.exec_run(
+                                            ["sh", "-c", f"wget -qO- http://127.0.0.1:{int(port)}{probe_path} >/dev/null 2>&1 || nc -z 127.0.0.1 {int(port)} 2>/dev/null"]
+                                        )
+                                        if getattr(container, "status", "") == "running" and getattr(ex, "exit_code", 1) == 0:
+                                            healthy = True
+                                            break
                         except Exception:
                             pass
                         if time.monotonic() >= deadline:
@@ -1127,18 +1135,86 @@ class AppDeployer:
             self._sync_app_router("upsert", slug, upstream_host=f"app-{slug}", port=port)
         return {"slug": slug, "status": "running"}
 
+    def _remove_tenant_egress_firewall(self, network_name: str, net_id: str) -> None:
+        if not net_id:
+            return
+        bridge = f"br-{net_id[:12]}"
+        cmds = (
+            f"for cidr in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10; do "
+            f"  iptables -D DOCKER-USER -i {bridge} -d $cidr -j DROP 2>/dev/null || true; "
+            f"done; "
+            f"iptables -D DOCKER-USER -i {bridge} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || true; "
+            f"iptables -D INPUT -i {bridge} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || true; "
+            f"iptables -D INPUT -i {bridge} -j DROP 2>/dev/null || true; "
+            f"if command -v ip6tables >/dev/null 2>&1; then "
+            f"  for cidr6 in fc00::/7 fe80::/10; do "
+            f"    ip6tables -D DOCKER-USER -i {bridge} -d $cidr6 -j DROP 2>/dev/null || true; "
+            f"  done; "
+            f"  ip6tables -D INPUT -i {bridge} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || true; "
+            f"  ip6tables -D INPUT -i {bridge} -j DROP 2>/dev/null || true; "
+            f"fi"
+        )
+        try:
+            self.client.containers.run(
+                "alpine:3.20",
+                command=["sh", "-c", cmds],
+                network_mode="host",
+                cap_add=["NET_ADMIN"],
+                remove=True,
+                detach=False,
+            )
+        except Exception as exc:
+            logger.debug("Failed to clean up tenant egress firewall for %s: %s", network_name, exc)
+
+    def _cleanup_tenant_network_if_unused(self, network_name: str) -> None:
+        if not network_name or not network_name.startswith("agentcloud-tenant-"):
+            return
+        try:
+            net = self.client.networks.get(network_name)
+        except Exception:
+            return
+        try:
+            if hasattr(net, "reload"):
+                net.reload()
+            attrs = getattr(net, "attrs", None) or {}
+            containers = attrs.get("Containers") or {}
+            non_router = [
+                cid
+                for cid, info in containers.items()
+                if (info.get("Name") or "") not in {"agentcloud-app-router-1", "app-router"}
+            ]
+            if non_router:
+                return
+            for router_name in ("agentcloud-app-router-1", "app-router"):
+                try:
+                    router = self.client.containers.get(router_name)
+                    net.disconnect(router, force=True)
+                except Exception:
+                    pass
+            net_id = getattr(net, "id", "") or ""
+            self._remove_tenant_egress_firewall(network_name, net_id)
+            net.remove()
+        except Exception as exc:
+            logger.debug("Tenant network GC skipped for %s: %s", network_name, exc)
+
     def remove(self, slug: str, remove_image: bool = True) -> dict[str, Any]:
         validate_slug(slug)
         image = None
         dep_id = ""
+        tenant_nets: list[str] = []
         try:
             container = self._get(slug)
-            image = container.attrs.get("Config", {}).get("Image")
+            attrs = getattr(container, "attrs", None) or {}
+            image = attrs.get("Config", {}).get("Image")
             dep_id = (container.labels or {}).get(LABEL_DEPLOYMENT, "")
+            nets = (attrs.get("NetworkSettings", {}) or {}).get("Networks") or {}
+            tenant_nets = [n for n in nets if n.startswith("agentcloud-tenant-")]
         except LookupError:
             container = None
         self._remove_container(f"app-{slug}")
         self._sync_app_router("delete", slug)
+        for net_name in tenant_nets:
+            self._cleanup_tenant_network_if_unused(net_name)
         if dep_id:
             try:
                 DatabaseProvisioner(self._client_provider, self.settings).cleanup(dep_id)

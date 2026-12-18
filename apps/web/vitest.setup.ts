@@ -1,6 +1,40 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
-import { afterEach, vi } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
+
+function createDefaultFetchMock() {
+  return vi.fn(async (input: RequestInfo | URL) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.includes("/api/auth/me") || url.endsWith("/auth/me")) {
+      return {
+        ok: false,
+        status: 401,
+        json: async () => ({ detail: "Not authenticated" }),
+        text: async () => "Not authenticated",
+      } as unknown as Response;
+    }
+    if (url.includes("/logs")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => "",
+        text: async () => "",
+      } as unknown as Response;
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({}),
+      text: async () => "{}",
+    } as unknown as Response;
+  });
+}
+
+global.fetch = createDefaultFetchMock() as unknown as typeof fetch;
+
+beforeEach(() => {
+  global.fetch = createDefaultFetchMock() as unknown as typeof fetch;
+});
 
 // Mock alert and confirm
 window.alert = vi.fn();

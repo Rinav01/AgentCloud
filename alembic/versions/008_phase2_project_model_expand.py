@@ -78,19 +78,26 @@ def upgrade() -> None:
                     "WHERE owner_key LIKE 'user:%' AND triggered_by_user_id IS NULL"
                 )
             )
+            inst_expr = (
+                "COALESCE(installation_id, SUBSTRING(owner_key FROM 14)::bigint)"
+                if "installation_id" in dep_cols
+                else "SUBSTRING(owner_key FROM 14)::bigint"
+            )
             bind.execute(
                 sa.text(
-                    "UPDATE deployments "
-                    "SET github_installation_id = COALESCE(installation_id, SUBSTRING(owner_key FROM 14)::bigint) "
-                    "WHERE owner_key LIKE 'installation:%' AND github_installation_id IS NULL"
+                    f"UPDATE deployments "
+                    f"SET github_installation_id = {inst_expr} "
+                    f"WHERE owner_key LIKE 'installation:%' AND github_installation_id IS NULL"
                 )
             )
 
         # Backfill one Project per distinct (installation, repo) or (user, slug) and set deployments.project_id
+        owner_col = "owner_key" if "owner_key" in dep_cols else "NULL"
+        repo_col = "repository" if "repository" in dep_cols else "repository_info"
         rows = bind.execute(
             sa.text(
-                "SELECT id, project_id, owner_key, triggered_by_user_id, github_installation_id, slug, repository, created_at, updated_at "
-                "FROM deployments WHERE project_id IS NULL"
+                f"SELECT id, project_id, {owner_col}, triggered_by_user_id, github_installation_id, slug, {repo_col}, created_at, updated_at "
+                f"FROM deployments WHERE project_id IS NULL"
             )
         ).fetchall()
 
