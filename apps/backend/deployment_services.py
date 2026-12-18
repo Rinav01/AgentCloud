@@ -1472,6 +1472,10 @@ class AgentCloudDeploymentServices:
                 deployment.id,
                 f"[REMEDIATE] Applied deterministic playbook {patch.rung_id}: {patch.diagnosis}",
             )
+            self._log(
+                deployment.id,
+                f"[REMEDIATE:VERIFY] Patch applied ({len(changed_files)} file(s)) — validating changes in sandbox...",
+            )
             return {
                 "changed": True,
                 "files_changed": changed_files,
@@ -1596,6 +1600,11 @@ class AgentCloudDeploymentServices:
             agent_summary = dumped.get("agent_summary")
             if citations:
                 self._log(deployment.id, f"[MEMORY:CITE] {citations[0]}")
+            if files_changed or dumped.get("status") == "completed":
+                self._log(
+                    deployment.id,
+                    f"[REMEDIATE:VERIFY] Patch synthesized ({len(files_changed)} file(s)) — validating changes in sandbox...",
+                )
             return {
                 "changed": bool(files_changed) or dumped.get("status") == "completed",
                 "files_changed": files_changed,

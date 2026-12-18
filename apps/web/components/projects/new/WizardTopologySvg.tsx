@@ -1,8 +1,9 @@
 "use client";
 
 import React from "react";
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import { CheckCircle2, GitBranch, Layers, ShieldCheck } from "lucide-react";
+import { useMotionEngine } from "@/lib/motion-engine";
 
 export interface WizardTopologySvgProps {
   step: 1 | 2 | 3 | 4;
@@ -29,7 +30,7 @@ export default function WizardTopologySvg({
   onJumpStep,
   canAdvanceFromStep1 = false,
 }: WizardTopologySvgProps) {
-  const prefersReduced = useReducedMotion();
+  const { reducedMotion: prefersReduced } = useMotionEngine();
 
   const shortRepo = (slug?: string, fallback = "Select repo") => {
     if (!slug) return fallback;

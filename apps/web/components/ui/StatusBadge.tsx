@@ -1,6 +1,7 @@
 "use client";
 
 import { DeploymentState } from "@/lib/api/types";
+import { useMotionEngine } from "@/lib/motion-engine";
 
 interface StatusBadgeProps {
   state: DeploymentState | string;
@@ -56,6 +57,12 @@ const STATE_CONFIG: Record<string, StateStyleConfig> = {
 
   // Active Processing (Blue)
   QUEUED: {
+    label: "QUEUED",
+    badgeClass: "border-zinc-700 bg-zinc-800/80 text-zinc-300",
+    dotClass: "bg-zinc-400",
+    pulsing: true,
+  },
+  PROJECT_CREATED: {
     label: "QUEUED",
     badgeClass: "border-zinc-700 bg-zinc-800/80 text-zinc-300",
     dotClass: "bg-zinc-400",
@@ -226,12 +233,16 @@ export default function StatusBadge({
   size = "md",
   className = "",
 }: StatusBadgeProps) {
-  const config: StateStyleConfig = STATE_CONFIG[state] || {
-    label: String(state).replace(/_/g, " "),
-    badgeClass: "border-zinc-700 bg-zinc-800/80 text-zinc-300",
-    dotClass: "bg-zinc-400",
-    pulsing: false,
-  };
+  const { reducedMotion } = useMotionEngine();
+  const rawKey = String(state || "").trim();
+  const config: StateStyleConfig =
+    STATE_CONFIG[rawKey] ||
+    STATE_CONFIG[rawKey.toUpperCase()] || {
+      label: rawKey.replace(/_/g, " ") || "QUEUED",
+      badgeClass: "border-zinc-700 bg-zinc-800/80 text-zinc-300",
+      dotClass: "bg-zinc-400",
+      pulsing: false,
+    };
 
   const sizeClasses =
     size === "sm"
@@ -245,7 +256,7 @@ export default function StatusBadge({
       className={`inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border font-mono font-medium tracking-wide uppercase ${sizeClasses} ${config.badgeClass} ${className}`}
     >
       <span className="relative flex h-1.5 w-1.5 shrink-0">
-        {config.pulsing && (
+        {config.pulsing && !reducedMotion && (
           <span
             className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${config.dotClass}`}
           />

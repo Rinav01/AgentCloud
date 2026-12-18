@@ -296,6 +296,72 @@ class DeploymentOrchestratorTests(unittest.TestCase):
         self.assertEqual(cancelled.state, S.ERROR)
         self.assertIn(("cleanup", "sbx-cancel"), services.calls)
 
+    def _move_to_failed(self, error_msg: str):
+        self.store.transition(self.deployment.id, S.CLONING)
+        self.store.transition(self.deployment.id, S.SCANNING)
+        self.store.transition(
+            self.deployment.id,
+            S.CONFIGURATION_READY,
+            analysis=READY_ANALYSIS,
+            primary_component=select_build_target(READY_ANALYSIS),
+        )
+        self.store.transition(self.deployment.id, S.BUILDING)
+        self.store.transition(self.deployment.id, S.FAILED, error=error_msg)
+        self.store.update(self.deployment.id, sandbox_id=None)
+
+    def test_trigger_remediation_regenerates_missing_dockerfile_on_fresh_clone(self):
+        self._move_to_failed("Stopped remediation: identical failure recurred (No Dockerfile at 'Dockerfile'.)")
+
+        class RegeneratingServices(PassingServices):
+            async def verify_in_sandbox(self, deployment, env):
+                self.calls.append("verify_in_sandbox")
+                return READY_ANALYSIS
+
+            async def heal_failure(self, deployment, stage, failure_summary):
+                self.calls.append("heal_failure")
+                return False
+
+        services = RegeneratingServices()
+        res = run(self.orchestrator(services).trigger_remediation(self.deployment.id))
+        self.assertEqual(res.state, S.RUNNING)
+        self.assertIn("clone", services.calls)
+        self.assertIn("verify_in_sandbox", services.calls)
+        self.assertNotIn("heal_failure", services.calls)
+
+    def test_trigger_remediation_runs_verify_in_sandbox_before_heal_on_fresh_clone(self):
+        self._move_to_failed("LOCKFILE_ERROR: frozen lockfile")
+
+        class HealAfterVerifyServices(PassingServices):
+            async def verify_in_sandbox(self, deployment, env):
+                self.calls.append("verify_in_sandbox")
+                return READY_ANALYSIS
+
+            async def heal_failure(self, deployment, stage, failure_summary):
+                self.calls.append("heal_failure")
+                return True
+
+        services = HealAfterVerifyServices()
+        res = run(self.orchestrator(services).trigger_remediation(self.deployment.id))
+        self.assertEqual(res.state, S.RUNNING)
+        self.assertIn("verify_in_sandbox", services.calls)
+        self.assertIn("heal_failure", services.calls)
+        self.assertLess(
+            services.calls.index("verify_in_sandbox"),
+            services.calls.index("heal_failure"),
+        )
+
+    def test_transition_to_running_clears_previous_error(self):
+        self._move_to_failed("Old build error")
+        self.store.transition(self.deployment.id, S.REMEDIATING)
+        self.store.transition(self.deployment.id, S.CONFIGURATION_READY)
+        self.store.transition(self.deployment.id, S.BUILDING)
+        self.store.transition(self.deployment.id, S.TESTING)
+        self.store.transition(self.deployment.id, S.PASSED)
+        self.store.transition(self.deployment.id, S.DEPLOYING)
+        running = self.store.transition(self.deployment.id, S.RUNNING, url="https://example.app")
+        self.assertEqual(running.state, S.RUNNING)
+        self.assertIsNone(running.error)
+
 
 class BuildTargetTests(unittest.TestCase):
     def test_prefers_component_with_its_own_dockerfile(self):

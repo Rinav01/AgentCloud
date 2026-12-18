@@ -2,6 +2,9 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { motion } from "motion/react";
+import { SpringCounter } from "@/components/motion";
+import { BLUR_SWAP_TRANSITION, useMotionEngine } from "@/lib/motion-engine";
 import {
   Activity,
   ArrowUpRight,
@@ -44,6 +47,7 @@ export function ProjectInspector({
   isRedeploying: boolean;
   isDeleting: boolean;
 }) {
+  const { reducedMotion } = useMotionEngine();
   const [copiedUrl, setCopiedUrl] = useState(false);
 
   const stateDescriptor = describeDeploymentState(
@@ -77,11 +81,21 @@ export function ProjectInspector({
       data-testid="project-inspector"
       className="overflow-hidden rounded-xl border border-[#24262f] bg-[#111216] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
     >
+      <motion.div
+        key={project.id}
+        initial={
+          reducedMotion
+            ? false
+            : { opacity: 0.4, y: 4, filter: "blur(2px)" }
+        }
+        animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+        transition={BLUR_SWAP_TRANSITION}
+      >
       {/* Inspector Header */}
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#1e2029] bg-[#14151b] p-4 sm:p-5">
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex items-center gap-2">
-            <StatusDot status={project.status} />
+            <StatusDot status={project.status} state={project.state} />
             <h2 className="truncate font-heading text-base font-semibold text-zinc-100">
               {project.name}
             </h2>
@@ -132,13 +146,13 @@ export function ProjectInspector({
             }
           />
           <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
-            {stateDescriptor.progressPct}% complete
+            <SpringCounter value={stateDescriptor.progressPct} suffix="% complete" />
           </span>
         </div>
 
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
-          <div
-            className={`h-full rounded-full transition-[width] duration-300 ease-out ${
+          <motion.div
+            className={`h-full w-full rounded-full ${
               project.status === "Failed"
                 ? "bg-rose-500"
                 : project.status === "Deployed"
@@ -147,7 +161,14 @@ export function ProjectInspector({
                     ? "bg-zinc-500"
                     : "bg-indigo-500"
             }`}
-            style={{ width: `${stateDescriptor.progressPct}%` }}
+            style={{ transformOrigin: "left" }}
+            initial={false}
+            animate={{ scaleX: stateDescriptor.progressPct / 100 }}
+            transition={
+              reducedMotion
+                ? { duration: 0 }
+                : { type: "spring", stiffness: 360, damping: 32 }
+            }
           />
         </div>
 
@@ -335,6 +356,7 @@ export function ProjectInspector({
           </Button>
         </div>
       </div>
+      </motion.div>
     </aside>
   );
 }

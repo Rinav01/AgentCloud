@@ -1000,11 +1000,15 @@ class AppDeployer:
                         try:
                             container.reload()
                             status = getattr(container, "status", "running")
+                            state_info = (getattr(container, "attrs", None) or {}).get("State") or {}
                             if status in {"exited", "dead"}:
                                 exited_early = True
-                                state_info = (getattr(container, "attrs", None) or {}).get("State") or {}
                                 raw_code = state_info.get("ExitCode")
                                 exit_code = int(raw_code) if raw_code is not None else None
+                                break
+                            health_status = ((state_info.get("Health") or {}).get("Status") or "").lower()
+                            if status == "running" and health_status == "healthy":
+                                healthy = True
                                 break
                             nets = ((getattr(container, "attrs", None) or {}).get("NetworkSettings", {}).get("Networks") or {})
                             ip = next((v.get("IPAddress") for v in nets.values() if isinstance(v, dict) and v.get("IPAddress")), "")
@@ -1023,8 +1027,21 @@ class AppDeployer:
                                 except OSError:
                                     # docker-tester sits on [platform], isolated from tenant bridges; verify inside container
                                     if hasattr(container, "exec_run"):
+                                        probe_url = f"http://127.0.0.1:{int(port)}{probe_path}"
+                                        port_str = str(int(port))
+                                        port_hex = f"{int(port):04X}"
+                                        probe_script = (
+                                            'if command -v curl >/dev/null 2>&1; then '
+                                            'code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 2 "$1" 2>/dev/null) && [ "$code" -ge 100 ] && [ "$code" -lt 500 ]; '
+                                            'elif command -v wget >/dev/null 2>&1; then wget -qO- -T 2 "$1" >/dev/null 2>&1; '
+                                            'elif command -v bun >/dev/null 2>&1; then bun -e "fetch(process.argv[1]).then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))" "$1"; '
+                                            'elif command -v node >/dev/null 2>&1; then node -e "fetch(process.argv[1]).then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))" "$1"; '
+                                            'elif command -v python3 >/dev/null 2>&1; then python3 -c "import sys,urllib.request,urllib.error\ntry:\n r=urllib.request.urlopen(sys.argv[1],timeout=2)\n s=r.status\nexcept urllib.error.HTTPError as e:\n s=e.code\nsys.exit(0 if s<500 else 1)" "$1"; '
+                                            'elif command -v nc >/dev/null 2>&1; then nc -z 127.0.0.1 "$2" 2>/dev/null; '
+                                            'else grep -qiE ":$3 [0-9A-F]+:0000 0A " /proc/net/tcp /proc/net/tcp6 2>/dev/null; fi'
+                                        )
                                         ex = container.exec_run(
-                                            ["sh", "-c", f"wget -qO- http://127.0.0.1:{int(port)}{probe_path} >/dev/null 2>&1 || nc -z 127.0.0.1 {int(port)} 2>/dev/null"]
+                                            ["sh", "-c", probe_script, "_", probe_url, port_str, port_hex]
                                         )
                                         if getattr(container, "status", "") == "running" and getattr(ex, "exit_code", 1) == 0:
                                             healthy = True

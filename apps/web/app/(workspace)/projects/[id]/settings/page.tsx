@@ -19,6 +19,8 @@ import { apiRequest } from "@/lib/api/client";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
 import { projectsApi } from "@/lib/api/projectsApi";
 import { useDeploymentQuery } from "@/lib/hooks/useDeploymentQueries";
+import { useDeploymentStream } from "@/lib/hooks/useDeploymentStream";
+import { resolveEffectiveDeploymentState } from "@/lib/deployment/deploymentStateModel";
 import BrandedLoader from "@/components/ui/BrandedLoader";
 import { Project, DeploymentRecord } from "@/lib/api/types";
 
@@ -161,6 +163,15 @@ function ProjectSettingsContent() {
 
   const { data: polledDeployment } = useDeploymentQuery(id, {
     pollIntervalMs: 3500,
+  });
+  const stream = useDeploymentStream(
+    id || null,
+    polledDeployment?.state || deployment?.state || "QUEUED"
+  );
+  const effectiveState = resolveEffectiveDeploymentState({
+    queryState: polledDeployment?.state || deployment?.state,
+    streamState: stream.state,
+    streamConnected: stream.connectionStatus === "connected",
   });
 
   useEffect(() => {
@@ -325,6 +336,7 @@ function ProjectSettingsContent() {
           activeTab="settings"
           project={project}
           deployment={deployment}
+          overrideState={effectiveState}
           onRefresh={loadData}
         />
 

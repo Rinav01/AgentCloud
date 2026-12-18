@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { AlertTriangle, X } from "lucide-react";
+import { HoldToConfirmButton } from "@/components/motion/HoldToConfirmButton";
 import { ModalSurface } from "@/lib/motion-engine";
 
 export interface ConfirmDialogProps {
@@ -9,6 +10,9 @@ export interface ConfirmDialogProps {
   title: string;
   description: string;
   confirmLabel?: string;
+  holdingLabel?: string;
+  holdToConfirm?: boolean;
+  holdDurationMs?: number;
   cancelLabel?: string;
   tone?: "danger" | "default";
   busy?: boolean;
@@ -24,6 +28,9 @@ export default function ConfirmDialog({
   title,
   description,
   confirmLabel = "Confirm",
+  holdingLabel,
+  holdToConfirm = false,
+  holdDurationMs = 1200,
   cancelLabel = "Keep Running",
   tone = "default",
   busy = false,
@@ -170,18 +177,30 @@ export default function ConfirmDialog({
           >
             {cancelLabel}
           </button>
-          <button
-            type="button"
-            disabled={confirmDisabled}
-            onClick={onConfirm}
-            className={`inline-flex min-h-9 items-center justify-center rounded-lg px-4 text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer ${
-              tone === "danger"
-                ? "bg-rose-500 text-white hover:bg-rose-400"
-                : "bg-zinc-100 text-zinc-950 hover:bg-white"
-            }`}
-          >
-            {confirmLabel}
-          </button>
+          {holdToConfirm ? (
+            <HoldToConfirmButton
+              disabled={confirmDisabled}
+              busy={busy}
+              tone={tone}
+              label={confirmLabel}
+              holdingLabel={holdingLabel}
+              holdDurationMs={holdDurationMs}
+              onConfirm={onConfirm}
+            />
+          ) : (
+            <button
+              type="button"
+              disabled={confirmDisabled}
+              onClick={onConfirm}
+              className={`inline-flex min-h-9 items-center justify-center rounded-lg px-4 text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer ${
+                tone === "danger"
+                  ? "bg-rose-500 text-white hover:bg-rose-400"
+                  : "bg-zinc-100 text-zinc-950 hover:bg-white"
+              }`}
+            >
+              {confirmLabel}
+            </button>
+          )}
         </div>
     </ModalSurface>
   );

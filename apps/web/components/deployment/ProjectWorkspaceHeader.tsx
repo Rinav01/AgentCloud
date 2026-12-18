@@ -22,6 +22,12 @@ import PipelineStageStepper from "@/components/deployment/PipelineStageStepper";
 import GatekeeperModal from "@/components/deployment/GatekeeperModal";
 import { SystemTopologyMap } from "@/components/services/SystemTopologyMap";
 import { DeploymentRecord, DeploymentState, Project } from "@/lib/api/types";
+import {
+  getDeploymentPhaseSummary,
+  normalizeDeploymentState,
+  type FailureStageHint,
+} from "@/lib/deployment/deploymentStateModel";
+import { useMotionEngine } from "@/lib/motion-engine";
 
 interface ProjectWorkspaceHeaderProps {
   projectId: string;
@@ -40,11 +46,13 @@ export default function ProjectWorkspaceHeader({
   overrideState,
   onRefresh,
 }: ProjectWorkspaceHeaderProps) {
+  const { reducedMotion } = useMotionEngine();
   const [gateModalOpen, setGateModalOpen] = useState(false);
   const [showTopologyStrip, setShowTopologyStrip] = useState(false);
 
-  const currentState: DeploymentState =
-    overrideState || deployment?.state || project?.state || "QUEUED";
+  const currentState: DeploymentState = normalizeDeploymentState(
+    overrideState || deployment?.state || project?.state || "QUEUED"
+  );
 
   const projectName =
     project?.name ||
@@ -52,9 +60,6 @@ export default function ProjectWorkspaceHeader({
     deployment?.repository?.full_name?.split("/")[1] ||
     deployment?.slug ||
     `Project ${projectId.slice(0, 8)}`;
-
-  const isDeployed = currentState === "RUNNING" || currentState === "LIVE";
-  const appUrl = isDeployed ? deployment?.url || project?.url || "" : "";
 
   const commitSha =
     deployment?.initial_commit_sha ||
@@ -79,19 +84,36 @@ export default function ProjectWorkspaceHeader({
     deployment?.remediation_timeline?.length ||
     deployment?.remediation_history?.length ||
     0;
+  const phaseSummary = getDeploymentPhaseSummary(currentState, {
+    remediationAttempts: fixesCount,
+    liveContainerRunning: deployment?.live_container_running,
+  });
+  const isDeployed = phaseSummary.isLive;
+  const appUrl = isDeployed
+    ? deployment?.url || project?.url || ""
+    : "";
+  const prevLiveUrl =
+    !isDeployed && deployment?.live_container_running
+      ? deployment?.live_url || deployment?.url || ""
+      : "";
   const needsSecrets = currentState === "AWAITING_SECRETS";
-  const isRemediating = [
-    "REMEDIATION_REQUIRED",
-    "REMEDIATING",
-    "RE_TESTING",
-  ].includes(currentState);
-  const isBuilding = [
-    "SANDBOX_PROVISIONING",
-    "BUILDING",
-    "TESTING",
-    "DEPLOYING",
-    "HEALTH_CHECKING",
-  ].includes(currentState);
+  const pulseCls = reducedMotion ? "" : " animate-pulse";
+  const failureStage: FailureStageHint | null = phaseSummary.isFailed
+    ? fixesCount > 0
+      ? "remediation"
+      : deployment?.failure_class
+        ? "build"
+        : "scan"
+    : null;
+
+  const activityToneClasses = {
+    indigo: "border-indigo-500/35 bg-indigo-500/10 text-indigo-300",
+    blue: "border-blue-500/35 bg-blue-500/10 text-blue-300",
+    amber: "border-amber-500/35 bg-amber-500/10 text-amber-300",
+    emerald: "border-emerald-500/35 bg-emerald-500/10 text-emerald-300",
+    rose: "border-rose-500/35 bg-rose-500/10 text-rose-300",
+    zinc: "border-zinc-700 bg-zinc-900 text-zinc-300",
+  } as const;
 
   const tabs = [
     {
@@ -100,7 +122,7 @@ export default function ProjectWorkspaceHeader({
       href: `/projects/${projectId}`,
       icon: isDeployed ? Activity : Layers,
       badge: needsSecrets ? "Action" : null,
-      dotColor: needsSecrets ? "bg-indigo-400 animate-pulse" : null,
+      dotColor: needsSecrets ? `bg-amber-400${pulseCls}` : null,
     },
     {
       key: "deploy" as const,
@@ -108,7 +130,9 @@ export default function ProjectWorkspaceHeader({
       href: `/projects/${projectId}/deploy`,
       icon: Terminal,
       badge: null,
-      dotColor: isBuilding ? "bg-blue-400 animate-pulse" : null,
+      dotColor: phaseSummary.isPipelineWorking
+        ? `bg-blue-400${pulseCls}`
+        : null,
     },
     {
       key: "fixes" as const,
@@ -116,7 +140,11 @@ export default function ProjectWorkspaceHeader({
       href: `/projects/${projectId}/fixes`,
       icon: Sparkles,
       badge: fixesCount > 0 ? String(fixesCount) : null,
-      dotColor: isRemediating ? "bg-indigo-400 animate-pulse" : null,
+      dotColor: phaseSummary.isRemediationWorking
+        ? `bg-indigo-400${pulseCls}`
+        : currentState === "AWAITING_APPROVAL"
+          ? `bg-amber-400${pulseCls}`
+          : null,
     },
     {
       key: "settings" as const,
@@ -124,7 +152,7 @@ export default function ProjectWorkspaceHeader({
       href: `/projects/${projectId}/settings`,
       icon: Settings,
       badge: needsSecrets ? "Required" : null,
-      dotColor: needsSecrets ? "bg-indigo-400 animate-pulse" : null,
+      dotColor: needsSecrets ? `bg-amber-400${pulseCls}` : null,
     },
     {
       key: "live" as const,
@@ -132,7 +160,11 @@ export default function ProjectWorkspaceHeader({
       href: `/projects/${projectId}/live`,
       icon: Globe,
       badge: null,
-      dotColor: isDeployed ? "bg-emerald-400" : null,
+      dotColor: isDeployed
+        ? "bg-emerald-400"
+        : deployment?.live_container_running
+          ? "bg-emerald-500/70"
+          : null,
     },
   ];
 
@@ -157,6 +189,34 @@ export default function ProjectWorkspaceHeader({
               {projectName}
             </h1>
             <StatusBadge state={currentState} />
+            {phaseSummary.activityPill && (
+              <span
+                data-testid="workspace-activity-pill"
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-medium ${activityToneClasses[phaseSummary.activityPill.tone]}`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full bg-current${
+                    phaseSummary.activityPill.pulsing && !reducedMotion
+                      ? " animate-pulse"
+                      : ""
+                  }`}
+                />
+                <span>{phaseSummary.activityPill.label}</span>
+              </span>
+            )}
+            {prevLiveUrl && (
+              <a
+                href={prevLiveUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="prev-live-pill"
+                className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] font-medium text-emerald-300 transition-colors hover:bg-emerald-500/20"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                <span>Prev version live</span>
+                <ExternalLink className="h-2.5 w-2.5" />
+              </a>
+            )}
           </div>
 
           <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-xs text-zinc-400">
@@ -189,13 +249,7 @@ export default function ProjectWorkspaceHeader({
             </span>
           </button>
 
-          {[
-            "AWAITING_APPROVAL",
-            "BLOCKED",
-            "REMEDIATING",
-            "REMEDIATION_REQUIRED",
-            "PASSED",
-          ].includes(currentState) && (
+          {phaseSummary.showSignOffGate && (
             <button
               type="button"
               onClick={() => setGateModalOpen(true)}
@@ -226,7 +280,8 @@ export default function ProjectWorkspaceHeader({
           currentState={currentState}
           projectId={projectId}
           activeTab={activeTab}
-          remediationAttempt={Math.max(1, fixesCount)}
+          remediationAttempt={fixesCount}
+          failureStage={failureStage}
           onOpenGateModal={() => setGateModalOpen(true)}
         />
       </div>
