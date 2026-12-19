@@ -62,7 +62,7 @@ describe("Auth/Session Navigation & Shell Boundaries", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByRole("link", { name: "Sign In" })).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Sign in" })).toBeInTheDocument();
     });
     expect(screen.getByRole("link", { name: /Get Started/i })).toBeInTheDocument();
     expect(screen.queryByTestId("public-nav-workspace")).not.toBeInTheDocument();
@@ -86,11 +86,11 @@ describe("Auth/Session Navigation & Shell Boundaries", () => {
       expect(screen.getByTestId("public-nav-workspace")).toBeInTheDocument();
     });
     expect(screen.getByTestId("public-nav-user")).toHaveTextContent("devtest");
-    expect(screen.queryByRole("link", { name: "Sign In" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Sign in" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("public-nav-signout"));
     await waitFor(() => {
-      expect(screen.getByRole("link", { name: "Sign In" })).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Sign in" })).toBeInTheDocument();
     });
     expect(authApi.isAuthenticated()).toBe(false);
   });
@@ -113,7 +113,7 @@ describe("Auth/Session Navigation & Shell Boundaries", () => {
     expect(
       screen.queryByRole("complementary", { name: "Workspace sidebar" })
     ).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Sign In" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Sign in" })).toBeInTheDocument();
 
     vi.spyOn(authApi, "getMe").mockResolvedValue({
       id: "user-123",

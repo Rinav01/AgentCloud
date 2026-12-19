@@ -142,13 +142,13 @@ export function Tooltip({
           role="tooltip"
           data-instant={instant ? "true" : undefined}
           className={cn(
-            "pointer-events-none absolute z-[80] flex items-center gap-1.5 whitespace-nowrap rounded-md border border-[#2b2e3a] bg-[#181920] px-2 py-1 text-[11px] font-medium text-zinc-100 shadow-lg",
+            "pointer-events-none absolute z-[80] flex items-center gap-1.5 whitespace-nowrap rounded-md border border-line bg-elevated px-2 py-1 text-[11px] font-medium text-zinc-100 shadow-lg",
             POSITION_CLASSES[side]
           )}
         >
           <span>{content}</span>
           {shortcut && (
-            <kbd className="rounded border border-zinc-700 bg-zinc-900 px-1 py-0.5 font-mono text-[10px] text-zinc-400">
+            <kbd className="rounded border border-zinc-700 bg-zinc-900 px-1 py-0.5 font-mono text-[11px] text-zinc-400">
               {shortcut}
             </kbd>
           )}

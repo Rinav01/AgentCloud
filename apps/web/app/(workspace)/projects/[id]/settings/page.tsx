@@ -342,7 +342,7 @@ function ProjectSettingsContent() {
 
         <section className="max-w-5xl space-y-6 py-5 pb-20">
           {/* Animated AES-256-GCM Vault & Pipeline Status Hero */}
-          <div className="grid grid-cols-1 items-center gap-5 rounded-2xl border border-zinc-800 bg-[#111216] p-4 sm:p-6 lg:grid-cols-12">
+          <div className="grid grid-cols-1 items-center gap-5 rounded-2xl border border-zinc-800 bg-surface p-4 sm:p-6 lg:grid-cols-12">
             <div className="space-y-3 lg:col-span-7">
               <div className="inline-flex items-center gap-2 rounded-full border border-indigo-500/35 bg-indigo-500/10 px-3 py-1 font-mono text-[11px] font-semibold text-indigo-300">
                 <ShieldCheck className="h-3.5 w-3.5 text-indigo-400" />
@@ -410,7 +410,7 @@ function ProjectSettingsContent() {
                   value={dbUriInput}
                   onChange={(e) => setDbUriInput(e.target.value)}
                   placeholder="postgresql://user:pass@host:5432/dbname or mongodb+srv://..."
-                  className="h-9 min-w-[260px] flex-1 rounded-md border border-zinc-800 bg-[#09090b] px-3 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-indigo-500/60 focus:outline-none"
+                  className="h-9 min-w-[260px] flex-1 rounded-md border border-zinc-800 bg-canvas px-3 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-indigo-500/60 focus:outline-none"
                 />
                 <button
                   type="button"
@@ -462,13 +462,13 @@ function ProjectSettingsContent() {
           />
 
           {/* Branch & Pre-Deployment Gate Rules */}
-          <div className="rounded-lg border border-zinc-800 bg-[#121215] p-5">
+          <div className="rounded-lg border border-zinc-800 bg-surface p-5">
             <h3 className="border-b border-zinc-800 pb-3 text-sm font-semibold text-zinc-100">
               Branch & Governance Policies
             </h3>
 
             <div className="mt-4 space-y-3 text-xs">
-              <label className="flex cursor-pointer items-center justify-between rounded-md border border-zinc-800 bg-[#09090b] p-3">
+              <label className="flex cursor-pointer items-center justify-between rounded-md border border-zinc-800 bg-canvas p-3">
                 <span className="flex items-center gap-2.5">
                   <GitBranch className="h-4 w-4 text-zinc-400" />
                   <span>
@@ -491,7 +491,7 @@ function ProjectSettingsContent() {
                 />
               </label>
 
-              <label className="flex cursor-pointer items-center justify-between rounded-md border border-zinc-800 bg-[#09090b] p-3">
+              <label className="flex cursor-pointer items-center justify-between rounded-md border border-zinc-800 bg-canvas p-3">
                 <span className="flex items-center gap-2.5">
                   <ShieldCheck className="h-4 w-4 text-indigo-400" />
                   <span>
@@ -514,7 +514,7 @@ function ProjectSettingsContent() {
           </div>
 
           {/* General Configuration */}
-          <div className="rounded-lg border border-zinc-800 bg-[#121215] p-5">
+          <div className="rounded-lg border border-zinc-800 bg-surface p-5">
             <h3 className="border-b border-zinc-800 pb-3 text-sm font-semibold text-zinc-100">
               General Configuration
             </h3>
@@ -536,7 +536,7 @@ function ProjectSettingsContent() {
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    className="h-9 w-full rounded-md border border-zinc-800 bg-[#09090b] px-3 text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
+                    className="h-9 w-full rounded-md border border-zinc-800 bg-canvas px-3 text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
                   />
                 </div>
                 <div>
@@ -547,7 +547,7 @@ function ProjectSettingsContent() {
                     type="text"
                     value={repoUrl}
                     onChange={(e) => setRepoUrl(e.target.value)}
-                    className="h-9 w-full rounded-md border border-zinc-800 bg-[#09090b] px-3 font-mono text-xs text-zinc-200 focus:border-zinc-600 focus:outline-none"
+                    className="h-9 w-full rounded-md border border-zinc-800 bg-canvas px-3 font-mono text-xs text-zinc-200 focus:border-zinc-600 focus:outline-none"
                   />
                 </div>
               </div>
@@ -560,7 +560,7 @@ function ProjectSettingsContent() {
                   rows={2}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  className="w-full rounded-md border border-zinc-800 bg-[#09090b] p-2.5 text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
+                  className="w-full rounded-md border border-zinc-800 bg-canvas p-2.5 text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
                 />
               </div>
 
@@ -590,7 +590,7 @@ function ProjectSettingsContent() {
                 value={confirmDeleteText}
                 onChange={(e) => setConfirmDeleteText(e.target.value)}
                 placeholder={`Type "${id}" to confirm`}
-                className="h-9 w-full rounded-lg border border-zinc-800 bg-[#09090b] px-3 font-mono text-xs text-zinc-200 placeholder-zinc-600 focus:border-rose-500/50 focus:outline-none sm:w-72"
+                className="h-9 w-full rounded-lg border border-zinc-800 bg-canvas px-3 font-mono text-xs text-zinc-200 placeholder-zinc-600 focus:border-rose-500/50 focus:outline-none sm:w-72"
               />
               <button
                 type="button"

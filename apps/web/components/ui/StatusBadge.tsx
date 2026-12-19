@@ -246,7 +246,7 @@ export default function StatusBadge({
 
   const sizeClasses =
     size === "sm"
-      ? "h-5 px-2 text-[10px]"
+      ? "h-5 px-2 text-[11px]"
       : "h-6 px-2.5 text-[11px]";
 
   return (

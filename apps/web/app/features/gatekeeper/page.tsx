@@ -1,86 +1,75 @@
 "use client";
 
 import React from "react";
-import { ShieldCheck, KeyRound, Globe, Award, Lock, FileCheck, CheckCircle2, Server } from "lucide-react";
+import { ShieldCheck, FileCheck, Server } from "lucide-react";
 import InteractiveFeatureWorkbench from "@/components/features/InteractiveFeatureWorkbench";
 import GatekeeperDigestGraphic from "@/components/graphics/GatekeeperDigestGraphic";
 
 export default function GatekeeperFeaturePage() {
   const steps = [
     {
-      id: "digest-lock",
+      id: "artifact-lock",
       number: "01",
-      title: "Immutable SHA-256 Artifact Lock",
-      summary: "Computes a cryptographic digest over the verified container image.",
-      details:
-        "Calculates an immutable SHA-256 hash over the verified sandbox image layer stack. Once sealed, no subsequent alterations or builds can change the production container payload.",
-      tags: ["SHA-256", "Immutable", "Bit-for-Bit Parity"],
+      title: "Hash what was tested",
+      summary: "A SHA-256 hash is computed over the workspace that passed the sandbox.",
+      details: "The hash identifies the exact code that was built and health-checked, so any later change produces a different hash.",
+      tags: ["SHA-256"],
     },
     {
-      id: "zero-divergence",
+      id: "human-approval",
       number: "02",
-      title: "Zero-Divergence Promotion Guarantee",
-      summary: "Guarantees production environment runs the exact bitstream that passed all sandbox tests.",
-      details:
-        "Completely eliminates 'works in sandbox, breaks in production' drift by directly tagging and promoting the tested image artifact rather than rebuilding from Git in production.",
-      tags: ["Hermetic", "Zero-Drift", "PostgreSQL Persisted"],
+      title: "Approve, or ship automatically",
+      summary: "Sign-off is optional.",
+      details: "When it is on, the deploy pauses until someone approves it. The approval is stored with the hash and written to the audit log.",
+      tags: ["Optional", "Audit log"],
     },
     {
-      id: "human-signoff",
+      id: "promotion",
       number: "03",
-      title: "Human-in-the-Loop Approval Sign-Off",
-      summary: "Enforces cryptographic signature and role-based developer consent before live traffic promotion.",
-      details:
-        "Displays the exact Git diff, sandbox test reports, and verified port bindings. A developer signs off before the orchestration engine promotes ingress routing rules.",
-      tags: ["RBAC", "Audit Log", "Developer Approval"],
+      title: "Release what was approved",
+      summary: "The release references the approved hash.",
+      details: "You can always trace a live app back to the exact code that was tested and approved.",
+      tags: ["Traceable releases"],
     },
     {
-      id: "traefik-ingress",
+      id: "ingress",
       number: "04",
-      title: "Zero-Downtime Traefik Ingress Hot-Reload",
-      summary: "Dynamically reloads reverse proxy routing rules without restarting services or dropping connections.",
-      details:
-        "Generates dynamic Traefik v3 HTTP router definitions and TLS certificates on the fly. In-flight HTTP requests and active WebSocket connections are seamlessly preserved.",
-      tags: ["Traefik v3", "Zero-Downtime", "TLS / HTTPS"],
+      title: "Route it on HTTPS",
+      summary: "Your app gets its own HTTPS subdomain once it is live.",
+      details: "Routing is updated automatically through the platform's reverse proxy, and health monitoring starts as soon as traffic is routed.",
+      tags: ["HTTPS", "Subdomain", "Health monitoring"],
     },
   ];
 
   const quickSpecs = [
-    { label: "Integrity", value: "SHA-256 Lock", icon: KeyRound },
-    { label: "Divergence", value: "0% Bit-for-Bit", icon: Lock },
-    { label: "Downtime", value: "0ms (Hot)", icon: Globe },
+    { label: "Integrity", value: "SHA-256 code hash" },
+    { label: "Approval", value: "Optional" },
+    { label: "Routing", value: "HTTPS subdomain" },
   ];
 
   const tabs = [
     {
       id: "visual-gate",
-      label: "Visual Security Gate",
+      label: "Overview",
       icon: ShieldCheck,
-      badge: "LOCKED",
       content: (
-        <div className="flex flex-col items-center justify-center py-6">
-          <div className="w-full max-w-md rounded-lg border border-zinc-800 bg-[#09090c] p-6 shadow-inner">
-            <div className="flex items-center justify-between pb-3 mb-4 border-b border-zinc-800/80 font-mono text-[11px]">
-              <span className="text-emerald-400 font-semibold flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-ping" />
-                GATEKEEPER_DIGEST_ENCLAVE
-              </span>
-              <span className="text-zinc-500">INGRESS: PROMOTED</span>
-            </div>
-            <GatekeeperDigestGraphic />
-            <div className="mt-4 pt-3 border-t border-zinc-800/80 flex items-center justify-between font-mono text-[10px] text-zinc-400">
-              <span>SHA256: 7f8a91c0e2...</span>
-              <span className="text-emerald-400">STATUS: PRODUCTION_SEALED</span>
-            </div>
+        <div className="mx-auto w-full max-w-md py-4 font-sans">
+          <div className="mb-5 flex items-center justify-between text-xs">
+            <span className="text-zinc-300">Release sign-off</span>
+            <span className="text-zinc-500">Routed</span>
+          </div>
+          <GatekeeperDigestGraphic />
+          <div className="mt-5 flex items-center justify-between border-t border-line-subtle pt-4 text-xs">
+            <span className="font-mono text-zinc-500">sha256:7f8a91c0e2…</span>
+            <span className="text-success">Approved</span>
           </div>
         </div>
       ),
     },
     {
       id: "audit-certificate",
-      label: "Cryptographic Certificate",
+      label: "Approval record",
       icon: FileCheck,
-      badge: "SEALED",
       content: (
         <div className="space-y-1 font-mono text-xs">
           <p className="text-zinc-500">{"// AgentCloud Cryptographic Artifact Audit Manifest"}</p>
@@ -123,7 +112,7 @@ export default function GatekeeperFeaturePage() {
     },
     {
       id: "traefik-yaml",
-      label: "Traefik Dynamic YAML",
+      label: "Routing config",
       icon: Server,
       content: (
         <div className="space-y-1 font-mono text-xs">
@@ -151,17 +140,12 @@ export default function GatekeeperFeaturePage() {
   return (
     <InteractiveFeatureWorkbench
       phaseNumber="04"
-      phaseBadge="PHASE 04 • CRYPTOGRAPHIC SIGN-OFF & INGRESS"
-      accentColor="emerald"
-      title="Cryptographic Gatekeeper"
-      description="Zero divergence between sandbox testing and live production. AgentCloud seals the verified container artifact under an immutable SHA-256 digest, enforcing human-in-the-loop sign-off before hot-reloading Traefik dynamic reverse proxy ingress routes."
+      title="Sign-off and release"
+      description="Before an app goes live you can review and approve it. The approval is tied to a hash of the exact code that passed testing, and every release can be traced back to it."
       steps={steps}
       tabs={tabs}
       quickSpecs={quickSpecs}
-      prevLink={{
-        title: "03. AI Remediation",
-        href: "/features/remediation",
-      }}
+      prevLink={{ title: "AI repair", href: "/features/remediation" }}
     />
   );
 }

@@ -215,7 +215,7 @@ export default function SecretsTable({
   return (
     <div
       data-testid="secrets-table"
-      className="rounded-lg border border-zinc-800 bg-[#121215]"
+      className="rounded-lg border border-zinc-800 bg-surface"
     >
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 px-4 py-3">
@@ -267,7 +267,7 @@ export default function SecretsTable({
 
       {/* Bulk .env Paste Drawer */}
       {bulkMode && (
-        <div className="border-b border-zinc-800 bg-[#09090b] p-4">
+        <div className="border-b border-zinc-800 bg-canvas p-4">
           <label className="block text-xs font-medium text-zinc-300">
             Paste raw <code className="font-mono text-zinc-200">.env</code> key-value pairs
           </label>
@@ -276,7 +276,7 @@ export default function SecretsTable({
             value={bulkText}
             onChange={(e) => setBulkText(e.target.value)}
             placeholder={"DATABASE_URL=postgresql://user:pass@host:5432/db\nAPI_KEY=sk_live_12345"}
-            className="mt-2 w-full rounded-md border border-zinc-800 bg-[#121215] p-2.5 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-zinc-600 focus:outline-none"
+            className="mt-2 w-full rounded-md border border-zinc-800 bg-surface p-2.5 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-zinc-600 focus:outline-none"
           />
           <div className="mt-2 flex justify-end gap-2">
             <button
@@ -312,7 +312,7 @@ export default function SecretsTable({
               value={newKey}
               onChange={(e) => setNewKey(e.target.value.toUpperCase())}
               placeholder="e.g. STRIPE_SECRET_KEY"
-              className="h-9 w-full rounded-md border border-zinc-800 bg-[#09090b] px-3 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-zinc-600 focus:outline-none"
+              className="h-9 w-full rounded-md border border-zinc-800 bg-canvas px-3 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-zinc-600 focus:outline-none"
             />
           </div>
 
@@ -325,7 +325,7 @@ export default function SecretsTable({
               value={newVal}
               onChange={(e) => setNewVal(e.target.value)}
               placeholder="Secret value..."
-              className="h-9 w-full rounded-md border border-zinc-800 bg-[#09090b] px-3 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-zinc-600 focus:outline-none"
+              className="h-9 w-full rounded-md border border-zinc-800 bg-canvas px-3 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-zinc-600 focus:outline-none"
             />
           </div>
 
@@ -380,7 +380,7 @@ export default function SecretsTable({
             return (
               <div
                 key={secret.key}
-                className="px-4 py-3.5 text-xs transition-colors hover:bg-[#18181b]/60"
+                className="px-4 py-3.5 text-xs transition-colors hover:bg-elevated/60"
               >
                 <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
                   <div className="flex min-w-0 items-center justify-between gap-2 sm:min-w-[200px] sm:justify-start">
@@ -400,7 +400,7 @@ export default function SecretsTable({
                       {secret.environments.slice(0, 2).map((env) => (
                         <span
                           key={env}
-                          className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400"
+                          className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-400"
                         >
                           {env}
                         </span>
@@ -424,7 +424,7 @@ export default function SecretsTable({
                     {secret.environments.map((env) => (
                       <span
                         key={env}
-                        className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400"
+                        className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-400"
                       >
                         {env}
                       </span>
@@ -479,7 +479,7 @@ export default function SecretsTable({
                       value={editingVal}
                       onChange={(e) => setEditingVal(e.target.value)}
                       placeholder={`Enter new value for ${secret.key}...`}
-                      className="h-9 w-full flex-1 rounded-md border border-zinc-700 bg-[#09090b] px-2.5 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-zinc-500 focus:outline-none sm:min-w-[220px]"
+                      className="h-9 w-full flex-1 rounded-md border border-zinc-700 bg-canvas px-2.5 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-zinc-500 focus:outline-none sm:min-w-[220px]"
                     />
                     <div className="flex items-center justify-end gap-2">
                       <button

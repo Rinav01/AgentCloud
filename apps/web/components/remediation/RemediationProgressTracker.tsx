@@ -195,7 +195,7 @@ export default function RemediationProgressTracker({
           : "remediation-progress-tracker"
       }
       aria-live="polite"
-      className={`rounded-xl border bg-[#111216] p-4 sm:p-5 space-y-4 ${
+      className={`rounded-xl border bg-surface p-4 sm:p-5 space-y-4 ${
         isHalted ? "border-rose-500/35" : "border-indigo-500/35"
       }`}
     >
@@ -216,7 +216,7 @@ export default function RemediationProgressTracker({
             {isHalted ? "Remediation Halted" : "Remediation Loop Active"}
           </span>
           <span
-            className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium tabular-nums ${
+            className={`rounded-full border px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums ${
               isHalted
                 ? "border-rose-500/30 bg-rose-500/10 text-rose-300"
                 : "border-indigo-500/30 bg-indigo-500/10 text-indigo-300"
@@ -226,7 +226,7 @@ export default function RemediationProgressTracker({
           </span>
           {!isHalted && (
             <span
-              className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium ${streamBadge.cls}`}
+              className={`rounded-full border px-2 py-0.5 font-mono text-[11px] font-medium ${streamBadge.cls}`}
             >
               {streamBadge.label}
             </span>
@@ -290,7 +290,7 @@ export default function RemediationProgressTracker({
                     ? "border-transparent bg-indigo-500/[0.08]"
                     : isDone
                       ? "border-emerald-500/30 bg-emerald-500/[0.05]"
-                      : "border-zinc-800/80 bg-[#09090b]/60 opacity-65"
+                      : "border-zinc-800/80 bg-canvas/60 opacity-65"
               }`}
             >
               {isCurrent && !isHalted && !reducedMotion && (
@@ -307,7 +307,7 @@ export default function RemediationProgressTracker({
                 />
               )}
               <div className="relative z-10 flex items-center justify-between gap-1.5">
-                <span className="font-mono text-[10px] text-zinc-500 tabular-nums">
+                <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
                   0{idx + 1}
                 </span>
                 {isDone ? (
@@ -355,7 +355,7 @@ export default function RemediationProgressTracker({
       </div>
 
       {/* Live Current Action Ticker + Files Touched */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-[#09090b] px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-canvas px-3 py-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {isHalted ? (
             <XCircle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
@@ -384,7 +384,7 @@ export default function RemediationProgressTracker({
 
         <Link
           href={`/projects/${deploymentId}/deploy`}
-          className="inline-flex shrink-0 items-center gap-1 font-mono text-[10px] text-zinc-400 hover:text-zinc-200 transition-colors"
+          className="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] text-zinc-400 hover:text-zinc-200 transition-colors"
         >
           <span>Full stream</span>
           <ArrowUpRight className="h-3 w-3" />
@@ -394,13 +394,13 @@ export default function RemediationProgressTracker({
       {/* Files Touched Pills */}
       {progress.filesTouched.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="font-mono text-[10px] text-zinc-500">
+          <span className="font-mono text-[11px] text-zinc-500">
             Touched:
           </span>
           {progress.filesTouched.map((fp) => (
             <span
               key={fp}
-              className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-300"
+              className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] text-emerald-300"
             >
               <FileCode className="h-3 w-3" />
               <span>{fp}</span>
@@ -411,7 +411,7 @@ export default function RemediationProgressTracker({
 
       {/* Rolling Live Event Feed */}
       {recentEvents.length > 0 && (
-        <div className="max-h-36 space-y-1 overflow-y-auto rounded-lg border border-zinc-800/80 bg-[#09090b]/80 p-2 font-mono text-[11px]">
+        <div className="max-h-36 space-y-1 overflow-y-auto rounded-lg border border-zinc-800/80 bg-canvas/80 p-2 font-mono text-[11px]">
           {recentEvents.map((evt) => {
             const badge = KIND_BADGE[evt.kind];
             return (
@@ -419,11 +419,11 @@ export default function RemediationProgressTracker({
                 key={evt.id}
                 className="flex items-start gap-2 rounded px-1.5 py-0.5 text-zinc-300"
               >
-                <span className="shrink-0 text-[10px] text-zinc-600 tabular-nums">
+                <span className="shrink-0 text-[11px] text-zinc-600 tabular-nums">
                   {evt.timestamp || "--:--:--"}
                 </span>
                 <span
-                  className={`shrink-0 rounded border px-1.5 py-0 text-[9px] font-semibold ${badge.cls}`}
+                  className={`shrink-0 rounded border px-1.5 py-0 text-[11px] font-semibold ${badge.cls}`}
                 >
                   {badge.label}
                 </span>

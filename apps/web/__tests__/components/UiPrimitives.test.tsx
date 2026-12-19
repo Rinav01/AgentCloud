@@ -16,7 +16,7 @@ describe("Core UI Primitives (Button, Card, Input, Select, StatusBadge)", () => 
     );
 
     const btn = screen.getByRole("button", { name: "Deploy App" });
-    expect(btn).toHaveClass("bg-indigo-500");
+    expect(btn).toHaveClass("bg-brand");
     fireEvent.click(btn);
     expect(onClick).toHaveBeenCalledTimes(1);
 
@@ -42,7 +42,7 @@ describe("Core UI Primitives (Button, Card, Input, Select, StatusBadge)", () => 
       </Card>
     );
 
-    expect(screen.getByTestId("ui-card")).toHaveClass("bg-[#181920]");
+    expect(screen.getByTestId("ui-card")).toHaveClass("bg-elevated");
     expect(screen.getByText("Container Metrics")).toBeInTheDocument();
     expect(screen.getByText("Live CPU and RAM telemetry")).toBeInTheDocument();
   });

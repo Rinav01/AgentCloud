@@ -42,7 +42,7 @@ export function PageShell({
         )}
       >
         {header && (
-          <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[#24262f] pb-5">
+          <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-line pb-5">
             <div className="min-w-0">
               {header.backHref && (
                 <Link

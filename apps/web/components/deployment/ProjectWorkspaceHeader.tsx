@@ -169,7 +169,7 @@ export default function ProjectWorkspaceHeader({
   ];
 
   return (
-    <section className="border-b border-[#24262f] pb-0 pt-4 sm:pt-5">
+    <section className="border-b border-line pb-0 pt-4 sm:pt-5">
       {/* Top Row: Title, Metadata & Context Actions */}
       <div className="flex flex-col gap-3.5 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
@@ -192,7 +192,7 @@ export default function ProjectWorkspaceHeader({
             {phaseSummary.activityPill && (
               <span
                 data-testid="workspace-activity-pill"
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-medium ${activityToneClasses[phaseSummary.activityPill.tone]}`}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-medium ${activityToneClasses[phaseSummary.activityPill.tone]}`}
               >
                 <span
                   className={`h-1.5 w-1.5 rounded-full bg-current${
@@ -210,7 +210,7 @@ export default function ProjectWorkspaceHeader({
                 target="_blank"
                 rel="noopener noreferrer"
                 data-testid="prev-live-pill"
-                className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] font-medium text-emerald-300 transition-colors hover:bg-emerald-500/20"
+                className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[11px] font-medium text-emerald-300 transition-colors hover:bg-emerald-500/20"
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                 <span>Prev version live</span>
@@ -241,7 +241,7 @@ export default function ProjectWorkspaceHeader({
           <button
             type="button"
             onClick={() => setShowTopologyStrip((v) => !v)}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#24262f] bg-[#111216] px-3 font-mono text-xs text-zinc-300 transition-colors hover:border-[#3b3e4c] hover:bg-[#181920] cursor-pointer"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 font-mono text-xs text-zinc-300 transition-colors hover:border-line-hover hover:bg-elevated cursor-pointer"
           >
             <Network className="h-3.5 w-3.5 text-emerald-400" />
             <span>
@@ -318,7 +318,7 @@ export default function ProjectWorkspaceHeader({
                 <span className={`h-1.5 w-1.5 rounded-full ${tab.dotColor}`} />
               )}
               {tab.badge && (
-                <span className="rounded-full border border-indigo-500/35 bg-indigo-500/15 px-1.5 py-0.2 font-mono text-[10px] font-semibold text-indigo-300">
+                <span className="rounded-full border border-indigo-500/35 bg-indigo-500/15 px-1.5 py-0.2 font-mono text-[11px] font-semibold text-indigo-300">
                   {tab.badge}
                 </span>
               )}

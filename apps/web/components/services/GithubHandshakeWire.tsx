@@ -118,10 +118,10 @@ export function GithubHandshakeWire({
   return (
     <div className="space-y-5">
       {/* Handshake Wire Card */}
-      <div className="rounded-md border border-zinc-800 bg-[#121215] p-6">
+      <div className="rounded-md border border-zinc-800 bg-surface p-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-2 max-w-xl">
-            <div className="inline-flex items-center gap-2 rounded border border-zinc-800 bg-[#09090b] px-2.5 py-1 text-[11px] font-mono uppercase tracking-wider text-zinc-300">
+            <div className="inline-flex items-center gap-2 rounded border border-zinc-800 bg-canvas px-2.5 py-1 text-[11px] font-mono uppercase tracking-wider text-zinc-300">
               <KeyRound className="h-3.5 w-3.5 text-emerald-400" />
               Service 01 · GitHub App Authentication
             </div>
@@ -164,7 +164,7 @@ export function GithubHandshakeWire({
         </div>
 
         {/* Animated 3-Node Handshake Wire (Ported from .handshake in demo HTML) */}
-        <div className="mt-6 rounded-md border border-zinc-800/90 bg-[#09090b] p-5">
+        <div className="mt-6 rounded-md border border-zinc-800/90 bg-canvas p-5">
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4 max-w-3xl mx-auto">
             {/* Node 1: GitHub App */}
             <div className="flex items-center gap-3">
@@ -289,7 +289,7 @@ export function GithubHandshakeWire({
 
       {/* Connected Repository Picker Grid */}
       {!compact && isConnected && (
-        <div className="rounded-md border border-zinc-800 bg-[#121215] p-6">
+        <div className="rounded-md border border-zinc-800 bg-surface p-6">
           <div className="flex items-center justify-between gap-4 mb-4">
             <div>
               <h4 className="text-sm font-semibold text-zinc-100">
@@ -299,7 +299,7 @@ export function GithubHandshakeWire({
                 Select a repository from the active installation to bind to the Scanner &amp; Sandbox pipeline.
               </p>
             </div>
-            <span className="rounded border border-zinc-800 bg-[#09090b] px-2.5 py-1 text-[11px] font-mono text-zinc-300">
+            <span className="rounded border border-zinc-800 bg-canvas px-2.5 py-1 text-[11px] font-mono text-zinc-300">
               {repos.length} repositories accessible
             </span>
           </div>
@@ -314,9 +314,9 @@ export function GithubHandshakeWire({
                 <div
                   key={repo.id}
                   onClick={() => handlePickRepo(repo)}
-                  className={`rounded-md border p-4 transition-all cursor-pointer flex flex-col justify-between ${isSelected
+                  className={`rounded-md border p-4 transition-[color,background-color,border-color,opacity,transform,box-shadow] cursor-pointer flex flex-col justify-between ${isSelected
                     ? 'border-emerald-500/60 bg-emerald-500/[0.05]'
-                    : 'border-zinc-800 bg-[#09090b] hover:border-zinc-700'
+                    : 'border-zinc-800 bg-canvas hover:border-zinc-700'
                     }`}
                 >
                   <div>

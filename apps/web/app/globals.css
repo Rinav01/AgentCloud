@@ -48,6 +48,56 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* ============================================================================
+   AgentCloud design tokens (see DESIGN.md §2). Use these utilities instead of
+   arbitrary hex classes: bg-surface, border-line, text-ai, bg-brand, etc.
+   ============================================================================ */
+@theme {
+  /* Surface ladder (dark → light) */
+  --color-canvas: #09090b;        /* Tier 0: page background */
+  --color-sunken: #0d0e12;        /* Wells inside surfaces: code blocks, inputs */
+  --color-surface: #111216;       /* Tier 1: cards, tables, panels */
+  --color-raised: #14151b;        /* Hovered rows, nested panels */
+  --color-elevated: #181920;      /* Tier 2: popovers, modals, active pills */
+
+  /* Lines */
+  --color-line-subtle: #1e2029;   /* Inner dividers */
+  --color-line: #24262f;          /* Default 1px border */
+  --color-line-hover: #3b3e4c;    /* Hover / focus border */
+
+  /* Foreground */
+  --color-fg: #fafafa;
+  --color-fg-secondary: #a1a1aa;
+  --color-fg-tertiary: #71717a;
+  --color-fg-disabled: #52525b;
+
+  /* Brand (primary actions + focus only) */
+  --color-brand: #6366f1;
+  --color-brand-strong: #4f46e5;
+  --color-brand-stronger: #4338ca;
+
+  /* Semantic status (never decorative) */
+  --color-ai: #818cf8;            /* AI agent / remediation */
+  --color-info: #60a5fa;          /* Active build / progress */
+  --color-success: #34d399;       /* Live / healthy / pass (text tone on dark) */
+  --color-warning: #f59e0b;       /* Action required */
+  --color-danger: #f43f5e;        /* Failed / destructive */
+
+  /* Marketing type scale (Persuade mode) */
+  --text-display: 3.5rem;
+  --text-display--line-height: 1.05;
+  --text-display--letter-spacing: -0.035em;
+  --text-h1: 2.5rem;
+  --text-h1--line-height: 1.1;
+  --text-h1--letter-spacing: -0.03em;
+  --text-h2: 1.75rem;
+  --text-h2--line-height: 1.2;
+  --text-h2--letter-spacing: -0.025em;
+  --text-h3: 1.25rem;
+  --text-h3--line-height: 1.35;
+  --text-h3--letter-spacing: -0.015em;
+}
+
 :root {
   /* Production Dark-Zinc Developer Console Tokens (3-tier surface ladder) */
   --bg-canvas: #09090b;            /* Tier 0: Main canvas */
@@ -186,67 +236,6 @@
     @apply font-sans;
     scroll-behavior: smooth;
   }
-}
-
-/* Custom Subtle Technical Animations for AgentCloud Architecture */
-@keyframes scanSweep {
-  0% {
-    transform: translateY(0%);
-    opacity: 0.15;
-  }
-  50% {
-    transform: translateY(180%);
-    opacity: 0.8;
-  }
-  100% {
-    transform: translateY(0%);
-    opacity: 0.15;
-  }
-}
-
-@keyframes dashFlow {
-  from {
-    stroke-dashoffset: 24;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-@keyframes packetPulse {
-  0%, 100% {
-    opacity: 0.2;
-    transform: scale(0.95);
-  }
-  50% {
-    opacity: 0.9;
-    transform: scale(1.05);
-  }
-}
-
-@keyframes loopOrbit {
-  0% {
-    stroke-dashoffset: 100;
-  }
-  100% {
-    stroke-dashoffset: 0;
-  }
-}
-
-.animate-scan-sweep {
-  animation: scanSweep 3.5s ease-in-out infinite;
-}
-
-.animate-dash-flow {
-  animation: dashFlow 2s linear infinite;
-}
-
-.animate-packet-pulse {
-  animation: packetPulse 2.5s ease-in-out infinite;
-}
-
-.animate-loop-orbit {
-  animation: loopOrbit 4s linear infinite;
 }
 
 /* Shimmer Wave for Custom Skeletonisers */
@@ -651,8 +640,7 @@
     scroll-behavior: auto !important;
   }
 
-  .animate-shimmer-wave,
-  .animate-loop-orbit,
+  [class*="animate-"]:not(.animate-spin),
   .ac-logo-ambient *,
   .ac-logo-backdrop *,
   .ac-logo-loading * {
@@ -660,17 +648,3 @@
     transition-duration: 0.01ms !important;
   }
 }
-
-/* Touch-safe hover lift (only active on pointer-fine devices) */
-@media (hover: hover) and (pointer: fine) {
-  .hover-lift {
-    transition:
-      transform 160ms var(--ease-out),
-      border-color 150ms ease,
-      background-color 150ms ease;
-  }
-  .hover-lift:hover {
-    transform: translateY(-2px);
-  }
-}
-

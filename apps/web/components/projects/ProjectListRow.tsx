@@ -184,8 +184,8 @@ export function ProjectListRow({
       }}
       className={`group grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-4 py-3.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500/60 ${PROJECT_LIST_DESKTOP_COLS} ${
         selected
-          ? "bg-[#181920] ring-1 ring-inset ring-indigo-500/40"
-          : "hover:bg-[#15161c]"
+          ? "bg-elevated ring-1 ring-inset ring-indigo-500/40"
+          : "hover:bg-raised"
       }`}
     >
       {/* Column 1: Deployment & Repository */}
@@ -206,7 +206,7 @@ export function ProjectListRow({
         {project.url && project.status === "Deployed" ? (
           <span
             title={project.url}
-            className="inline-block max-w-full truncate rounded border border-[#24262f] bg-[#09090b] px-2 py-0.5 font-mono text-[11px] text-emerald-300"
+            className="inline-block max-w-full truncate rounded border border-line bg-canvas px-2 py-0.5 font-mono text-[11px] text-emerald-300"
           >
             {project.url.replace(/^https?:\/\//, "")}
           </span>
@@ -245,7 +245,7 @@ export function ProjectListRow({
           href={projectHref}
           onClick={(e) => e.stopPropagation()}
           aria-label={`Open workspace for ${project.name}`}
-          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-[#24262f] bg-[#0c0c0e] px-2.5 font-mono text-[11px] font-medium text-zinc-300 transition-colors hover:border-[#3b3e4c] hover:text-white"
+          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-line bg-sidebar px-2.5 font-mono text-[11px] font-medium text-zinc-300 transition-colors hover:border-line-hover hover:text-white"
         >
           <span>Open</span>
           <ArrowUpRight className="h-3 w-3" />

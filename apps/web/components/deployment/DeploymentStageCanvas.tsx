@@ -35,7 +35,7 @@ export default function DeploymentStageCanvas({
   return (
     <div
       data-testid={`stage-canvas-${scene}`}
-      className="relative flex w-full items-center justify-center overflow-hidden rounded-xl border border-zinc-800/90 bg-[#09090b] p-2.5 sm:p-3"
+      className="relative flex w-full items-center justify-center overflow-hidden rounded-xl border border-zinc-800/90 bg-canvas p-2.5 sm:p-3"
     >
       <svg
         viewBox="0 0 360 176"

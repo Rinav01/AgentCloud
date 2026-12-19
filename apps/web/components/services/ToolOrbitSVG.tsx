@@ -323,7 +323,7 @@ export function ToolOrbitSVG({
                 }}
                 onMouseEnter={() => onHoverTool(t.name)}
                 onMouseLeave={() => onHoverTool(null)}
-                className={`cursor-pointer transition-all duration-200 ${
+                className={`cursor-pointer transition-[color,background-color,border-color,opacity,transform,box-shadow] duration-200 ${
                   count > 0 ? 'opacity-100' : 'opacity-40'
                 }`}
               >
@@ -342,7 +342,7 @@ export function ToolOrbitSVG({
                   fill="#09090b"
                   stroke={isActive ? t.color : isHovered ? '#a1a1aa' : count > 0 ? '#3f3f46' : '#27272a'}
                   strokeWidth={isActive ? 2.5 : 1.5}
-                  className="transition-all"
+                  className="transition-[color,background-color,border-color,opacity,transform,box-shadow]"
                 />
 
                 <circle

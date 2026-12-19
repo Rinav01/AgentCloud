@@ -1,84 +1,74 @@
 "use client";
 
 import React from "react";
-import { Terminal, Cpu, Box, Activity, ShieldCheck, Gauge, Server, HardDrive } from "lucide-react";
+import { Terminal, Server, HardDrive } from "lucide-react";
 import InteractiveFeatureWorkbench from "@/components/features/InteractiveFeatureWorkbench";
 import SandboxEnclaveGraphic from "@/components/graphics/SandboxEnclaveGraphic";
 
 export default function SandboxFeaturePage() {
   const steps = [
     {
-      id: "ephemeral-provisioning",
+      id: "ephemeral-container",
       number: "01",
-      title: "Ephemeral Container Enclave",
-      summary: "Provisions an isolated Docker container with zero persistent host contamination.",
-      details:
-        "Spins up dedicated container runners (e.g. sbx-8f4b1e2a) configured with non-root security contexts, isolated network bridges, and automatic teardown upon test completion.",
-      tags: ["Docker", "Non-Root", "Auto-Teardown"],
+      title: "A fresh container for every build",
+      summary: "Each build starts from a clean container on its own Docker network.",
+      details: "Containers run unprivileged and are removed when the run ends, so nothing carries over from one build to the next.",
+      tags: ["Docker", "Unprivileged", "Automatic cleanup"],
     },
     {
-      id: "cgroup-limits",
+      id: "cgroup-quotas",
       number: "02",
-      title: "Cgroup Resource Caps & Quotas",
-      summary: "Enforces hard memory limits (512MB) and 1.0 vCPU throttles via Linux cgroups.",
-      details:
-        "Prevents fork-bombs, runaway compile loops, and host resource starvation. If memory threshold is approached, the sandbox alerts the orchestration supervisor without crashing the node.",
-      tags: ["512MB RAM", "1.0 vCPU", "pids_limit=100"],
+      title: "Hard resource limits",
+      summary: "1 CPU, 512 MB of memory and 100 processes per build by default.",
+      details: "The container runtime enforces the limits, so a runaway build stops at its own ceiling instead of slowing down other apps.",
+      tags: ["1 CPU", "512 MB", "100 processes"],
     },
     {
-      id: "readonly-root",
+      id: "health-check",
       number: "03",
-      title: "Read-Only Root Filesystem",
-      summary: "Guarantees test hermeticity using isolated tmpfs mountpoints.",
-      details:
-        "System directories (/usr, /etc, /bin) are mounted strictly read-only. Temporary build artifacts and cache directories are isolated in RAM-backed tmpfs mounts.",
-      tags: ["read-only", "tmpfs", "hermetic"],
+      title: "A real health check",
+      summary: "Your app has to start and answer HTTP requests, not just compile.",
+      details: "AgentCloud waits for the server to listen on its port and then probes it. A build that compiles but never responds counts as a failure.",
+      tags: ["HTTP probe", "30 s command timeout"],
     },
     {
-      id: "sse-multiplexing",
+      id: "log-streaming",
       number: "04",
-      title: "Real-Time ANSI Log Streaming",
-      summary: "Multiplexes live stdout/stderr streams into Redis Pub/Sub directly to the browser.",
-      details:
-        "Streams test runner output (pytest, npm test, vitest) with ANSI color codes intact over Server-Sent Events with sub-50ms latency.",
-      tags: ["Server-Sent Events", "Redis", "sub-50ms"],
+      title: "Live logs",
+      summary: "Build and runtime output streams to your browser as it happens.",
+      details: "Logs arrive over Server-Sent Events with ANSI colours preserved, so you see the same output you would in a terminal.",
+      tags: ["Server-Sent Events", "ANSI colours"],
     },
   ];
 
   const quickSpecs = [
-    { label: "Memory Cap", value: "512 MB", icon: Cpu },
-    { label: "CPU Limit", value: "1.0 vCPU", icon: Gauge },
-    { label: "Teardown", value: "100% Auto", icon: Box },
+    { label: "CPU (default)", value: "1 core" },
+    { label: "Memory (default)", value: "512 MB" },
+    { label: "Processes (default)", value: "100" },
   ];
 
   const tabs = [
     {
       id: "visual-enclave",
-      label: "Visual Enclave",
+      label: "Overview",
       icon: Server,
-      badge: "ACTIVE",
       content: (
-        <div className="flex flex-col items-center justify-center py-6">
-          <div className="w-full max-w-md rounded-lg border border-zinc-800 bg-[#09090c] p-6 shadow-inner">
-            <div className="flex items-center justify-between pb-3 mb-4 border-b border-zinc-800/80 font-mono text-[11px]">
-              <span className="text-blue-400 font-semibold flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-blue-400 animate-ping" />
-                CONTAINER // sbx-8f4b1e2a
-              </span>
-              <span className="text-zinc-500">CGROUP: 512MB</span>
-            </div>
-            <SandboxEnclaveGraphic />
-            <div className="mt-4 pt-3 border-t border-zinc-800/80 flex items-center justify-between font-mono text-[10px] text-zinc-400">
-              <span>IMAGE: python:3.11-slim</span>
-              <span className="text-emerald-400">STATUS: TESTS_RUNNING</span>
-            </div>
+        <div className="mx-auto w-full max-w-md py-4 font-sans">
+          <div className="mb-5 flex items-center justify-between text-xs">
+            <span className="text-zinc-300">Container sbx-8f4b1e2a</span>
+            <span className="text-zinc-500">512 MB limit</span>
+          </div>
+          <SandboxEnclaveGraphic />
+          <div className="mt-5 flex items-center justify-between border-t border-line-subtle pt-4 text-xs">
+            <span className="font-mono text-zinc-500">Image: python:3.11-slim</span>
+            <span className="text-info">Running health check</span>
           </div>
         </div>
       ),
     },
     {
       id: "live-ansi-telemetry",
-      label: "Live ANSI Telemetry",
+      label: "Build log",
       icon: Terminal,
       content: (
         <div className="space-y-1 font-mono text-xs">
@@ -118,12 +108,12 @@ export default function SandboxFeaturePage() {
     },
     {
       id: "cgroup-stats",
-      label: "Cgroup Hardware Quotas",
+      label: "Resource limits",
       icon: HardDrive,
       content: (
         <div className="space-y-3 font-mono text-xs">
           <p className="text-zinc-500">{"// Kernel Cgroup Enclave Statistics"}</p>
-          <div className="rounded-lg border border-zinc-800 bg-[#09090b] p-3 space-y-2">
+          <div className="rounded-lg border border-zinc-800 bg-canvas p-3 space-y-2">
             <div>
               <div className="flex justify-between text-[11px] mb-1">
                 <span className="text-zinc-400">RAM Allocation (cgroup.memory)</span>
@@ -165,21 +155,13 @@ export default function SandboxFeaturePage() {
   return (
     <InteractiveFeatureWorkbench
       phaseNumber="02"
-      phaseBadge="PHASE 02 • EPHEMERAL DOCKER RUNTIME"
-      accentColor="blue"
-      title="Isolated Ephemeral Sandboxes"
-      description="Every Git revision is spun up in an isolated, resource-capped Docker container. AgentCloud runs automated unit and integration smoke tests while multiplexing live ANSI stdout and stderr streams over real-time Server-Sent Events."
+      title="Isolated sandboxes"
+      description="Every build runs in its own container with fixed resource limits, and has to pass a real HTTP health check before it gets anywhere near production."
       steps={steps}
       tabs={tabs}
       quickSpecs={quickSpecs}
-      prevLink={{
-        title: "01. AST Scanner",
-        href: "/features/scanner",
-      }}
-      nextLink={{
-        title: "03. AI Remediation",
-        href: "/features/remediation",
-      }}
+      prevLink={{ title: "Repository scanner", href: "/features/scanner" }}
+      nextLink={{ title: "AI repair", href: "/features/remediation" }}
     />
   );
 }

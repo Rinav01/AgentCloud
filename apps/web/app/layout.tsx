@@ -43,7 +43,7 @@ export default function RootLayout({
       className={`dark ${inter.variable} ${plusJakartaSans.variable} ${jetbrainsMono.variable}`}
       data-scroll-behavior="smooth"
     >
-      <body className="min-h-screen bg-[#09090b] text-white antialiased">
+      <body className="min-h-screen bg-canvas text-white antialiased">
         <a
           href="#main-content"
           className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-lg focus:bg-indigo-600 focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-white"

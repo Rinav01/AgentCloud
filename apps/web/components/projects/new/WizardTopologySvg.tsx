@@ -49,7 +49,7 @@ export default function WizardTopologySvg({
   return (
     <aside
       data-testid="wizard-topology-blueprint"
-      className="rounded-2xl border border-zinc-800 bg-[#111216] p-4 sm:p-5 shadow-xl"
+      className="rounded-2xl border border-zinc-800 bg-surface p-4 sm:p-5 shadow-xl"
     >
       <div className="flex items-center justify-between border-b border-zinc-800/80 pb-3">
         <div className="flex items-center gap-2">
@@ -58,13 +58,13 @@ export default function WizardTopologySvg({
             Live Deployment Blueprint
           </span>
         </div>
-        <span className="rounded border border-zinc-800 bg-[#09090b] px-2 py-0.5 font-mono text-[10px] text-zinc-400">
+        <span className="rounded border border-zinc-800 bg-canvas px-2 py-0.5 font-mono text-[10px] text-zinc-400">
           {archMode === "DUAL" ? "Dual-Repo Bridge" : "Single / Monorepo"}
         </span>
       </div>
 
       {/* Animated SVG Architecture Blueprint */}
-      <div className="mt-3 overflow-hidden rounded-xl border border-zinc-800/90 bg-[#09090b] p-2">
+      <div className="mt-3 overflow-hidden rounded-xl border border-zinc-800/90 bg-canvas p-2">
         <svg
           viewBox="0 0 340 186"
           className="h-auto w-full select-none"
@@ -306,7 +306,7 @@ export default function WizardTopologySvg({
       </div>
 
       {/* Live Summary Rows */}
-      <div className="mt-3.5 divide-y divide-zinc-800/80 rounded-xl border border-zinc-800/90 bg-[#09090b] text-xs">
+      <div className="mt-3.5 divide-y divide-zinc-800/80 rounded-xl border border-zinc-800/90 bg-canvas text-xs">
         <div className="flex items-center justify-between gap-2 px-3 py-2">
           <span className="flex items-center gap-1.5 text-zinc-400">
             <Layers className="h-3.5 w-3.5 text-zinc-500" />

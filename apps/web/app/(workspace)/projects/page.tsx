@@ -289,7 +289,7 @@ export default function ProjectsPage() {
     <AppShell>
       <div className="mx-auto w-full max-w-[1800px] space-y-5 px-4 py-6 sm:px-6 lg:px-8">
         {/* Compact Console Header */}
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[#24262f] pb-4">
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-line pb-4">
           <div className="min-w-0 space-y-1.5">
             <h1 className="font-heading text-xl font-semibold tracking-tight text-zinc-100 sm:text-2xl">
               Projects
@@ -298,7 +298,7 @@ export default function ProjectsPage() {
               <button
                 type="button"
                 onClick={() => handleStatusChange("All")}
-                className="inline-flex items-center gap-1.5 rounded-md border border-[#24262f] bg-[#111216] px-2.5 py-1 text-zinc-300 transition-colors hover:border-[#3b3e4c] cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1 text-zinc-300 transition-colors hover:border-line-hover cursor-pointer"
               >
                 <span className="text-zinc-500">Total</span>
                 <span className="font-semibold text-zinc-100">{stats.total}</span>
@@ -306,7 +306,7 @@ export default function ProjectsPage() {
               <button
                 type="button"
                 onClick={() => handleStatusChange("Deployed")}
-                className="inline-flex items-center gap-1.5 rounded-md border border-[#24262f] bg-[#111216] px-2.5 py-1 text-zinc-300 transition-colors hover:border-emerald-500/40 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1 text-zinc-300 transition-colors hover:border-emerald-500/40 cursor-pointer"
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                 <span className="text-zinc-500">Live</span>
@@ -318,7 +318,7 @@ export default function ProjectsPage() {
                 <button
                   type="button"
                   onClick={() => handleStatusChange("Stopped")}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-[#24262f] bg-[#111216] px-2.5 py-1 text-zinc-300 transition-colors hover:border-zinc-500/40 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1 text-zinc-300 transition-colors hover:border-zinc-500/40 cursor-pointer"
                 >
                   <span className="h-1.5 w-1.5 rounded-full bg-zinc-500" />
                   <span className="text-zinc-500">Stopped</span>
@@ -330,7 +330,7 @@ export default function ProjectsPage() {
               <button
                 type="button"
                 onClick={() => handleStatusChange("Processing")}
-                className="inline-flex items-center gap-1.5 rounded-md border border-[#24262f] bg-[#111216] px-2.5 py-1 text-zinc-300 transition-colors hover:border-blue-500/40 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1 text-zinc-300 transition-colors hover:border-blue-500/40 cursor-pointer"
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-blue-400" />
                 <span className="text-zinc-500">Active</span>
@@ -341,7 +341,7 @@ export default function ProjectsPage() {
               <button
                 type="button"
                 onClick={() => handleStatusChange("NeedsAttention")}
-                className="inline-flex items-center gap-1.5 rounded-md border border-[#24262f] bg-[#111216] px-2.5 py-1 text-zinc-300 transition-colors hover:border-amber-500/40 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1 text-zinc-300 transition-colors hover:border-amber-500/40 cursor-pointer"
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
                 <span className="text-zinc-500">Attention</span>
@@ -401,11 +401,11 @@ export default function ProjectsPage() {
                   gridFlip.capture();
                   setSearchTerm(e.target.value);
                 }}
-                className="h-9 w-full rounded-lg border border-[#24262f] bg-[#111216] pl-9 pr-3 font-mono text-xs text-zinc-200 placeholder:text-zinc-500 transition-colors focus:border-indigo-500/60 focus:outline-none"
+                className="h-9 w-full rounded-lg border border-line bg-surface pl-9 pr-3 font-mono text-xs text-zinc-200 placeholder:text-zinc-500 transition-colors focus:border-indigo-500/60 focus:outline-none"
               />
             </div>
 
-            <div className="flex items-center gap-1 overflow-x-auto rounded-lg border border-[#24262f] bg-[#111216] p-1 font-mono text-xs">
+            <div className="flex items-center gap-1 overflow-x-auto rounded-lg border border-line bg-surface p-1 font-mono text-xs">
               {[
                 { key: "All", label: "All" },
                 { key: "NeedsAttention", label: "Needs attention" },
@@ -429,7 +429,7 @@ export default function ProjectsPage() {
                     <span
                       ref={filterFlip.indicatorRef}
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 rounded-md bg-[#22242e]"
+                      className="pointer-events-none absolute inset-0 rounded-md bg-line"
                     />
                   )}
                   <span className="relative z-10">{opt.label}</span>
@@ -447,14 +447,14 @@ export default function ProjectsPage() {
                   e.target.value as "updated" | "name" | "status"
                 )
               }
-              className="h-9 rounded-lg border border-[#24262f] bg-[#111216] px-3 font-mono text-xs text-zinc-200 transition-colors focus:border-indigo-500/60 focus:outline-none"
+              className="h-9 rounded-lg border border-line bg-surface px-3 font-mono text-xs text-zinc-200 transition-colors focus:border-indigo-500/60 focus:outline-none"
             >
               <option value="updated">Sort: Recently updated</option>
               <option value="name">Sort: Name (A–Z)</option>
               <option value="status">Sort: Attention first</option>
             </select>
 
-            <span className="rounded-md border border-[#24262f] bg-[#111216] px-2.5 py-1.5 font-mono text-xs text-zinc-400 tabular-nums">
+            <span className="rounded-md border border-line bg-surface px-2.5 py-1.5 font-mono text-xs text-zinc-400 tabular-nums">
               {filteredProjects.length}{" "}
               {filteredProjects.length === 1 ? "project" : "projects"}
             </span>
@@ -498,15 +498,15 @@ export default function ProjectsPage() {
             <section
               aria-label="Deployments list"
               data-testid="deployments-list-panel"
-              className="flex flex-col overflow-hidden rounded-xl border border-[#24262f] bg-[#111216]"
+              className="flex flex-col overflow-hidden rounded-xl border border-line bg-surface"
             >
-              <div className="flex items-center justify-between border-b border-[#1e2029] bg-[#14151b] px-4 py-2.5 font-mono text-[11px] text-zinc-400 lg:hidden">
+              <div className="flex items-center justify-between border-b border-line-subtle bg-raised px-4 py-2.5 font-mono text-[11px] text-zinc-400 lg:hidden">
                 <span>Deployment</span>
                 <span>Status &amp; Workspace</span>
               </div>
               <div
                 data-testid="projects-table-header"
-                className={`hidden border-b border-[#1e2029] bg-[#14151b] px-4 py-2.5 font-mono text-[11px] text-zinc-400 lg:grid lg:items-center ${PROJECT_LIST_DESKTOP_COLS}`}
+                className={`hidden border-b border-line-subtle bg-raised px-4 py-2.5 font-mono text-[11px] text-zinc-400 lg:grid lg:items-center ${PROJECT_LIST_DESKTOP_COLS}`}
               >
                 <span>Deployment &amp; Repository</span>
                 <span>Endpoint</span>
@@ -516,7 +516,7 @@ export default function ProjectsPage() {
               <div
                 role="listbox"
                 aria-label="Projects"
-                className="divide-y divide-[#1e2029]"
+                className="divide-y divide-line-subtle"
               >
                 {filteredProjects.map((project, idx) => (
                   <ProjectListRow
@@ -535,7 +535,7 @@ export default function ProjectsPage() {
                   />
                 ))}
               </div>
-              <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[#1e2029] bg-[#0e0f13]/70 px-4 py-2.5 font-mono text-[11px] text-zinc-500">
+              <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-line-subtle bg-sunken/70 px-4 py-2.5 font-mono text-[11px] text-zinc-500">
                 <span className="tabular-nums">
                   Showing {filteredProjects.length} of {projects.length}{" "}
                   {projects.length === 1 ? "deployment" : "deployments"}

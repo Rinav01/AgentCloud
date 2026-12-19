@@ -467,7 +467,7 @@ export default function FinalDeploymentView({
     <div className="space-y-6">
       {/* For deployed projects: Pipeline Rail & Waterfall is collapsed behind a separate button */}
       {isDeployedState ? (
-        <div className="rounded-xl border border-[#24262f] bg-[#111216] overflow-hidden">
+        <div className="rounded-xl border border-line bg-surface overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-zinc-950/40">
             <div className="flex items-center gap-3">
               <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
@@ -517,7 +517,7 @@ export default function FinalDeploymentView({
         </div>
       ) : (
         /* Uncompleted / in-flight deployment: Compact summary header with expandable 7-stage waterfall */
-        <div className="rounded-xl border border-zinc-800 bg-[#121215] overflow-hidden">
+        <div className="rounded-xl border border-zinc-800 bg-surface overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:px-6">
             <div>
               <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
@@ -590,7 +590,7 @@ export default function FinalDeploymentView({
       )}
 
       {/* Production Live URL Card */}
-      <div className="relative overflow-hidden rounded-xl border border-zinc-800 bg-[#121215] p-4 sm:p-6">
+      <div className="relative overflow-hidden rounded-xl border border-zinc-800 bg-surface p-4 sm:p-6">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-start gap-3 min-w-0">
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
@@ -605,7 +605,7 @@ export default function FinalDeploymentView({
                   <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
                   {isRunning ? "RUNNING" : deployment?.state || "PENDING"}
                 </span>
-                <span className="rounded-full border border-zinc-800 bg-[#09090b] px-2.5 py-0.5 font-mono text-xs text-zinc-400">
+                <span className="rounded-full border border-zinc-800 bg-canvas px-2.5 py-0.5 font-mono text-xs text-zinc-400">
                   {isLiveState ? "HTTP 2xx Health Verified" : "Awaiting Health Verification"}
                 </span>
               </div>
@@ -652,7 +652,7 @@ export default function FinalDeploymentView({
 
         {/* Telemetry Metrics Grid */}
         <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-md border border-zinc-800 bg-[#09090b] p-4">
+          <div className="rounded-md border border-zinc-800 bg-canvas p-4">
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Container ID</span>
               <HardDrive className="h-4 w-4 text-emerald-400" />
@@ -668,7 +668,7 @@ export default function FinalDeploymentView({
             </div>
           </div>
 
-          <div className="rounded-md border border-zinc-800 bg-[#09090b] p-4">
+          <div className="rounded-md border border-zinc-800 bg-canvas p-4">
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Health Status</span>
               <ShieldCheck className="h-4 w-4 text-emerald-400" />
@@ -679,7 +679,7 @@ export default function FinalDeploymentView({
             <div className="mt-1 text-xs text-zinc-500">Traefik health checks active</div>
           </div>
 
-          <div className="rounded-md border border-zinc-800 bg-[#09090b] p-4">
+          <div className="rounded-md border border-zinc-800 bg-canvas p-4">
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>CPU Usage</span>
               <Cpu className="h-4 w-4 text-indigo-400" />
@@ -690,7 +690,7 @@ export default function FinalDeploymentView({
             <div className="mt-1 text-xs text-zinc-500">Normal load</div>
           </div>
 
-          <div className="rounded-md border border-zinc-800 bg-[#09090b] p-4">
+          <div className="rounded-md border border-zinc-800 bg-canvas p-4">
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Memory Usage</span>
               <Activity className="h-4 w-4 text-blue-400" />
@@ -734,25 +734,25 @@ export default function FinalDeploymentView({
       </div>
 
       {/* Streaming Runtime Logs Viewer */}
-      <div className="overflow-hidden rounded-xl border border-[#24262f] bg-[#09090b]">
-        <div className="flex flex-col gap-3 border-b border-[#24262f] bg-[#111216] px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+      <div className="overflow-hidden rounded-xl border border-line bg-canvas">
+        <div className="flex flex-col gap-3 border-b border-line bg-surface px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
             <span className="flex items-center gap-2 font-mono text-xs text-zinc-200">
               <Terminal className="h-4 w-4 text-emerald-400" />
               Container Runtime Log Stream
             </span>
-            <span className="flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-300">
+            <span className="flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] text-emerald-300">
               <Radio className="h-3 w-3 animate-pulse" /> Live Feed
             </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-            <div className="flex items-center gap-1 rounded-md border border-zinc-800 bg-[#09090b] p-0.5 text-xs">
+            <div className="flex items-center gap-1 rounded-md border border-zinc-800 bg-canvas p-0.5 text-xs">
               {(["ALL", "INFO", "WARN", "ERROR"] as const).map((lvl) => (
                 <button
                   key={lvl}
                   onClick={() => setLogLevelFilter(lvl)}
-                  className={`rounded px-2 py-0.5 font-mono text-[10px] ${logLevelFilter === lvl
+                  className={`rounded px-2 py-0.5 font-mono text-[11px] ${logLevelFilter === lvl
                       ? "bg-zinc-800 text-zinc-100"
                       : "text-zinc-500 hover:text-zinc-300"
                     }`}
@@ -769,7 +769,7 @@ export default function FinalDeploymentView({
                 placeholder="Search runtime logs..."
                 value={searchFilter}
                 onChange={(e) => setSearchFilter(e.target.value)}
-                className="rounded-md border border-zinc-800 bg-[#09090b] pl-8 pr-3 py-1 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-zinc-600"
+                className="rounded-md border border-zinc-800 bg-canvas pl-8 pr-3 py-1 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-zinc-600"
               />
             </div>
 

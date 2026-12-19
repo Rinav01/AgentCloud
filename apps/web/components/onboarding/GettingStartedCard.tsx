@@ -133,12 +133,12 @@ export default function GettingStartedCard({
   return (
     <section
       aria-label="Getting started checklist"
-      className="overflow-hidden rounded-xl border border-[#24262f] bg-[#111216] p-4 sm:p-5"
+      className="overflow-hidden rounded-xl border border-line bg-surface p-4 sm:p-5"
     >
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/30 bg-indigo-500/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/30 bg-indigo-500/15 px-2.5 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-indigo-300">
               <Sparkles className="h-3 w-3" />
               First-Time Launch Guide
             </span>
@@ -185,7 +185,7 @@ export default function GettingStartedCard({
               className={`flex h-full flex-col justify-between rounded-xl border p-3.5 transition-[border-color,background-color] duration-150 ${
                 s.done
                   ? "border-emerald-500/25 bg-emerald-950/10"
-                  : "border-[#24262f] bg-[#0c0c0e] hover:border-[#3b3e4c]"
+                  : "border-line bg-sidebar hover:border-line-hover"
               }`}
             >
               <div>

@@ -97,10 +97,10 @@ export default function GatekeeperModal({
       onBackdropClick={onClose}
       data-testid="gatekeeper-modal"
       backdropClassName="fixed inset-0 z-50 flex justify-center bg-black/85 p-4 overflow-y-auto"
-      panelClassName="w-full max-w-xl overflow-hidden rounded-2xl border border-zinc-700 bg-[#16161a] shadow-2xl"
+      panelClassName="w-full max-w-xl overflow-hidden rounded-2xl border border-zinc-700 bg-raised shadow-2xl"
     >
         {/* Modal Header */}
-        <div className="flex items-center justify-between border-b border-zinc-800 bg-[#111216] px-4 py-3.5 sm:px-5">
+        <div className="flex items-center justify-between border-b border-zinc-800 bg-surface px-4 py-3.5 sm:px-5">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
               <ShieldCheck className="h-4 w-4" />
@@ -134,12 +134,12 @@ export default function GatekeeperModal({
           )}
 
           {/* Animated Cryptographic Shield & Router Cutover Schematic */}
-          <div className="overflow-hidden rounded-xl border border-zinc-800 bg-[#09090b] px-3 py-1">
+          <div className="overflow-hidden rounded-xl border border-zinc-800 bg-canvas px-3 py-1">
             <GatekeeperDigestGraphic />
           </div>
 
           {/* Cryptographic Digest Box */}
-          <div className="rounded-xl border border-zinc-800 bg-[#09090b] p-3.5">
+          <div className="rounded-xl border border-zinc-800 bg-canvas p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-zinc-400">
                 <Lock className="h-3 w-3 text-emerald-400" />
@@ -178,7 +178,7 @@ export default function GatekeeperModal({
             <p className="text-xs font-medium text-zinc-300">
               What was verified before reaching this gate
             </p>
-            <div className="divide-y divide-zinc-800/80 rounded-xl border border-zinc-800 bg-[#121215]">
+            <div className="divide-y divide-zinc-800/80 rounded-xl border border-zinc-800 bg-surface">
               <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
                 <span className="flex items-center gap-2 text-zinc-200">
                   <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
@@ -211,7 +211,7 @@ export default function GatekeeperModal({
         </div>
 
         {/* Responsive Modal Footer */}
-        <div className="flex flex-col-reverse gap-2 border-t border-zinc-800 bg-[#111216] px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+        <div className="flex flex-col-reverse gap-2 border-t border-zinc-800 bg-surface px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
           <button
             type="button"
             disabled={submitting}

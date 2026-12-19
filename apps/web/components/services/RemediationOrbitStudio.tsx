@@ -225,7 +225,7 @@ export function RemediationOrbitStudio({ compact = false }: RemediationOrbitStud
   return (
     <div className="space-y-6">
       {/* 1. Explainer Header & Mission Banner */}
-      <div className="rounded-xl border border-zinc-800 bg-[#121215] p-5 shadow-lg">
+      <div className="rounded-xl border border-zinc-800 bg-surface p-5 shadow-lg">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3 py-1 text-[11px] font-mono uppercase tracking-wider text-indigo-300 mb-2">
@@ -275,7 +275,7 @@ export function RemediationOrbitStudio({ compact = false }: RemediationOrbitStud
             <button
               type="button"
               onClick={handleReplayTape}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#09090b] hover:bg-zinc-900 px-3 py-2 text-xs font-mono text-zinc-300 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-canvas hover:bg-zinc-900 px-3 py-2 text-xs font-mono text-zinc-300 transition-colors cursor-pointer"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Restart (Step 1)
@@ -286,7 +286,7 @@ export function RemediationOrbitStudio({ compact = false }: RemediationOrbitStud
         {/* Expandable 3-Phase Interactive Workflow Guide */}
         {showWorkflowGuide && (
           <div className="mt-4 pt-4 border-t border-zinc-800/80 grid grid-cols-1 md:grid-cols-3 gap-3 animate-in fade-in duration-200">
-            <div className="rounded-lg border border-zinc-800 bg-[#09090b] p-3 space-y-1">
+            <div className="rounded-lg border border-zinc-800 bg-canvas p-3 space-y-1">
               <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
                 <span className="flex h-5 w-5 items-center justify-center rounded-full bg-zinc-800 text-[10px] text-zinc-300 font-mono">1</span>
                 <span>1. Deep Codebase Inspection</span>
@@ -322,7 +322,7 @@ export function RemediationOrbitStudio({ compact = false }: RemediationOrbitStud
       {/* 2. Tool Orbit Ring (Left) + Execution Trace Tape (Right) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left: 9-Tool Orbit SVG & Legend */}
-        <div className="lg:col-span-6 rounded-xl border border-zinc-800 bg-[#121215] p-5 flex flex-col justify-between shadow-lg">
+        <div className="lg:col-span-6 rounded-xl border border-zinc-800 bg-surface p-5 flex flex-col justify-between shadow-lg">
           <div>
             <div className="flex items-center justify-between">
               <div>
@@ -333,7 +333,7 @@ export function RemediationOrbitStudio({ compact = false }: RemediationOrbitStud
                   9 Sandbox Tools Around Gemini Core
                 </h4>
               </div>
-              <span className="rounded-md border border-zinc-800 bg-[#09090b] px-2.5 py-1 text-[11px] font-mono text-zinc-400">
+              <span className="rounded-md border border-zinc-800 bg-canvas px-2.5 py-1 text-[11px] font-mono text-zinc-400">
                 Active: <span className="text-emerald-400 font-semibold">{currentCall.tool}()</span>
               </span>
             </div>
@@ -352,7 +352,7 @@ export function RemediationOrbitStudio({ compact = false }: RemediationOrbitStud
           />
 
           {/* Interactive Tool Description Card on Hover / Active */}
-          <div className="rounded-lg border border-zinc-800/90 bg-[#09090b] p-3 my-2">
+          <div className="rounded-lg border border-zinc-800/90 bg-canvas p-3 my-2">
             <div className="flex items-center justify-between text-xs">
               <div className="flex items-center gap-2">
                 <span
@@ -397,7 +397,7 @@ export function RemediationOrbitStudio({ compact = false }: RemediationOrbitStud
         </div>
 
         {/* Right: 15-Step Tool Call Tape & Active Call Inspector */}
-        <div className="lg:col-span-6 rounded-xl border border-zinc-800 bg-[#121215] p-5 flex flex-col justify-between space-y-4 shadow-lg">
+        <div className="lg:col-span-6 rounded-xl border border-zinc-800 bg-surface p-5 flex flex-col justify-between space-y-4 shadow-lg">
           <div>
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
@@ -408,7 +408,7 @@ export function RemediationOrbitStudio({ compact = false }: RemediationOrbitStud
                   type="button"
                   onClick={handlePrevStep}
                   disabled={activeIdx === 0}
-                  className="rounded border border-zinc-800 bg-[#09090b] p-1 text-zinc-300 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                  className="rounded border border-zinc-800 bg-canvas p-1 text-zinc-300 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
                   title="Previous Step"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
@@ -420,7 +420,7 @@ export function RemediationOrbitStudio({ compact = false }: RemediationOrbitStud
                   type="button"
                   onClick={handleNextStep}
                   disabled={activeIdx === calls.length - 1}
-                  className="rounded border border-zinc-800 bg-[#09090b] p-1 text-zinc-300 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                  className="rounded border border-zinc-800 bg-canvas p-1 text-zinc-300 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
                   title="Next Step"
                 >
                   <ChevronRight className="h-3.5 w-3.5" />
@@ -447,12 +447,12 @@ export function RemediationOrbitStudio({ compact = false }: RemediationOrbitStud
                     setPlaying(false);
                     setActiveIdx(i);
                   }}
-                  className={`rounded-lg border px-2 py-2 text-left font-mono transition-all cursor-pointer ${
+                  className={`rounded-lg border px-2 py-2 text-left font-mono transition-[color,background-color,border-color,opacity,transform,box-shadow] cursor-pointer ${
                     isCurrent
                       ? 'border-emerald-500 bg-emerald-500/15 text-zinc-100 ring-1 ring-emerald-500/30 shadow-sm'
                       : isPast
-                      ? 'border-zinc-700 bg-[#09090b] text-zinc-300 hover:border-zinc-600'
-                      : 'border-zinc-800/80 bg-[#09090b]/50 text-zinc-500 hover:border-zinc-700'
+                      ? 'border-zinc-700 bg-canvas text-zinc-300 hover:border-zinc-600'
+                      : 'border-zinc-800/80 bg-canvas/50 text-zinc-500 hover:border-zinc-700'
                   }`}
                 >
                   <div className="flex items-center justify-between text-[10px]">
@@ -473,7 +473,7 @@ export function RemediationOrbitStudio({ compact = false }: RemediationOrbitStud
           </div>
 
           {/* Active Call Rich Inspector Card */}
-          <div className="rounded-xl border border-zinc-800 bg-[#09090b] p-4 space-y-3 shadow-inner">
+          <div className="rounded-xl border border-zinc-800 bg-canvas p-4 space-y-3 shadow-inner">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-2.5">
               <div>
                 <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
@@ -516,7 +516,7 @@ export function RemediationOrbitStudio({ compact = false }: RemediationOrbitStud
               <div className="text-[10px] font-mono uppercase text-zinc-500 mb-1">
                 Tool Input Arguments
               </div>
-              <pre className="rounded-lg border border-zinc-800/90 bg-[#121215] p-2.5 text-xs font-mono text-zinc-200 overflow-x-auto max-h-[110px]">
+              <pre className="rounded-lg border border-zinc-800/90 bg-surface p-2.5 text-xs font-mono text-zinc-200 overflow-x-auto max-h-[110px]">
                 {JSON.stringify(currentCall.args, null, 2)}
               </pre>
             </div>
@@ -534,7 +534,7 @@ export function RemediationOrbitStudio({ compact = false }: RemediationOrbitStud
           </div>
 
           {/* Post-Remediation Operator Notes */}
-          <div className="rounded-xl border border-zinc-800 bg-[#09090b] p-3.5 space-y-2">
+          <div className="rounded-xl border border-zinc-800 bg-canvas p-3.5 space-y-2">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5 text-[11px] font-mono uppercase text-indigo-400 font-semibold">
                 <Wrench className="h-3.5 w-3.5" />
@@ -543,7 +543,7 @@ export function RemediationOrbitStudio({ compact = false }: RemediationOrbitStud
               <span className="text-[10px] font-mono text-zinc-500">2 Actions Pending</span>
             </div>
             {DEMO_USER_ACTIONS.map((note, idx) => (
-              <div key={idx} className="text-xs text-zinc-300 flex items-start gap-2 bg-[#121215] p-2 rounded-lg border border-zinc-800/60">
+              <div key={idx} className="text-xs text-zinc-300 flex items-start gap-2 bg-surface p-2 rounded-lg border border-zinc-800/60">
                 <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0 mt-0.5" />
                 <span className="leading-snug">{note}</span>
               </div>
@@ -555,7 +555,7 @@ export function RemediationOrbitStudio({ compact = false }: RemediationOrbitStud
       {/* 3. Unified Git Diff Studio & Before/After Score */}
       {!compact && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-4 rounded-xl border border-zinc-800 bg-[#121215] p-5 flex flex-col justify-between shadow-lg">
+          <div className="lg:col-span-4 rounded-xl border border-zinc-800 bg-surface p-5 flex flex-col justify-between shadow-lg">
             <div>
               <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
                 Verification Delta
@@ -578,7 +578,7 @@ export function RemediationOrbitStudio({ compact = false }: RemediationOrbitStud
             </div>
           </div>
 
-          <div className="lg:col-span-8 rounded-xl border border-zinc-800 bg-[#121215] p-5 space-y-3 shadow-lg">
+          <div className="lg:col-span-8 rounded-xl border border-zinc-800 bg-surface p-5 space-y-3 shadow-lg">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <FileDiff className="h-4 w-4 text-emerald-400" />
