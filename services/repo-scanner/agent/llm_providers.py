@@ -171,7 +171,7 @@ class GeminiProvider(ProviderAdapter):
     def __init__(self, api_key: str, model_name: str | None = None):
         from google import genai
         from google.genai import types as genai_types
-        self.client = genai.Client(api_key=api_key, http_options={"timeout": 60000})
+        self.client = genai.Client(api_key=api_key, http_options={"timeout": int(float(os.getenv("LLM_TIMEOUT_SECONDS", "120")) * 1000)})
         self.model_name = model_name or os.getenv("GEMINI_MODEL", "gemini-4-carbon")
         self.messages: List[Dict[str, Any]] = []
         
@@ -222,7 +222,6 @@ class GeminiProvider(ProviderAdapter):
         
     def _execute_with_retry(self, action):
         max_retries = 3
-        deadline = time.monotonic() + 15.0
         for attempt in range(max_retries):
             try:
                 return action()
@@ -233,10 +232,10 @@ class GeminiProvider(ProviderAdapter):
                     for code in ["429", "500", "502", "503", "504", "MALFORMED_FUNCTION_CALL", "function_call"]
                 )
                 if transient:
-                    if attempt == max_retries - 1 or time.monotonic() >= deadline:
+                    if attempt == max_retries - 1:
                         logger.error("Gemini API/tool-call failed after %d attempts: %s", max_retries, e)
                         raise e
-                    sleep_time = min(2 ** (attempt + 1), 8.0, max(0.1, deadline - time.monotonic()))
+                    sleep_time = min(2 ** (attempt + 1), 8.0)
                     logger.warning("Gemini transient/tool-call error (%s). Retrying in %.1fs...", e, sleep_time)
                     time.sleep(sleep_time)
                 else:
@@ -327,22 +326,21 @@ def _parse_json_tool_calls_from_text(text: str) -> List[FunctionCall]:
 class OpenAIProvider(ProviderAdapter):
     def __init__(self, api_key: str, base_url: str = None, model_name: str = "gpt-4o"):
         from openai import OpenAI
-        self.client = OpenAI(api_key=api_key, base_url=base_url, timeout=60.0)
+        self.client = OpenAI(api_key=api_key, base_url=base_url, timeout=float(os.getenv("LLM_TIMEOUT_SECONDS", "120")))
         self.model_name = model_name
         self.messages = []
         
     def _execute_with_retry(self, action):
         max_retries = 3
-        deadline = time.monotonic() + 15.0
         for attempt in range(max_retries):
             try:
                 return action()
             except Exception as e:
                 error_str = str(e)
                 if any(code in error_str for code in ["429", "500", "502", "503", "504"]):
-                    if attempt == max_retries - 1 or time.monotonic() >= deadline:
+                    if attempt == max_retries - 1:
                         raise e
-                    sleep_time = min(2 ** (attempt + 1), 8.0, max(0.1, deadline - time.monotonic()))
+                    sleep_time = min(2 ** (attempt + 1), 8.0)
                     logger.warning("OpenAI/Groq Transient API error (%s). Retrying in %.1fs...", e, sleep_time)
                     time.sleep(sleep_time)
                 else:

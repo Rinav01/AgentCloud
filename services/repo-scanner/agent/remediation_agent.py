@@ -47,6 +47,7 @@ MAX_ATTEMPTS = 3
 # Per-command timeout (seconds) & total remediation wall-clock budget (3 minutes)
 MAX_COMMAND_TIMEOUT_SECONDS = 20
 REMEDIATION_BUDGET_SECONDS = 180
+MAX_TOOL_RESULT_CHARS = int(os.getenv("MAX_TOOL_RESULT_CHARS", "20000"))
 
 
 class RemediationUnavailableError(RuntimeError):
@@ -269,13 +270,27 @@ class RemediationAgent:
                     except Exception:
                         pass
 
+                result_text = str(result) if not isinstance(result, str) else result
+                if len(result_text) > MAX_TOOL_RESULT_CHARS:
+                    result_text = (
+                        result_text[:MAX_TOOL_RESULT_CHARS]
+                        + f"\n...[truncated {len(result_text) - MAX_TOOL_RESULT_CHARS} chars]"
+                    )
                 tool_results.append({
                     "id": fc.id,
                     "name": name,
-                    "result": str(result) if not isinstance(result, str) else result
+                    "result": result_text,
                 })
 
-            function_calls = self._provider.send_tool_results(tool_results)
+            try:
+                function_calls = self._provider.send_tool_results(tool_results)
+            except Exception as exc:
+                if any(c in str(exc) for c in ("504", "DEADLINE_EXCEEDED", "timed out", "Timeout")):
+                    raise RuntimeError(
+                        f"LLM timeout after {tool_call_count} tool calls "
+                        f"(raise LLM_TIMEOUT_SECONDS or reduce context): {exc}"
+                    ) from exc
+                raise
 
         diff = self._get_final_diff()
         try:
