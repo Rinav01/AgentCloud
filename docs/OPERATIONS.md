@@ -106,6 +106,7 @@ The frontend does not read `.env`. Its few settings are in
 | Connect lands on localhost | GitHub App's first redirect URI is localhost | In the GitHub App settings keep only `https://agentcloud.kiitroboticsociety.in/github/callback` |
 | Backend fails to start | Bad `.env` value or docker-tester down | `journalctl --user -u agentcloud-backend -n 100 --no-pager` |
 | `/readyz` says degraded | Shows which of database / redis / docker_tester is down | `docker ps`, then that container's logs |
+| After GitHub connect you land on `/login?next=/projects/new` | Session rotation race (single active session). `apps/web/proxy.ts` must not delete cookies on a 401 or act on prefetch requests (fixed) | Rebuild the frontend with `scripts/install-frontend-service.sh`; log in once and reconnect |
 | Client app gives 404 or "not running" | App container stopped | `docker ps -a`, `docker logs app-<name>-<id>`, `docker logs agentcloud-app-router-1` |
 
 ### Debug a GitHub connect attempt
