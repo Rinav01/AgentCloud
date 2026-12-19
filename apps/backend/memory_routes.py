@@ -9,17 +9,19 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 
 try:
     from hindsight_memory import default_memory_service
     from memory_demo import run_seeded_demo_sequence
+    from session_auth import get_current_session, require_admin
 except ImportError:
     from apps.backend.hindsight_memory import default_memory_service
     from apps.backend.memory_demo import run_seeded_demo_sequence
+    from apps.backend.session_auth import get_current_session, require_admin
 
-router = APIRouter(prefix="/memory", tags=["memory"])
+router = APIRouter(prefix="/memory", tags=["memory"], dependencies=[Depends(get_current_session)])
 
 
 class ToggleMemoryRequest(BaseModel):
@@ -48,7 +50,7 @@ def get_memory_status() -> dict[str, Any]:
     }
 
 
-@router.post("/toggle")
+@router.post("/toggle", dependencies=[Depends(require_admin)])
 def toggle_memory(body: ToggleMemoryRequest) -> dict[str, Any]:
     default_memory_service.enabled = bool(body.enabled)
     default_memory_service._health_cache = None
