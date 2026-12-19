@@ -305,5 +305,12 @@ class SessionLifecycleManager:
                 pass
 
 
-session_lifecycle = SessionLifecycleManager()
+# The module can be imported as both ``session_lifecycle`` and ``apps.backend.session_lifecycle``
+# (PYTHONPATH exposes both). Share one manager so every importer sees the same session state;
+# otherwise login registers a session in one copy and ``/api/auth/me`` rejects it from the other.
+import sys as _sys
+
+_peer_name = "apps.backend.session_lifecycle" if __name__ == "session_lifecycle" else "session_lifecycle"
+_peer = _sys.modules.get(_peer_name)
+session_lifecycle = getattr(_peer, "session_lifecycle", None) or SessionLifecycleManager()
 
