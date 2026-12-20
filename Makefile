@@ -4,7 +4,7 @@ COMPOSE ?= docker compose
 PROD := $(COMPOSE) -f docker-compose.prod.yml
 SANDBOX_IMAGE ?= agentcloud-analyzer-sandbox:latest
 
-.PHONY: help env sandbox-image up down logs ps test test-all lint migrate prod-up prod-down prod-logs backup-db
+.PHONY: help env sandbox-image up down logs ps test test-all lint migrate prod-up prod-down prod-logs backup-db repomix repomix-tree repomix-compress repomix-md repomix-mcp
 
 help:
 	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -52,3 +52,18 @@ prod-logs:
 backup-db: ## Dump Postgres to ./backups/
 	@mkdir -p backups
 	$(PROD) exec -T postgres sh -c 'pg_dump -U "$$POSTGRES_USER" -Fc "$$POSTGRES_DB"' > backups/agentcloud-$$(date +%Y%m%d-%H%M%S).dump
+
+repomix: ## Pack the repository into repomix-output.xml
+	npx --yes repomix
+
+repomix-tree: ## Generate a Repomix codebase tree (repomix-tree.txt)
+	npx --yes repomix --no-files --no-file-summary --style plain -o repomix-tree.txt
+
+repomix-compress: ## Pack the repository with Tree-sitter compression (~70% fewer tokens)
+	npx --yes repomix --compress -o repomix-output.compressed.xml
+
+repomix-md: ## Pack the repository as Markdown (repomix-output.md)
+	npx --yes repomix --style markdown -o repomix-output.md
+
+repomix-mcp: ## Start Repomix as an MCP server
+	npx --yes repomix --mcp

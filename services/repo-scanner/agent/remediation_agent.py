@@ -47,6 +47,7 @@ MAX_ATTEMPTS = 3
 # Per-command timeout (seconds) & total remediation wall-clock budget (3 minutes)
 MAX_COMMAND_TIMEOUT_SECONDS = 20
 REMEDIATION_BUDGET_SECONDS = 180
+MAX_TOOL_RESULT_CHARS = int(os.getenv("MAX_TOOL_RESULT_CHARS", "20000"))
 
 
 class RemediationUnavailableError(RuntimeError):
@@ -235,6 +236,7 @@ class RemediationAgent:
         post_analysis: dict | None = None
         deadline = time.monotonic() + REMEDIATION_BUDGET_SECONDS
 
+        self._emit(f"[REMEDIATE:THINK] Diagnosing failure & planning patch (attempt {attempt})...")
         function_calls = self._provider.send_message(user_prompt, system_prompt=SYSTEM_PROMPT)
 
         while tool_call_count < MAX_TOOL_CALLS_PER_ATTEMPT and time.monotonic() < deadline:
@@ -269,13 +271,27 @@ class RemediationAgent:
                     except Exception:
                         pass
 
+                result_text = str(result) if not isinstance(result, str) else result
+                if len(result_text) > MAX_TOOL_RESULT_CHARS:
+                    result_text = (
+                        result_text[:MAX_TOOL_RESULT_CHARS]
+                        + f"\n...[truncated {len(result_text) - MAX_TOOL_RESULT_CHARS} chars]"
+                    )
                 tool_results.append({
                     "id": fc.id,
                     "name": name,
-                    "result": str(result) if not isinstance(result, str) else result
+                    "result": result_text,
                 })
 
-            function_calls = self._provider.send_tool_results(tool_results)
+            try:
+                function_calls = self._provider.send_tool_results(tool_results)
+            except Exception as exc:
+                if any(c in str(exc) for c in ("504", "DEADLINE_EXCEEDED", "timed out", "Timeout")):
+                    raise RuntimeError(
+                        f"LLM timeout after {tool_call_count} tool calls "
+                        f"(raise LLM_TIMEOUT_SECONDS or reduce context): {exc}"
+                    ) from exc
+                raise
 
         diff = self._get_final_diff()
         try:
@@ -364,6 +380,16 @@ class RemediationAgent:
                 )
                 if not decision.allowed:
                     raise PolicyViolationError(decision)
+
+            target_hint = ""
+            if isinstance(args, dict):
+                raw_hint = args.get("path") or args.get("pattern") or args.get("command") or ""
+                if raw_hint:
+                    hint_str = str(raw_hint).strip().splitlines()[0][:80]
+                    if self.secret_redactor is not None:
+                        hint_str = self.secret_redactor.redact(hint_str)
+                    target_hint = f" ({hint_str})"
+            self._emit(f"[REMEDIATE:TOOL:START] {name}{target_hint}")
 
             if name == "list_files":
                 result = self.tools.list_files(args.get("path", "."))

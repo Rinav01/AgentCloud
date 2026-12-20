@@ -28,7 +28,7 @@ flowchart LR
     Worker --> Tester
     Tester --> Sandbox["Isolated Sandbox<br/>(Analyzer + AI Agent)"]
     Tester --> TenantApp["User App Container<br/>(Non-Root, Tenant Bridge)"]
-    Traefik["Traefik / App Router<br/>(*.APPS_DOMAIN)"] --> TenantApp
+    Router["App Router<br/>(*.APPS_DOMAIN)"] --> TenantApp
 ```
 
 > See [docs/architecture/overview.md](docs/architecture/overview.md) for full network isolation boundaries, routing invariants, and ADRs.

@@ -48,21 +48,45 @@ class _FakeExisting:
 
 
 class _FakeNextContainer:
-    def __init__(self, *, status="running", exit_code=0, logs_text=b"booting...\n", ip="127.0.0.1"):
+    def __init__(
+        self,
+        *,
+        status="running",
+        exit_code=0,
+        logs_text=b"booting...\n",
+        ip="127.0.0.1",
+        health_status: str | None = None,
+        exec_exit_code: int | None = None,
+    ):
         self.id = "cnt-next"
         self.status = status
         self._exit_code = exit_code
         self._logs = logs_text
         self._ip = ip
+        self._health_status = health_status
+        self._exec_exit_code = exec_exit_code
+        self.exec_calls: list[list[str]] = []
         self.removed = False
         self.renamed_to: str | None = None
 
     @property
     def attrs(self):
+        state: dict[str, object] = {"ExitCode": self._exit_code}
+        if self._health_status is not None:
+            state["Health"] = {"Status": self._health_status}
         return {
-            "State": {"ExitCode": self._exit_code},
+            "State": state,
             "NetworkSettings": {"Networks": {"agentcloud-apps": {"IPAddress": self._ip}}},
         }
+
+    def exec_run(self, cmd):
+        self.exec_calls.append(list(cmd))
+
+        class _ExecRes:
+            def __init__(self, code: int):
+                self.exit_code = code
+
+        return _ExecRes(1 if self._exec_exit_code is None else self._exec_exit_code)
 
     def reload(self):
         pass
@@ -226,3 +250,53 @@ def test_replacement_never_binds_times_out_with_structured_error_and_cleanup():
     assert "Still warming up..." in body["container_logs"]
     assert next_c.removed is True
     assert "app-quartermaster-c7a312-next" in docker.removed_names
+
+
+def test_replacement_succeeds_when_docker_healthcheck_reports_healthy():
+    """Running -next container with Docker HEALTHCHECK=healthy cuts over even when bridge IP is unreachable."""
+    port = _free_port()
+    next_c = _FakeNextContainer(status="running", health_status="healthy", ip="172.27.0.99")
+    docker = _FakeDocker(next_c)
+    deployer = AppDeployer(lambda: docker, settings=TesterSettings(apps_network="agentcloud-apps"))
+    deployer._sync_app_router = lambda *a, **kw: None
+    deployer._remove_container = lambda n: docker.removed_names.append(n)
+
+    res = deployer.deploy(
+        slug="quartermaster-c7a312",
+        image="agentcloud/app-qm:v2",
+        port=port,
+        env={},
+        deployment_id="dep-4",
+        startup_timeout_seconds=5.0,
+    )
+    assert res["container_name"] == "app-quartermaster-c7a312"
+    assert next_c.renamed_to == "app-quartermaster-c7a312"
+    assert next_c.removed is False
+
+
+def test_replacement_uses_multi_runtime_exec_probe_on_isolated_bridge():
+    """When direct HTTP raises OSError, exec_run falls back to bun/node/curl/python3/proc probe cleanly."""
+    port = _free_port()
+    next_c = _FakeNextContainer(status="running", ip="127.0.0.1", exec_exit_code=0)
+    docker = _FakeDocker(next_c)
+    deployer = AppDeployer(lambda: docker, settings=TesterSettings(apps_network="agentcloud-apps"))
+    deployer._sync_app_router = lambda *a, **kw: None
+    deployer._remove_container = lambda n: docker.removed_names.append(n)
+
+    res = deployer.deploy(
+        slug="quartermaster-c7a312",
+        image="agentcloud/app-qm:v2",
+        port=port,
+        env={},
+        deployment_id="dep-5",
+        startup_timeout_seconds=5.0,
+    )
+    assert res["container_name"] == "app-quartermaster-c7a312"
+    assert next_c.renamed_to == "app-quartermaster-c7a312"
+    assert len(next_c.exec_calls) == 1
+    cmd = next_c.exec_calls[0]
+    assert cmd[:2] == ["sh", "-c"]
+    assert cmd[3:] == ["_", f"http://127.0.0.1:{port}/", str(port), f"{port:04X}"]
+    script = cmd[2]
+    for token in ("bun", "node", "curl", "python3", "/proc/net/tcp"):
+        assert token in script

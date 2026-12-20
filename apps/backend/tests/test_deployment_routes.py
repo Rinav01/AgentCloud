@@ -472,6 +472,82 @@ class DeploymentRoutesTests(unittest.TestCase):
         new_id = resp.json()["deployment_id"]
         self.assertEqual(secret_store.keys(new_id), ["DATABASE_URL", "SESSION_SECRET"])
 
+    def test_should_promote_live_state_blocks_active_and_failed_states(self):
+        from deployment_routes import _should_promote_live_state
+
+        for blocked in (
+            "QUEUED",
+            "CLONING",
+            "SCANNING",
+            "BUILDING",
+            "TESTING",
+            "REMEDIATING",
+            "RE_TESTING",
+            "DEPLOYING",
+            "HEALTH_CHECKING",
+            "AWAITING_APPROVAL",
+            "AWAITING_SECRETS",
+            "STOPPED",
+            "FAILED",
+            "ERROR",
+        ):
+            self.assertFalse(_should_promote_live_state(blocked), f"Expected {blocked} not to be promoted")
+
+        self.assertTrue(_should_promote_live_state("RUNNING"))
+        self.assertTrue(_should_promote_live_state("LIVE"))
+
+    def test_in_flight_remediation_not_overridden_by_old_running_container(self):
+        """Old running container must not flip GET /deployments/{id} or SSE SNAPSHOT to RUNNING during REMEDIATING/BUILDING."""
+        import json
+        repo = {"name": "watchtower", "full_name": "org/watchtower", "clone_url": "https://github.com/org/watchtower.git"}
+        sql_dep = self.store.create(repo, owner_key=self.owner_key, installation_id=101)
+        durable_rec = deployment_store.create(repo, owner_key=self.owner_key, deployment_id=sql_dep.id)
+        deployment_store.update_fields(durable_rec.id, state="REMEDIATING")
+
+        fake_live = {
+            "state": "RUNNING",
+            "sandbox_id": "old-sbx",
+            "port": 3000,
+            "raw_logs": "Listening on :3000",
+            "last_test_result": {"port": 3000, "passed": True},
+            "deployment_handle": {"url": "https://watchtower.example"},
+        }
+
+        async def _empty_subscribe(*args, **kwargs):
+            if False:
+                yield {}
+
+        with patch("live_container_inspector.inspect_live_deployment", return_value=fake_live), \
+             patch.object(event_broker, "subscribe", side_effect=_empty_subscribe):
+            get_resp = self.client.get(f"/deployments/{sql_dep.id}", headers=self.headers)
+            self.assertEqual(get_resp.status_code, 200)
+            body = get_resp.json()
+            self.assertEqual(body["state"], "REMEDIATING")
+            self.assertTrue(body["live_container_running"])
+            self.assertEqual(body["live_url"], "https://watchtower.example")
+
+            with self.client.stream("GET", f"/deployments/{sql_dep.id}/stream", headers=self.headers) as stream_resp:
+                self.assertEqual(stream_resp.status_code, 200)
+                first_line = next(line for line in stream_resp.iter_lines() if line.startswith("data: "))
+                snapshot = json.loads(first_line[len("data: "):])
+                self.assertEqual(snapshot["event"], "SNAPSHOT")
+                self.assertEqual(snapshot["data"]["state"], "REMEDIATING")
+
+    def test_running_deployment_clears_stale_failure_class_and_error(self):
+        repo = {"name": "cleanapp", "full_name": "org/cleanapp", "clone_url": "https://github.com/org/cleanapp.git"}
+        sql_dep = self.store.create(repo, owner_key=self.owner_key, installation_id=101)
+        durable_rec = deployment_store.create(repo, owner_key=self.owner_key, deployment_id=sql_dep.id)
+        self.store.update(sql_dep.id, deployment_result={"failure_class": "APP_RUNTIME_ERROR", "previous_revision_kept": True})
+        deployment_store.update_fields(durable_rec.id, state="RUNNING", error="old error")
+
+        with patch("live_container_inspector.inspect_live_deployment", return_value=None):
+            get_resp = self.client.get(f"/deployments/{sql_dep.id}", headers=self.headers)
+        self.assertEqual(get_resp.status_code, 200)
+        body = get_resp.json()
+        self.assertEqual(body["state"], "RUNNING")
+        self.assertIsNone(body["failure_class"])
+        self.assertIsNone(body["error"])
+
 
 if __name__ == "__main__":
     unittest.main()

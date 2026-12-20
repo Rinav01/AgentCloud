@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { motion } from "motion/react";
 import {
   FileCode,
   Copy,
@@ -11,6 +12,11 @@ import {
   Rows2,
 } from "lucide-react";
 import { RemediationChangeFile } from "@/lib/api/types";
+import {
+  BLUR_SWAP_TRANSITION,
+  SPRING_SNAPPY,
+  useMotionEngine,
+} from "@/lib/motion-engine";
 
 interface GitDiffStudioProps {
   changes: RemediationChangeFile[];
@@ -25,6 +31,7 @@ export default function GitDiffStudio({
   prPending = false,
   prUrl = null,
 }: GitDiffStudioProps) {
+  const { reducedMotion } = useMotionEngine();
   const [selectedFileIndex, setSelectedFileIndex] = useState(0);
   const [viewMode, setViewMode] = useState<"unified" | "split">("unified");
   const [copied, setCopied] = useState(false);
@@ -81,26 +88,60 @@ export default function GitDiffStudio({
             <button
               type="button"
               onClick={() => setViewMode("unified")}
-              className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+              className={`relative inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
                 viewMode === "unified"
-                  ? "bg-zinc-800 text-zinc-100"
+                  ? "text-zinc-100"
                   : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
-              <Rows2 className="h-3 w-3" />
-              <span>Unified</span>
+              {viewMode === "unified" && (
+                <motion.span
+                  layoutId="git-diff-view-mode"
+                  aria-hidden="true"
+                  transition={
+                    reducedMotion
+                      ? { duration: 0 }
+                      : {
+                          type: "spring",
+                          stiffness: SPRING_SNAPPY.stiffness,
+                          damping: SPRING_SNAPPY.damping,
+                          mass: SPRING_SNAPPY.mass,
+                        }
+                  }
+                  className="pointer-events-none absolute inset-0 rounded bg-zinc-800"
+                />
+              )}
+              <Rows2 className="relative z-10 h-3 w-3" />
+              <span className="relative z-10">Unified</span>
             </button>
             <button
               type="button"
               onClick={() => setViewMode("split")}
-              className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+              className={`relative inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
                 viewMode === "split"
-                  ? "bg-zinc-800 text-zinc-100"
+                  ? "text-zinc-100"
                   : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
-              <Columns2 className="h-3 w-3" />
-              <span>Split</span>
+              {viewMode === "split" && (
+                <motion.span
+                  layoutId="git-diff-view-mode"
+                  aria-hidden="true"
+                  transition={
+                    reducedMotion
+                      ? { duration: 0 }
+                      : {
+                          type: "spring",
+                          stiffness: SPRING_SNAPPY.stiffness,
+                          damping: SPRING_SNAPPY.damping,
+                          mass: SPRING_SNAPPY.mass,
+                        }
+                  }
+                  className="pointer-events-none absolute inset-0 rounded bg-zinc-800"
+                />
+              )}
+              <Columns2 className="relative z-10 h-3 w-3" />
+              <span className="relative z-10">Split</span>
             </button>
           </div>
 
@@ -157,17 +198,34 @@ export default function GitDiffStudio({
                   key={file.file_path}
                   type="button"
                   onClick={() => setSelectedFileIndex(idx)}
-                  className={`flex shrink-0 items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left font-mono text-xs transition-colors lg:w-full cursor-pointer ${
+                  className={`relative flex shrink-0 items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left font-mono text-xs transition-colors lg:w-full cursor-pointer ${
                     active
-                      ? "bg-zinc-800/90 text-zinc-100"
+                      ? "text-zinc-100"
                       : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
                   }`}
                 >
-                  <span className="flex min-w-0 items-center gap-2">
+                  {active && (
+                    <motion.span
+                      layoutId="git-diff-active-file"
+                      aria-hidden="true"
+                      transition={
+                        reducedMotion
+                          ? { duration: 0 }
+                          : {
+                              type: "spring",
+                              stiffness: SPRING_SNAPPY.stiffness,
+                              damping: SPRING_SNAPPY.damping,
+                              mass: SPRING_SNAPPY.mass,
+                            }
+                      }
+                      className="pointer-events-none absolute inset-0 rounded-md bg-zinc-800/90"
+                    />
+                  )}
+                  <span className="relative z-10 flex min-w-0 items-center gap-2">
                     <FileCode className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
                     <span className="truncate">{file.file_path}</span>
                   </span>
-                  <span className="flex shrink-0 items-center gap-1 text-[10px]">
+                  <span className="relative z-10 flex shrink-0 items-center gap-1 text-[10px]">
                     <span className="text-emerald-400">+{file.insertions}</span>
                     {file.deletions > 0 && (
                       <span className="text-rose-400">-{file.deletions}</span>
@@ -192,7 +250,16 @@ export default function GitDiffStudio({
               </p>
             </div>
           ) : (
-            <div>
+            <motion.div
+              key={`${activeFile.file_path}:${viewMode}`}
+              initial={
+                reducedMotion
+                  ? false
+                  : { opacity: 0, clipPath: "inset(0 0 8% 0)" }
+              }
+              animate={{ opacity: 1, clipPath: "inset(0 0 0% 0)" }}
+              transition={BLUR_SWAP_TRANSITION}
+            >
               {/* Active File Banner */}
               <div className="flex items-center justify-between border-b border-zinc-800 bg-[#121215] px-4 py-2 font-mono text-xs">
                 <div className="flex items-center gap-2">
@@ -307,7 +374,7 @@ export default function GitDiffStudio({
               </div>
             </div>
           )}
-            </div>
+            </motion.div>
           )}
         </div>
       </div>

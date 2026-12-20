@@ -1,8 +1,12 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
-import { motion, AnimatePresence } from "motion/react";
+import {
+  motion,
+  useScroll,
+  useSpring,
+} from "motion/react";
 import {
   FolderGit2,
   Terminal,
@@ -10,6 +14,8 @@ import {
   ShieldCheck,
   ArrowUpRight,
 } from "lucide-react";
+import { SpotlightCard } from "@/components/motion";
+import { BLUR_SWAP_TRANSITION, useMotionEngine } from "@/lib/motion-engine";
 
 export interface PipelineStage {
   id: string;
@@ -279,8 +285,19 @@ export function LandingStageSvg({ stageId }: { stageId: string }) {
 }
 
 export default function PipelineShowcase() {
+  const { reducedMotion } = useMotionEngine();
+  const sectionRef = useRef<HTMLElement | null>(null);
   const [activeStage, setActiveStage] = useState(0);
   const [stagePaused, setStagePaused] = useState(false);
+
+  const { scrollYProgress } = useScroll({
+    target: sectionRef,
+    offset: ["start 80%", "end 40%"],
+  });
+  const scrollSpineScale = useSpring(scrollYProgress, {
+    stiffness: 220,
+    damping: 30,
+  });
 
   useEffect(() => {
     if (stagePaused) return;
@@ -293,7 +310,7 @@ export default function PipelineShowcase() {
   const currentStage = STAGES[activeStage];
 
   return (
-    <section className="space-y-10">
+    <section ref={sectionRef} className="space-y-10">
       <motion.div
         initial={{ opacity: 0, y: 24 }}
         whileInView={{ opacity: 1, y: 0 }}
@@ -314,6 +331,17 @@ export default function PipelineShowcase() {
         </p>
       </motion.div>
 
+      {/* Scroll-linked Pipeline Progress Spine */}
+      <div className="relative hidden lg:block h-1 rounded-full bg-[#181920] overflow-hidden" aria-hidden="true">
+        <motion.div
+          className="h-full w-full rounded-full bg-gradient-to-r from-[#60a5fa] via-[#818cf8] to-[#34d399]"
+          style={{
+            transformOrigin: "left",
+            scaleX: reducedMotion ? 1 : scrollSpineScale,
+          }}
+        />
+      </div>
+
       {/* 4 Interactive Stage Selector Cards with Staggered Scroll Entrance */}
       <div
         className="grid grid-cols-2 lg:grid-cols-4 gap-4"
@@ -326,18 +354,31 @@ export default function PipelineShowcase() {
           return (
             <motion.button
               key={s.id}
+              type="button"
               initial={{ opacity: 0, y: 20 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true, amount: 0.2 }}
               transition={{ duration: 0.4, delay: idx * 0.08, ease: "easeOut" }}
               onClick={() => setActiveStage(idx)}
-              className={`relative overflow-hidden rounded-2xl border p-5 text-left transition-colors ${
+              className={`relative overflow-hidden rounded-2xl border p-5 text-left transition-colors active:scale-[0.98] cursor-pointer ${
                 isSelected
-                  ? "border-[#818cf8] bg-[#161722] shadow-lg"
+                  ? "border-transparent bg-[#161722] shadow-lg"
                   : "border-[#22242e] bg-[#111216] hover:border-[#60a5fa]"
               }`}
             >
-              <div className="flex items-center justify-between mb-4">
+              {isSelected && (
+                <motion.span
+                  layoutId="pipeline-showcase-active"
+                  aria-hidden="true"
+                  transition={
+                    reducedMotion
+                      ? { duration: 0 }
+                      : { type: "spring", stiffness: 420, damping: 34 }
+                  }
+                  className="pointer-events-none absolute inset-0 rounded-2xl border border-[#818cf8]"
+                />
+              )}
+              <div className="relative z-10 flex items-center justify-between mb-4">
                 <span
                   className={`flex h-10 w-10 items-center justify-center rounded-xl border transition-colors ${
                     isSelected
@@ -352,10 +393,10 @@ export default function PipelineShowcase() {
                 </span>
               </div>
 
-              <p className="text-sm font-semibold text-white">
+              <p className="relative z-10 text-sm font-semibold text-white">
                 {s.title}
               </p>
-              <div className="mt-3 flex items-baseline gap-2">
+              <div className="relative z-10 mt-3 flex items-baseline gap-2">
                 <span className={`font-mono text-lg font-bold ${s.accentText}`}>
                   {s.stat}
                 </span>
@@ -367,11 +408,11 @@ export default function PipelineShowcase() {
               {isSelected && (
                 <motion.div
                   key={`progress-${s.id}`}
-                  initial={{ width: "0%" }}
-                  animate={{ width: "100%" }}
-                  transition={{ duration: stagePaused ? 0.3 : 5, ease: "linear" }}
-                  className="absolute bottom-0 left-0 h-0.5"
-                  style={{ backgroundColor: s.color }}
+                  initial={{ scaleX: 0 }}
+                  animate={{ scaleX: 1 }}
+                  transition={{ duration: stagePaused || reducedMotion ? 0.2 : 5, ease: "linear" }}
+                  style={{ transformOrigin: "left", backgroundColor: s.color }}
+                  className="absolute bottom-0 left-0 right-0 h-0.5"
                 />
               )}
             </motion.button>
@@ -386,13 +427,18 @@ export default function PipelineShowcase() {
         viewport={{ once: true, amount: 0.2 }}
         transition={{ duration: 0.5, ease: "easeOut" }}
       >
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={currentStage.id}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            transition={{ duration: 0.25 }}
+        <motion.div
+          key={currentStage.id}
+          initial={
+            reducedMotion
+              ? { opacity: 0 }
+              : { opacity: 0, y: 8, filter: "blur(3px)" }
+          }
+          animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+          transition={BLUR_SWAP_TRANSITION}
+        >
+          <SpotlightCard
+            spotlightColor={`${currentStage.color}22`}
             className="rounded-3xl border border-[#22242e] bg-[#111216] p-6 sm:p-10 lg:p-12 shadow-2xl"
           >
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
@@ -430,8 +476,8 @@ export default function PipelineShowcase() {
                 </div>
               </div>
             </div>
-          </motion.div>
-        </AnimatePresence>
+          </SpotlightCard>
+        </motion.div>
       </motion.div>
     </section>
   );

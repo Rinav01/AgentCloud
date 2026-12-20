@@ -102,11 +102,11 @@ async def run_routing_self_check() -> dict[str, Any]:
     rand_slug = f"selfcheck-{secrets.token_hex(4)}"
 
     if domain == "localhost":
-        wildcard = {"ok": True, "layer": "ok", "detail": "Local dev mode (APPS_DOMAIN=localhost)", "url": f"http://{rand_slug}.apps.localhost:8081/"}
+        wildcard = {"ok": True, "layer": "ok", "detail": "Local dev mode (APPS_DOMAIN=localhost)", "url": settings.get_app_url(rand_slug) + "/"}
         control_plane = {"ok": True, "detail": "Local dev mode"}
         edge_html = {"checked": False, "modified": False, "detail": "Skipped in localhost mode"}
     else:
-        probe_url = f"https://{rand_slug}.{domain}/"
+        probe_url = settings.get_app_url(rand_slug) + "/"
         try:
             async with httpx.AsyncClient(timeout=5.0, follow_redirects=False) as http:
                 r = await http.get(probe_url)

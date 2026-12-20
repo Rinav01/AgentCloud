@@ -54,6 +54,24 @@ const STATE_MAP: Record<DeploymentState, DeploymentStateDescriptor> = {
       hrefSuffix: "/deploy",
     },
   },
+  REPOSITORIES_UPLOADED: {
+    stageIndex: 1,
+    stepLabel: "Step 1 of 4 · Repository Discovery",
+    progressPct: 10,
+    headline: "Preparing your deployment workspace",
+    explanation:
+      "Your repository snapshot is registered and queued for isolated checkout and static analysis.",
+    badgeLabel: "Queued",
+    accent: "blue",
+    scene: "ast-scan",
+    isTerminal: false,
+    isActionRequired: false,
+    primaryAction: {
+      kind: "view-logs",
+      label: "Watch Live Pipeline",
+      hrefSuffix: "/deploy",
+    },
+  },
   CLONING: {
     stageIndex: 1,
     stepLabel: "Step 1 of 4 · Repository Discovery",

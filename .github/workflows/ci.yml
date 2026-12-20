@@ -38,7 +38,6 @@ jobs:
       - name: Compose files are valid
         run: |
           sed \
-            -e 's/^TRAEFIK_PROVIDER_TOKEN=$/TRAEFIK_PROVIDER_TOKEN=ci/' \
             -e 's/^DOCKER_TESTER_TOKEN=.*/DOCKER_TESTER_TOKEN=ci-token/' \
             -e 's/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=ci/' \
             -e 's/^ACME_EMAIL=.*/ACME_EMAIL=ci@example.com/' \
@@ -77,6 +76,8 @@ jobs:
       - name: Verify Alembic upgrade head and schema parity
         env:
           ENVIRONMENT: development
+          APPS_SCHEME: https
+          APPS_DOMAIN: apps.ci.example.com
           DATABASE_URL: postgresql+psycopg://agentcloud:ci_password@127.0.0.1:5432/agentcloud
           POSTGRES_HOST: 127.0.0.1
           POSTGRES_PORT: "5432"
@@ -159,11 +160,11 @@ jobs:
         run: |
           case "${{ matrix.name }}" in
             backend)
-              docker run --rm -e ENVIRONMENT=development -e DATABASE_URL=sqlite:////tmp/smoke.db local/backend:ci \
+              docker run --rm -e ENVIRONMENT=development -e APPS_SCHEME=https -e APPS_DOMAIN=apps.ci.example.com -e DATABASE_URL=sqlite:////tmp/smoke.db local/backend:ci \
                 python -c "import main, worker, tasks; assert main.app is not None"
               ;;
             docker-tester)
-              docker run --rm local/docker-tester:ci \
+              docker run --rm -e APPS_SCHEME=https -e APPS_DOMAIN=apps.ci.example.com local/docker-tester:ci \
                 python -c "import sys; sys.path.insert(0, '/app/src'); import api, app_runtime; assert api.app is not None"
               ;;
             app-router)

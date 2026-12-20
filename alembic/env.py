@@ -1,5 +1,6 @@
 import asyncio
 from logging.config import fileConfig
+import os
 import sys
 from pathlib import Path
 
@@ -18,9 +19,13 @@ backend_dir = root_dir / "apps" / "backend"
 if str(backend_dir) not in sys.path:
     sys.path.insert(0, str(backend_dir))
 
-# Import settings and all ORM models so Base.metadata is complete
+db_url = os.getenv("DATABASE_URL")
+
+# Import all ORM models so Base.metadata is complete (only load settings if DATABASE_URL is unset)
 try:
-    from apps.backend.config import settings
+    if not db_url:
+        from apps.backend.config import settings
+        db_url = settings.DATABASE_URL
     from apps.backend.db.base import Base
     from apps.backend import db_models  # noqa: F401
     from apps.backend.models.deployment import Deployment, DeploymentEvent, RemediationAttempt  # noqa: F401
@@ -30,7 +35,9 @@ try:
     from apps.backend.models.repository import Repository  # noqa: F401
     from apps.backend.models.user import User  # noqa: F401
 except ImportError:
-    from config import settings
+    if not db_url:
+        from config import settings
+        db_url = settings.DATABASE_URL
     from db.base import Base
     import db_models  # noqa: F401
     from models.deployment import Deployment, DeploymentEvent, RemediationAttempt  # noqa: F401
@@ -45,8 +52,8 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-if settings.DATABASE_URL:
-    config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
+if db_url:
+    config.set_main_option("sqlalchemy.url", db_url)
 
 target_metadata = Base.metadata
 

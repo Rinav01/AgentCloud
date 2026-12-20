@@ -15,6 +15,7 @@ RUN pip install -r apps/backend/requirements.txt
 COPY apps/backend apps/backend
 COPY services/repo-scanner services/repo-scanner
 COPY guardrails guardrails
+COPY shared shared
 COPY alembic.ini alembic.ini
 COPY alembic alembic
 ENV PYTHONPATH="/app:/app/apps/backend:/app/services/repo-scanner"

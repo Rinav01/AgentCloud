@@ -14,10 +14,15 @@ function hasSessionCookie(request: NextRequest): boolean {
   return SESSION_COOKIE_NAMES.some((name) => Boolean(request.cookies.get(name)?.value?.trim()));
 }
 
-function clearSessionCookies(response: NextResponse): void {
-  for (const name of SESSION_COOKIE_NAMES) {
-    response.cookies.delete(name);
-  }
+// Background prefetch/RSC requests must never redirect or touch cookies: during session rotation
+// (GitHub connect, login) they can carry the just-closed token and would bounce the user.
+function isBackgroundRequest(request: NextRequest): boolean {
+  const h = request.headers;
+  return (
+    Boolean(h.get("next-router-prefetch")) ||
+    (h.get("purpose") || "").toLowerCase() === "prefetch" ||
+    (h.get("sec-purpose") || "").toLowerCase().includes("prefetch")
+  );
 }
 
 async function verifySessionWithBackend(request: NextRequest): Promise<VerifiedSession> {
@@ -59,7 +64,9 @@ async function verifySessionWithBackend(request: NextRequest): Promise<VerifiedS
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  const cookiePresent = hasSessionCookie(request);
+  if (isBackgroundRequest(request)) {
+    return NextResponse.next();
+  }
   const session = await verifySessionWithBackend(request);
 
   const isProtected = PROTECTED_PREFIXES.some(
@@ -74,11 +81,9 @@ export async function proxy(request: NextRequest) {
   if (isProtected && !session.valid) {
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("next", pathname);
-    const response = NextResponse.redirect(loginUrl);
-    if (cookiePresent) {
-      clearSessionCookies(response);
-    }
-    return response;
+    // Never delete cookies here: a 401 can come from a session that was just rotated, and
+    // deleting would wipe the fresh cookie. The login endpoint overwrites a stale cookie anyway.
+    return NextResponse.redirect(loginUrl);
   }
 
   if ((isAdminRoute || isMetricsRoute) && session.role !== "admin") {
@@ -89,11 +94,7 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL("/projects", request.url));
   }
 
-  const response = NextResponse.next();
-  if (isAuthPage && cookiePresent && !session.valid) {
-    clearSessionCookies(response);
-  }
-  return response;
+  return NextResponse.next();
 }
 
 export const config = {

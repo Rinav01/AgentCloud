@@ -41,6 +41,32 @@ export const SPRING_MICRO: SpringConfig = {
   mass: 0.75,
 };
 
+/**
+ * Playful spring with subtle overshoot for landing/celebration accents.
+ */
+export const SPRING_PLAYFUL: SpringConfig = {
+  stiffness: 360,
+  damping: 24,
+  mass: 0.9,
+};
+
+/**
+ * Smooth damped spring for pointer-tracked 3D tilt on decorative cards.
+ */
+export const SPRING_TILT: SpringConfig = {
+  stiffness: 260,
+  damping: 28,
+  mass: 0.8,
+};
+
+/**
+ * Crisp blur-masked crossfade transition for state swaps.
+ */
+export const BLUR_SWAP_TRANSITION = {
+  duration: 0.18,
+  ease: [0.23, 1, 0.32, 1] as const,
+};
+
 export const EASE_OUT_EXPO = "cubic-bezier(0.16, 1, 0.3, 1)";
 
 export const DURATIONS = {

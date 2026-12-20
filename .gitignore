@@ -40,3 +40,9 @@ apps/web/test-results/
 apps/web/playwright-report/
 videos
 .agents/skills
+
+# Repomix generated outputs
+repomix-output.*
+repomix-*.xml
+repomix-*.md
+repomix-*.txt

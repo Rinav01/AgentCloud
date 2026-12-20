@@ -1,12 +1,15 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   subscribeServicePackets,
   emitServicePacket,
   type PacketPhase,
   type ServiceTabId,
 } from '@/lib/services/serviceSimStore';
+import { useServiceSimStore } from '@/lib/stores/serviceSimStore';
+import { BLUR_SWAP_TRANSITION, useMotionEngine } from '@/lib/motion-engine';
 
 interface NodeDef {
   id: string;
@@ -224,8 +227,10 @@ export function SystemTopologyMap({
   activePhase = null,
   onSelectService,
 }: SystemTopologyMapProps) {
+  const { reducedMotion } = useMotionEngine();
   const layout = LAYOUTS[variant];
   const isStrip = variant === 'strip';
+  const lastPacket = useServiceSimStore((s) => s.lastPacket);
 
   const edgeRefs = useRef<Record<string, SVGPathElement | null>>({});
   const packetLayerRef = useRef<SVGGElement | null>(null);
@@ -236,6 +241,12 @@ export function SystemTopologyMap({
     text: string;
     phase: PacketPhase;
   } | null>(null);
+
+  const effectiveCaption =
+    lastCaption ??
+    (lastPacket?.label
+      ? { text: lastPacket.label, phase: lastPacket.phase }
+      : null);
 
   useEffect(() => {
     interface ActiveHop {
@@ -248,7 +259,15 @@ export function SystemTopologyMap({
       toNode: string;
     }
 
+    interface ArrivalRipple {
+      nodeId: string;
+      color: string;
+      start: number;
+      dur: number;
+    }
+
     const hops: ActiveHop[] = [];
+    const ripples: ArrivalRipple[] = [];
     let rafId = 0;
 
     const findEdge = (a: string, b: string) => {
@@ -265,13 +284,20 @@ export function SystemTopologyMap({
         while (layer.firstChild) layer.removeChild(layer.firstChild);
         const nodeIntensity: Record<string, number> = {};
         const edgeIntensity: Record<string, number> = {};
+        const ns = 'http://www.w3.org/2000/svg';
 
         for (let i = hops.length - 1; i >= 0; i--) {
           const h = hops[i];
           const t = (now - h.start) / h.dur;
           if (t < 0) continue;
           if (t > 1) {
-            nodeIntensity[h.toNode] = Math.max(nodeIntensity[h.toNode] || 0, 0.7);
+            nodeIntensity[h.toNode] = Math.max(nodeIntensity[h.toNode] || 0, 0.75);
+            ripples.push({
+              nodeId: h.toNode,
+              color: h.color,
+              start: now,
+              dur: 420,
+            });
             hops.splice(i, 1);
             continue;
           }
@@ -287,20 +313,20 @@ export function SystemTopologyMap({
             const len = pathEl.getTotalLength();
             const u = h.reverse ? 1 - t : t;
             const pt = pathEl.getPointAtLength(u * len);
-            const uPrev = Math.max(0, Math.min(1, h.reverse ? u + 0.08 : u - 0.08));
-            const ptPrev = pathEl.getPointAtLength(uPrev * len);
 
-            const ns = 'http://www.w3.org/2000/svg';
-            const tail = document.createElementNS(ns, 'line');
-            tail.setAttribute('x1', String(ptPrev.x));
-            tail.setAttribute('y1', String(ptPrev.y));
-            tail.setAttribute('x2', String(pt.x));
-            tail.setAttribute('y2', String(pt.y));
-            tail.setAttribute('stroke', h.color);
-            tail.setAttribute('stroke-width', isStrip ? '2.5' : '3.5');
-            tail.setAttribute('stroke-linecap', 'round');
-            tail.setAttribute('opacity', '0.75');
-            layer.appendChild(tail);
+            // Multi-segment tapered glowing trail
+            const trailOffsets = [0.03, 0.065, 0.1];
+            trailOffsets.forEach((offset, idx) => {
+              const uTrail = Math.max(0, Math.min(1, h.reverse ? u + offset : u - offset));
+              const ptTrail = pathEl.getPointAtLength(uTrail * len);
+              const trailDot = document.createElementNS(ns, 'circle');
+              trailDot.setAttribute('cx', String(ptTrail.x));
+              trailDot.setAttribute('cy', String(ptTrail.y));
+              trailDot.setAttribute('r', String((isStrip ? 2.8 : 3.8) - idx * 0.8));
+              trailDot.setAttribute('fill', h.color);
+              trailDot.setAttribute('opacity', String(0.55 - idx * 0.16));
+              layer.appendChild(trailDot);
+            });
 
             const dot = document.createElementNS(ns, 'circle');
             dot.setAttribute('cx', String(pt.x));
@@ -314,11 +340,33 @@ export function SystemTopologyMap({
           }
         }
 
+        // Destination arrival ripples
+        for (let i = ripples.length - 1; i >= 0; i--) {
+          const rp = ripples[i];
+          const rt = (now - rp.start) / rp.dur;
+          if (rt >= 1) {
+            ripples.splice(i, 1);
+            continue;
+          }
+          const pos = layout.pos[rp.nodeId];
+          if (!pos) continue;
+          const eased = 1 - Math.pow(1 - rt, 3);
+          const ring = document.createElementNS(ns, 'circle');
+          ring.setAttribute('cx', String(pos[0]));
+          ring.setAttribute('cy', String(pos[1]));
+          ring.setAttribute('r', String(layout.r + eased * (isStrip ? 10 : 18)));
+          ring.setAttribute('fill', 'none');
+          ring.setAttribute('stroke', rp.color);
+          ring.setAttribute('stroke-width', isStrip ? '1.2' : '1.8');
+          ring.setAttribute('opacity', String((1 - eased) * 0.85));
+          layer.appendChild(ring);
+        }
+
         setHotNodes(nodeIntensity);
         setHotEdges(edgeIntensity);
       }
 
-      if (hops.length > 0) {
+      if (hops.length > 0 || ripples.length > 0) {
         rafId = requestAnimationFrame(tick);
       } else {
         rafId = 0;
@@ -328,6 +376,11 @@ export function SystemTopologyMap({
     };
 
     const unsub = subscribeServicePackets((evt) => {
+      if (evt.label) {
+        setLastCaption({ text: evt.label, phase: evt.phase });
+      }
+      if (reducedMotion) return;
+
       const route = evt.route || [];
       const color = PHASE_COLORS[evt.phase] || PHASE_COLORS.api;
       const now = performance.now();
@@ -349,33 +402,32 @@ export function SystemTopologyMap({
         step++;
       }
 
-      if (evt.label) {
-        setLastCaption({ text: evt.label, phase: evt.phase });
-      }
       if (!rafId && hops.length > 0) {
         rafId = requestAnimationFrame(tick);
       }
     });
 
-    // Ambient pulse every 6s when idle so the topology always feels alive
-    const idleTimer = setInterval(() => {
-      if (hops.length > 0) return;
-      const demoRoutes: { route: string[]; phase: PacketPhase; label: string }[] = [
-        { route: ['web', 'api', 'github', 'api', 'web'], phase: 'github', label: 'JWT -> Installation Token' },
-        { route: ['api', 'sandbox', 'analyzer', 'api'], phase: 'analyzer', label: 'AST Readiness Scan (94/100)' },
-        { route: ['api', 'agent', 'llm', 'agent', 'sandbox'], phase: 'agent', label: 'Gemini Tool Loop -> Patch' },
-        { route: ['api', 'tester', 'runtime'], phase: 'deploy', label: 'Health Probe 200 OK -> Promote :8080' },
-      ];
-      const pick = demoRoutes[Math.floor(Math.random() * demoRoutes.length)];
-      emitServicePacket(pick.route, pick.phase, pick.label);
-    }, 6200);
+    // Ambient pulse every 6s when idle (skipped under prefers-reduced-motion)
+    const idleTimer = reducedMotion
+      ? null
+      : setInterval(() => {
+          if (hops.length > 0) return;
+          const demoRoutes: { route: string[]; phase: PacketPhase; label: string }[] = [
+            { route: ['web', 'api', 'github', 'api', 'web'], phase: 'github', label: 'JWT -> Installation Token' },
+            { route: ['api', 'sandbox', 'analyzer', 'api'], phase: 'analyzer', label: 'AST Readiness Scan (94/100)' },
+            { route: ['api', 'agent', 'llm', 'agent', 'sandbox'], phase: 'agent', label: 'Gemini Tool Loop -> Patch' },
+            { route: ['api', 'tester', 'runtime'], phase: 'deploy', label: 'Health Probe 200 OK -> Promote :8080' },
+          ];
+          const pick = demoRoutes[Math.floor(Math.random() * demoRoutes.length)];
+          emitServicePacket(pick.route, pick.phase, pick.label);
+        }, 6200);
 
     return () => {
       unsub();
-      clearInterval(idleTimer);
+      if (idleTimer) clearInterval(idleTimer);
       if (rafId) cancelAnimationFrame(rafId);
     };
-  }, [isStrip]);
+  }, [isStrip, layout, reducedMotion]);
 
   return (
     <div
@@ -393,14 +445,20 @@ export function SystemTopologyMap({
         </div>
 
         <div className="flex items-center gap-3">
-          {lastCaption ? (
-            <span className="inline-flex items-center gap-2 rounded border border-zinc-800 bg-[#09090b] px-2.5 py-1 text-[11px] font-mono text-zinc-300">
+          {effectiveCaption ? (
+            <motion.span
+              key={effectiveCaption.text}
+              initial={reducedMotion ? false : { opacity: 0, filter: "blur(2px)" }}
+              animate={{ opacity: 1, filter: "blur(0px)" }}
+              transition={BLUR_SWAP_TRANSITION}
+              className="inline-flex items-center gap-2 rounded border border-zinc-800 bg-[#09090b] px-2.5 py-1 text-[11px] font-mono text-zinc-300"
+            >
               <span
                 className="h-1.5 w-1.5 rounded-full"
-                style={{ backgroundColor: PHASE_COLORS[lastCaption.phase] }}
+                style={{ backgroundColor: PHASE_COLORS[effectiveCaption.phase] }}
               />
-              {lastCaption.text}
-            </span>
+              {effectiveCaption.text}
+            </motion.span>
           ) : (
             <span className="text-[11px] font-mono text-zinc-500">
               Click any node or trigger a service action to watch packets flow
