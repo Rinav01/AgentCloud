@@ -13,6 +13,8 @@ from typing import IO
 import docker
 import docker.errors
 
+import instance
+
 from sandbox.base import SandboxProvider, ExecutionResult, SandboxMetrics, SandboxLogs
 from sandbox.config import SandboxConfig
 from sandbox.exceptions import (
@@ -129,7 +131,7 @@ class DockerSandboxProvider(SandboxProvider):
                 options=network_driver_opts,
                 labels={
                     "agentcloud.sandbox.id": self._sandbox_id,
-                    "agentcloud.managed": "true",
+                    **instance.managed_labels(),
                     "agentcloud.network_policy": config.network_policy,
                     "agentcloud.egress.allowlist": allowlist_csv,
                 }
@@ -174,7 +176,7 @@ class DockerSandboxProvider(SandboxProvider):
                 security_opt=["no-new-privileges:true"],
                 labels={
                     "agentcloud.sandbox.id": self._sandbox_id,
-                    "agentcloud.managed": "true",
+                    **instance.managed_labels(),
                     "agentcloud.network_policy": config.network_policy,
                     "agentcloud.egress.allowlist": allowlist_csv,
                 },

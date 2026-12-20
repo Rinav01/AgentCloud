@@ -133,8 +133,60 @@ class RuntimeEnvSchema(BaseModel):
         return v
 
 
+# Loopback ports owned by the production stack on a shared host. A dev stack
+# (AGENTCLOUD_INSTANCE set) refuses to use them, so it can never migrate or write to
+# production's database or queues by accident.
+_PROD_LOOPBACK_PORTS = {"postgres": 5432, "redis": 6379}
+_LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0", ""}
+
+
+def _url_host_port(url: str, default_port: int) -> tuple[str, int] | None:
+    from urllib.parse import urlsplit
+
+    try:
+        parts = urlsplit(url or "")
+        if not parts.scheme or parts.scheme.startswith("sqlite"):
+            return None
+        return (parts.hostname or "").lower(), int(parts.port or default_port)
+    except ValueError:
+        return None
+
+
+def assert_dev_isolation(
+    database_url: str,
+    redis_url: str = "",
+    env: Any = None,
+) -> None:
+    """In a dev stack, refuse production's Postgres/Redis and ENVIRONMENT=production.
+
+    No-op when AGENTCLOUD_INSTANCE is unset (production and CI)."""
+    env = os.environ if env is None else env
+    instance = (env.get("AGENTCLOUD_INSTANCE") or "").strip()
+    if not instance:
+        return
+    problems: list[str] = []
+    if (env.get("ENVIRONMENT") or "").strip().lower() in {"production", "prod"}:
+        problems.append("ENVIRONMENT=production is not allowed in a dev stack")
+    for label, url, port in (
+        ("database", database_url, _PROD_LOOPBACK_PORTS["postgres"]),
+        ("redis", redis_url, _PROD_LOOPBACK_PORTS["redis"]),
+    ):
+        hp = _url_host_port(url, port)
+        if hp and hp[0] in _LOOPBACK_HOSTS and hp[1] == port:
+            problems.append(f"{label} points at 127.0.0.1:{port}, which is production's (use the dev port)")
+    if problems:
+        raise RuntimeError(
+            f"Refusing to start dev instance {instance!r}: " + "; ".join(problems)
+            + ". See docs/guides/local-development.md."
+        )
+
+
 def validate_runtime_env(settings_obj: Any) -> RuntimeEnvSchema:
     """Validate critical backend configuration on startup with human-readable fix hints."""
+    assert_dev_isolation(
+        getattr(settings_obj, "DATABASE_URL", "") or "",
+        getattr(settings_obj, "REDIS_URL", "") or "",
+    )
     payload = {
         "ENVIRONMENT": getattr(settings_obj, "ENVIRONMENT", "development"),
         "DATABASE_URL": getattr(settings_obj, "DATABASE_URL", ""),

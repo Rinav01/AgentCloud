@@ -13,6 +13,13 @@ APPS_DOMAIN="$(envv APPS_DOMAIN)"; APPS_SCHEME="$(envv APPS_SCHEME)"
 ROUTER="$(envv APPS_ROUTER_BIND)"; ROUTER="${ROUTER:-127.0.0.1:8081}"
 CP_PORT="$(envv CONTROL_PLANE_PORT)"; CP_PORT="${CP_PORT:-8080}"
 CP_HOST="$(envv CONTROL_PLANE_HOST)"
+# Production-only: the edge includes traefik and the Cloudflare tunnel. A dev checkout
+# (COMPOSE_PROJECT_NAME set to anything but "agentcloud") uses scripts/dev.sh instead.
+PROJECT="$(envv COMPOSE_PROJECT_NAME)"
+if [ -n "$PROJECT" ] && [ "$PROJECT" != agentcloud ]; then
+  echo "restart-edge.sh is for production (project 'agentcloud'); this .env is project '$PROJECT'. Use scripts/dev.sh." >&2
+  exit 2
+fi
 fail=0
 ok()  { printf '  \033[32mOK\033[0m   %s\n' "$*"; }
 bad() { printf '  \033[31mFAIL\033[0m %s\n' "$*"; fail=1; }

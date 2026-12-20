@@ -11,6 +11,7 @@ import time
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable
 
+import instance
 from sandbox.config import parse_memory_to_bytes
 from sandbox.observability.log_collector import LogCollector
 from sandbox.observability.store import ObservabilityStore
@@ -285,7 +286,7 @@ class ImageBuilder:
                 "forcerm": True,
                 "pull": True,
                 "decode": True,
-                "labels": {"agentcloud.managed": "true", **(labels or {})},
+                "labels": {**instance.managed_labels(), **(labels or {})},
                 "container_limits": {
                     "memory": memory,
                     "memswap": memory,

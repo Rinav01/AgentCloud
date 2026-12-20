@@ -20,8 +20,10 @@ const connectSources = [
   ...(isDev
     ? [
         "http://localhost:*",
+        "http://*.localhost:*", // dev-stack apps: http://<slug>.localhost:<APPS_DEV_PORT>
         "http://127.0.0.1:*",
         "ws://localhost:*",
+        "ws://*.localhost:*",
         "ws://127.0.0.1:*",
         ...(configuredBackendOrigin ? [configuredBackendOrigin] : []),
         "https:",
@@ -38,7 +40,7 @@ const connectSources = [
 const frameSources = [
   "'self'",
   ...(isDev
-    ? ["http://localhost:*", "http://127.0.0.1:*", "https:"]
+    ? ["http://localhost:*", "http://*.localhost:*", "http://127.0.0.1:*", "https:"]
     : appsDomain
       ? [`https://*.${appsDomain}`]
       : []),

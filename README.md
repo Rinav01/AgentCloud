@@ -48,7 +48,8 @@ flowchart LR
 ### 1. Configure Environment
 
 ```bash
-cp .env.example .env
+cp .env.development.example .env   # local development (isolated "agentcloud-dev" stack)
+# cp .env.example .env             # production template
 ```
 
 - **Development (`ENVIRONMENT=development`, default):** Startup validates configuration with Pydantic (`apps/backend/env_validation.py`) and Zod (`apps/web/lib/env.ts`), auto-generating CSPRNG secrets (`JWT_SECRET_KEY`, `SESSION_SECRET`, `SECRETS_ENCRYPTION_KEY`) into a gitignored `0600` file (`.agentcloud.runtime.secrets.json`).
@@ -60,7 +61,7 @@ cp .env.example .env
 ./run.sh
 ```
 
-This starts PostgreSQL and Redis, runs Alembic migrations (`alembic upgrade head`), launches the FastAPI backend on `http://localhost:8000`, and starts the Next.js dashboard on `http://localhost:3000`.
+This runs `scripts/dev.sh up`. It starts an isolated dev stack (project `agentcloud-dev`) with its own PostgreSQL, Redis, docker-tester and app router, migrates the dev database, and runs the FastAPI backend on `127.0.0.1:8100` and the Next.js dashboard on `http://localhost:3100`. It never touches a production stack on the same host. See [Local Development](docs/guides/local-development.md).
 
 To walk through the 2.5-minute deterministic demo (`agentcloud/demo-fastapi` and `agentcloud/demo-broken`), follow [docs/guides/demo-script.md](docs/guides/demo-script.md).
 
@@ -102,6 +103,7 @@ All local checks mirror [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 | **API Reference** | [API Reference Guide](docs/api/README.md) | REST & SSE endpoints for Auth, Users, Projects, Deployments, Secrets, Remediation, and Admin Audit. |
 | **Security** | [Security Policy](SECURITY.md) · [Production Hardening](docs/security/hardening.md) | Threat boundaries, Phases 1–5 implemented controls, hash-chained audit trail, and operator checklist. |
 | **Deployment** | [Production Runbook](infrastructure/deployment/README.md) · [Cloudflare Tunnel](docs/deployment/cloudflare-tunnel.md) | Single-VM Docker Compose + Traefik TLS and Cloudflare Tunnel ingress guides. |
+| **Guides** | [Local Development](docs/guides/local-development.md) | Isolated dev stack next to production: ports, port forwarding, guardrails, dev GitHub App. |
 | **Guides** | [Orchestration & Remediation](docs/guides/orchestration.md) | Durable state machine, cryptographic approvals, AI repair loop, and automated rollback. |
 | **Guides** | [Docker Sandbox Guide](docs/guides/sandbox.md) | Container hardening, resource quotas, egress firewalls, and workspace safety. |
 | **Guides** | [Observability & Alerts](docs/guides/observability.md) | Host/container metrics, SSRF-safe alerting webhooks, and live telemetry. |

@@ -1,7 +1,13 @@
-# AgentCloud — local development stack.
+# AgentCloud stack (production on krs-server-1 runs this file with project name "agentcloud").
 #
-#   cp .env.example .env        # fill in the GitHub App values
-#   docker compose up --build
+# Local development on a machine that also runs production: do NOT run `docker compose` here
+# directly. Use scripts/dev.sh, which runs this file as the separate project "agentcloud-dev"
+# (its own ports, volumes, networks and sandbox folder). See docs/guides/local-development.md.
+#
+# Every per-environment setting below defaults to production's value, so production needs no
+# extra variables: POSTGRES_PUBLISH_PORT, REDIS_PUBLISH_PORT, APPS_NETWORK, SANDBOX_STATE_DIR,
+# SANDBOX_IMAGE, BACKEND_PORT, CONTROL_PLANE_PORT, APPS_ROUTER_BIND. COMPOSE_PROJECT_NAME
+# overrides the `name:` below.
 #
 # Frontend  http://localhost:8501
 # Backend   http://localhost:8000
@@ -39,9 +45,9 @@ services:
   # Creates the shared sandbox root owned by the docker-tester uid (10001) and exits.
   sandbox-root:
     image: alpine:3.20
-    command: ["sh", "-c", "mkdir -p /var/lib/agentcloud/sandboxes && chown 10001:10001 /var/lib/agentcloud/sandboxes && chmod 0750 /var/lib/agentcloud/sandboxes"]
+    command: ["sh", "-c", "mkdir -p ${SANDBOX_STATE_DIR:-/var/lib/agentcloud}/sandboxes && chown 10001:10001 ${SANDBOX_STATE_DIR:-/var/lib/agentcloud}/sandboxes && chmod 0750 ${SANDBOX_STATE_DIR:-/var/lib/agentcloud}/sandboxes"]
     volumes:
-      - /var/lib/agentcloud:/var/lib/agentcloud
+      - ${SANDBOX_STATE_DIR:-/var/lib/agentcloud}:${SANDBOX_STATE_DIR:-/var/lib/agentcloud}
     restart: "no"
 
   postgres:
@@ -54,7 +60,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${POSTGRES_PUBLISH_PORT:-5432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-agentcloud} -d ${POSTGRES_DB:-agentcloud}"]
       interval: 5s
@@ -66,7 +72,7 @@ services:
   redis:
     image: redis:7-alpine
     ports:
-      - "127.0.0.1:6379:6379"
+      - "127.0.0.1:${REDIS_PUBLISH_PORT:-6379}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -81,8 +87,8 @@ services:
       context: .
       dockerfile: infrastructure/docker/docker-tester.Dockerfile
     environment:
-      SANDBOX_WORKSPACE_ROOT: /var/lib/agentcloud/sandboxes
-      APPS_NETWORK: agentcloud-apps
+      SANDBOX_WORKSPACE_ROOT: ${SANDBOX_STATE_DIR:-/var/lib/agentcloud}/sandboxes
+      APPS_NETWORK: ${APPS_NETWORK:-agentcloud-apps}
       BUILD_MEMORY_LIMIT: 4g
       # Same variables, same .env, no defaults: URLs cannot diverge from the backend's.
       APPS_DOMAIN: ${APPS_DOMAIN:?set APPS_DOMAIN in .env}
@@ -94,7 +100,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       # Same path inside and outside: sandboxes bind-mount sub-directories of it by host path.
-      - /var/lib/agentcloud/sandboxes:/var/lib/agentcloud/sandboxes
+      - ${SANDBOX_STATE_DIR:-/var/lib/agentcloud}/sandboxes:${SANDBOX_STATE_DIR:-/var/lib/agentcloud}/sandboxes
     depends_on:
       sandbox-image:
         condition: service_completed_successfully
@@ -249,7 +255,7 @@ networks:
   platform: {}
   # Test/probe containers only; real apps live on per-tenant networks the router is attached to.
   agentcloud-apps:
-    name: agentcloud-apps
+    name: ${APPS_NETWORK:-agentcloud-apps}
 
 volumes:
   pgdata: {}
