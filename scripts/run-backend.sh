@@ -1,21 +1,27 @@
 #!/usr/bin/env bash
 # Starts the FastAPI backend in the foreground (systemd runs this; see infrastructure/systemd/).
 #
-# Configuration comes ONLY from the repo-root .env (apps/backend/config.py loads it explicitly), so a
-# restart always picks up .env and code changes. The only values derived here are container
+# Configuration comes ONLY from .env + .env.prod (shared/env_files.py; apps/backend/config.py loads
+# them explicitly), so a restart always picks up env and code changes. The only values derived here are container
 # addresses that cannot live in .env because docker-tester publishes no host port.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 # Production backend only (fixed ports 8000/5432/6379). A dev checkout uses scripts/dev.sh.
-# "|| true": production .env has no COMPOSE_PROJECT_NAME, and grep's exit 1 would otherwise abort the
-# script silently under `set -eo pipefail`.
-_project="$(grep -E '^COMPOSE_PROJECT_NAME=' .env 2>/dev/null | head -1 | cut -d= -f2- | awk '{print $1}' || true)"
-if [ -n "$_project" ] && [ "$_project" != agentcloud ]; then
-  echo "run-backend.sh is for production; this .env is project '$_project'. Use scripts/dev.sh up." >&2
+# shellcheck source=lib/env-files.sh
+source "$ROOT/scripts/lib/env-files.sh"
+if [ "${AGENTCLOUD_MODE:-prod}" != prod ]; then
+  echo "run-backend.sh is for production; AGENTCLOUD_MODE='${AGENTCLOUD_MODE}'. Use scripts/dev.sh up." >&2
   exit 2
 fi
+agentcloud_env_init prod  # exports AGENTCLOUD_MODE=prod (read by config.py) and COMPOSE_ENV_FILES
+_project="$(agentcloud_env_get COMPOSE_PROJECT_NAME)"
+if [ -n "$_project" ] && [ "$_project" != agentcloud ]; then
+  echo "run-backend.sh is for production; the env files say project '$_project'. Use scripts/dev.sh up." >&2
+  exit 2
+fi
+echo "run-backend.sh: configuration from $(agentcloud_env_describe)" >&2
 
 docker compose up -d --no-recreate postgres redis docker-tester app-router >/dev/null  # never recreate here: use scripts/restart-edge.sh
 

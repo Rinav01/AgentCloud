@@ -467,7 +467,7 @@ function ProjectDetailContent() {
         {loading ? (
           <WorkspaceCockpitSkeleton />
         ) : notFound ? (
-          <div className="my-12 flex min-h-[460px] flex-col items-center justify-center rounded-2xl border border-zinc-800 bg-[#121215] p-10 text-center">
+          <div className="my-12 flex min-h-[460px] flex-col items-center justify-center rounded-2xl border border-zinc-800 bg-surface p-10 text-center">
             <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-zinc-700 bg-zinc-900 text-indigo-400">
               <AlertTriangle className="h-7 w-7 text-indigo-400" />
             </div>
@@ -538,7 +538,7 @@ function ProjectDetailContent() {
                     isOpen={showNextActionBar}
                     role="region"
                     aria-label="Required next action"
-                    className="sticky top-14 z-30 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-500/35 bg-[#12131d]/95 px-4 py-2.5 shadow-lg backdrop-blur-md"
+                    className="sticky top-14 z-30 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-500/35 bg-raised/95 px-4 py-2.5 shadow-lg backdrop-blur-md"
                   >
                     {deployment && desc && (
                       <>
@@ -614,7 +614,7 @@ function ProjectDetailContent() {
                     streamLogs.length > 0)) && (
                 <div
                   data-testid="live-pipeline-progress"
-                  className="rounded-xl border border-zinc-800 bg-[#121215] p-4 sm:p-5 space-y-3.5"
+                  className="rounded-xl border border-zinc-800 bg-surface p-4 sm:p-5 space-y-3.5"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5">
@@ -710,7 +710,7 @@ function ProjectDetailContent() {
                 <div
                   id="database-config"
                   data-testid="fix-database-panel"
-                  className="rounded-xl border border-indigo-500/40 bg-[#121215] p-5 space-y-3"
+                  className="rounded-xl border border-indigo-500/40 bg-surface p-5 space-y-3"
                 >
                   <div className="flex items-center justify-between">
                     <h4 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
@@ -742,7 +742,7 @@ function ProjectDetailContent() {
                       value={externalDbUrl}
                       onChange={(e) => setExternalDbUrl(e.target.value)}
                       placeholder="postgresql://user:pass@host:5432/app"
-                      className="min-w-[260px] flex-1 rounded-md border border-zinc-800 bg-[#09090b] px-3 py-1.5 font-mono text-xs text-zinc-100"
+                      className="min-w-[260px] flex-1 rounded-md border border-zinc-800 bg-canvas px-3 py-1.5 font-mono text-xs text-zinc-100"
                     />
                     <button
                       type="button"
@@ -793,7 +793,7 @@ function ProjectDetailContent() {
               {deployment?.state === "RUNNING" || deployment?.state === "LIVE" ? (
                 <>
                   {/* Collapsible Repository Scan & AST Verification Banner */}
-                  <div className="rounded-xl border border-zinc-800 bg-[#121215] overflow-hidden">
+                  <div className="rounded-xl border border-zinc-800 bg-surface overflow-hidden">
                     <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-zinc-950/40">
                       <div className="flex items-center gap-3">
                         <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-700 bg-zinc-900 text-zinc-300">

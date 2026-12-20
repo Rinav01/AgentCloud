@@ -205,7 +205,7 @@ export default function SandboxTesterView({
   return (
     <div className="space-y-4">
       {/* Sandbox Header & Metrics */}
-      <div className="rounded-xl border border-[#24262f] bg-[#111216] p-4 sm:p-5">
+      <div className="rounded-xl border border-line bg-surface p-4 sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <div className="flex items-start gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-blue-500/30 bg-blue-500/10 text-blue-300">
@@ -219,7 +219,7 @@ export default function SandboxTesterView({
                 <span className="rounded-full border border-blue-500/30 bg-blue-500/10 px-2.5 py-0.5 font-mono text-[11px] text-blue-300">
                   512 MB Cgroup Enclave
                 </span>
-                <span className="rounded-full border border-[#24262f] bg-[#09090b] px-2.5 py-0.5 font-mono text-[11px] text-zinc-300 tabular-nums">
+                <span className="rounded-full border border-line bg-canvas px-2.5 py-0.5 font-mono text-[11px] text-zinc-300 tabular-nums">
                   Port {result.port || activePort}
                 </span>
                 <span className="rounded border border-zinc-800/80 bg-zinc-900/70 px-2 py-0.5 font-mono text-[11px] text-zinc-400">
@@ -250,7 +250,7 @@ export default function SandboxTesterView({
         {/* Verification Checkpoints */}
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
           {/* Health Probe Monitor */}
-          <div className="rounded-md border border-[#24262f] bg-[#09090b] p-3.5">
+          <div className="rounded-md border border-line bg-canvas p-3.5">
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>HTTP Health Probe</span>
               <Activity
@@ -276,7 +276,7 @@ export default function SandboxTesterView({
           </div>
 
           {/* Port Binding Check */}
-          <div className="rounded-md border border-[#24262f] bg-[#09090b] p-3.5">
+          <div className="rounded-md border border-line bg-canvas p-3.5">
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Socket Ingress</span>
               <Zap className="h-3.5 w-3.5 text-blue-400" />
@@ -295,7 +295,7 @@ export default function SandboxTesterView({
           </div>
 
           {/* Test Suite Outcome */}
-          <div className="rounded-md border border-[#24262f] bg-[#09090b] p-3.5">
+          <div className="rounded-md border border-line bg-canvas p-3.5">
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Smoke Test Result</span>
               {result.passed ? (
@@ -379,7 +379,7 @@ export default function SandboxTesterView({
             />
           </div>
 
-          <div className="rounded-lg border border-zinc-800 bg-[#121215] p-5">
+          <div className="rounded-lg border border-zinc-800 bg-surface p-5">
             <div className="mb-3 flex items-center justify-between">
               <span className="text-xs font-mono uppercase tracking-wider text-zinc-400">
                 Sandbox Verification Lifecycle
@@ -400,14 +400,14 @@ export default function SandboxTesterView({
           </div>
         </>
       ) : (
-        <div className="grid grid-cols-1 items-center gap-4 rounded-xl border border-zinc-800 bg-[#121215] p-4 sm:grid-cols-12 sm:p-5">
+        <div className="grid grid-cols-1 items-center gap-4 rounded-xl border border-zinc-800 bg-surface p-4 sm:grid-cols-12 sm:p-5">
           <div className="sm:col-span-5">
-            <div className="rounded-lg border border-zinc-800/80 bg-[#09090b] px-2 py-1">
+            <div className="rounded-lg border border-zinc-800/80 bg-canvas px-2 py-1">
               <SandboxEnclaveGraphic />
             </div>
           </div>
           <div className="space-y-1.5 sm:col-span-7">
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-[#09090b] px-2.5 py-0.5 font-mono text-[11px] text-zinc-300">
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-canvas px-2.5 py-0.5 font-mono text-[11px] text-zinc-300">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
               <span>Ephemeral Enclave Lifecycle</span>
             </div>

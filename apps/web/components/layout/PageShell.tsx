@@ -21,8 +21,8 @@ export interface PageShellProps {
 }
 
 const WIDTH_CLASSES = {
-  wide: "max-w-[1440px]",
-  standard: "max-w-5xl",
+  wide: "max-w-[1600px]",
+  standard: "max-w-6xl",
   narrow: "max-w-3xl",
 };
 
@@ -36,13 +36,13 @@ export function PageShell({
     <AppShell>
       <div
         className={cn(
-          "mx-auto px-4 py-8 sm:px-6",
+          "mx-auto px-3 py-6 sm:px-5",
           WIDTH_CLASSES[maxWidth],
           className
         )}
       >
         {header && (
-          <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[#24262f] pb-5">
+          <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-line pb-5">
             <div className="min-w-0">
               {header.backHref && (
                 <Link

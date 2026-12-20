@@ -1,484 +1,401 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
-import Link from "next/link";
-import {
-  motion,
-  useScroll,
-  useSpring,
-} from "motion/react";
-import {
-  FolderGit2,
-  Terminal,
-  Sparkles,
-  ShieldCheck,
-  ArrowUpRight,
-} from "lucide-react";
-import { SpotlightCard } from "@/components/motion";
-import { BLUR_SWAP_TRANSITION, useMotionEngine } from "@/lib/motion-engine";
+import React, { useEffect, useRef, useState } from "react";
+import { motion, useScroll, useSpring } from "motion/react";
+import { Section, SectionHeader } from "@/components/marketing/Section";
+import { ProductFrame } from "@/components/marketing/ProductFrame";
+import { StageDiagram } from "./StageDiagram";
+import { useMotionEngine } from "@/lib/motion-engine";
+import { cn } from "@/lib/utils";
 
-export interface PipelineStage {
+export interface PipelineStep {
   id: string;
-  num: string;
   title: string;
-  caption: string;
-  stat: string;
-  statLabel: string;
-  color: string;
-  accentText: string;
-  accentBorder: string;
-  accentBg: string;
-  icon: typeof FolderGit2;
-  href: string;
+  body: string;
 }
 
-// Strict 2 + 1 Solid Static Color Palette:
-// Blue (#60a5fa), Indigo (#818cf8), Emerald (#34d399)
-export const STAGES: PipelineStage[] = [
+export const STEPS: PipelineStep[] = [
   {
-    id: "scan",
-    num: "01",
-    title: "AST Syntax Discovery",
-    caption:
-      "Statically analyzes abstract syntax trees to auto-detect framework, ports, and entrypoints without executing untrusted code.",
-    stat: "180ms",
-    statLabel: "Static Parse",
-    color: "#60a5fa",
-    accentText: "text-[#60a5fa]",
-    accentBorder: "border-[#60a5fa]",
-    accentBg: "bg-[#09090b]",
-    icon: FolderGit2,
-    href: "/features/scanner",
+    id: "detect",
+    title: "Detect",
+    body: "We scan your code and config to find the framework, entrypoint, port and build command, and whether the app needs a database or secrets.",
   },
   {
-    id: "sandbox",
-    num: "02",
-    title: "Isolated Docker Sandbox",
-    caption:
-      "Builds and smoke-tests every commit inside an isolated container enclave locked to a 512MB RAM kernel cgroup.",
-    stat: "512 MB",
-    statLabel: "Hard Cgroup Cap",
-    color: "#818cf8",
-    accentText: "text-[#818cf8]",
-    accentBorder: "border-[#818cf8]",
-    accentBg: "bg-[#09090b]",
-    icon: Terminal,
-    href: "/features/sandbox",
+    id: "build",
+    title: "Build in a sandbox",
+    body: "Every build runs in its own container with fixed CPU, memory and process limits, then gets a real HTTP health check.",
   },
   {
     id: "repair",
-    num: "03",
-    title: "Autonomous AI Repair",
-    caption:
-      "When runtime faults occur, our AI SWE agent synthesizes minimal Git diffs to fix ports or dependencies and re-tests autonomously.",
-    stat: "3 Cycles",
-    statLabel: "Self-Healing Loop",
-    color: "#818cf8",
-    accentText: "text-[#818cf8]",
-    accentBorder: "border-[#818cf8]",
-    accentBg: "bg-[#09090b]",
-    icon: Sparkles,
-    href: "/features/remediation",
+    title: "Repair",
+    body: "If the build or health check fails, an AI agent reads the logs and files, proposes a minimal diff, and re-tests it. Up to three attempts.",
   },
   {
-    id: "ingress",
-    num: "04",
-    title: "SHA-256 Gate & Ingress",
-    caption:
-      "Cryptographically seals the verified container digest and executes a zero-downtime blue/green cutover via Traefik edge routing.",
-    stat: "200 OK",
-    statLabel: "12ms Edge Route",
-    color: "#34d399",
-    accentText: "text-[#34d399]",
-    accentBorder: "border-[#34d399]",
-    accentBg: "bg-[#09090b]",
-    icon: ShieldCheck,
-    href: "/features/gatekeeper",
+    id: "live",
+    title: "Go live",
+    body: "Review the changes and sign off, or let it ship automatically. The exact code that passed testing goes live on HTTPS and is monitored from then on.",
   },
 ];
 
-export function LandingStageSvg({ stageId }: { stageId: string }) {
-  if (stageId === "scan") {
-    return (
-      <svg viewBox="0 0 420 180" className="w-full h-44" fill="none">
-        <circle cx="210" cy="90" r="72" stroke="#22242e" strokeWidth="1" strokeDasharray="3 4" />
-        <circle cx="210" cy="90" r="46" stroke="#22242e" strokeWidth="1" />
-        <motion.circle
-          cx="210"
-          cy="90"
-          r="72"
-          stroke="#60a5fa"
-          strokeWidth="1.5"
-          strokeDasharray="45 200"
-          animate={{ rotate: 360 }}
-          transition={{ duration: 6, repeat: Infinity, ease: "linear" }}
-          style={{ originX: "210px", originY: "90px" }}
-        />
-        {[
-          { x: 110, y: 45, label: "pyproject.toml" },
-          { x: 110, y: 135, label: "Dockerfile" },
-          { x: 310, y: 45, label: "PORT: 8000" },
-          { x: 310, y: 135, label: "FastAPI()" },
-        ].map((n, i) => (
-          <g key={i}>
-            <motion.line
-              x1="210"
-              y1="90"
-              x2={n.x}
-              y2={n.y}
-              stroke="#60a5fa"
-              strokeWidth="1.4"
-              strokeOpacity="0.55"
-              initial={{ pathLength: 0 }}
-              animate={{ pathLength: 1 }}
-              transition={{ duration: 0.8, delay: i * 0.12 }}
-            />
-            <rect
-              x={n.x - 46}
-              y={n.y - 14}
-              width="92"
-              height="28"
-              rx="8"
-              fill="#09090b"
-              stroke="#60a5fa"
-              strokeOpacity="0.65"
-            />
-            <text
-              x={n.x}
-              y={n.y + 4}
-              textAnchor="middle"
-              fill="#fafafa"
-              fontSize="10"
-              fontFamily="monospace"
-            >
-              {n.label}
-            </text>
-          </g>
-        ))}
-        <circle cx="210" cy="90" r="18" fill="#111216" stroke="#60a5fa" strokeWidth="2" />
-        <text x="210" y="94" textAnchor="middle" fill="#60a5fa" fontSize="9.5" fontWeight="bold" fontFamily="monospace">
-          AST
-        </text>
-      </svg>
-    );
-  }
-
-  if (stageId === "sandbox") {
-    return (
-      <svg viewBox="0 0 420 180" className="w-full h-44" fill="none">
-        <rect
-          x="65"
-          y="22"
-          width="290"
-          height="136"
-          rx="16"
-          stroke="#818cf8"
-          strokeWidth="1.5"
-          strokeDasharray="6 4"
-          fill="#111216"
-        />
-        <text x="85" y="42" fill="#818cf8" fontSize="9.5" fontFamily="monospace">
-          CGROUP_ENCLAVE // 512MB_LIMIT
-        </text>
-        {[
-          { y: 65, label: "pytest-worker-1", width: 170, color: "#60a5fa" },
-          { y: 95, label: "uvicorn-probe", width: 140, color: "#818cf8" },
-          { y: 125, label: "tmpfs-scratch", width: 95, color: "#34d399" },
-        ].map((b, i) => (
-          <g key={i}>
-            <text x="85" y={b.y + 9} fill="#a1a1aa" fontSize="9.5" fontFamily="monospace">
-              {b.label}
-            </text>
-            <rect x="185" y={b.y} width="150" height="10" rx="5" fill="#181920" />
-            <motion.rect
-              x="185"
-              y={b.y}
-              height="10"
-              rx="5"
-              fill={b.color}
-              initial={{ width: 20 }}
-              animate={{ width: [b.width - 15, b.width, b.width - 15] }}
-              transition={{ duration: 2.5, repeat: Infinity, delay: i * 0.3 }}
-            />
-          </g>
-        ))}
-      </svg>
-    );
-  }
-
-  if (stageId === "repair") {
-    return (
-      <svg viewBox="0 0 420 180" className="w-full h-44" fill="none">
-        <rect x="45" y="55" width="105" height="70" rx="12" fill="#111216" stroke="#60a5fa" strokeWidth="1.5" />
-        <text x="97" y="85" textAnchor="middle" fill="#60a5fa" fontSize="10" fontWeight="bold" fontFamily="monospace">
-          EXIT 124
-        </text>
-        <text x="97" y="103" textAnchor="middle" fill="#93c5fd" fontSize="9" fontFamily="monospace">
-          - EXPOSE 3000
-        </text>
-
-        <motion.path
-          d="M 150 90 L 270 90"
-          stroke="#818cf8"
-          strokeWidth="2.5"
-          strokeDasharray="6 4"
-          animate={{ strokeDashoffset: [20, 0] }}
-          transition={{ duration: 1.2, repeat: Infinity, ease: "linear" }}
-        />
-        <circle cx="210" cy="90" r="24" fill="#111216" stroke="#818cf8" strokeWidth="2" />
-        <text x="210" y="94" textAnchor="middle" fill="#fafafa" fontSize="9.5" fontWeight="bold" fontFamily="monospace">
-          AI DIFF
-        </text>
-
-        <rect x="270" y="55" width="105" height="70" rx="12" fill="#111216" stroke="#34d399" strokeWidth="1.5" />
-        <text x="322" y="85" textAnchor="middle" fill="#34d399" fontSize="10" fontWeight="bold" fontFamily="monospace">
-          PASS 200
-        </text>
-        <text x="322" y="103" textAnchor="middle" fill="#6ee7b7" fontSize="9" fontFamily="monospace">
-          + EXPOSE 8000
-        </text>
-      </svg>
-    );
-  }
-
+function Row({ k, v, mono = false }: { k: string; v: React.ReactNode; mono?: boolean }) {
   return (
-    <svg viewBox="0 0 420 180" className="w-full h-44" fill="none">
-      <motion.circle
-        cx="210"
-        cy="90"
-        r="58"
-        stroke="#34d399"
-        strokeWidth="1.2"
-        strokeOpacity="0.4"
-        animate={{ scale: [0.9, 1.15, 0.9], opacity: [0.45, 0.15, 0.45] }}
-        transition={{ duration: 3, repeat: Infinity }}
-      />
-      <circle cx="210" cy="90" r="36" fill="#111216" stroke="#34d399" strokeWidth="2" />
-      <text x="210" y="88" textAnchor="middle" fill="#fafafa" fontSize="10" fontWeight="bold" fontFamily="monospace">
-        SHA-256
-      </text>
-      <text x="210" y="102" textAnchor="middle" fill="#34d399" fontSize="8.5" fontFamily="monospace">
-        SEALED
-      </text>
-      <motion.line
-        x1="70"
-        y1="90"
-        x2="174"
-        y2="90"
-        stroke="#34d399"
-        strokeWidth="2"
-        animate={{ opacity: [0.3, 1, 0.3] }}
-        transition={{ duration: 1.5, repeat: Infinity }}
-      />
-      <motion.line
-        x1="246"
-        y1="90"
-        x2="350"
-        y2="90"
-        stroke="#34d399"
-        strokeWidth="2"
-        animate={{ opacity: [0.3, 1, 0.3] }}
-        transition={{ duration: 1.5, repeat: Infinity, delay: 0.4 }}
-      />
-    </svg>
+    <div className="flex items-baseline justify-between gap-6 border-b border-line-subtle py-2.5 last:border-0">
+      <dt className="text-sm text-zinc-500">{k}</dt>
+      <dd className={cn("text-right text-sm text-zinc-200", mono && "font-mono text-[13px]")}>{v}</dd>
+    </div>
   );
 }
 
-export default function PipelineShowcase() {
-  const { reducedMotion } = useMotionEngine();
-  const sectionRef = useRef<HTMLElement | null>(null);
-  const [activeStage, setActiveStage] = useState(0);
-  const [stagePaused, setStagePaused] = useState(false);
-
-  const { scrollYProgress } = useScroll({
-    target: sectionRef,
-    offset: ["start 80%", "end 40%"],
-  });
-  const scrollSpineScale = useSpring(scrollYProgress, {
-    stiffness: 220,
-    damping: 30,
-  });
-
-  useEffect(() => {
-    if (stagePaused) return;
-    const timer = setInterval(() => {
-      setActiveStage((prev) => (prev + 1) % STAGES.length);
-    }, 5000);
-    return () => clearInterval(timer);
-  }, [stagePaused]);
-
-  const currentStage = STAGES[activeStage];
-
+function TermStatusMeta({
+  label,
+  dotClass,
+  reducedMotion,
+}: {
+  label: string;
+  dotClass: string;
+  reducedMotion: boolean;
+}) {
   return (
-    <section ref={sectionRef} className="space-y-10">
-      <motion.div
-        initial={{ opacity: 0, y: 24 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, amount: 0.3 }}
-        transition={{ duration: 0.5, ease: "easeOut" }}
-        className="flex flex-col md:flex-row md:items-end justify-between gap-4"
-      >
-        <div>
-          <span className="font-mono text-xs uppercase tracking-widest text-[#818cf8] font-semibold">
-            Autonomous Pipeline
-          </span>
-          <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-white mt-1">
-            4-Stage Closed-Loop Orchestration
-          </h2>
-        </div>
-        <p className="text-sm text-zinc-400 max-w-md">
-          Every Git commit runs through static AST analysis, hermetic Docker sandbox verification, and autonomous repair before entering edge ingress.
-        </p>
-      </motion.div>
-
-      {/* Scroll-linked Pipeline Progress Spine */}
-      <div className="relative hidden lg:block h-1 rounded-full bg-[#181920] overflow-hidden" aria-hidden="true">
-        <motion.div
-          className="h-full w-full rounded-full bg-gradient-to-r from-[#60a5fa] via-[#818cf8] to-[#34d399]"
-          style={{
-            transformOrigin: "left",
-            scaleX: reducedMotion ? 1 : scrollSpineScale,
-          }}
+    <span className="inline-flex items-center gap-1.5 text-zinc-400">
+      <span className="relative inline-flex h-1.5 w-1.5" aria-hidden="true">
+        <span
+          className={cn(
+            "absolute inset-0 rounded-full opacity-60",
+            dotClass,
+            !reducedMotion && "ac-term-pulse-dot"
+          )}
         />
-      </div>
+        <span className={cn("relative h-1.5 w-1.5 rounded-full", dotClass)} />
+      </span>
+      {label}
+    </span>
+  );
+}
 
-      {/* 4 Interactive Stage Selector Cards with Staggered Scroll Entrance */}
-      <div
-        className="grid grid-cols-2 lg:grid-cols-4 gap-4"
-        onMouseEnter={() => setStagePaused(true)}
-        onMouseLeave={() => setStagePaused(false)}
-      >
-        {STAGES.map((s, idx) => {
-          const isSelected = activeStage === idx;
-          const Icon = s.icon;
+function DetectVisual({ reducedMotion }: { reducedMotion: boolean }) {
+  const rows: { k: string; v: React.ReactNode; mono?: boolean }[] = [
+    { k: "Framework", v: "FastAPI" },
+    { k: "Runtime", v: "Python 3.12" },
+    { k: "Entrypoint", v: "main:app", mono: true },
+    { k: "Port", v: "8000", mono: true },
+    { k: "Database", v: "PostgreSQL, provisioned for you" },
+    { k: "Secrets needed", v: "DATABASE_URL, SECRET_KEY", mono: true },
+  ];
+  return (
+    <ProductFrame
+      title="Detection report"
+      meta={<TermStatusMeta label="parsed" dotClass="bg-info" reducedMotion={reducedMotion} />}
+    >
+      <dl>
+        {rows.map((r, i) => (
+          <motion.div
+            key={r.k}
+            initial={reducedMotion ? false : { opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.18, delay: 0.03 + i * 0.045, ease: [0.23, 1, 0.32, 1] }}
+          >
+            <Row k={r.k} v={r.v} mono={r.mono} />
+          </motion.div>
+        ))}
+      </dl>
+    </ProductFrame>
+  );
+}
+
+function BuildVisual({ reducedMotion }: { reducedMotion: boolean }) {
+  const lines: { t: string; c?: string }[] = [
+    { t: "sandbox  1 CPU · 512 MB · 100 processes", c: "text-zinc-500" },
+    { t: "$ pip install -r requirements.txt" },
+    { t: "  Installed 23 packages in 6.1s", c: "text-zinc-500" },
+    { t: "$ uvicorn main:app" },
+    { t: "  Uvicorn running on http://127.0.0.1:8000", c: "text-zinc-500" },
+    { t: "→ GET /healthz" },
+    { t: "✕ connection refused", c: "text-rose-400" },
+  ];
+  return (
+    <ProductFrame
+      title="Sandbox build log"
+      meta={<TermStatusMeta label="sandbox" dotClass="bg-rose-400" reducedMotion={reducedMotion} />}
+      bodyClassName="p-0"
+    >
+      <pre className="overflow-x-auto px-5 py-4 font-mono text-[13px] leading-7 text-zinc-300">
+        {lines.map((l, i) => {
+          const isLast = i === lines.length - 1;
           return (
-            <motion.button
-              key={s.id}
-              type="button"
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.2 }}
-              transition={{ duration: 0.4, delay: idx * 0.08, ease: "easeOut" }}
-              onClick={() => setActiveStage(idx)}
-              className={`relative overflow-hidden rounded-2xl border p-5 text-left transition-colors active:scale-[0.98] cursor-pointer ${
-                isSelected
-                  ? "border-transparent bg-[#161722] shadow-lg"
-                  : "border-[#22242e] bg-[#111216] hover:border-[#60a5fa]"
-              }`}
+            <motion.div
+              key={i}
+              initial={reducedMotion ? false : { opacity: 0, x: -4 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ duration: 0.18, delay: 0.04 + i * 0.085, ease: [0.23, 1, 0.32, 1] }}
+              className={l.c}
             >
-              {isSelected && (
-                <motion.span
-                  layoutId="pipeline-showcase-active"
-                  aria-hidden="true"
-                  transition={
-                    reducedMotion
-                      ? { duration: 0 }
-                      : { type: "spring", stiffness: 420, damping: 34 }
-                  }
-                  className="pointer-events-none absolute inset-0 rounded-2xl border border-[#818cf8]"
-                />
-              )}
-              <div className="relative z-10 flex items-center justify-between mb-4">
+              {l.t}
+              {isLast && (
                 <span
-                  className={`flex h-10 w-10 items-center justify-center rounded-xl border transition-colors ${
-                    isSelected
-                      ? `${s.accentBorder} ${s.accentBg} ${s.accentText}`
-                      : "border-[#22242e] bg-[#09090b] text-zinc-400"
-                  }`}
-                >
-                  <Icon className="h-5 w-5" />
-                </span>
-                <span className="font-mono text-xs text-zinc-500 font-semibold">
-                  {s.num}
-                </span>
-              </div>
-
-              <p className="relative z-10 text-sm font-semibold text-white">
-                {s.title}
-              </p>
-              <div className="relative z-10 mt-3 flex items-baseline gap-2">
-                <span className={`font-mono text-lg font-bold ${s.accentText}`}>
-                  {s.stat}
-                </span>
-                <span className="font-mono text-[11px] text-zinc-500">
-                  {s.statLabel}
-                </span>
-              </div>
-
-              {isSelected && (
-                <motion.div
-                  key={`progress-${s.id}`}
-                  initial={{ scaleX: 0 }}
-                  animate={{ scaleX: 1 }}
-                  transition={{ duration: stagePaused || reducedMotion ? 0.2 : 5, ease: "linear" }}
-                  style={{ transformOrigin: "left", backgroundColor: s.color }}
-                  className="absolute bottom-0 left-0 right-0 h-0.5"
+                  aria-hidden="true"
+                  className={cn(
+                    "ml-1.5 inline-block h-[12px] w-[6px] translate-y-[2px] bg-rose-400/75",
+                    !reducedMotion && "ac-term-cursor"
+                  )}
                 />
               )}
-            </motion.button>
+            </motion.div>
           );
         })}
-      </div>
+      </pre>
+    </ProductFrame>
+  );
+}
 
-      {/* Visual Stage Showcase Canvas (Solid Matte Surface) */}
+function RepairVisual({ reducedMotion }: { reducedMotion: boolean }) {
+  const diffLines = [
+    { text: '  if __name__ == "__main__":', cls: "px-5 text-zinc-500" },
+    { text: '−     uvicorn.run(app, host="127.0.0.1")', cls: "bg-rose-500/[0.07] px-5 text-rose-300/90" },
+    { text: '+     uvicorn.run(app, host="0.0.0.0", port=8000)', cls: "bg-emerald-500/[0.07] px-5 text-emerald-300/90" },
+  ];
+  return (
+    <ProductFrame
+      title="Proposed fix · attempt 1 of 3"
+      meta={<TermStatusMeta label="patch" dotClass="bg-ai" reducedMotion={reducedMotion} />}
+      bodyClassName="p-0"
+    >
       <motion.div
-        initial={{ opacity: 0, y: 28 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, amount: 0.2 }}
-        transition={{ duration: 0.5, ease: "easeOut" }}
+        initial={reducedMotion ? false : { opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: 0.18, delay: 0.03, ease: [0.23, 1, 0.32, 1] }}
+        className="border-b border-line-subtle px-5 py-4"
       >
-        <motion.div
-          key={currentStage.id}
-          initial={
-            reducedMotion
-              ? { opacity: 0 }
-              : { opacity: 0, y: 8, filter: "blur(3px)" }
-          }
-          animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-          transition={BLUR_SWAP_TRANSITION}
-        >
-          <SpotlightCard
-            spotlightColor={`${currentStage.color}22`}
-            className="rounded-3xl border border-[#22242e] bg-[#111216] p-6 sm:p-10 lg:p-12 shadow-2xl"
-          >
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
-              {/* Bespoke Stage SVG Canvas (7 Columns) */}
-              <div className="lg:col-span-7 rounded-2xl border border-[#22242e] bg-[#09090b] p-6 sm:p-8 shadow-inner">
-                <LandingStageSvg stageId={currentStage.id} />
-              </div>
-
-              {/* Stage Summary (5 Columns) */}
-              <div className="lg:col-span-5 space-y-5">
-                <div className="inline-flex items-center gap-2 font-mono text-xs">
-                  <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: currentStage.color }}
-                  />
-                  <span className={currentStage.accentText}>STAGE {currentStage.num}</span>
-                </div>
-
-                <h3 className="text-2xl sm:text-3xl font-bold text-white">
-                  {currentStage.title}
-                </h3>
-
-                <p className="text-sm sm:text-base text-zinc-400 leading-relaxed">
-                  {currentStage.caption}
-                </p>
-
-                <div className="pt-2">
-                  <Link
-                    href={currentStage.href}
-                    className="inline-flex items-center gap-2 rounded-lg border border-[#272a3a] bg-[#09090b] px-4 py-2.5 text-xs font-medium text-zinc-200 hover:border-[#818cf8] hover:text-white transition-colors"
-                  >
-                    <span>Open Interactive Workbench</span>
-                    <ArrowUpRight className="h-4 w-4" />
-                  </Link>
-                </div>
-              </div>
-            </div>
-          </SpotlightCard>
-        </motion.div>
+        <p className="text-sm text-zinc-300">
+          <span className="text-ai">Cause:</span> the server binds to 127.0.0.1, so nothing outside
+          the container can reach it.
+        </p>
       </motion.div>
-    </section>
+      <div className="overflow-x-auto font-mono text-[13px] leading-7">
+        <div className="min-w-max">
+          {diffLines.map((line, i) => (
+            <motion.div
+              key={i}
+              initial={reducedMotion ? false : { opacity: 0, clipPath: "inset(0 100% 0 0)" }}
+              animate={{ opacity: 1, clipPath: "inset(0 0% 0 0)" }}
+              transition={{ duration: 0.24, delay: 0.12 + i * 0.08, ease: [0.23, 1, 0.32, 1] }}
+              className={line.cls}
+            >
+              {line.text}
+            </motion.div>
+          ))}
+        </div>
+      </div>
+      <motion.div
+        initial={reducedMotion ? false : { opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: 0.2, delay: 0.38, ease: [0.23, 1, 0.32, 1] }}
+        className="flex items-center gap-2 border-t border-line-subtle px-5 py-3 text-sm text-zinc-400"
+      >
+        <span className="relative inline-flex h-1.5 w-1.5" aria-hidden="true">
+          <span
+            className={cn(
+              "absolute inset-0 rounded-full bg-success/60",
+              !reducedMotion && "ac-term-pulse-dot"
+            )}
+          />
+          <span className="relative h-1.5 w-1.5 rounded-full bg-success" />
+        </span>
+        <span>
+          Re-tested in sandbox: <span className="text-success">200 OK in 38 ms</span>
+        </span>
+      </motion.div>
+    </ProductFrame>
+  );
+}
+
+function LiveVisual({ reducedMotion }: { reducedMotion: boolean }) {
+  const rows: { k: string; v: React.ReactNode; mono?: boolean }[] = [
+    { k: "Changes", v: "1 file, +1 −1" },
+    {
+      k: "Health check",
+      v: (
+        <span className="inline-flex items-center gap-1.5 text-success">
+          <span className="relative inline-flex h-1.5 w-1.5" aria-hidden="true">
+            <span
+              className={cn(
+                "absolute inset-0 rounded-full bg-success/60",
+                !reducedMotion && "ac-term-pulse-dot"
+              )}
+            />
+            <span className="relative h-1.5 w-1.5 rounded-full bg-success" />
+          </span>
+          Passing
+        </span>
+      ),
+    },
+    { k: "Code hash", v: "sha256:9f2c…e41a", mono: true },
+    { k: "URL", v: "demo-fastapi.apps.agentcloud.dev", mono: true },
+  ];
+  return (
+    <ProductFrame title="Ready to deploy · sign-off">
+      <dl>
+        {rows.map((r, i) => (
+          <motion.div
+            key={r.k}
+            initial={reducedMotion ? false : { opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.18, delay: 0.03 + i * 0.045, ease: [0.23, 1, 0.32, 1] }}
+          >
+            <Row k={r.k} v={r.v} mono={r.mono} />
+          </motion.div>
+        ))}
+      </dl>
+      <motion.div
+        initial={reducedMotion ? false : { opacity: 0, y: 4 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.2, delay: 0.24, ease: [0.23, 1, 0.32, 1] }}
+        className="mt-4 flex items-center justify-between gap-4 rounded-lg border border-line-subtle bg-sunken px-4 py-3"
+      >
+        <span className="text-sm text-zinc-400">Deploy this exact build?</span>
+        <span aria-hidden="true" className="rounded-md bg-brand px-3 py-1.5 text-xs font-medium text-white">
+          Approve
+        </span>
+      </motion.div>
+    </ProductFrame>
+  );
+}
+
+const VISUALS: Record<string, (props: { reducedMotion: boolean }) => React.ReactElement> = {
+  detect: DetectVisual,
+  build: BuildVisual,
+  repair: RepairVisual,
+  live: LiveVisual,
+};
+
+export default function PipelineShowcase() {
+  const { reducedMotion } = useMotionEngine();
+  const [active, setActive] = useState(0);
+  const stepRefs = useRef<(HTMLLIElement | null)[]>([]);
+  const listRef = useRef<HTMLOListElement | null>(null);
+
+  // Progress spine that fills as the steps scroll past.
+  const { scrollYProgress } = useScroll({ target: listRef, offset: ["start 70%", "end 50%"] });
+  const spine = useSpring(scrollYProgress, { stiffness: 220, damping: 30 });
+
+  // On wide screens the visual is sticky, so advance it as each step crosses the middle of the viewport.
+  useEffect(() => {
+    if (typeof window === "undefined" || !("IntersectionObserver" in window)) return;
+    const mq = window.matchMedia("(min-width: 1024px)");
+    if (!mq.matches) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            const idx = Number((entry.target as HTMLElement).dataset.index);
+            if (!Number.isNaN(idx)) setActive(idx);
+          }
+        }
+      },
+      { rootMargin: "-45% 0px -45% 0px" }
+    );
+    stepRefs.current.forEach((el) => el && observer.observe(el));
+    return () => observer.disconnect();
+  }, []);
+
+  const Visual = VISUALS[STEPS[active].id];
+
+  return (
+    <Section id="how" divided className="scroll-mt-14">
+      <SectionHeader
+        title="From repository to production in four steps"
+        lede="Each step is visible as it happens, and nothing is deployed until it has passed a real health check in the sandbox."
+      />
+
+      <div className="grid gap-10 lg:grid-cols-12 lg:gap-16">
+        <ol
+          ref={listRef}
+          role="tablist"
+          aria-label="Deployment steps"
+          aria-orientation="vertical"
+          className="relative min-w-0 lg:col-span-5 lg:py-[6vh]"
+        >
+          <motion.span
+            aria-hidden="true"
+            style={{ scaleY: reducedMotion ? 1 : spine }}
+            className="pointer-events-none absolute inset-y-0 left-0 hidden w-px origin-top bg-gradient-to-b from-info via-ai to-success opacity-70 lg:block"
+          />
+          {STEPS.map((step, i) => {
+            const selected = i === active;
+            return (
+              <li
+                key={step.id}
+                ref={(el) => {
+                  stepRefs.current[i] = el;
+                }}
+                data-index={i}
+                role="presentation"
+                className="lg:min-h-[22vh]"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  id={`step-tab-${step.id}`}
+                  aria-selected={selected}
+                  aria-controls="step-panel"
+                  onClick={() => setActive(i)}
+                  className={cn(
+                    "group flex w-full cursor-pointer gap-5 border-l py-5 pl-6 text-left transition-[border-color] duration-200",
+                    selected ? "border-zinc-200" : "border-line hover:border-line-hover"
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "font-mono text-sm tabular-nums transition-colors duration-200",
+                      selected ? "text-zinc-200" : "text-zinc-600"
+                    )}
+                  >
+                    {String(i + 1).padStart(2, "0")}
+                  </span>
+                  <span>
+                    <span
+                      className={cn(
+                        "block font-heading text-h3 font-semibold transition-colors duration-200",
+                        selected ? "text-zinc-50" : "text-zinc-500 group-hover:text-zinc-300"
+                      )}
+                    >
+                      {step.title}
+                    </span>
+                    <span
+                      className={cn(
+                        "mt-2 block max-w-md text-[15px] leading-relaxed transition-colors duration-200",
+                        selected ? "text-zinc-400" : "text-zinc-600"
+                      )}
+                    >
+                      {step.body}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+
+        <div className="min-w-0 lg:col-span-7">
+          <div
+            id="step-panel"
+            role="tabpanel"
+            aria-labelledby={`step-tab-${STEPS[active].id}`}
+            className="lg:sticky lg:top-20"
+          >
+            <motion.div
+              key={STEPS[active].id}
+              initial={reducedMotion ? false : { opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }}
+            >
+              <div className="mb-4 rounded-xl border border-line-subtle bg-surface/60 px-4 py-3">
+                <StageDiagram stageId={STEPS[active].id} className="mx-auto max-w-[460px]" />
+              </div>
+              <Visual reducedMotion={reducedMotion} />
+            </motion.div>
+          </div>
+        </div>
+      </div>
+    </Section>
   );
 }

@@ -188,14 +188,14 @@ export default function AnsiTerminal({
   return (
     <div
       data-testid="ansi-terminal"
-      className="overflow-hidden rounded-xl border border-[#24262f] bg-[#0c0c0e]"
+      className="overflow-hidden rounded-xl border border-line bg-sidebar"
     >
       {/* Top Control Bar */}
-      <div className="flex flex-col gap-2 border-b border-[#24262f] bg-[#111216] px-3 py-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-2 border-b border-line bg-surface px-3 py-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs font-medium text-zinc-200">
           <TerminalIcon className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
           <span className="truncate">{title}</span>
-          <span className="shrink-0 rounded border border-[#24262f] bg-[#181920] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400 tabular-nums">
+          <span className="shrink-0 rounded border border-line bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-zinc-400 tabular-nums">
             {logs.length} lines
           </span>
 
@@ -203,7 +203,7 @@ export default function AnsiTerminal({
           <div
             role="group"
             aria-label="Filter logs by severity"
-            className="flex items-center gap-1 rounded-md border border-[#24262f] bg-[#09090b] p-0.5 font-mono text-[10px]"
+            className="flex items-center gap-1 rounded-md border border-line bg-canvas p-0.5 font-mono text-[11px]"
           >
             {(
               [
@@ -227,7 +227,7 @@ export default function AnsiTerminal({
                   aria-pressed={active}
                   className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors cursor-pointer ${
                     active
-                      ? "bg-[#22242e] font-semibold text-zinc-100"
+                      ? "bg-line font-semibold text-zinc-100"
                       : "text-zinc-400 hover:text-zinc-200"
                   }`}
                 >
@@ -253,7 +253,7 @@ export default function AnsiTerminal({
 
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           {/* Search Input with Match Counter */}
-          <div className="flex h-7 min-w-0 flex-1 items-center rounded-md border border-[#24262f] bg-[#09090b] px-2 sm:flex-initial">
+          <div className="flex h-7 min-w-0 flex-1 items-center rounded-md border border-line bg-canvas px-2 sm:flex-initial">
             <Search className="mr-1.5 h-3 w-3 shrink-0 text-zinc-500" />
             <input
               type="text"
@@ -266,7 +266,7 @@ export default function AnsiTerminal({
               className="w-full min-w-[90px] bg-transparent font-mono text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none sm:w-36"
             />
             {searchQuery.trim() !== "" && (
-              <div className="ml-1 flex items-center gap-1 border-l border-[#24262f] pl-1.5 font-mono text-[10px] text-zinc-400 tabular-nums">
+              <div className="ml-1 flex items-center gap-1 border-l border-line pl-1.5 font-mono text-[11px] text-zinc-400 tabular-nums">
                 <span data-testid="terminal-match-counter">
                   [{matchCount > 0 ? activeMatchIdx + 1 : 0}/{matchCount}]
                 </span>
@@ -311,8 +311,8 @@ export default function AnsiTerminal({
             title="Toggle line wrapping"
             className={`inline-flex h-7 items-center gap-1 rounded-md border px-2 font-mono text-[11px] transition-colors cursor-pointer ${
               wrapLines
-                ? "border-[#2b2e3a] bg-[#181920] text-zinc-200"
-                : "border-[#24262f] bg-[#09090b] text-zinc-400 hover:text-zinc-200"
+                ? "border-line bg-elevated text-zinc-200"
+                : "border-line bg-canvas text-zinc-400 hover:text-zinc-200"
             }`}
           >
             <WrapText className="h-3 w-3" />
@@ -326,7 +326,7 @@ export default function AnsiTerminal({
             className={`h-7 rounded-md border px-2.5 font-mono text-[11px] font-medium transition-colors cursor-pointer ${
               autoScroll
                 ? "border-blue-500/30 bg-blue-500/10 text-blue-300"
-                : "border-[#24262f] bg-[#181920] text-zinc-400 hover:text-zinc-200"
+                : "border-line bg-elevated text-zinc-400 hover:text-zinc-200"
             }`}
           >
             Auto-Scroll: {autoScroll ? "ON" : "OFF"}
@@ -336,7 +336,7 @@ export default function AnsiTerminal({
           <button
             type="button"
             onClick={handleCopyAll}
-            className="inline-flex h-7 items-center gap-1 rounded-md border border-[#24262f] bg-[#181920] px-2 text-xs text-zinc-300 transition-colors hover:border-[#3b3e4c] hover:text-white cursor-pointer"
+            className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-elevated px-2 text-xs text-zinc-300 transition-colors hover:border-line-hover hover:text-white cursor-pointer"
           >
             {copied ? (
               <>
@@ -356,7 +356,7 @@ export default function AnsiTerminal({
             type="button"
             onClick={handleDownload}
             aria-label="Download log"
-            className="inline-flex h-7 items-center gap-1 rounded-md border border-[#24262f] bg-[#181920] px-2 text-xs text-zinc-300 transition-colors hover:border-[#3b3e4c] hover:text-white cursor-pointer"
+            className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-elevated px-2 text-xs text-zinc-300 transition-colors hover:border-line-hover hover:text-white cursor-pointer"
           >
             <Download className="h-3 w-3 text-zinc-400" />
           </button>
@@ -394,7 +394,7 @@ export default function AnsiTerminal({
                 ? "bg-rose-500/15 ring-1 ring-rose-500/40"
                 : isHighlightedMatch
                   ? "bg-indigo-500/20 ring-1 ring-indigo-500/40"
-                  : "hover:bg-[#14151b]";
+                  : "hover:bg-raised";
 
             return (
               <div
@@ -403,7 +403,7 @@ export default function AnsiTerminal({
                   if (el) lineRefs.current.set(line.index, el);
                   else lineRefs.current.delete(line.index);
                 }}
-                className={`flex items-start gap-2.5 rounded px-1.5 py-0.5 transition-colors ${rowHighlightClass}`}
+                className={`ac-term-line-in flex items-start gap-2.5 rounded px-1.5 py-0.5 transition-colors ${rowHighlightClass}`}
               >
                 <span className="hidden w-6 shrink-0 select-none text-right text-[11px] text-zinc-600 tabular-nums sm:inline-block">
                   {line.index + 1}
@@ -427,6 +427,17 @@ export default function AnsiTerminal({
               </div>
             );
           })
+        )}
+        {filteredLines.length > 0 && (
+          <div
+            aria-hidden="true"
+            className="mt-1 flex items-center gap-2 px-1.5 py-0.5 text-zinc-600 select-none"
+          >
+            <span className="hidden w-6 shrink-0 sm:inline-block" />
+            <span className="hidden w-20 shrink-0 md:inline-block" />
+            <span className="w-11 shrink-0 text-[11px] text-zinc-600">$</span>
+            <span className="inline-block h-[12px] w-[6px] bg-zinc-500/70 ac-term-cursor" />
+          </div>
         )}
       </div>
     </div>

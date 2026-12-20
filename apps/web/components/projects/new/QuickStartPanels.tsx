@@ -10,7 +10,7 @@ export function ArchitectureSelectorCard({
   onChangeMode: (mode: "MONO" | "DUAL") => void;
 }) {
   return (
-    <div className="rounded-2xl border border-zinc-800 bg-[#121215] p-4 sm:p-5">
+    <div className="rounded-2xl border border-zinc-800 bg-surface p-4 sm:p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold text-zinc-100">
@@ -20,7 +20,7 @@ export function ArchitectureSelectorCard({
             Deploy a single repository (or monorepo) or pair separate backend and frontend repos.
           </p>
         </div>
-        <span className="rounded-md border border-zinc-800 bg-zinc-950 px-2 py-0.5 font-mono text-[10px] text-zinc-400">
+        <span className="rounded-md border border-zinc-800 bg-zinc-950 px-2 py-0.5 font-mono text-[11px] text-zinc-400">
           {archMode === "MONO" ? "Single / Monorepo" : "Dual-Repo Bridge"}
         </span>
       </div>
@@ -32,7 +32,7 @@ export function ArchitectureSelectorCard({
           className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition-colors cursor-pointer ${
             archMode === "MONO"
               ? "border-emerald-500/60 bg-emerald-500/[0.07] text-zinc-100"
-              : "border-zinc-800 bg-[#09090b] text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+              : "border-zinc-800 bg-canvas text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
           }`}
         >
           <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-200">
@@ -57,7 +57,7 @@ export function ArchitectureSelectorCard({
           className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition-colors cursor-pointer ${
             archMode === "DUAL"
               ? "border-emerald-500/60 bg-emerald-500/[0.07] text-zinc-100"
-              : "border-zinc-800 bg-[#09090b] text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+              : "border-zinc-800 bg-canvas text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
           }`}
         >
           <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-200">

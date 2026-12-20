@@ -21,6 +21,8 @@ x-python-env: &python-env
   env_file:
     - path: .env
       required: false
+    - path: .env.${AGENTCLOUD_MODE:-none}   # .env.dev / .env.prod overlay (shared/env_files.py)
+      required: false
   restart: unless-stopped
   <<: *logging
 
@@ -112,6 +114,8 @@ services:
       dockerfile: infrastructure/docker/backend.Dockerfile
     env_file:
       - path: .env
+        required: false
+      - path: .env.${AGENTCLOUD_MODE:-none}   # .env.dev / .env.prod overlay (shared/env_files.py)
         required: false
     environment: *backend-env
     command: ["alembic", "-c", "/app/alembic.ini", "upgrade", "head"]

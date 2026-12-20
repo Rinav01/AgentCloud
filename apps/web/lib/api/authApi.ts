@@ -128,6 +128,10 @@ export const authApi = {
     return null;
   },
 
+  /** Whether the backend has a GitHub OAuth App configured for "Sign in with GitHub". */
+  getGithubLoginConfig: (): Promise<{ enabled: boolean }> =>
+    apiRequest<{ enabled: boolean }>("/api/auth/github/config"),
+
   requestPasswordReset: async (
     email: string
   ): Promise<{ message: string; reset_token?: string; reset_url?: string }> => {

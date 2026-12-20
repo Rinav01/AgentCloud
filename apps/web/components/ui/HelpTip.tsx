@@ -57,7 +57,7 @@ export default function HelpTip({
         isOpen={open}
         role="dialog"
         aria-label={title}
-        className={`absolute top-7 z-50 w-72 rounded-xl border border-zinc-700 bg-[#14151b] p-3.5 text-left shadow-2xl ${
+        className={`absolute top-7 z-50 w-72 rounded-xl border border-zinc-700 bg-raised p-3.5 text-left shadow-2xl ${
           align === "right" ? "right-0 origin-top-right" : "left-0 origin-top-left"
         }`}
       >

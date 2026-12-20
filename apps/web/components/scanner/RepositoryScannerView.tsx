@@ -371,7 +371,7 @@ export default function RepositoryScannerView({
   return (
     <div className="space-y-6">
       {/* Top Header Card */}
-      <div className="relative overflow-hidden rounded-xl border border-zinc-800 bg-[#121215] p-6">
+      <div className="relative overflow-hidden rounded-xl border border-zinc-800 bg-surface p-6">
         {/* Subtle Radar sweep animation during active scan */}
         {isScanning && (
           <motion.div
@@ -389,7 +389,7 @@ export default function RepositoryScannerView({
                 <Layers className="h-4 w-4" />
               </span>
               <h2 className="text-xl font-semibold text-zinc-100">Repository Scanner</h2>
-              <span className="rounded-full border border-zinc-800 bg-[#09090b] px-2.5 py-0.5 font-mono text-xs text-zinc-400">
+              <span className="rounded-full border border-zinc-800 bg-canvas px-2.5 py-0.5 font-mono text-xs text-zinc-400">
                 SHA: {report.commit_sha.slice(0, 7)}
               </span>
             </div>
@@ -402,14 +402,14 @@ export default function RepositoryScannerView({
             <button
               onClick={handleManualScan}
               disabled={isScanning || isPromoting}
-              className="inline-flex items-center gap-2 rounded-md border border-zinc-700 bg-zinc-900 px-4 py-2 text-xs font-medium text-zinc-200 transition-all hover:bg-zinc-800 hover:text-white disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-md border border-zinc-700 bg-zinc-900 px-4 py-2 text-xs font-medium text-zinc-200 transition-[color,background-color,border-color,opacity,transform,box-shadow] hover:bg-zinc-800 hover:text-white disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${isScanning ? "animate-spin text-emerald-400" : ""}`} />
               {isScanning ? "Scanning..." : "Re-Scan Repository"}
             </button>
             <button
               onClick={() => setSecretDrawerOpen(true)}
-              className="inline-flex items-center gap-2 rounded-md bg-zinc-100 px-4 py-2 text-xs font-semibold text-zinc-950 transition-all hover:bg-white"
+              className="inline-flex items-center gap-2 rounded-md bg-zinc-100 px-4 py-2 text-xs font-semibold text-zinc-950 transition-[color,background-color,border-color,opacity,transform,box-shadow] hover:bg-white"
             >
               <KeyRound className="h-3.5 w-3.5" />
               Manage Secrets
@@ -420,7 +420,7 @@ export default function RepositoryScannerView({
                 data-testid="scanner-skip-db-btn"
                 onClick={handleSkipDatabaseFromScanner}
                 disabled={isSkippingDb}
-                className="inline-flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-200 transition-all hover:bg-amber-500/20 disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-200 transition-[color,background-color,border-color,opacity,transform,box-shadow] hover:bg-amber-500/20 disabled:opacity-50"
               >
                 <Database className="h-3.5 w-3.5" />
                 {isSkippingDb ? "Skipping DB..." : "Skip DB & Continue"}
@@ -431,7 +431,7 @@ export default function RepositoryScannerView({
                 type="button"
                 onClick={handleContinueToDeployment}
                 disabled={isPromoting}
-                className="inline-flex items-center gap-2 rounded-md bg-emerald-500 px-4 py-2 text-xs font-semibold text-zinc-950 transition-all hover:bg-emerald-400 disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-md bg-emerald-500 px-4 py-2 text-xs font-semibold text-zinc-950 transition-[color,background-color,border-color,opacity,transform,box-shadow] hover:bg-emerald-400 disabled:opacity-50"
               >
                 <Rocket className="h-3.5 w-3.5" />
                 {isPromoting
@@ -454,11 +454,11 @@ export default function RepositoryScannerView({
             report.raw_analysis.components.map((comp, idx) => (
               <div
                 key={idx}
-                className="rounded-md border border-zinc-800 bg-[#09090b] p-4 transition-all hover:border-zinc-700"
+                className="rounded-md border border-zinc-800 bg-canvas p-4 transition-[color,background-color,border-color,opacity,transform,box-shadow] hover:border-zinc-700"
               >
                 <div className="flex items-center justify-between text-xs text-zinc-400">
                   <span>Classification</span>
-                  <span className="flex items-center gap-1 font-mono text-[10px] text-emerald-400">
+                  <span className="flex items-center gap-1 font-mono text-[11px] text-emerald-400">
                     <Server className="h-3 w-3" /> Port {comp.port || 8000}
                   </span>
                 </div>
@@ -471,7 +471,7 @@ export default function RepositoryScannerView({
               </div>
             ))
           ) : (
-            <div className="rounded-md border border-zinc-800 bg-[#09090b] p-4">
+            <div className="rounded-md border border-zinc-800 bg-canvas p-4">
               <div className="flex items-center justify-between text-xs text-zinc-400">
                 <span>Classification</span>
                 <Server className="h-3.5 w-3.5 text-zinc-500" />
@@ -503,7 +503,7 @@ export default function RepositoryScannerView({
                 : envMeta?.missing_variables || [];
             return (
               <>
-                <div className="rounded-md border border-zinc-800 bg-[#09090b] p-4">
+                <div className="rounded-md border border-zinc-800 bg-canvas p-4">
                   <div className="flex items-center justify-between text-xs text-zinc-400">
                     <span>Database Binding</span>
                     <Database className="h-3.5 w-3.5 text-indigo-400" />
@@ -529,7 +529,7 @@ export default function RepositoryScannerView({
                 </div>
 
                 {/* Secrets Status */}
-                <div className="rounded-md border border-zinc-800 bg-[#09090b] p-4">
+                <div className="rounded-md border border-zinc-800 bg-canvas p-4">
                   <div className="flex items-center justify-between text-xs text-zinc-400">
                     <span>Environment Variables</span>
                     <KeyRound className="h-3.5 w-3.5 text-indigo-400" />
@@ -551,7 +551,7 @@ export default function RepositoryScannerView({
           })()}
 
           {/* Overall Readiness */}
-          <div className="rounded-md border border-zinc-800 bg-[#09090b] p-4">
+          <div className="rounded-md border border-zinc-800 bg-canvas p-4">
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Readiness State</span>
               {report.blocking_count === 0 ? (
@@ -587,7 +587,7 @@ export default function RepositoryScannerView({
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-4 rounded-xl border border-zinc-800 bg-[#121215] p-5 flex flex-col justify-between">
+        <div className="lg:col-span-4 rounded-xl border border-zinc-800 bg-surface p-5 flex flex-col justify-between">
           <div>
             <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
               Readiness Telemetry
@@ -602,7 +602,7 @@ export default function RepositoryScannerView({
           />
         </div>
 
-        <div className="lg:col-span-8 rounded-xl border border-zinc-800 bg-[#121215] p-5">
+        <div className="lg:col-span-8 rounded-xl border border-zinc-800 bg-surface p-5">
           <div className="mb-3">
             <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
               AST &amp; Manifest Signals
@@ -622,7 +622,7 @@ export default function RepositoryScannerView({
         report.raw_analysis.readiness.checklist.length > 0 && (
           <div
             data-testid="readiness-checklist"
-            className="rounded-xl border border-zinc-800 bg-[#121215] p-6 space-y-4"
+            className="rounded-xl border border-zinc-800 bg-surface p-6 space-y-4"
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -633,7 +633,7 @@ export default function RepositoryScannerView({
                   Readiness Checklist
                 </h3>
               </div>
-              <span className="rounded-full border border-zinc-800 bg-[#09090b] px-3 py-1 font-mono text-xs text-zinc-300">
+              <span className="rounded-full border border-zinc-800 bg-canvas px-3 py-1 font-mono text-xs text-zinc-300">
                 {
                   report.raw_analysis.readiness.checklist.filter(
                     (c) => c.status === "pass"
@@ -649,7 +649,7 @@ export default function RepositoryScannerView({
               </div>
             )}
 
-            <div className="divide-y divide-zinc-800/80 rounded-lg border border-zinc-800 bg-[#09090b]">
+            <div className="divide-y divide-zinc-800/80 rounded-lg border border-zinc-800 bg-canvas">
               {report.raw_analysis.readiness.checklist.map((item) => {
                 const isHowToOpen = expandedHowToId === item.id;
                 return (
@@ -669,7 +669,7 @@ export default function RepositoryScannerView({
                               {item.label}
                             </span>
                             <span
-                              className={`rounded px-1.5 py-0.5 font-mono text-[10px] uppercase ${item.status === "pass"
+                              className={`rounded px-1.5 py-0.5 font-mono text-[11px] uppercase ${item.status === "pass"
                                 ? "bg-emerald-500/15 text-emerald-300"
                                 : item.status === "warn"
                                   ? "bg-amber-500/15 text-amber-300"
@@ -744,7 +744,7 @@ export default function RepositoryScannerView({
                     </div>
 
                     {isHowToOpen && item.how_to_fix && (
-                      <div className="ml-7 rounded-md border border-zinc-800 bg-[#121215] px-3 py-2 text-xs text-zinc-300">
+                      <div className="ml-7 rounded-md border border-zinc-800 bg-surface px-3 py-2 text-xs text-zinc-300">
                         {item.how_to_fix}
                       </div>
                     )}
@@ -756,21 +756,21 @@ export default function RepositoryScannerView({
         )}
 
       {/* Filter Tabs & Issue List */}
-      <div className="rounded-xl border border-zinc-800 bg-[#121215] p-6">
+      <div className="rounded-xl border border-zinc-800 bg-surface p-6">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-4">
           <div className="flex items-center gap-2">
             {(["ALL", "BLOCKER", "WARNING", "INFO"] as const).map((tab) => (
               <button
                 key={tab}
                 onClick={() => setFilter(tab)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-all ${filter === tab
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-[color,background-color,border-color,opacity,transform,box-shadow] ${filter === tab
                   ? "bg-white/10 text-white shadow-sm"
                   : "text-gray-400 hover:bg-white/[0.04] hover:text-gray-200"
                   }`}
               >
                 {tab}
                 {tab === "BLOCKER" && report.blocking_count > 0 && (
-                  <span className="ml-1.5 rounded-full bg-rose-500/20 px-1.5 py-0.2 font-mono text-[10px] text-rose-300">
+                  <span className="ml-1.5 rounded-full bg-rose-500/20 px-1.5 py-0.2 font-mono text-[11px] text-rose-300">
                     {report.blocking_count}
                   </span>
                 )}
@@ -805,11 +805,11 @@ export default function RepositoryScannerView({
               initial={{ opacity: 0, y: 4 }}
               animate={{ opacity: 1, y: 0 }}
               onClick={() => setSelectedIssue(selectedIssue?.id === issue.id ? null : issue)}
-              className={`cursor-pointer rounded-xl border p-4 transition-all ${issue.deployment_blocking
+              className={`cursor-pointer rounded-xl border p-4 transition-[color,background-color,border-color,opacity,transform,box-shadow] ${issue.deployment_blocking
                 ? "border-rose-500/30 bg-rose-950/[0.08] hover:border-rose-500/50"
                 : issue.severity === "warning"
                   ? "border-indigo-500/20 bg-indigo-950/[0.08] hover:border-indigo-500/40"
-                  : "border-white/[0.08] bg-[#0c0e14] hover:border-white/[0.15]"
+                  : "border-white/[0.08] bg-sunken hover:border-white/[0.15]"
                 }`}
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -829,18 +829,18 @@ export default function RepositoryScannerView({
                         {issue.id}
                       </span>
                       {issue.deployment_blocking && (
-                        <span className="rounded bg-rose-500/20 px-2 py-0.5 font-mono text-[10px] font-semibold text-rose-300">
+                        <span className="rounded bg-rose-500/20 px-2 py-0.5 font-mono text-[11px] font-semibold text-rose-300">
                           BLOCKER
                         </span>
                       )}
                       {issue.remediable_by_agent && (
-                        <span className="inline-flex items-center gap-1 rounded bg-emerald-500/20 px-2 py-0.5 font-mono text-[10px] font-medium text-emerald-300">
+                        <span className="inline-flex items-center gap-1 rounded bg-emerald-500/20 px-2 py-0.5 font-mono text-[11px] font-medium text-emerald-300">
                           <Sparkles className="h-2.5 w-2.5" />
                           AI Remediable
                         </span>
                       )}
                       {issue.component && (
-                        <span className="rounded bg-white/[0.06] px-2 py-0.5 text-[10px] text-gray-300">
+                        <span className="rounded bg-white/[0.06] px-2 py-0.5 text-[11px] text-gray-300">
                           {issue.component}
                         </span>
                       )}
@@ -909,7 +909,7 @@ export default function RepositoryScannerView({
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
-              className="w-full max-w-md rounded-xl border border-zinc-800 bg-[#121215] p-6 shadow-2xl"
+              className="w-full max-w-md rounded-xl border border-zinc-800 bg-surface p-6 shadow-2xl"
             >
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 text-base font-semibold text-zinc-100">
@@ -948,7 +948,7 @@ export default function RepositoryScannerView({
                     placeholder="e.g. DATABASE_URL"
                     value={secretKey}
                     onChange={(e) => setSecretKey(e.target.value.toUpperCase())}
-                    className="mt-1 w-full rounded-md border border-zinc-800 bg-[#09090b] px-3 py-2 text-sm text-zinc-100 placeholder-zinc-500 outline-none focus:border-zinc-600"
+                    className="mt-1 w-full rounded-md border border-zinc-800 bg-canvas px-3 py-2 text-sm text-zinc-100 placeholder-zinc-500 outline-none focus:border-zinc-600"
                   />
                 </div>
 
@@ -960,7 +960,7 @@ export default function RepositoryScannerView({
                     value={secretValue}
                     onChange={(e) => setSecretValue(e.target.value)}
                     rows={3}
-                    className="mt-1 w-full rounded-md border border-zinc-800 bg-[#09090b] px-3 py-2 text-sm font-mono text-zinc-100 placeholder-zinc-500 outline-none focus:border-zinc-600"
+                    className="mt-1 w-full rounded-md border border-zinc-800 bg-canvas px-3 py-2 text-sm font-mono text-zinc-100 placeholder-zinc-500 outline-none focus:border-zinc-600"
                   />
                 </div>
 

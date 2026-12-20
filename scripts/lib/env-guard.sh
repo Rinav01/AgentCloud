@@ -1,31 +1,25 @@
 #!/usr/bin/env bash
-# Sourced by scripts/dev.sh. Loads the repo-root .env and refuses to continue unless it describes
+# Sourced by scripts/dev.sh. Loads .env + .env.dev (shared/env_files.py) and refuses to continue unless they describe
 # an isolated dev stack: production (project "agentcloud") shares this Docker daemon, so a wrong
 # value here would recreate, migrate or clean up production resources.
 #
 #   source scripts/lib/env-guard.sh      # exits non-zero with every problem listed
 
 _guard_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-_guard_env="${AGENTCLOUD_ENV_FILE:-$_guard_root/.env}"
-_guard_py="$_guard_root/.venv/bin/python"
+# shellcheck source=env-files.sh
+source "$_guard_root/scripts/lib/env-files.sh"
 
-if [ ! -f "$_guard_env" ]; then
-  echo "env-guard: $_guard_env not found. Create it: cp .env.development.example .env" >&2
+# Dev mode: .env (shared) + .env.dev (dev overlay). A single dev-only .env still works.
+agentcloud_env_init dev || {
+  echo "env-guard: create the env files first: cp .env.example .env && cp .env.dev.example .env.dev" >&2
   exit 1
+}
+if [ ! -f "${AGENTCLOUD_ENV_FILE:-$_guard_root/.env}.dev" ]; then
+  echo "env-guard: note: no .env.dev overlay, using .env alone (see .env.dev.example)" >&2
 fi
-[ -x "$_guard_py" ] || _guard_py="$(command -v python3)"
 
-# Parse with python-dotenv (same parser as the backend) and export shell-quoted values.
-# Variables already set in the shell win, exactly like the backend's load_dotenv(override=False).
-eval "$("$_guard_py" - "$_guard_env" <<'PY'
-import os, shlex, sys
-from dotenv import dotenv_values
-for key, value in dotenv_values(sys.argv[1]).items():
-    if value is None or key in os.environ:
-        continue
-    print(f"export {key}={shlex.quote(value)}")
-PY
-)"
+# Variables already set in the shell win, exactly like the backend's loader.
+agentcloud_env_export || exit 1
 
 # Production's values on this host. Override only if production itself moves.
 : "${AGENTCLOUD_PROD_DOMAINS:=kiitroboticsociety.in}"
@@ -39,7 +33,7 @@ _PROD_APPS_NETWORK=agentcloud-apps
 _PROD_SANDBOX_IMAGE=agentcloud-analyzer-sandbox:latest
 
 _guard_problems=()
-_need() { [ -n "${!1:-}" ] || _guard_problems+=("$1 must be set (see .env.development.example)"); }
+_need() { [ -n "${!1:-}" ] || _guard_problems+=("$1 must be set (see .env.dev.example)"); }
 
 for v in COMPOSE_PROJECT_NAME AGENTCLOUD_INSTANCE POSTGRES_PUBLISH_PORT REDIS_PUBLISH_PORT \
          DEV_BACKEND_PORT DEV_FRONTEND_PORT APPS_ROUTER_BIND APPS_NETWORK SANDBOX_STATE_DIR SANDBOX_IMAGE \
@@ -72,7 +66,7 @@ for d in $AGENTCLOUD_PROD_DOMAINS; do
   esac
 done
 if [ -n "${DATABASE_URL:-}" ]; then
-  _guard_problems+=("DATABASE_URL must not be set in the dev .env (dev.sh builds it from POSTGRES_PUBLISH_PORT)")
+  _guard_problems+=("DATABASE_URL must not be set for dev (dev.sh builds it from POSTGRES_PUBLISH_PORT)")
 fi
 
 if [ "${#_guard_problems[@]}" -gt 0 ]; then
@@ -81,4 +75,4 @@ if [ "${#_guard_problems[@]}" -gt 0 ]; then
   echo "See docs/guides/local-development.md." >&2
   exit 1
 fi
-unset _guard_problems _guard_env _guard_py _guard_sd
+unset _guard_problems _guard_sd

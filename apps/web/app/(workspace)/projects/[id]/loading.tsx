@@ -3,7 +3,7 @@ import WorkspaceCockpitSkeleton from "@/components/skeletons/WorkspaceCockpitSke
 
 export default function ProjectWorkspaceLoading() {
   return (
-    <main className="min-h-screen bg-[#09090b] text-zinc-100" aria-busy="true">
+    <main className="min-h-screen bg-canvas text-zinc-100" aria-busy="true">
       <Navbar />
       <div className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6">
         <div role="status" aria-live="polite" className="sr-only">

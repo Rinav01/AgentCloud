@@ -71,7 +71,7 @@ export function DeploymentSecretsGate({
     <div
       id="guided-secrets"
       data-testid="guided-secrets-card"
-      className="rounded-2xl border border-indigo-500/35 bg-[#121215] p-4 sm:p-6 space-y-4"
+      className="rounded-2xl border border-indigo-500/35 bg-surface p-4 sm:p-6 space-y-4"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -116,7 +116,7 @@ export function DeploymentSecretsGate({
       </div>
 
       {showEnvPaste && (
-        <div className="rounded-lg border border-indigo-500/30 bg-[#09090b] p-4 space-y-2">
+        <div className="rounded-lg border border-indigo-500/30 bg-canvas p-4 space-y-2">
           <label className="block text-xs font-medium text-zinc-300">
             Paste your <code className="font-mono text-indigo-300">.env</code> contents below to encrypt all variables and auto-resume deployment:
           </label>
@@ -125,7 +125,7 @@ export function DeploymentSecretsGate({
             value={envPasteText}
             onChange={(e) => setEnvPasteText(e.target.value)}
             placeholder={"PAYPAL_CLIENT_ID=...\nPAYPAL_CLIENT_SECRET=..."}
-            className="w-full rounded-md border border-zinc-800 bg-[#121215] p-2.5 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-indigo-500 focus:outline-none"
+            className="w-full rounded-md border border-zinc-800 bg-surface p-2.5 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-indigo-500 focus:outline-none"
           />
           <div className="flex justify-end gap-2">
             <button
@@ -157,7 +157,7 @@ export function DeploymentSecretsGate({
             {savedSecretItems.map((item) => (
               <span
                 key={item.key}
-                className="rounded border border-emerald-500/25 bg-[#09090b] px-2.5 py-1 font-mono text-[11px] text-zinc-200"
+                className="rounded border border-emerald-500/25 bg-canvas px-2.5 py-1 font-mono text-[11px] text-zinc-200"
               >
                 {item.key}: <span className="text-emerald-300">{item.masked_value}</span>
               </span>
@@ -181,7 +181,7 @@ export function DeploymentSecretsGate({
         {hasDetectedDatabase && (
           <div
             data-testid="database-choice-card"
-            className="rounded-lg border border-indigo-500/30 bg-[#09090b] p-4 space-y-3"
+            className="rounded-lg border border-indigo-500/30 bg-canvas p-4 space-y-3"
           >
             <div className="flex items-center gap-2 text-xs font-semibold text-zinc-100">
               <Database className="h-4 w-4 text-indigo-400" />
@@ -192,7 +192,7 @@ export function DeploymentSecretsGate({
                 className={`flex cursor-pointer items-start gap-2.5 rounded-md border p-3 text-xs ${
                   dbMode === "provisioned"
                     ? "border-emerald-500/50 bg-emerald-950/20 text-zinc-100"
-                    : "border-zinc-800 bg-[#121215] text-zinc-400"
+                    : "border-zinc-800 bg-surface text-zinc-400"
                 }`}
               >
                 <input
@@ -216,7 +216,7 @@ export function DeploymentSecretsGate({
                 className={`flex cursor-pointer items-start gap-2.5 rounded-md border p-3 text-xs ${
                   dbMode === "external"
                     ? "border-indigo-500/50 bg-indigo-950/20 text-zinc-100"
-                    : "border-zinc-800 bg-[#121215] text-zinc-400"
+                    : "border-zinc-800 bg-surface text-zinc-400"
                 }`}
               >
                 <input
@@ -240,7 +240,7 @@ export function DeploymentSecretsGate({
                 className={`flex cursor-pointer items-start gap-2.5 rounded-md border p-3 text-xs ${
                   dbMode === "none"
                     ? "border-amber-500/50 bg-amber-950/20 text-zinc-100"
-                    : "border-zinc-800 bg-[#121215] text-zinc-400"
+                    : "border-zinc-800 bg-surface text-zinc-400"
                 }`}
               >
                 <input
@@ -268,7 +268,7 @@ export function DeploymentSecretsGate({
                 value={externalDbUrl}
                 onChange={(e) => setExternalDbUrl(e.target.value)}
                 placeholder="postgresql://user:password@db-host:5432/dbname"
-                className="w-full rounded-md border border-zinc-800 bg-[#121215] px-3 py-2 font-mono text-xs text-zinc-100 placeholder-zinc-500 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-md border border-zinc-800 bg-surface px-3 py-2 font-mono text-xs text-zinc-100 placeholder-zinc-500 focus:border-indigo-500 focus:outline-none"
               />
             )}
           </div>
@@ -277,7 +277,7 @@ export function DeploymentSecretsGate({
         {visibleMissingSecrets.map((item) => (
           <div
             key={item.key}
-            className="rounded-lg border border-zinc-800 bg-[#09090b] p-4 space-y-2"
+            className="rounded-lg border border-zinc-800 bg-canvas p-4 space-y-2"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label
@@ -307,7 +307,7 @@ export function DeploymentSecretsGate({
                 }))
               }
               placeholder={`Paste ${item.key} value...`}
-              className="mt-1 w-full rounded-md border border-zinc-800 bg-[#121215] px-3 py-2 font-mono text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-indigo-500"
+              className="mt-1 w-full rounded-md border border-zinc-800 bg-surface px-3 py-2 font-mono text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-indigo-500"
             />
           </div>
         ))}

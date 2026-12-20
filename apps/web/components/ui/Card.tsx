@@ -11,11 +11,11 @@ export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
 
 const VARIANT_CLASSES: Record<CardVariant, string> = {
   default:
-    "rounded-xl border border-[#24262f] bg-[#111216] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]",
+    "rounded-xl border border-line bg-surface",
   elevated:
-    "rounded-xl border border-[#2b2e3a] bg-[#181920] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]",
+    "rounded-xl border border-line bg-elevated shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]",
   interactive:
-    "rounded-xl border border-[#24262f] bg-[#111216] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition-[border-color,background-color] duration-150 hover:border-[#3b3e4c] hover:bg-[#15161c]",
+    "rounded-xl border border-line bg-surface shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition-[border-color,background-color] duration-150 hover:border-line-hover hover:bg-raised",
   danger:
     "rounded-xl border border-rose-500/30 bg-rose-950/15",
 };
@@ -56,7 +56,7 @@ export function CardHeader({
   return (
     <div
       className={cn(
-        "flex flex-wrap items-start justify-between gap-3 border-b border-[#1e2029] pb-4",
+        "flex flex-wrap items-start justify-between gap-3 border-b border-line-subtle pb-4",
         className
       )}
       {...props}

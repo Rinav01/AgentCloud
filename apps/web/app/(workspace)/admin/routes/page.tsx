@@ -203,7 +203,7 @@ export default function AdminRoutesPage() {
 
         <Card padding="none" className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-[#24262f] bg-[#0c0c0e] font-mono text-[11px] uppercase tracking-wider text-zinc-400">
+            <thead className="border-b border-line bg-sidebar font-mono text-[11px] uppercase tracking-wider text-zinc-400">
               <tr>
                 <th className="px-4 py-3">Slug</th>
                 <th className="px-4 py-3">Container</th>
@@ -213,9 +213,9 @@ export default function AdminRoutesPage() {
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#1e2029]">
+            <tbody className="divide-y divide-line-subtle">
               {routes.map((r) => (
-                <tr key={r.slug} className="transition-colors hover:bg-[#181920]">
+                <tr key={r.slug} className="transition-colors hover:bg-elevated">
                   <td className="px-4 py-3 font-mono text-xs text-blue-300">
                     {r.slug}.{diag?.apps_domain ?? "…"}
                   </td>

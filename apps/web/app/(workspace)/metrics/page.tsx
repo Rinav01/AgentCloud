@@ -18,7 +18,7 @@ export default function MetricsPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-screen items-center justify-center bg-[#09090b] text-xs text-zinc-400">
+        <div className="flex min-h-screen items-center justify-center bg-canvas text-xs text-zinc-400">
           Verifying administrator session...
         </div>
       }

@@ -61,7 +61,7 @@ export default function RepoPickerCard({
   );
 
   return (
-    <div className="rounded-2xl border border-zinc-800 bg-[#121215] p-4 sm:p-5">
+    <div className="rounded-2xl border border-zinc-800 bg-surface p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 pb-3.5">
         <div>
           <h2 className="text-sm font-semibold text-zinc-100">{title}</h2>
@@ -96,8 +96,8 @@ export default function RepoPickerCard({
       {inputMode === "SELECT" ? (
         <div className="mt-4">
           {!isConnectedGithub && repositories.length === 0 && !loadingRepos ? (
-            <div className="my-1 rounded-xl border border-dashed border-zinc-800 bg-[#09090b] p-6 text-center sm:p-8">
-              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-zinc-800 bg-[#121215] text-zinc-100 shadow-md">
+            <div className="my-1 rounded-xl border border-dashed border-zinc-800 bg-canvas p-6 text-center sm:p-8">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-zinc-800 bg-surface text-zinc-100 shadow-md">
                 <FolderGit2 className="h-6 w-6 text-zinc-300" />
               </div>
 
@@ -112,7 +112,7 @@ export default function RepoPickerCard({
                 <button
                   type="button"
                   onClick={onConnectGithub}
-                  className="inline-flex min-h-9 items-center justify-center gap-2 rounded-lg bg-zinc-100 px-4 py-2 text-xs font-semibold text-zinc-950 shadow transition-all hover:bg-white cursor-pointer"
+                  className="inline-flex min-h-9 items-center justify-center gap-2 rounded-lg bg-zinc-100 px-4 py-2 text-xs font-semibold text-zinc-950 shadow transition-[color,background-color,border-color,opacity,transform,box-shadow] hover:bg-white cursor-pointer"
                 >
                   <Sparkles className="h-3.5 w-3.5 text-zinc-900" />
                   <span>Connect GitHub App</span>
@@ -177,11 +177,11 @@ export default function RepoPickerCard({
                   placeholder="Filter repositories..."
                   value={search}
                   onChange={(e) => onSearchChange(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-zinc-800 bg-[#09090b] pl-8 pr-3 text-xs text-zinc-100 placeholder-zinc-500 focus:border-zinc-600 focus:outline-none"
+                  className="h-9 w-full rounded-lg border border-zinc-800 bg-canvas pl-8 pr-3 text-xs text-zinc-100 placeholder-zinc-500 focus:border-zinc-600 focus:outline-none"
                 />
               </div>
 
-              <div className="max-h-72 divide-y divide-zinc-800/80 overflow-y-auto rounded-xl border border-zinc-800 bg-[#09090b]">
+              <div className="max-h-72 divide-y divide-zinc-800/80 overflow-y-auto rounded-xl border border-zinc-800 bg-canvas">
                 {loadingRepos ? (
                   <div className="p-3">
                     <RepositoryPickerSkeleton count={4} />
@@ -217,7 +217,7 @@ export default function RepoPickerCard({
                               <span className="truncate font-mono font-semibold text-zinc-100">
                                 {repo.full_name}
                               </span>
-                              <span className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+                              <span className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-400">
                                 {repo.private ? (
                                   <>
                                     <Lock className="h-2.5 w-2.5" /> Private
@@ -264,7 +264,7 @@ export default function RepoPickerCard({
               placeholder={manualPlaceholder}
               value={manualUrl}
               onChange={(e) => onManualUrlChange(e.target.value)}
-              className="h-10 w-full rounded-lg border border-zinc-800 bg-[#09090b] px-3 font-mono text-xs text-zinc-100 placeholder-zinc-500 focus:border-zinc-600 focus:outline-none"
+              className="h-10 w-full rounded-lg border border-zinc-800 bg-canvas px-3 font-mono text-xs text-zinc-100 placeholder-zinc-500 focus:border-zinc-600 focus:outline-none"
             />
             <p className="mt-1 text-[11px] text-zinc-500">
               Supports public GitHub repositories or custom clone URLs.

@@ -80,7 +80,7 @@ const TONE_STYLES: Record<
   },
   info: {
     border: "border-indigo-500/40",
-    bg: "bg-[#12131c]/95",
+    bg: "bg-raised/95",
     title: "text-indigo-100",
     icon: <Info className="h-4 w-4 shrink-0 text-indigo-400" />,
   },

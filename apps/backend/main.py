@@ -6,7 +6,7 @@ import secrets
 import sys
 import uuid
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -398,8 +398,24 @@ def readyz():
 # GitHub connection (App installation + user authorization)
 # ---------------------------------------------------------------------------
 
+GITHUB_SETUP_RETURN_PATH = "/projects/new"
+
+
+def _github_setup_return_url() -> str:
+    """Where the GitHub App flow returns: the deploy page, which reads ``login_code`` / ``reason``.
+
+    ``FRONTEND_URL`` is documented as the site origin, so a bare origin gets ``/projects/new``;
+    an explicit path (older configs) is kept as is.
+    """
+    frontend_url = (os.getenv("FRONTEND_URL") or settings.FRONTEND_URL or "http://localhost:3000").strip()
+    parts = urlsplit(frontend_url)
+    if parts.scheme and parts.netloc and parts.path in ("", "/") and not parts.query:
+        return f"{parts.scheme}://{parts.netloc}{GITHUB_SETUP_RETURN_PATH}"
+    return frontend_url
+
+
 def _frontend_redirect(**params: str) -> RedirectResponse:
-    frontend_url = os.getenv("FRONTEND_URL") or settings.FRONTEND_URL or "http://localhost:3000/projects/new"
+    frontend_url = _github_setup_return_url()
     separator = "&" if "?" in frontend_url else "?"
     response = RedirectResponse(url=f"{frontend_url}{separator}{urlencode(params)}", status_code=302)
     response.delete_cookie(STATE_COOKIE)

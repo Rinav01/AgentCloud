@@ -23,7 +23,7 @@ export function ContainerProcessesSection({
   return (
     <div
       id="process-inspector"
-      className="rounded-lg border border-zinc-800 bg-[#121215] p-4"
+      className="rounded-lg border border-zinc-800 bg-surface p-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 pb-3">
         <div>
@@ -68,10 +68,10 @@ export function ContainerProcessesSection({
       </div>
 
       {/* Processes Table */}
-      <div className="mt-3 overflow-x-auto rounded border border-zinc-800/80 bg-[#0c0c0e]">
+      <div className="mt-3 overflow-x-auto rounded border border-zinc-800/80 bg-sidebar">
         <table className="w-full text-left text-xs tabular-nums">
           <thead>
-            <tr className="border-b border-zinc-800 bg-[#141418] font-mono text-[11px] text-zinc-400 uppercase">
+            <tr className="border-b border-zinc-800 bg-raised font-mono text-[11px] text-zinc-400 uppercase">
               <th className="px-4 py-2.5">PID</th>
               <th className="px-4 py-2.5">Command Line</th>
               <th className="px-4 py-2.5">CPU %</th>
@@ -93,7 +93,7 @@ export function ContainerProcessesSection({
               processesData.processes.map((proc, idx) => (
                 <tr
                   key={`${proc.pid}-${idx}`}
-                  className="hover:bg-[#18181f] transition-colors"
+                  className="hover:bg-elevated transition-colors"
                 >
                   <td className="px-4 py-2.5 text-blue-400 font-semibold">
                     {proc.pid}

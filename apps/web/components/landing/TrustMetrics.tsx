@@ -1,105 +1,64 @@
-"use client";
+import { Section, SectionHeader } from "@/components/marketing/Section";
+import { SpecIcon, type SpecIconName } from "./SpecIcons";
+import HeroLogo3D from "./hero3d/HeroLogo3D";
 
-import React from "react";
-import { motion } from "motion/react";
-import { Zap, ShieldCheck, Cpu, Network } from "lucide-react";
-
-interface MetricItem {
-  icon: typeof Zap;
-  value: string;
-  label: string;
-  desc: string;
-  color: string;
-}
-
-// Strict 2 + 1 Solid Static Color Palette: Blue (#60a5fa), Indigo (#818cf8), Emerald (#34d399)
-const METRICS: MetricItem[] = [
-  {
-    icon: Zap,
-    value: "180ms",
-    label: "Static AST Parse",
-    desc: "Detects entrypoints and ports statically without running untrusted code on host.",
-    color: "#60a5fa",
-  },
-  {
-    icon: Cpu,
-    value: "512 MB",
-    label: "Hard Cgroup Cap",
-    desc: "Kernel-level memory and CPU ceilings prevent runaway processes and noisy neighbors.",
-    color: "#818cf8",
-  },
-  {
-    icon: ShieldCheck,
-    value: "3 Cycles",
-    label: "Autonomous Self-Healing",
-    desc: "AI SWE loop synthesizes minimal diffs to repair build breaks and port mismatches.",
-    color: "#818cf8",
-  },
-  {
-    icon: Network,
-    value: "100%",
-    label: "Tenant Network Isolation",
-    desc: "Every sandbox runs inside a segregated Docker network routed through Traefik edge.",
-    color: "#34d399",
-  },
+// Every value here is traceable to configuration:
+//   repair attempts   apps/backend/orchestrator.py  (max_remediation_attempts = 3)
+//   sandbox limits    services/docker-tester/src/sandbox/config.py (cpu 1.0, memory 512m, pids 100, timeout 30s)
+//   languages         services/repo-scanner/analyzer/backend_detector.py
+const SPECS: { label: string; value: string; icon: SpecIconName }[] = [
+  { label: "Languages", value: "Python, Node.js, Go and Rust, or any project with a Dockerfile", icon: "languages" },
+  { label: "Sandbox limits", value: "1 CPU, 512 MB memory and 100 processes per build by default", icon: "limits" },
+  { label: "Command timeout", value: "30 seconds per sandbox command", icon: "timeout" },
+  { label: "Repair attempts", value: "Up to 3 per failed build, each re-tested before it counts", icon: "repair" },
+  { label: "Databases", value: "Provisioned automatically when your app needs one", icon: "database" },
+  { label: "Routing", value: "An HTTPS subdomain for every live app", icon: "routing" },
+  { label: "Sign-off", value: "Optional approval tied to a SHA-256 hash of the exact code that was tested", icon: "signoff" },
+  { label: "Secrets", value: "Detected from your code, so you are only asked for what the app uses", icon: "secrets" },
 ];
 
 export default function TrustMetrics() {
   return (
-    <motion.section
-      initial={{ opacity: 0, y: 28 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.25 }}
-      transition={{ duration: 0.5, ease: "easeOut" }}
-      className="relative overflow-hidden rounded-3xl border border-[#22242e] bg-[#111216] p-8 sm:p-12 shadow-2xl"
-    >
-      <div className="mx-auto max-w-7xl">
-        <div className="text-center max-w-xl mx-auto mb-10 space-y-2">
-          <span className="font-mono text-xs uppercase tracking-widest text-[#818cf8] font-semibold">
-            Engine Specifications
-          </span>
-          <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-            Built for Zero-Trust Production
-          </h2>
+    <Section divided>
+      <div className="grid gap-12 lg:grid-cols-12">
+        <div className="lg:col-span-4">
+          <SectionHeader
+            title="Under the hood"
+            lede="The specifics, for when you want to know exactly what runs your code."
+            className="mb-0 sm:mb-0"
+          />
+          <div className="mt-8 overflow-hidden rounded-2xl border border-line-subtle bg-canvas/80">
+            <div className="h-[260px] w-full sm:h-[290px]">
+              <HeroLogo3D variant="specs" className="h-full w-full" />
+            </div>
+            <div className="flex items-center justify-between border-t border-line-subtle px-4 py-2.5 font-mono text-[11px] text-zinc-500">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
+                Verified core
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-info" aria-hidden="true" />
+                Runtime
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-brand" aria-hidden="true" />
+                Sandbox cage
+              </span>
+            </div>
+          </div>
         </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          {METRICS.map((m, idx) => {
-            const Icon = m.icon;
-            return (
-              <motion.div
-                key={m.label}
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.2 }}
-                transition={{ duration: 0.4, delay: idx * 0.1, ease: "easeOut" }}
-                className="rounded-2xl border border-[#22242e] bg-[#09090b] p-6 space-y-3 transition-colors hover:border-[#60a5fa]"
-              >
-                <div className="flex items-center justify-between">
-                  <div
-                    className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#22242e] bg-[#111216]"
-                    style={{ color: m.color }}
-                  >
-                    <Icon className="h-5 w-5" />
-                  </div>
-                  <span className="h-2 w-2 rounded-full" style={{ backgroundColor: m.color }} />
-                </div>
-                <div>
-                  <div className="font-mono text-3xl font-extrabold text-white tracking-tight">
-                    {m.value}
-                  </div>
-                  <div className="text-xs font-semibold uppercase tracking-wider text-zinc-300 mt-1 font-mono">
-                    {m.label}
-                  </div>
-                </div>
-                <p className="text-xs text-zinc-400 leading-relaxed">
-                  {m.desc}
-                </p>
-              </motion.div>
-            );
-          })}
-        </div>
+        <dl className="grid gap-x-10 sm:grid-cols-2 lg:col-span-8">
+          {SPECS.map((spec, i) => (
+            <div key={spec.label} className="flex gap-4 border-t border-line-subtle py-5">
+              <SpecIcon name={spec.icon} index={i} />
+              <div className="min-w-0">
+                <dt className="text-sm font-medium text-zinc-200">{spec.label}</dt>
+                <dd className="mt-1.5 text-sm leading-relaxed text-zinc-500">{spec.value}</dd>
+              </div>
+            </div>
+          ))}
+        </dl>
       </div>
-    </motion.section>
+    </Section>
   );
 }

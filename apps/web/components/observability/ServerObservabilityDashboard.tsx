@@ -279,11 +279,11 @@ export default function ServerObservabilityDashboard({
     <div className="space-y-6 text-zinc-100">
       {/* Subtabs for Observability View */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 pb-3">
-        <div className="flex items-center gap-1 rounded-md border border-zinc-800 bg-[#121215] p-1">
+        <div className="flex items-center gap-1 rounded-md border border-zinc-800 bg-surface p-1">
           <button
             type="button"
             onClick={() => setActiveSubTab("server")}
-            className={`flex items-center gap-2 rounded px-3 py-1.5 text-xs font-semibold transition-all ${
+            className={`flex items-center gap-2 rounded px-3 py-1.5 text-xs font-semibold transition-[color,background-color,border-color,opacity,transform,box-shadow] ${
               activeSubTab === "server"
                 ? "bg-zinc-800 text-zinc-100 shadow-sm"
                 : "text-zinc-400 hover:text-zinc-200"
@@ -300,7 +300,7 @@ export default function ServerObservabilityDashboard({
           <button
             type="button"
             onClick={() => setActiveSubTab("sandbox")}
-            className={`flex items-center gap-2 rounded px-3 py-1.5 text-xs font-semibold transition-all ${
+            className={`flex items-center gap-2 rounded px-3 py-1.5 text-xs font-semibold transition-[color,background-color,border-color,opacity,transform,box-shadow] ${
               activeSubTab === "sandbox"
                 ? "bg-zinc-800 text-zinc-100 shadow-sm"
                 : "text-zinc-400 hover:text-zinc-200"
@@ -324,7 +324,7 @@ export default function ServerObservabilityDashboard({
             </span>
           </div>
 
-          <label className="flex items-center gap-2 cursor-pointer select-none rounded border border-zinc-800 bg-[#121215] px-2.5 py-1 text-xs text-zinc-300 hover:border-zinc-700">
+          <label className="flex items-center gap-2 cursor-pointer select-none rounded border border-zinc-800 bg-surface px-2.5 py-1 text-xs text-zinc-300 hover:border-zinc-700">
             <input
               type="checkbox"
               checked={autoRefresh}
@@ -338,7 +338,7 @@ export default function ServerObservabilityDashboard({
             type="button"
             onClick={() => fetchData(false)}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded border border-zinc-800 bg-[#121215] px-2.5 py-1 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded border border-zinc-800 bg-surface px-2.5 py-1 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white disabled:opacity-50"
           >
             <RefreshCw
               className={`h-3 w-3 ${loading ? "animate-spin text-blue-400" : ""}`}
@@ -370,7 +370,7 @@ export default function ServerObservabilityDashboard({
           />
 
           {/* 2. Topology Overview Banner */}
-          <div className="rounded-lg border border-zinc-800/80 bg-[#101014] p-3.5">
+          <div className="rounded-lg border border-zinc-800/80 bg-surface p-3.5">
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
                 <Network className="h-3.5 w-3.5 text-blue-400" />
@@ -392,7 +392,7 @@ export default function ServerObservabilityDashboard({
               ].map((svc) => (
                 <div
                   key={svc.name}
-                  className="flex items-center gap-2 rounded border border-zinc-800 bg-[#16161b] px-2.5 py-1"
+                  className="flex items-center gap-2 rounded border border-zinc-800 bg-raised px-2.5 py-1"
                 >
                   <span
                     className="h-2 w-2 rounded-full"
@@ -413,7 +413,7 @@ export default function ServerObservabilityDashboard({
           </div>
 
           {/* 3. Real-Time Deployment & Server Resource Telemetry Chart */}
-          <div className="rounded-lg border border-zinc-800 bg-[#121215] p-4">
+          <div className="rounded-lg border border-zinc-800 bg-surface p-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 pb-3">
               <div>
                 <h3 className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
@@ -512,7 +512,7 @@ export default function ServerObservabilityDashboard({
             </div>
 
             {/* SVG Chart Display */}
-            <div className="mt-4 overflow-hidden rounded-md border border-zinc-800/80 bg-[#0c0c0e] p-2 relative">
+            <div className="mt-4 overflow-hidden rounded-md border border-zinc-800/80 bg-sidebar p-2 relative">
               {chartData && chartData.series.length > 0 ? (
                 <div className="relative">
                   <svg
@@ -603,7 +603,7 @@ export default function ServerObservabilityDashboard({
                         strokeDasharray={s.isDashed ? "4 4" : undefined}
                         strokeLinecap="round"
                         strokeLinejoin="round"
-                        className="transition-all duration-300"
+                        className="transition-[color,background-color,border-color,opacity,transform,box-shadow] duration-300"
                       />
                     ))}
 
@@ -695,7 +695,7 @@ export default function ServerObservabilityDashboard({
                       </div>
                       <div className="flex-1 h-3 rounded-full bg-zinc-900 overflow-hidden relative border border-zinc-800">
                         <div
-                          className="h-full rounded-full transition-all duration-500"
+                          className="h-full rounded-full transition-[color,background-color,border-color,opacity,transform,box-shadow] duration-500"
                           style={{
                             width: `${pctWidth}%`,
                             backgroundColor: color,
@@ -737,10 +737,10 @@ export default function ServerObservabilityDashboard({
                 return (
                   <div
                     key={name}
-                    className={`rounded-lg border p-3.5 transition-all ${
+                    className={`rounded-lg border p-3.5 transition-[color,background-color,border-color,opacity,transform,box-shadow] ${
                       isSelectedForProc
-                        ? "border-blue-500/60 bg-[#16161d]"
-                        : "border-zinc-800 bg-[#121215] hover:border-zinc-700"
+                        ? "border-blue-500/60 bg-raised"
+                        : "border-zinc-800 bg-surface hover:border-zinc-700"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -826,7 +826,7 @@ export default function ServerObservabilityDashboard({
       {activeSubTab === "sandbox" && (
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-lg border border-zinc-800 bg-[#121215] p-3.5">
+            <div className="rounded-lg border border-zinc-800 bg-surface p-3.5">
               <div className="flex items-center justify-between text-xs text-zinc-400">
                 <span>Security Posture</span>
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
@@ -839,7 +839,7 @@ export default function ServerObservabilityDashboard({
               </div>
             </div>
 
-            <div className="rounded-lg border border-zinc-800 bg-[#121215] p-3.5">
+            <div className="rounded-lg border border-zinc-800 bg-surface p-3.5">
               <div className="flex items-center justify-between text-xs text-zinc-400">
                 <span>Memory Quota Cap</span>
                 <Cpu className="h-3.5 w-3.5 text-blue-400" />
@@ -852,7 +852,7 @@ export default function ServerObservabilityDashboard({
               </div>
             </div>
 
-            <div className="rounded-lg border border-zinc-800 bg-[#121215] p-3.5">
+            <div className="rounded-lg border border-zinc-800 bg-surface p-3.5">
               <div className="flex items-center justify-between text-xs text-zinc-400">
                 <span>CPU Throttle Quota</span>
                 <Activity className="h-3.5 w-3.5 text-indigo-400" />
@@ -865,7 +865,7 @@ export default function ServerObservabilityDashboard({
               </div>
             </div>
 
-            <div className="rounded-lg border border-zinc-800 bg-[#121215] p-3.5">
+            <div className="rounded-lg border border-zinc-800 bg-surface p-3.5">
               <div className="flex items-center justify-between text-xs text-zinc-400">
                 <span>User Context</span>
                 <Server className="h-3.5 w-3.5 text-blue-300" />
@@ -879,7 +879,7 @@ export default function ServerObservabilityDashboard({
             </div>
           </div>
 
-          <div className="rounded-lg border border-zinc-800 bg-[#121215] p-4 text-xs">
+          <div className="rounded-lg border border-zinc-800 bg-surface p-4 text-xs">
             <h4 className="font-semibold text-zinc-200 mb-2">
               Autonomous Verification & Sandbox Invariant Guarantee
             </h4>

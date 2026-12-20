@@ -201,7 +201,7 @@ export default function PipelineStageStepper({
       {/* Interactive 4-Stage Cards Grid */}
       <div
         data-testid="pipeline-stage-stepper"
-        className="grid grid-cols-1 gap-2 rounded-xl border border-zinc-800 bg-[#121215] p-2.5 sm:grid-cols-2 lg:grid-cols-4"
+        className="grid grid-cols-1 gap-2 rounded-xl border border-zinc-800 bg-surface p-2.5 sm:grid-cols-2 lg:grid-cols-4"
       >
         {stageStatuses.map(({ stage, info }) => {
           const { status, subtext } = info;
@@ -326,7 +326,7 @@ export default function PipelineStageStepper({
                     )
                   )}
                   {status === "active" && (
-                    <span className="flex items-center gap-1.5 font-mono text-[10px] text-blue-400">
+                    <span className="flex items-center gap-1.5 font-mono text-[11px] text-blue-400">
                       <span className="relative flex h-2 w-2">
                         <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-400 opacity-75" />
                         <span className="relative inline-flex h-2 w-2 rounded-full bg-blue-500" />
@@ -364,7 +364,7 @@ export default function PipelineStageStepper({
                         e.stopPropagation();
                         onOpenGateModal();
                       }}
-                      className="shrink-0 rounded bg-indigo-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-indigo-500 cursor-pointer"
+                      className="shrink-0 rounded bg-indigo-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-indigo-500 cursor-pointer"
                     >
                       Review Gate
                     </button>

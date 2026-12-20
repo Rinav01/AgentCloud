@@ -252,7 +252,7 @@ export function AnalyzerPipelineDAG({
   };
 
   return (
-    <div className="rounded-md border border-zinc-800 bg-[#121215] p-5">
+    <div className="rounded-md border border-zinc-800 bg-surface p-5">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
         <div className="flex items-center gap-2.5">
           <Radar className="h-4 w-4 text-emerald-400" />
@@ -494,7 +494,7 @@ export function EvidenceSunburst({ data }: { data: ScannerAnalysisResult }) {
           {SUNBURST_CAT_META.map((c) => (
             <div
               key={c.key}
-              className="flex items-center gap-2 rounded border border-zinc-800/80 bg-[#09090b] px-2.5 py-1.5 text-xs text-zinc-300"
+              className="flex items-center gap-2 rounded border border-zinc-800/80 bg-canvas px-2.5 py-1.5 text-xs text-zinc-300"
             >
               <span
                 className="h-2.5 w-2.5 rounded-sm shrink-0"
@@ -505,7 +505,7 @@ export function EvidenceSunburst({ data }: { data: ScannerAnalysisResult }) {
           ))}
         </div>
 
-        <div className="rounded border border-zinc-800 bg-[#09090b] p-3 min-h-[68px] flex flex-col justify-center">
+        <div className="rounded border border-zinc-800 bg-canvas p-3 min-h-[68px] flex flex-col justify-center">
           {hoveredArc ? (
             <>
               <div className="text-[10px] font-mono uppercase tracking-wider text-emerald-400">
@@ -572,9 +572,9 @@ export function RepositoryScannerDAG({
   return (
     <div className="space-y-6">
       {/* Top Control Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-zinc-800 bg-[#121215] p-5">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-zinc-800 bg-surface p-5">
         <div>
-          <div className="inline-flex items-center gap-2 rounded border border-zinc-800 bg-[#09090b] px-2.5 py-1 text-[11px] font-mono uppercase tracking-wider text-zinc-300 mb-2">
+          <div className="inline-flex items-center gap-2 rounded border border-zinc-800 bg-canvas px-2.5 py-1 text-[11px] font-mono uppercase tracking-wider text-zinc-300 mb-2">
             <FileCode2 className="h-3.5 w-3.5 text-emerald-400" />
             Service 02 · Repository Scanner &amp; Readiness Engine
           </div>
@@ -584,7 +584,7 @@ export function RepositoryScannerDAG({
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="inline-flex rounded-md border border-zinc-800 bg-[#09090b] p-1">
+          <div className="inline-flex rounded-md border border-zinc-800 bg-canvas p-1">
             <button
               type="button"
               onClick={() => {
@@ -634,7 +634,7 @@ export function RepositoryScannerDAG({
 
       {/* Gauge + Evidence Sunburst Row */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-4 rounded-md border border-zinc-800 bg-[#121215] p-5 flex flex-col justify-between">
+        <div className="lg:col-span-4 rounded-md border border-zinc-800 bg-surface p-5 flex flex-col justify-between">
           <div>
             <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
               Deployment Readiness Score
@@ -651,7 +651,7 @@ export function RepositoryScannerDAG({
           </p>
         </div>
 
-        <div className="lg:col-span-8 rounded-md border border-zinc-800 bg-[#121215] p-5 flex flex-col justify-between">
+        <div className="lg:col-span-8 rounded-md border border-zinc-800 bg-surface p-5 flex flex-col justify-between">
           <div className="mb-3">
             <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
               Multi-Channel Heuristic Clues
@@ -667,7 +667,7 @@ export function RepositoryScannerDAG({
       {/* Detected Components & Infrastructure Tiles */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Detected Components */}
-        <div className="rounded-md border border-zinc-800 bg-[#121215] p-5 space-y-4">
+        <div className="rounded-md border border-zinc-800 bg-surface p-5 space-y-4">
           <div>
             <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
               Stack Fingerprinting
@@ -684,7 +684,7 @@ export function RepositoryScannerDAG({
               return (
                 <div
                   key={role}
-                  className="rounded-md border border-zinc-800 bg-[#09090b] p-4 space-y-3"
+                  className="rounded-md border border-zinc-800 bg-canvas p-4 space-y-3"
                 >
                   <div className="flex items-center justify-between">
                     <span className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-mono uppercase text-zinc-300">
@@ -704,7 +704,7 @@ export function RepositoryScannerDAG({
                   </div>
                   <div className="h-1.5 w-full rounded-full bg-zinc-800 overflow-hidden">
                     <div
-                      className="h-full bg-emerald-500 rounded-full transition-all duration-500"
+                      className="h-full bg-emerald-500 rounded-full transition-[color,background-color,border-color,opacity,transform,box-shadow] duration-500"
                       style={{ width: `${confPct}%` }}
                     />
                   </div>
@@ -718,7 +718,7 @@ export function RepositoryScannerDAG({
         </div>
 
         {/* Infrastructure & Environment Matrix */}
-        <div className="rounded-md border border-zinc-800 bg-[#121215] p-5 space-y-4">
+        <div className="rounded-md border border-zinc-800 bg-surface p-5 space-y-4">
           <div>
             <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
               Container &amp; Runtime Readiness
@@ -760,7 +760,7 @@ export function RepositoryScannerDAG({
             {data.environment_variables.map((ev) => (
               <div
                 key={ev.key}
-                className="flex items-center justify-between rounded border border-zinc-800 bg-[#09090b] px-3 py-2 text-xs font-mono"
+                className="flex items-center justify-between rounded border border-zinc-800 bg-canvas px-3 py-2 text-xs font-mono"
               >
                 <div>
                   <div className="text-zinc-100 font-semibold">{ev.key}</div>
@@ -781,7 +781,7 @@ export function RepositoryScannerDAG({
       </div>
 
       {/* Diagnostic Issues List */}
-      <div className="rounded-md border border-zinc-800 bg-[#121215] p-5">
+      <div className="rounded-md border border-zinc-800 bg-surface p-5">
         <div className="flex items-center justify-between mb-4">
           <div>
             <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
@@ -802,7 +802,7 @@ export function RepositoryScannerDAG({
           {data.issues.map((iss, idx) => (
             <div
               key={idx}
-              className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-md border border-zinc-800 bg-[#09090b] p-3.5"
+              className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-md border border-zinc-800 bg-canvas p-3.5"
             >
               <div className="flex items-start gap-3">
                 {iss.severity === 'error' ? (

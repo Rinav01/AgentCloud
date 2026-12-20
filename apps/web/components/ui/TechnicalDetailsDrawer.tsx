@@ -39,7 +39,7 @@ export default function TechnicalDetailsDrawer({
   return (
     <div
       data-testid="technical-details-drawer"
-      className="overflow-hidden rounded-xl border border-zinc-800/90 bg-[#0d0d11]"
+      className="overflow-hidden rounded-xl border border-zinc-800/90 bg-sunken"
     >
       <button
         type="button"
@@ -51,7 +51,7 @@ export default function TechnicalDetailsDrawer({
           <Cpu className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
           <span className="font-medium text-zinc-300">{title}</span>
           {streamStatus && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-[#121215] px-2 py-0.5 font-mono text-[10px] text-zinc-400">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-surface px-2 py-0.5 font-mono text-[11px] text-zinc-400">
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
                   isConnected ? "bg-emerald-400" : "bg-indigo-400"
@@ -73,9 +73,9 @@ export default function TechnicalDetailsDrawer({
       </button>
 
       {open && (
-        <div className="space-y-3 border-t border-zinc-800/90 bg-[#09090b] px-4 py-3.5 text-xs">
+        <div className="space-y-3 border-t border-zinc-800/90 bg-canvas px-4 py-3.5 text-xs">
           {(streamStatus || onReconnectStream || streamError) && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-[#121215] px-3 py-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-surface px-3 py-2">
               <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
                 <span
                   className={`h-2 w-2 rounded-full ${
@@ -108,9 +108,9 @@ export default function TechnicalDetailsDrawer({
               {visibleItems.map((item) => (
                 <div
                   key={item.label}
-                  className="rounded-lg border border-zinc-800/80 bg-[#121215] px-3 py-2"
+                  className="rounded-lg border border-zinc-800/80 bg-surface px-3 py-2"
                 >
-                  <dt className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                  <dt className="font-mono text-[11px] uppercase tracking-wider text-zinc-500">
                     {item.label}
                   </dt>
                   <dd className="mt-0.5 truncate font-mono text-xs text-zinc-200">

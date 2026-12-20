@@ -444,8 +444,8 @@ export default function RemediationAgentView({
       <div
         className={`rounded-xl border p-4 sm:p-5 ${
           pipelineState === "AWAITING_APPROVAL"
-            ? "border-indigo-500/40 bg-[#111216]"
-            : "border-[#24262f] bg-[#111216]"
+            ? "border-indigo-500/40 bg-surface"
+            : "border-line bg-surface"
         }`}
       >
         <div className="grid grid-cols-1 items-center gap-4 lg:grid-cols-12">
@@ -537,7 +537,7 @@ export default function RemediationAgentView({
           </div>
 
           <div className="lg:col-span-4">
-            <div className="overflow-hidden rounded-xl border border-zinc-800/90 bg-[#09090b] px-2 py-0.5">
+            <div className="overflow-hidden rounded-xl border border-zinc-800/90 bg-canvas px-2 py-0.5">
               <RemediationLoopGraphic active={liveProgress.isActive} />
             </div>
           </div>
@@ -588,7 +588,7 @@ export default function RemediationAgentView({
         data-testid="agent-reasoning-flow"
         className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4"
       >
-        <div className="relative rounded-xl border border-[#24262f] bg-[#111216] p-3.5">
+        <div className="relative rounded-xl border border-line bg-surface p-3.5">
           {liveProgress.isActive &&
             liveProgress.activePhaseIndex === 0 &&
             !reducedMotion && (
@@ -623,7 +623,7 @@ export default function RemediationAgentView({
           </div>
         </div>
 
-        <div className="relative rounded-xl border border-[#24262f] bg-[#111216] p-3.5">
+        <div className="relative rounded-xl border border-line bg-surface p-3.5">
           {liveProgress.isActive &&
             liveProgress.activePhaseIndex === 1 &&
             !reducedMotion && (
@@ -658,7 +658,7 @@ export default function RemediationAgentView({
           </div>
         </div>
 
-        <div className="relative rounded-xl border border-[#24262f] bg-[#111216] p-3.5">
+        <div className="relative rounded-xl border border-line bg-surface p-3.5">
           {liveProgress.isActive &&
             liveProgress.activePhaseIndex === 2 &&
             !reducedMotion && (
@@ -692,7 +692,7 @@ export default function RemediationAgentView({
           </div>
         </div>
 
-        <div className="relative rounded-xl border border-[#24262f] bg-[#111216] p-3.5">
+        <div className="relative rounded-xl border border-line bg-surface p-3.5">
           {liveProgress.isActive &&
             liveProgress.activePhaseIndex >= 3 &&
             !reducedMotion && (
@@ -731,7 +731,7 @@ export default function RemediationAgentView({
       </div>
 
       {/* Real Remediation Attempts Timeline */}
-      <div className="rounded-xl border border-[#24262f] bg-[#111216] p-5">
+      <div className="rounded-xl border border-line bg-surface p-5">
         <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
           <div>
             <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-300">
@@ -767,7 +767,7 @@ export default function RemediationAgentView({
               return (
                 <div
                   key={`${att.attempt}-${idx}`}
-                  className="rounded-md border border-zinc-800 bg-[#09090b] p-4 text-xs"
+                  className="rounded-md border border-zinc-800 bg-canvas p-4 text-xs"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
@@ -788,7 +788,7 @@ export default function RemediationAgentView({
                         </span>
                       )}
                     </div>
-                    <span className={`rounded px-2 py-0.5 font-mono text-[10px] uppercase ${badgeCls}`}>
+                    <span className={`rounded px-2 py-0.5 font-mono text-[11px] uppercase ${badgeCls}`}>
                       {outcome}
                     </span>
                   </div>
@@ -817,13 +817,13 @@ export default function RemediationAgentView({
       {/* Main Grid: Git Diff Studio on Top/Right + Agent Audit Stream on Left */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         {/* Tool Call Audit Stream */}
-        <div className="rounded-xl border border-[#24262f] bg-[#111216] p-4 lg:col-span-4">
+        <div className="rounded-xl border border-line bg-surface p-4 lg:col-span-4">
           <div className="flex items-center justify-between border-b border-zinc-800 pb-2.5">
             <span className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-300">
               <Terminal className="h-3.5 w-3.5 text-zinc-400" />
               <span>Agent Audit Stream</span>
             </span>
-            <span className="font-mono text-[10px] text-zinc-500 tabular-nums">
+            <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
               {toolCalls.length > 0
                 ? `${toolCalls.length} Actions`
                 : `${liveProgress.liveToolEvents.length} Live Events`}
@@ -838,14 +838,14 @@ export default function RemediationAgentView({
                 .map((evt) => (
                   <div
                     key={evt.id}
-                    className="rounded-md border border-zinc-800 bg-[#09090b] p-3"
+                    className="rounded-md border border-zinc-800 bg-canvas p-3"
                   >
                     <div className="flex items-center justify-between">
                       <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-indigo-300">
                         <span className="h-1.5 w-1.5 rounded-full bg-indigo-400" />
                         <span>{evt.tool || evt.kind.toUpperCase()}</span>
                       </span>
-                      <span className="font-mono text-[10px] text-zinc-500 tabular-nums">
+                      <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
                         {evt.timestamp || "--:--:--"}
                       </span>
                     </div>
@@ -864,14 +864,14 @@ export default function RemediationAgentView({
               toolCalls.map((call, idx) => (
                 <div
                   key={idx}
-                  className="rounded-md border border-zinc-800 bg-[#09090b] p-3"
+                  className="rounded-md border border-zinc-800 bg-canvas p-3"
                 >
                   <div className="flex items-center justify-between">
                     <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-indigo-300">
                       <span className="h-1.5 w-1.5 rounded-full bg-indigo-400" />
                       <span>{call.tool}</span>
                     </span>
-                    <span className="font-mono text-[10px] text-zinc-500">
+                    <span className="font-mono text-[11px] text-zinc-500">
                       {call.timestamp || "10:14"}
                     </span>
                   </div>

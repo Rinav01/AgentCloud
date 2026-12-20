@@ -1,86 +1,75 @@
 "use client";
 
 import React from "react";
-import { Sparkles, RefreshCw, Code2, Bot, GitCompare, GitPullRequest, FileDiff, CheckCircle2 } from "lucide-react";
+import { Code2, GitCompare, GitPullRequest } from "lucide-react";
 import InteractiveFeatureWorkbench from "@/components/features/InteractiveFeatureWorkbench";
 import RemediationLoopGraphic from "@/components/graphics/RemediationLoopGraphic";
 
 export default function RemediationFeaturePage() {
   const steps = [
     {
-      id: "traceback-localization",
+      id: "fault-localization",
       number: "01",
-      title: "Traceback Triangulation & Fault Localization",
-      summary: "Isolates the root-cause failure point from compiler logs and test runner tracebacks.",
-      details:
-        "Parses stderr, missing module exceptions, and container exit codes (e.g. exit 124, ModuleNotFoundError, or port collisions) to locate the exact source file and line requiring repair.",
-      tags: ["Traceback", "Root-Cause", "AST Context"],
+      title: "Find the root cause",
+      summary: "Reads build logs and tracebacks to pinpoint where things went wrong.",
+      details: "The agent can open files and inspect logs through tool calls, so its diagnosis is grounded in your actual code rather than a guess.",
+      tags: ["Logs", "Tracebacks", "File inspection"],
     },
     {
       id: "diff-synthesis",
       number: "02",
-      title: "Context-Constrained Diff Synthesis",
-      summary: "Synthesizes minimal code patches constrained to a strict 3-attempt budget.",
-      details:
-        "Feeds localized error tracebacks and relevant repository AST slices into the remediation agent to generate clean, minimal modifications without altering business logic.",
-      tags: ["3-Iteration Budget", "Mini-SWE Loop", "Minimal Diffs"],
+      title: "Propose a minimal fix",
+      summary: "Writes the smallest change that addresses the cause.",
+      details: "Fixes are kept small on purpose so they are easy to review. The agent gets up to three attempts per failure.",
+      tags: ["Minimal diff", "Up to 3 attempts"],
     },
     {
-      id: "sandbox-verification",
+      id: "sandbox-reverification",
       number: "03",
-      title: "Closed-Loop Sandbox Re-Verification",
-      summary: "Applies the patch in an ephemeral sandbox and executes smoke tests to prevent regressions.",
-      details:
-        "Every generated fix must pass the test runner and 8-second process watchdog before it is presented to developers, eliminating hallucinated or broken patches.",
-      tags: ["Zero Hallucination", "Test Runner", "Regression Safe"],
+      title: "Re-test in the sandbox",
+      summary: "Every proposed fix is rebuilt and health-checked before it counts.",
+      details: "If a fix doesn't pass, the agent uses the new failure output for its next attempt. After three attempts it stops and hands the problem back to you with the last error.",
+      tags: ["Rebuild", "Health check"],
     },
     {
-      id: "git-patch-generation",
+      id: "diff-output",
       number: "04",
-      title: "Cryptographic Git Diff Output",
-      summary: "Formats the verified fix as standard unified diffs ready for review or pull requests.",
-      details:
-        "Generates agent_repair.diff with SHA-256 integrity verification. Developers can inspect side-by-side split diffs, accept the repair, or export directly to GitHub.",
-      tags: ["agent_repair.diff", "GitHub PR", "Unified Diff"],
+      title: "Review the change",
+      summary: "The verified fix is shown as a standard unified diff.",
+      details: "You can see exactly what changed in each file before you approve the deploy.",
+      tags: ["Unified diff"],
     },
   ];
 
   const quickSpecs = [
-    { label: "Repair Budget", value: "3 Attempts", icon: RefreshCw },
-    { label: "Format", value: "Git Diff", icon: FileDiff },
-    { label: "Hallucination", value: "0% (Verified)", icon: Bot },
+    { label: "Attempts", value: "Up to 3 per failure" },
+    { label: "Output", value: "Unified diff" },
+    { label: "Verified by", value: "Sandbox re-test" },
   ];
 
   const tabs = [
     {
       id: "visual-loop",
-      label: "Visual Repair Loop",
+      label: "Overview",
       icon: GitPullRequest,
-      badge: "SWE-AGENT",
       content: (
-        <div className="flex flex-col items-center justify-center py-6">
-          <div className="w-full max-w-md rounded-lg border border-zinc-800 bg-[#09090c] p-6 shadow-inner">
-            <div className="flex items-center justify-between pb-3 mb-4 border-b border-zinc-800/80 font-mono text-[11px]">
-              <span className="text-indigo-400 font-semibold flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-indigo-400 animate-ping" />
-                AUTONOMOUS_REPAIR_ENGINE
-              </span>
-              <span className="text-zinc-500">CYCLE: 1 OF 3</span>
-            </div>
-            <RemediationLoopGraphic />
-            <div className="mt-4 pt-3 border-t border-zinc-800/80 flex items-center justify-between font-mono text-[10px] text-zinc-400">
-              <span>TARGET: Dockerfile + main.py</span>
-              <span className="text-emerald-400">STATUS: FIX_SYNTHESIZED</span>
-            </div>
+        <div className="mx-auto w-full max-w-md py-4 font-sans">
+          <div className="mb-5 flex items-center justify-between text-xs">
+            <span className="text-zinc-300">Repair agent</span>
+            <span className="text-zinc-500">Attempt 1 of 3</span>
+          </div>
+          <RemediationLoopGraphic />
+          <div className="mt-5 flex items-center justify-between border-t border-line-subtle pt-4 text-xs">
+            <span className="font-mono text-zinc-500">Files: Dockerfile, main.py</span>
+            <span className="text-ai">Fix proposed</span>
           </div>
         </div>
       ),
     },
     {
       id: "unified-diff",
-      label: "Unified Git Diff",
+      label: "Diff",
       icon: GitCompare,
-      badge: "PATCH",
       content: (
         <div className="space-y-1 font-mono text-xs">
           <p className="text-zinc-500">{"// Synthesized Patch: agent_repair.diff (SHA: 8f42e1)"}</p>
@@ -101,7 +90,7 @@ export default function RemediationFeaturePage() {
     },
     {
       id: "traceback-diagnosis",
-      label: "Failure Diagnosis Log",
+      label: "Diagnosis",
       icon: Code2,
       content: (
         <div className="space-y-1 font-mono text-xs">
@@ -135,21 +124,13 @@ export default function RemediationFeaturePage() {
   return (
     <InteractiveFeatureWorkbench
       phaseNumber="03"
-      phaseBadge="PHASE 03 • AUTONOMOUS REPAIR LOOP"
-      accentColor="purple"
-      title="Autonomous AI Remediation"
-      description="When build or test failures occur in the sandbox, AgentCloud enters an iterative repair loop (up to 3 attempts). It analyzes compiler errors and test tracebacks, synthesizes a minimal patch diff, and automatically tests the fix before human sign-off."
+      title="AI repair"
+      description="When a build or health check fails, an AI agent diagnoses the problem from the logs and your code, proposes a minimal fix, and proves it works in the sandbox before you see it."
       steps={steps}
       tabs={tabs}
       quickSpecs={quickSpecs}
-      prevLink={{
-        title: "02. Ephemeral Sandboxes",
-        href: "/features/sandbox",
-      }}
-      nextLink={{
-        title: "04. Gatekeeper",
-        href: "/features/gatekeeper",
-      }}
+      prevLink={{ title: "Isolated sandboxes", href: "/features/sandbox" }}
+      nextLink={{ title: "Sign-off and release", href: "/features/gatekeeper" }}
     />
   );
 }

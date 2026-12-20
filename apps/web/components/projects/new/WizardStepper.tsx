@@ -54,7 +54,7 @@ export default function WizardStepper({
   return (
     <div className="mt-5">
       {/* Compact Mobile Step Header with Animated SVG Circular Ring */}
-      <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-[#121215] p-3.5 sm:hidden">
+      <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-surface p-3.5 sm:hidden">
         <div className="flex items-center gap-3">
           <div className="relative flex h-10 w-10 shrink-0 items-center justify-center">
             <svg viewBox="0 0 38 38" className="h-10 w-10 -rotate-90">
@@ -76,7 +76,7 @@ export default function WizardStepper({
                 strokeLinecap="round"
                 strokeDasharray={circumference}
                 strokeDashoffset={dashOffset}
-                className="transition-all duration-500 ease-out"
+                className="transition-[color,background-color,border-color,opacity,transform,box-shadow] duration-500 ease-out"
               />
             </svg>
             <span className="absolute font-mono text-[11px] font-bold text-zinc-100">
@@ -103,7 +103,7 @@ export default function WizardStepper({
                 disabled={!reachable}
                 aria-label={`Go to ${s.shortTitle}`}
                 onClick={() => reachable && onSelectStep(s.id)}
-                className={`h-2.5 rounded-full transition-all ${
+                className={`h-2.5 rounded-full transition-[color,background-color,border-color,opacity,transform,box-shadow] ${
                   step === s.id
                     ? "w-6 bg-emerald-400"
                     : step > s.id
@@ -128,14 +128,14 @@ export default function WizardStepper({
               type="button"
               disabled={!reachable}
               onClick={() => reachable && onSelectStep(s.id)}
-              className={`flex flex-col justify-between rounded-xl border px-3.5 py-2.5 text-left transition-all ${
+              className={`flex flex-col justify-between rounded-xl border px-3.5 py-2.5 text-left transition-[color,background-color,border-color,opacity,transform,box-shadow] ${
                 isCurrent
                   ? "border-emerald-500/50 bg-emerald-500/[0.08] text-zinc-50"
                   : isCompleted
-                    ? "border-zinc-800 bg-[#121215] text-emerald-400 hover:border-zinc-700 cursor-pointer"
+                    ? "border-zinc-800 bg-surface text-emerald-400 hover:border-zinc-700 cursor-pointer"
                     : reachable
-                      ? "border-zinc-800/80 bg-[#0d0d11] text-zinc-400 hover:border-zinc-700 cursor-pointer"
-                      : "border-zinc-800/60 bg-[#0b0b0e] text-zinc-600 cursor-not-allowed"
+                      ? "border-zinc-800/80 bg-sunken text-zinc-400 hover:border-zinc-700 cursor-pointer"
+                      : "border-zinc-800/60 bg-canvas text-zinc-600 cursor-not-allowed"
               }`}
             >
               <div className="flex items-center justify-between gap-2">

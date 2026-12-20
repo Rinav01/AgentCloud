@@ -157,7 +157,7 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
   const maxDuration = Math.max(1, ...curve.map((c) => c.duration_sec));
 
   return (
-    <div className="rounded-xl border border-zinc-800 bg-[#121215] overflow-hidden">
+    <div className="rounded-xl border border-zinc-800 bg-surface overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 bg-zinc-950/60 px-4 py-3">
         <div className="flex items-center gap-2.5">
           <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-indigo-500/30 bg-indigo-500/10 text-indigo-300">
@@ -167,7 +167,7 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
             <div className="flex items-center gap-2">
               <h4 className="text-xs font-semibold text-zinc-100">Hindsight Persistent Memory</h4>
               <span
-                className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
                   status?.enabled
                     ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
                     : "bg-zinc-800 text-zinc-400 border border-zinc-700"
@@ -175,7 +175,7 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
               >
                 {status?.enabled ? "Memory ON" : "Memory OFF"}
               </span>
-              <span className="text-[10px] font-mono text-zinc-500">
+              <span className="text-[11px] font-mono text-zinc-500">
                 bank={bankId || "agentcloud-workspace"} ({source})
               </span>
               {status && status.state && status.state !== "available" && (status.reason || sourceError) && (
@@ -259,7 +259,7 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
                   className="rounded border border-indigo-500/20 bg-zinc-950/70 px-2.5 py-1.5 text-[11px] text-zinc-200"
                 >
                   <span
-                    className={`mr-1.5 inline-block rounded px-1.5 py-0.5 text-[9px] font-semibold ${
+                    className={`mr-1.5 inline-block rounded px-1.5 py-0.5 text-[11px] font-semibold ${
                       m.worked === true
                         ? "bg-emerald-500/20 text-emerald-300"
                         : m.worked === false
@@ -269,7 +269,7 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
                   >
                     {m.worked === true ? "WORKED" : m.worked === false ? "FAILED BEFORE" : "INFO"}
                   </span>
-                  <span className="mr-1.5 text-[10px] font-mono text-indigo-300">
+                  <span className="mr-1.5 text-[11px] font-mono text-indigo-300">
                     [{m.same_project ? "same-project" : "cross-project"}]
                   </span>
                   {m.text}
@@ -287,7 +287,7 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
                 <TrendingDown className="h-3.5 w-3.5 text-emerald-400" />
                 Learning Curve (Attempts &amp; Time-to-Fix Across Deploys)
               </span>
-              <span className="text-[10px] font-mono text-zinc-500">{curve.length} deploy(s)</span>
+              <span className="text-[11px] font-mono text-zinc-500">{curve.length} deploy(s)</span>
             </div>
             <div className="space-y-1.5">
               {curve.map((pt) => {
@@ -307,7 +307,7 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
                         />
                       </div>
                     </div>
-                    <div className="col-span-3 text-right font-mono text-[10px] text-zinc-400">
+                    <div className="col-span-3 text-right font-mono text-[11px] text-zinc-400">
                       {pt.retries} retries · {pt.duration_sec}s
                     </div>
                   </div>
@@ -335,7 +335,7 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-mono font-semibold text-zinc-100">{proj}</span>
-                    <span className="text-[10px] text-zinc-500">{grouped[proj].length} item(s)</span>
+                    <span className="text-[11px] text-zinc-500">{grouped[proj].length} item(s)</span>
                   </div>
                   <div className="space-y-1 max-h-40 overflow-y-auto pr-1">
                     {grouped[proj].map((mem, idx) => (

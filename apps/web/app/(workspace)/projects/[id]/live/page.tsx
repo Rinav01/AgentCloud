@@ -151,7 +151,7 @@ function LiveDeploymentConfirmationContent() {
             <>
               <div
                 data-testid="deployment-confirmation-card"
-                className="relative overflow-hidden rounded-2xl border border-emerald-500/40 bg-[#111216] p-5 shadow-2xl sm:p-8"
+                className="relative overflow-hidden rounded-2xl border border-emerald-500/40 bg-surface p-5 shadow-2xl sm:p-8"
               >
                 <ConfettiBurst active={celebrate} />
 
@@ -175,7 +175,7 @@ function LiveDeploymentConfirmationContent() {
                         <Activity className="h-3.5 w-3.5 text-emerald-400" />
                         {probeStatus} ({probeLatency})
                       </span>
-                      <span className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#09090b] px-2.5 py-1 text-zinc-300">
+                      <span className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-canvas px-2.5 py-1 text-zinc-300">
                         <GitBranch className="h-3.5 w-3.5 text-zinc-400" />
                         {deployment?.repository?.default_branch || "main"}
                       </span>
@@ -184,14 +184,14 @@ function LiveDeploymentConfirmationContent() {
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       <Link
                         href={`/projects/${id}/settings`}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#09090b] px-3.5 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:text-white"
+                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-zinc-800 bg-canvas px-3.5 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:text-white"
                       >
                         <Settings className="h-3.5 w-3.5" />
                         <span>Secrets &amp; Settings</span>
                       </Link>
                       <Link
                         href={`/projects/${id}/deploy`}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#09090b] px-3.5 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:text-white"
+                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-zinc-800 bg-canvas px-3.5 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:text-white"
                       >
                         <Terminal className="h-3.5 w-3.5" />
                         <span>Pipeline &amp; Logs</span>
@@ -213,7 +213,7 @@ function LiveDeploymentConfirmationContent() {
                 </div>
 
                 {liveUrl && (
-                  <div className="relative z-10 mt-6 rounded-xl border border-emerald-500/30 bg-[#09090b]/95 p-4 sm:p-5">
+                  <div className="relative z-10 mt-6 rounded-xl border border-emerald-500/30 bg-canvas/95 p-4 sm:p-5">
                     <div className="mb-2 font-mono text-[11px] uppercase tracking-wider text-emerald-400/90">
                       Verified Live Endpoint
                     </div>

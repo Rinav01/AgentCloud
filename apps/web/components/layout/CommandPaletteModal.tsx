@@ -42,7 +42,7 @@ export function CommandPaletteModal({
       align="top"
       onBackdropClick={onClose}
       backdropClassName="fixed inset-0 z-50 flex justify-center bg-black/85 px-4"
-      panelClassName="w-full max-w-lg overflow-hidden rounded-xl border border-zinc-700 bg-[#18181b] shadow-2xl"
+      panelClassName="w-full max-w-lg overflow-hidden rounded-xl border border-zinc-700 bg-elevated shadow-2xl"
     >
       <div className="flex items-center border-b border-zinc-800 px-3.5 py-2.5">
         <Command className="mr-2.5 h-4 w-4 shrink-0 text-zinc-400" />

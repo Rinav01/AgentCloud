@@ -57,7 +57,7 @@ test.describe("AgentCloud YC Demo End-to-End Flow", () => {
     // 1. Landing Page
     await page.goto("/", { waitUntil: "networkidle" });
     await expect(
-      page.getByRole("link", { name: /Deploy your first repo/i }).first()
+      page.getByRole("link", { name: /Deploy a repository/i }).first()
     ).toBeVisible();
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, "01-landing.png"),

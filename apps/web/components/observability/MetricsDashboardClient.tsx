@@ -22,7 +22,7 @@ export default function MetricsDashboardClient() {
     return (
       <AppShell>
         <div className="mx-auto max-w-[1440px] px-4 py-16 sm:px-6">
-          <div className="mx-auto max-w-md rounded-xl border border-zinc-800 bg-[#121215] p-8 text-center text-xs text-zinc-400">
+          <div className="mx-auto max-w-md rounded-xl border border-zinc-800 bg-surface p-8 text-center text-xs text-zinc-400">
             Verifying administrator credentials...
           </div>
         </div>
@@ -34,7 +34,7 @@ export default function MetricsDashboardClient() {
     return (
       <AppShell>
         <div className="mx-auto max-w-[1440px] px-4 py-16 sm:px-6">
-          <div className="mx-auto max-w-lg rounded-xl border border-zinc-800 bg-[#121215] p-8 text-center shadow-xl">
+          <div className="mx-auto max-w-lg rounded-xl border border-zinc-800 bg-surface p-8 text-center shadow-xl">
             <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-indigo-500/30 bg-indigo-500/10 text-indigo-400">
               <ShieldAlert className="h-6 w-6" />
             </span>
@@ -87,13 +87,13 @@ export default function MetricsDashboardClient() {
           <div className="flex items-center gap-2">
             <Link
               href="/admin"
-              className="inline-flex h-8 items-center rounded-md border border-zinc-800 bg-[#121215] px-3 text-xs text-zinc-300 hover:border-zinc-700 hover:text-white"
+              className="inline-flex h-8 items-center rounded-md border border-zinc-800 bg-surface px-3 text-xs text-zinc-300 hover:border-zinc-700 hover:text-white"
             >
               Platform Admin
             </Link>
             <Link
               href="/projects"
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-800 bg-[#121215] px-3 text-xs text-zinc-300 hover:border-zinc-700 hover:text-white"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-800 bg-surface px-3 text-xs text-zinc-300 hover:border-zinc-700 hover:text-white"
             >
               <ArrowLeft className="h-3 w-3" />
               <span>Projects</span>

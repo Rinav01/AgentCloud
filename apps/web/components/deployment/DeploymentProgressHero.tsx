@@ -229,7 +229,7 @@ export default function DeploymentProgressHero({
       <section
         data-testid="deployment-progress-hero"
         aria-live="polite"
-        className={`relative overflow-hidden rounded-2xl border bg-[#111216] p-4 sm:p-6 shadow-xl ${palette.border}`}
+        className={`relative overflow-hidden rounded-2xl border bg-surface p-4 sm:p-6 shadow-xl ${palette.border}`}
       >
         <div className="grid grid-cols-1 items-center gap-5 lg:grid-cols-12 lg:gap-6">
           {/* Left Narrative, Progress Bar & Next-Step Actions */}
@@ -247,7 +247,7 @@ export default function DeploymentProgressHero({
               </span>
 
               {elapsedLabel && !isLive && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-[#09090b] px-2.5 py-1 font-mono text-[11px] text-zinc-400">
+                <span className="inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-canvas px-2.5 py-1 font-mono text-[11px] text-zinc-400">
                   <Clock className="h-3 w-3 text-zinc-500" />
                   <span>{elapsedLabel}</span>
                 </span>
@@ -286,7 +286,7 @@ export default function DeploymentProgressHero({
                 <span>{descriptor.stepLabel}</span>
                 <span className="text-zinc-200">{descriptor.progressPct}%</span>
               </div>
-              <div className="h-2 w-full overflow-hidden rounded-full border border-zinc-800 bg-[#09090b]">
+              <div className="h-2 w-full overflow-hidden rounded-full border border-zinc-800 bg-canvas">
                 <div
                   className={`h-full rounded-full transition-[width] duration-700 ease-out ${palette.bar}`}
                   style={{ width: `${descriptor.progressPct}%` }}
@@ -301,7 +301,7 @@ export default function DeploymentProgressHero({
               {isLive && resolvedUrl && (
                 <Link
                   href={`/projects/${projectId}/live`}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#09090b] px-3.5 py-2 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:text-white"
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-800 bg-canvas px-3.5 py-2 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:text-white"
                 >
                   <span>Live Endpoint Details</span>
                 </Link>
@@ -323,7 +323,7 @@ export default function DeploymentProgressHero({
                 <button
                   type="button"
                   onClick={() => setConfirmCancelOpen(true)}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#09090b] px-3 py-2 text-xs font-medium text-zinc-400 transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300 cursor-pointer"
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-800 bg-canvas px-3 py-2 text-xs font-medium text-zinc-400 transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300 cursor-pointer"
                 >
                   <XCircle className="h-3.5 w-3.5" />
                   <span>Cancel Run</span>
@@ -346,7 +346,7 @@ export default function DeploymentProgressHero({
             />
 
             {/* Compact Context Metadata Bar below SVG */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-[#09090b]/80 px-3 py-1.5 font-mono text-[11px] text-zinc-400">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-canvas/80 px-3 py-1.5 font-mono text-[11px] text-zinc-400">
               <span className="inline-flex items-center gap-1.5 truncate">
                 <Cpu className="h-3 w-3 text-zinc-500 shrink-0" />
                 <span className="truncate">

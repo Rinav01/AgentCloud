@@ -459,7 +459,7 @@ function NewProjectContent() {
         )}
 
         {/* Student-Friendly How Deployment Works Strip */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800/90 bg-[#121215]/80 px-4 py-2.5 text-[11px] text-zinc-400">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800/90 bg-surface/80 px-4 py-2.5 text-[11px] text-zinc-400">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <span>
               <strong className="text-zinc-200">1. Scan:</strong> Auto-detects language &amp; start command
@@ -588,7 +588,7 @@ function NewProjectContent() {
                 )}
 
                 {/* Sticky-Friendly Step 1 Footer Bar */}
-                <div className="sticky bottom-3 z-20 flex flex-col gap-3 rounded-2xl border border-zinc-700/90 bg-[#121215]/95 px-4 py-3.5 shadow-2xl backdrop-blur-md sm:static sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                <div className="sticky bottom-3 z-20 flex flex-col gap-3 rounded-2xl border border-zinc-700/90 bg-surface/95 px-4 py-3.5 shadow-2xl backdrop-blur-md sm:static sm:flex-row sm:items-center sm:justify-between sm:px-5">
                   <div className="space-y-1 font-mono text-xs text-zinc-400 min-w-0">
                     {targetRepo ? (
                       <div className="flex flex-wrap items-center gap-2 text-zinc-200">
@@ -645,7 +645,7 @@ function NewProjectContent() {
 
             {/* Step 2: Branch & Monorepo Scope */}
             {step === 2 && (
-              <div className="space-y-4 rounded-2xl border border-zinc-800 bg-[#121215] p-4 sm:p-6">
+              <div className="space-y-4 rounded-2xl border border-zinc-800 bg-surface p-4 sm:p-6">
                 <div className="border-b border-zinc-800 pb-3">
                   <h2 className="text-sm font-semibold text-zinc-100">
                     Project Identity &amp; Branch Scope
@@ -665,7 +665,7 @@ function NewProjectContent() {
                       value={projectName}
                       onChange={(e) => setProjectName(e.target.value)}
                       placeholder="my-service"
-                      className="h-10 w-full rounded-lg border border-zinc-800 bg-[#09090b] px-3 text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
+                      className="h-10 w-full rounded-lg border border-zinc-800 bg-canvas px-3 text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
                     />
                   </div>
 
@@ -683,7 +683,7 @@ function NewProjectContent() {
                       value={branch}
                       onChange={(e) => setBranch(e.target.value)}
                       placeholder="main"
-                      className="h-10 w-full rounded-lg border border-zinc-800 bg-[#09090b] px-3 font-mono text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
+                      className="h-10 w-full rounded-lg border border-zinc-800 bg-canvas px-3 font-mono text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
                     />
                   </div>
 
@@ -698,7 +698,7 @@ function NewProjectContent() {
                         value={frontendBranch}
                         onChange={(e) => setFrontendBranch(e.target.value)}
                         placeholder="main"
-                        className="h-10 w-full rounded-lg border border-zinc-800 bg-[#09090b] px-3 font-mono text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
+                        className="h-10 w-full rounded-lg border border-zinc-800 bg-canvas px-3 font-mono text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
                       />
                     </div>
                   )}
@@ -716,7 +716,7 @@ function NewProjectContent() {
                         value={rootDir}
                         onChange={(e) => setRootDir(e.target.value)}
                         placeholder="./ or apps/backend"
-                        className="h-10 w-full rounded-lg border border-zinc-800 bg-[#09090b] px-3 font-mono text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
+                        className="h-10 w-full rounded-lg border border-zinc-800 bg-canvas px-3 font-mono text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
                       />
                     </div>
 
@@ -730,7 +730,7 @@ function NewProjectContent() {
                           value={backendDir}
                           onChange={(e) => setBackendDir(e.target.value)}
                           placeholder="Auto-detected"
-                          className="h-10 w-full rounded-lg border border-zinc-800 bg-[#09090b] px-3 font-mono text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
+                          className="h-10 w-full rounded-lg border border-zinc-800 bg-canvas px-3 font-mono text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
                         />
                       </div>
                       <div>
@@ -742,7 +742,7 @@ function NewProjectContent() {
                           value={frontendDir}
                           onChange={(e) => setFrontendDir(e.target.value)}
                           placeholder="Auto-detected"
-                          className="h-10 w-full rounded-lg border border-zinc-800 bg-[#09090b] px-3 font-mono text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
+                          className="h-10 w-full rounded-lg border border-zinc-800 bg-canvas px-3 font-mono text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
                         />
                       </div>
                     </div>
@@ -758,13 +758,13 @@ function NewProjectContent() {
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     placeholder="Production microservice..."
-                    className="h-10 w-full rounded-lg border border-zinc-800 bg-[#09090b] px-3 text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
+                    className="h-10 w-full rounded-lg border border-zinc-800 bg-canvas px-3 text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
                   />
                 </div>
 
                 {/* Plain-language What Happens Next Summary */}
                 <div className="rounded-xl border border-indigo-500/25 bg-indigo-950/15 p-3.5 text-xs text-zinc-300">
-                  <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
+                  <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-indigo-300">
                     What happens when you click Initialize
                   </p>
                   <ul className="mt-2 grid grid-cols-1 gap-1.5 text-[11px] text-zinc-300 sm:grid-cols-2">
@@ -798,13 +798,13 @@ function NewProjectContent() {
 
             {/* Step 3: Stack Detection & Safety Gate */}
             {step === 3 && (
-              <div className="space-y-4 rounded-2xl border border-zinc-800 bg-[#121215] p-4 sm:p-6">
+              <div className="space-y-4 rounded-2xl border border-zinc-800 bg-surface p-4 sm:p-6">
                 <div className="border-b border-zinc-800 pb-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="text-sm font-semibold text-zinc-100">
                       Stack Detection &amp; Launch Safety
                     </h2>
-                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] text-emerald-300">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[11px] text-emerald-300">
                       <Sparkles className="h-3 w-3" />
                       <span>Smart Defaults Ready</span>
                     </span>
@@ -851,7 +851,7 @@ function NewProjectContent() {
                           className={`rounded-xl border p-3.5 text-left transition-colors cursor-pointer ${
                             selected
                               ? "border-blue-500/50 bg-blue-500/[0.08] text-zinc-50"
-                              : "border-zinc-800 bg-[#09090b] text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+                              : "border-zinc-800 bg-canvas text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
                           }`}
                         >
                           <div className="flex items-center justify-between text-xs font-semibold">
@@ -869,7 +869,7 @@ function NewProjectContent() {
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-zinc-800 bg-[#09090b] p-4">
+                <div className="rounded-xl border border-zinc-800 bg-canvas p-4">
                   <label className="flex cursor-pointer items-start justify-between gap-3">
                     <span className="flex items-start gap-2.5 text-xs">
                       <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-indigo-400" />
@@ -893,7 +893,7 @@ function NewProjectContent() {
 
                 {/* Plain-language What Happens Next Summary */}
                 <div className="rounded-xl border border-indigo-500/25 bg-indigo-950/15 p-3.5 text-xs text-zinc-300">
-                  <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
+                  <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-indigo-300">
                     What happens when you click Initialize
                   </p>
                   <ul className="mt-2 grid grid-cols-1 gap-1.5 text-[11px] text-zinc-300 sm:grid-cols-2">
@@ -927,7 +927,7 @@ function NewProjectContent() {
 
             {/* Step 4: Review & Launch */}
             {step === 4 && (
-              <div className="space-y-4 rounded-2xl border border-zinc-800 bg-[#121215] p-4 sm:p-6">
+              <div className="space-y-4 rounded-2xl border border-zinc-800 bg-surface p-4 sm:p-6">
                 <div className="border-b border-zinc-800 pb-3">
                   <h2 className="text-sm font-semibold text-zinc-100">
                     Ready to Launch Deployment
@@ -937,7 +937,7 @@ function NewProjectContent() {
                   </p>
                 </div>
 
-                <div className="divide-y divide-zinc-800/80 rounded-xl border border-zinc-800 bg-[#09090b] text-xs">
+                <div className="divide-y divide-zinc-800/80 rounded-xl border border-zinc-800 bg-canvas text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
                     <span className="text-zinc-400">Project Name</span>
                     <div className="flex items-center gap-3">
@@ -1025,7 +1025,7 @@ function NewProjectContent() {
 
                 {/* Plain-language What Happens Next Summary */}
                 <div className="rounded-xl border border-indigo-500/25 bg-indigo-950/15 p-3.5 text-xs text-zinc-300">
-                  <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
+                  <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-indigo-300">
                     What happens when you click Initialize
                   </p>
                   <ul className="mt-2 grid grid-cols-1 gap-1.5 text-[11px] text-zinc-300 sm:grid-cols-2">

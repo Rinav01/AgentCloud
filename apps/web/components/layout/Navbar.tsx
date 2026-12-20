@@ -333,7 +333,7 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
 
   return (
     <>
-      <header className="sticky top-0 z-40 w-full border-b border-zinc-800 bg-[#09090b]/95 backdrop-blur-md">
+      <header className="sticky top-0 z-40 w-full border-b border-zinc-800 bg-canvas/95 backdrop-blur-md">
         <div className="mx-auto flex h-12 max-w-[1440px] items-center justify-between gap-2 px-4 sm:px-6">
           {/* Left: Brand & Breadcrumbs */}
           <div className="flex min-w-0 items-center gap-2 text-xs">
@@ -387,13 +387,13 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
               type="button"
               onClick={() => setCommandOpen(true)}
               aria-label="Open command palette"
-              className="flex h-7 w-full max-w-[240px] lg:max-w-xs items-center justify-between gap-2 rounded-md border border-zinc-800 bg-[#121215] px-2.5 text-xs text-zinc-400 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-zinc-300 cursor-pointer"
+              className="flex h-7 w-full max-w-[240px] lg:max-w-xs items-center justify-between gap-2 rounded-md border border-zinc-800 bg-surface px-2.5 text-xs text-zinc-400 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-zinc-300 cursor-pointer"
             >
               <span className="flex min-w-0 items-center gap-2">
                 <Search className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
                 <span className="truncate">Jump to projects, routes...</span>
               </span>
-              <kbd className="inline-flex shrink-0 items-center gap-0.5 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+              <kbd className="inline-flex shrink-0 items-center gap-0.5 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 font-mono text-[11px] text-zinc-400">
                 ⌘K
               </kbd>
             </button>
@@ -432,7 +432,7 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
             />
 
             <div
-              className="hidden items-center gap-1.5 rounded-full border border-zinc-800 bg-[#121215] px-2.5 py-0.5 text-[11px] text-zinc-400 xl:flex"
+              className="hidden items-center gap-1.5 rounded-full border border-zinc-800 bg-surface px-2.5 py-0.5 text-[11px] text-zinc-400 xl:flex"
               title="Live backend /healthz status"
             >
               <span
@@ -458,7 +458,7 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
               type="button"
               onClick={() => setCommandOpen(true)}
               aria-label="Search workspace"
-              className="flex h-8 w-8 items-center justify-center rounded-md border border-zinc-800 bg-[#121215] text-zinc-300 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-white md:hidden cursor-pointer"
+              className="flex h-8 w-8 items-center justify-center rounded-md border border-zinc-800 bg-surface text-zinc-300 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-white md:hidden cursor-pointer"
             >
               <Search className="h-3.5 w-3.5" />
             </button>
@@ -471,7 +471,7 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
                   disabled={startingSession}
                   data-testid="new-session-btn"
                   title="Close active session, cancel in-flight jobs, and start fresh"
-                  className="inline-flex h-8 sm:h-7 items-center gap-1.5 rounded-md border border-zinc-800 bg-[#121215] px-2 sm:px-2.5 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-white disabled:opacity-50 cursor-pointer"
+                  className="inline-flex h-8 sm:h-7 items-center gap-1.5 rounded-md border border-zinc-800 bg-surface px-2 sm:px-2.5 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-white disabled:opacity-50 cursor-pointer"
                 >
                   <RotateCcw
                     className={`h-3 w-3 ${startingSession ? "animate-spin" : ""}`}
@@ -505,7 +505,7 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
               onClick={() => setShortcutsOpen(true)}
               aria-label="Keyboard shortcuts"
               title="Keyboard shortcuts (?)"
-              className="hidden h-7 w-7 items-center justify-center rounded-md border border-zinc-800 bg-[#121215] text-xs font-mono text-zinc-400 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-white lg:flex cursor-pointer"
+              className="hidden h-7 w-7 items-center justify-center rounded-md border border-zinc-800 bg-surface text-xs font-mono text-zinc-400 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-white lg:flex cursor-pointer"
             >
               ?
             </button>
@@ -521,7 +521,7 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
                   aria-label="Account menu"
                   aria-expanded={accountOpen}
                   data-testid="navbar-account-menu"
-                  className="flex h-8 sm:h-7 items-center gap-1.5 rounded-md border border-zinc-800 bg-[#121215] px-2 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-white cursor-pointer"
+                  className="flex h-8 sm:h-7 items-center gap-1.5 rounded-md border border-zinc-800 bg-surface px-2 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-white cursor-pointer"
                 >
                   <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
                   <User className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
@@ -535,7 +535,7 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
                   isOpen={accountOpen}
                   role="menu"
                   aria-label="Account options"
-                  className="absolute right-0 top-9 z-50 w-60 origin-top-right overflow-hidden rounded-xl border border-zinc-700 bg-[#14151b] shadow-2xl"
+                  className="absolute right-0 top-9 z-50 w-60 origin-top-right overflow-hidden rounded-xl border border-zinc-700 bg-raised shadow-2xl"
                 >
                   <div className="border-b border-zinc-800 px-3.5 py-2.5">
                     <div className="flex items-center justify-between gap-2">
@@ -543,7 +543,7 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
                         {authState.username || "Authenticated User"}
                       </span>
                       {authState.isAdmin && (
-                        <span className="shrink-0 rounded border border-indigo-400/30 bg-indigo-500/15 px-1.5 py-0.5 font-mono text-[10px] uppercase text-indigo-300">
+                        <span className="shrink-0 rounded border border-indigo-400/30 bg-indigo-500/15 px-1.5 py-0.5 font-mono text-[11px] uppercase text-indigo-300">
                           Admin
                         </span>
                       )}
@@ -585,7 +585,7 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
               <Link
                 href="/login"
                 data-testid="navbar-signin-link"
-                className="inline-flex h-8 sm:h-7 items-center gap-1.5 rounded-md border border-zinc-800 bg-[#121215] px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-white"
+                className="inline-flex h-8 sm:h-7 items-center gap-1.5 rounded-md border border-zinc-800 bg-surface px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-white"
               >
                 <User className="h-3.5 w-3.5 text-zinc-400" />
                 <span>Sign In</span>
@@ -599,7 +599,7 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
               aria-label="Toggle navigation menu"
               aria-expanded={mobileMenuOpen}
               data-testid="mobile-nav-toggle"
-              className="flex h-8 w-8 items-center justify-center rounded-md border border-zinc-800 bg-[#121215] text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-900 lg:hidden cursor-pointer"
+              className="flex h-8 w-8 items-center justify-center rounded-md border border-zinc-800 bg-surface text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-900 lg:hidden cursor-pointer"
             >
               {mobileMenuOpen ? (
                 <X className="h-4 w-4" />
@@ -619,7 +619,7 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
               animate={{ opacity: 1, height: "auto" }}
               exit={{ opacity: 0, height: 0 }}
               transition={{ duration: 0.18, ease: "easeOut" }}
-              className="overflow-hidden border-t border-zinc-800 bg-[#0d0d11] lg:hidden"
+              className="overflow-hidden border-t border-zinc-800 bg-sunken lg:hidden"
             >
               <div className="space-y-2 px-4 py-3">
                 <nav
@@ -636,7 +636,7 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
                         className={`flex min-h-10 items-center justify-between rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
                           active
                             ? "border-zinc-700 bg-zinc-900 text-white"
-                            : "border-zinc-800/80 bg-[#121215] text-zinc-300 hover:border-zinc-700 hover:text-white"
+                            : "border-zinc-800/80 bg-surface text-zinc-300 hover:border-zinc-700 hover:text-white"
                         }`}
                       >
                         <span>{item.label}</span>
@@ -646,7 +646,7 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
                   })}
                 </nav>
 
-                <div className="flex items-center justify-between rounded-lg border border-zinc-800/80 bg-[#121215] px-3 py-2 text-[11px] font-mono text-zinc-400">
+                <div className="flex items-center justify-between rounded-lg border border-zinc-800/80 bg-surface px-3 py-2 text-[11px] font-mono text-zinc-400">
                   <span className="flex items-center gap-2">
                     <span
                       className={`h-2 w-2 rounded-full ${
@@ -699,7 +699,7 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
         aria-label="Keyboard shortcuts"
         onBackdropClick={() => setShortcutsOpen(false)}
         backdropClassName="fixed inset-0 z-50 flex justify-center bg-black/80 p-4"
-        panelClassName="w-full max-w-md overflow-hidden rounded-2xl border border-zinc-700 bg-[#14151b] shadow-2xl"
+        panelClassName="w-full max-w-md overflow-hidden rounded-2xl border border-zinc-700 bg-raised shadow-2xl"
       >
             <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-3.5">
               <div className="flex items-center gap-2">
@@ -745,7 +745,7 @@ export function Navbar({ mode = "standalone" }: NavbarProps = {}) {
   return (
     <Suspense
       fallback={
-        <header className="sticky top-0 z-40 h-12 w-full border-b border-zinc-800 bg-[#09090b]" />
+        <header className="sticky top-0 z-40 h-12 w-full border-b border-zinc-800 bg-canvas" />
       }
     >
       <NavbarContent mode={mode} />
