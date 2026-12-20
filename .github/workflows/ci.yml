@@ -37,16 +37,22 @@ jobs:
         run: bash scripts/run_all_tests.sh --unit
       - name: Compose files are valid
         run: |
-          sed \
-            -e 's/^DOCKER_TESTER_TOKEN=.*/DOCKER_TESTER_TOKEN=ci-token/' \
-            -e 's/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=ci/' \
-            -e 's/^ACME_EMAIL=.*/ACME_EMAIL=ci@example.com/' \
-            -e 's/^PLATFORM_DOMAIN=.*/PLATFORM_DOMAIN=ci.example.com/' \
-            -e 's/^APPS_DOMAIN=.*/APPS_DOMAIN=apps.ci.example.com/' \
-            -e 's/^DOCKER_GID=.*/DOCKER_GID=999/' \
-            .env.example > ci.env
-          docker compose --env-file ci.env -f docker-compose.yml config -q
-          docker compose --env-file ci.env -f docker-compose.prod.yml config -q
+          # Settings are layered: .env.example (shared) + .env.<mode>.example (dev or prod).
+          # Each compose file is checked with the pair it runs with, as one combined file.
+          ci_env() {
+            cat .env.example ".env.$1.example" | sed \
+              -e 's/^DOCKER_TESTER_TOKEN=.*/DOCKER_TESTER_TOKEN=ci-token/' \
+              -e 's/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=ci/' \
+              -e 's/^ACME_EMAIL=.*/ACME_EMAIL=ci@example.com/' \
+              -e 's/^PLATFORM_DOMAIN=.*/PLATFORM_DOMAIN=ci.example.com/' \
+              -e 's/^APPS_DOMAIN=.*/APPS_DOMAIN=apps.ci.example.com/' \
+              -e 's/^DOCKER_GID=.*/DOCKER_GID=999/' \
+              > "ci-$1.env"
+          }
+          ci_env dev
+          ci_env prod
+          docker compose --env-file ci-dev.env -f docker-compose.yml config -q
+          docker compose --env-file ci-prod.env -f docker-compose.prod.yml config -q
 
   migrations-check:
     runs-on: ubuntu-latest
@@ -233,6 +239,9 @@ jobs:
           script: |
             set -euo pipefail
             cd /opt/agentcloud
+            # Use .env + .env.prod once the server has been split; a single .env keeps working.
+            export AGENTCLOUD_MODE=prod
+            if [ -f .env.prod ]; then export COMPOSE_ENV_FILES=.env,.env.prod; fi
             PREV_TAG="$(cat .last_good_sha 2>/dev/null || echo latest)"
             git fetch --quiet origin main && git checkout --quiet ${{ github.sha }}
             export IMAGE_PREFIX=${{ steps.prefix.outputs.value }} IMAGE_TAG=${{ github.sha }}

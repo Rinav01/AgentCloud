@@ -69,6 +69,9 @@ jobs:
             STATE_FILE="$APP_DIR/.staging-last-known-good"
             COMPOSE="docker compose -p agentcloud-staging -f docker-compose.prod.yml"
             cd "$APP_DIR"
+            # Use .env + .env.prod once the server has been split; a single .env keeps working.
+            export AGENTCLOUD_MODE=prod
+            if [[ -f .env.prod ]]; then export COMPOSE_ENV_FILES=.env,.env.prod; fi
 
             git fetch --quiet origin main
             git cat-file -e "${IMAGE_TAG}^{commit}"
