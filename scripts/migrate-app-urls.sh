@@ -4,7 +4,10 @@
 #   scripts/migrate-app-urls.sh --dry-run   show what would change
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"; cd "$ROOT"
-envv() { grep -E "^$1=" .env | head -1 | cut -d= -f2- | awk '{print $1}'; }
+# shellcheck source=lib/env-files.sh
+source "$ROOT/scripts/lib/env-files.sh"
+agentcloud_env_init "${AGENTCLOUD_MODE:-prod}"   # AGENTCLOUD_MODE=dev for the dev stack
+envv() { agentcloud_env_get "$1"; }
 SCHEME="$(envv APPS_SCHEME)"; DOMAIN="$(envv APPS_DOMAIN)"
 [ -n "$SCHEME" ] && [ -n "$DOMAIN" ] || { echo "APPS_SCHEME/APPS_DOMAIN missing in .env" >&2; exit 2; }
 # The postgres container of this checkout's compose project (COMPOSE_PROJECT_NAME from .env, default agentcloud).

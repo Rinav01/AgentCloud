@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { authApi } from "@/lib/api/authApi";
 import Button, { ButtonLink } from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
-import { AuthAlert, AuthLink, AuthShell, PasswordToggle } from "@/components/auth/AuthShell";
+import { AuthAlert, AuthLink, AuthShell, PasswordToggle, AUTH_INPUT_CLASS } from "@/components/auth/AuthShell";
 
 function ResetPasswordContent() {
   const router = useRouter();
@@ -58,10 +58,11 @@ function ResetPasswordContent() {
   if (success) {
     return (
       <AuthShell
-        title="Password updated"
+        title="Password"
+        highlight="updated"
         description="You can now sign in with your new password. Redirecting you in a moment…"
       >
-        <ButtonLink href="/login" size="lg" className="w-full">
+        <ButtonLink href="/login" variant="pixel" size="xl" className="w-full">
           Go to sign in
         </ButtonLink>
       </AuthShell>
@@ -70,7 +71,8 @@ function ResetPasswordContent() {
 
   return (
     <AuthShell
-      title="Choose a new password"
+      title="Choose a new"
+      highlight="password"
       busy={loading}
       footer={
         <>
@@ -90,10 +92,11 @@ function ResetPasswordContent() {
               value={token}
               onChange={(e) => setToken(e.target.value)}
               placeholder="Paste the token from your email"
-              className="font-mono"
+              className={`${AUTH_INPUT_CLASS} font-mono`}
             />
           )}
           <Input
+            className={AUTH_INPUT_CLASS}
             id="newPassword"
             label="New password"
             type={showPassword ? "text" : "password"}
@@ -107,6 +110,7 @@ function ResetPasswordContent() {
             }
           />
           <Input
+            className={AUTH_INPUT_CLASS}
             id="confirmPassword"
             label="Confirm new password"
             type={showPassword ? "text" : "password"}
@@ -115,7 +119,7 @@ function ResetPasswordContent() {
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
           />
-          <Button type="submit" size="lg" loading={loading} className="w-full">
+          <Button type="submit" variant="pixel" size="xl" loading={loading} className="w-full">
             {loading ? "Updating password…" : "Update password"}
           </Button>
         </form>

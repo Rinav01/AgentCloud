@@ -4,6 +4,8 @@ import { cn } from "@/lib/utils";
 export interface EmptyStateProps {
   icon?: React.ReactNode;
   illustration?: React.ReactNode;
+  /** Wrap the illustration in the small bordered frame (default). Turn off for components with their own card. */
+  illustrationFramed?: boolean;
   title: string;
   description: string;
   action?: React.ReactNode;
@@ -14,6 +16,7 @@ export interface EmptyStateProps {
 export function EmptyState({
   icon,
   illustration,
+  illustrationFramed = true,
   title,
   description,
   action,
@@ -27,11 +30,14 @@ export function EmptyState({
         className
       )}
     >
-      {illustration && (
-        <div className="mb-5 w-full max-w-[260px] rounded-xl border border-line bg-canvas px-3 py-1">
-          {illustration}
-        </div>
-      )}
+      {illustration &&
+        (illustrationFramed ? (
+          <div className="mb-5 w-full max-w-[260px] rounded-xl border border-line bg-canvas px-3 py-1">
+            {illustration}
+          </div>
+        ) : (
+          <div className="mb-6 flex w-full justify-center">{illustration}</div>
+        ))}
       {!illustration && icon && (
         <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-lg border border-line bg-elevated text-zinc-400">
           {icon}

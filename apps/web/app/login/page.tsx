@@ -7,7 +7,8 @@ import { authApi } from "@/lib/api/authApi";
 import { sanitizeNextPath } from "@/lib/urlSafety";
 import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
-import { AuthAlert, AuthLink, AuthShell, PasswordToggle } from "@/components/auth/AuthShell";
+import { AuthAlert, AuthLink, AuthShell, PasswordToggle, AUTH_INPUT_CLASS } from "@/components/auth/AuthShell";
+import { GithubSignInButton, githubLoginErrorMessage } from "@/components/auth/GithubSignInButton";
 
 function LoginContent() {
   const searchParams = useSearchParams();
@@ -17,7 +18,7 @@ function LoginContent() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState(() => githubLoginErrorMessage(searchParams.get("github_error")));
   const [loading, setLoading] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -42,7 +43,8 @@ function LoginContent() {
 
   return (
     <AuthShell
-      title="Sign in to AgentCloud"
+      title="Sign in to"
+      highlight="AgentCloud"
       busy={loading}
       footer={
         <>
@@ -54,8 +56,11 @@ function LoginContent() {
         {error && <AuthAlert tone="error">{error}</AuthAlert>}
         {message && <AuthAlert tone="success">{message}</AuthAlert>}
 
+        <GithubSignInButton next={sanitizeNextPath(nextParam, "/projects")} />
+
         <form onSubmit={handleSubmit} className="space-y-4">
           <Input
+            className={AUTH_INPUT_CLASS}
             id="email"
             label="Email"
             type="email"
@@ -68,6 +73,7 @@ function LoginContent() {
 
           <div className="space-y-1.5">
             <Input
+              className={AUTH_INPUT_CLASS}
               id="password"
               label="Password"
               type={showPassword ? "text" : "password"}
@@ -89,7 +95,7 @@ function LoginContent() {
             </div>
           </div>
 
-          <Button type="submit" size="lg" loading={loading} className="w-full">
+          <Button type="submit" variant="pixel" size="xl" loading={loading} className="w-full">
             {loading ? "Signing in…" : "Sign in"}
           </Button>
         </form>

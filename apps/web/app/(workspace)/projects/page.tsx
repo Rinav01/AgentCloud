@@ -20,9 +20,9 @@ import {
   ProjectListRow,
 } from "@/components/projects/ProjectListRow";
 import { ProjectInspector } from "@/components/projects/ProjectInspector";
+import { FleetHealthGauge } from "@/components/projects/FleetHealthGauge";
 import { useToast } from "@/components/ui/ToastProvider";
 import ProjectCardGridSkeleton from "@/components/skeletons/ProjectCardGridSkeleton";
-import AstScannerGraphic from "@/components/graphics/AstScannerGraphic";
 import { Project } from "@/lib/api/types";
 import { authApi } from "@/lib/api/authApi";
 import { ApiError } from "@/lib/api/client";
@@ -548,7 +548,12 @@ export default function ProjectsPage() {
 
             {/* Right Pane: Sticky Live Project Inspector */}
             <div data-testid="inspector-column" className="min-w-0">
-              <div className="xl:sticky xl:top-16">
+              <div className="space-y-4 xl:sticky xl:top-16">
+                <FleetHealthGauge
+                  projects={projects}
+                  activeFilter={selectedStatus}
+                  onFilter={handleStatusChange}
+                />
                 <ProjectInspector
                   project={selectedProject}
                   onStart={handleStartProject}
@@ -563,22 +568,115 @@ export default function ProjectsPage() {
           </div>
         )}
 
-        {/* Empty State: Zero Projects */}
+        {/* Empty State: Zero Projects (Unified 2-Column Operations Console) */}
         {!isLoading && !loadError && projects.length === 0 && (
-          <EmptyState
-            illustration={<AstScannerGraphic />}
-            title="Deploy your first repository"
-            description="Connect GitHub or pick a 1-click demo repository to watch AgentCloud scan your stack, build in an isolated sandbox, and launch a verified HTTPS endpoint."
-            action={
-              <Link
-                href="/projects/new"
-                className="inline-flex h-9 items-center gap-2 rounded-lg border border-indigo-400/30 bg-indigo-500 px-4 text-xs font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] transition-[color,background-color,transform] duration-150 hover:bg-indigo-400 active:scale-[0.97]"
+          <div className="grid grid-cols-1 items-stretch gap-5 xl:grid-cols-[minmax(0,1fr)_396px] xl:gap-6 2xl:grid-cols-[minmax(0,1fr)_440px]">
+            {/* Left Pane: Structured Deployments Launch Surface */}
+            <section
+              aria-label="Deployments list"
+              className="flex flex-col overflow-hidden rounded-xl border border-line bg-surface"
+            >
+              <div className="flex items-center justify-between border-b border-line-subtle bg-raised px-4 py-2.5 font-mono text-[11px] text-zinc-400">
+                <span>Deployments</span>
+                <span className="tabular-nums text-zinc-500">0 active</span>
+              </div>
+
+              <div className="flex flex-1 flex-col justify-between gap-8 p-6 sm:p-8">
+                <div className="max-w-xl space-y-3">
+                  <span className="inline-flex items-center gap-1.5 rounded-md border border-line bg-sunken px-2.5 py-1 font-mono text-[11px] text-zinc-400">
+                    <FolderGit2 className="h-3.5 w-3.5 text-indigo-400" />
+                    Workspace ready
+                  </span>
+                  <h2 className="font-heading text-lg font-semibold tracking-tight text-zinc-100 sm:text-xl">
+                    Deploy your first repository
+                  </h2>
+                  <p className="text-xs leading-relaxed text-zinc-400 sm:text-sm">
+                    Connect GitHub or pick a 1-click demo repository to watch AgentCloud scan your
+                    stack, build in an isolated sandbox, and launch a verified HTTPS endpoint.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2.5 pt-2">
+                    <Link
+                      href="/projects/new"
+                      className="inline-flex h-9 items-center gap-2 rounded-lg border border-indigo-400/30 bg-indigo-500 px-4 text-xs font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] transition-[color,background-color,transform] duration-150 hover:bg-indigo-400 active:scale-[0.97]"
+                    >
+                      <Plus className="h-4 w-4" />
+                      <span>Deploy your first repo</span>
+                    </Link>
+                    <Link
+                      href="/docs"
+                      className="inline-flex h-9 items-center rounded-lg border border-line bg-sunken px-3.5 text-xs font-medium text-zinc-300 transition-colors hover:border-line-hover hover:text-zinc-100"
+                    >
+                      Read quickstart
+                    </Link>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 border-t border-line-subtle pt-6 sm:grid-cols-3">
+                  <div className="rounded-lg border border-line-subtle bg-sunken/70 p-3.5">
+                    <p className="font-mono text-[11px] text-indigo-300">01 &middot; Detect stack</p>
+                    <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+                      Identifies framework, port, build command, and required secrets.
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-line-subtle bg-sunken/70 p-3.5">
+                    <p className="font-mono text-[11px] text-blue-300">02 &middot; Sandbox &amp; repair</p>
+                    <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+                      Runs isolated container builds and auto-patches failing checks.
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-line-subtle bg-sunken/70 p-3.5">
+                    <p className="font-mono text-[11px] text-emerald-300">03 &middot; Verified HTTPS</p>
+                    <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+                      Routes live traffic only after HTTP health checks pass.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-line-subtle bg-sunken/70 px-4 py-2.5 font-mono text-[11px] text-zinc-500">
+                <span className="tabular-nums">Showing 0 of 0 deployments</span>
+                <span className="hidden sm:inline">Press / to filter once deployed</span>
+              </div>
+            </section>
+
+            {/* Right Pane: Permanent Gauge + Standby Inspector */}
+            <div className="min-w-0 space-y-4">
+              <FleetHealthGauge
+                projects={projects}
+                activeFilter={selectedStatus}
+                onFilter={handleStatusChange}
+              />
+              <aside
+                aria-label="Project inspector standby"
+                className="overflow-hidden rounded-xl border border-line bg-surface"
               >
-                <Plus className="h-4 w-4" />
-                <span>Deploy your first repo</span>
-              </Link>
-            }
-          />
+                <div className="flex items-center justify-between border-b border-line-subtle bg-raised px-4 py-2.5">
+                  <h2 className="text-[13px] font-medium text-zinc-200">Project inspector</h2>
+                  <span className="font-mono text-[11px] text-zinc-500">Standby</span>
+                </div>
+                <div className="space-y-3 p-4">
+                  <p className="text-xs leading-relaxed text-zinc-400">
+                    Select any deployment to inspect live container health, endpoints, and build
+                    history.
+                  </p>
+                  <dl className="divide-y divide-line-subtle rounded-lg border border-line-subtle bg-sunken/60 px-3 font-mono text-[11px]">
+                    <div className="flex items-center justify-between py-2">
+                      <dt className="text-zinc-500">Endpoint</dt>
+                      <dd className="text-zinc-600">&mdash;</dd>
+                    </div>
+                    <div className="flex items-center justify-between py-2">
+                      <dt className="text-zinc-500">Runtime</dt>
+                      <dd className="text-zinc-600">&mdash;</dd>
+                    </div>
+                    <div className="flex items-center justify-between py-2">
+                      <dt className="text-zinc-500">Build hash</dt>
+                      <dd className="text-zinc-600">&mdash;</dd>
+                    </div>
+                  </dl>
+                </div>
+              </aside>
+            </div>
+          </div>
         )}
 
         {/* Empty State: Filter No-Match */}

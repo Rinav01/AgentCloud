@@ -48,8 +48,8 @@ flowchart LR
 ### 1. Configure Environment
 
 ```bash
-cp .env.development.example .env   # local development (isolated "agentcloud-dev" stack)
-# cp .env.example .env             # production template
+make env                            # creates .env (shared), .env.dev and .env.prod from the templates
+# scripts/dev.sh up uses .env + .env.dev; production (run-backend.sh, make prod-*) uses .env + .env.prod
 ```
 
 - **Development (`ENVIRONMENT=development`, default):** Startup validates configuration with Pydantic (`apps/backend/env_validation.py`) and Zod (`apps/web/lib/env.ts`), auto-generating CSPRNG secrets (`JWT_SECRET_KEY`, `SESSION_SECRET`, `SECRETS_ENCRYPTION_KEY`) into a gitignored `0600` file (`.agentcloud.runtime.secrets.json`).

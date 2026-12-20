@@ -4,7 +4,8 @@ import { useState, type FormEvent } from "react";
 import { authApi } from "@/lib/api/authApi";
 import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
-import { AuthAlert, AuthLink, AuthShell, PasswordToggle } from "@/components/auth/AuthShell";
+import { AuthAlert, AuthLink, AuthShell, PasswordToggle, AUTH_INPUT_CLASS } from "@/components/auth/AuthShell";
+import { GithubSignInButton } from "@/components/auth/GithubSignInButton";
 
 export default function SignupPage() {
   const [name, setName] = useState("");
@@ -64,7 +65,8 @@ export default function SignupPage() {
 
   return (
     <AuthShell
-      title="Create your account"
+      title="Create your"
+      highlight="account"
       description="Connect GitHub and deploy your first repository."
       busy={loading}
       footer={
@@ -77,8 +79,11 @@ export default function SignupPage() {
         {error && <AuthAlert tone="error">{error}</AuthAlert>}
         {message && <AuthAlert tone="success">{message}</AuthAlert>}
 
+        <GithubSignInButton next="/projects" label="Sign up with GitHub" />
+
         <form onSubmit={handleSubmit} className="space-y-4">
           <Input
+            className={AUTH_INPUT_CLASS}
             id="name"
             label="Name"
             type="text"
@@ -89,6 +94,7 @@ export default function SignupPage() {
             placeholder="Ada Lovelace"
           />
           <Input
+            className={AUTH_INPUT_CLASS}
             id="email"
             label="Email"
             type="email"
@@ -99,6 +105,7 @@ export default function SignupPage() {
             placeholder="you@company.com"
           />
           <Input
+            className={AUTH_INPUT_CLASS}
             id="password"
             label="Password"
             type={showPassword ? "text" : "password"}
@@ -112,6 +119,7 @@ export default function SignupPage() {
             }
           />
           <Input
+            className={AUTH_INPUT_CLASS}
             id="confirmPassword"
             label="Confirm password"
             type={showPassword ? "text" : "password"}
@@ -121,7 +129,7 @@ export default function SignupPage() {
             onChange={(e) => setConfirmPassword(e.target.value)}
           />
 
-          <Button type="submit" size="lg" loading={loading} className="w-full">
+          <Button type="submit" variant="pixel" size="xl" loading={loading} className="w-full">
             {loading ? "Creating account…" : "Create account"}
           </Button>
         </form>

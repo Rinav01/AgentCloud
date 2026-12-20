@@ -69,7 +69,7 @@ Marketing pages share primitives in `components/marketing/` and must not hand-ro
 - **`ProductFrame`** — neutral window chrome (zinc dots) for product UI shown on marketing pages.
 - **`MarketingFooter`** — the only footer on public pages.
 - **CTAs** use `ButtonLink` (`components/ui/Button.tsx`) at `size="xl"`; never a styled `<Link>`.
-- **Auth screens** use `components/auth/AuthShell` (`AuthShell`, `AuthAlert`, `PasswordToggle`, `AuthLink`) with the shared `Input` and `Button`.
+- **Auth screens** (`/login`, `/signup`, `/forgot-password`, `/reset-password`) use `components/auth/AuthShell` (`AuthShell`, `AuthAlert`, `PasswordToggle`, `AuthLink`, `AuthDivider`) with the shared `Input` and `Button`. They follow the marketing look, not Operate mode: the landing grid backdrop and top bar, a dashed `corner-tick` form card with a Geist Pixel title (pass `highlight` for the gradient phrase), `variant="pixel"` submit buttons, `pixel-outline` for secondary actions and `GithubSignInButton`, and `AUTH_INPUT_CLASS` on inputs for square corners. From `lg` up, `AuthBrandPanel` shows the brand mark and an example deploy in a `ProductFrame` (labelled "Example"); it is `aria-hidden`, outside `<main>`, pauses while the tab is hidden, and parks on the final step under reduced motion.
 
 **Type scale** (theme tokens; registered with `tailwind-merge` in `lib/utils.ts`): `text-display` 56px, `text-h1` 40px, `text-h2` 28px, `text-h3` 20px, body `text-base`/`text-lg`. Headings are Plus Jakarta 600, sentence case, `text-balance`.
 

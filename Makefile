@@ -1,7 +1,9 @@
 # AgentCloud developer/operator shortcuts. Run `make help`.
 SHELL := /bin/bash
 COMPOSE ?= docker compose
-PROD := $(COMPOSE) -f docker-compose.prod.yml
+# Production reads .env + .env.prod (shared/env_files.py); COMPOSE_ENV_FILES makes compose use both.
+ENV_FILES_PY := $(if $(wildcard .venv/bin/python),.venv/bin/python,python3) shared/env_files.py
+PROD := AGENTCLOUD_MODE=prod COMPOSE_ENV_FILES="$$(AGENTCLOUD_MODE=prod $(ENV_FILES_PY) compose-files)" $(COMPOSE) -f docker-compose.prod.yml
 SANDBOX_IMAGE ?= agentcloud-analyzer-sandbox:latest
 
 .PHONY: help env sandbox-image up down logs ps test test-all lint migrate prod-up prod-down prod-logs backup-db repomix repomix-tree repomix-compress repomix-md repomix-mcp
@@ -9,7 +11,7 @@ SANDBOX_IMAGE ?= agentcloud-analyzer-sandbox:latest
 help:
 	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
 
-env: ## Create .env from .env.example with generated tokens/keys (never overwrites)
+env: ## Create .env, .env.dev and .env.prod from their templates with generated keys (never overwrites)
 	@bash scripts/init-env.sh
 
 sandbox-image: ## Build the analyzer sandbox image used by every workspace

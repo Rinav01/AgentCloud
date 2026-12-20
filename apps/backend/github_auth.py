@@ -95,19 +95,31 @@ def format_repository(repo: dict) -> dict:
 # User authorization (OAuth during installation)
 # ---------------------------------------------------------------------------
 
-async def exchange_oauth_code(code: str) -> str:
-    """Exchange the ``code`` GitHub appends to the callback URL for a user access token."""
+async def exchange_oauth_code(
+    code: str,
+    *,
+    client_id: str | None = None,
+    client_secret: str | None = None,
+    redirect_uri: str | None = None,
+) -> str:
+    """Exchange the ``code`` GitHub appends to the callback URL for a user access token.
+
+    Defaults to the GitHub App's client credentials; "Sign in with GitHub" passes its own OAuth App's.
+    """
+    data = {
+        "client_id": client_id or settings.GITHUB_CLIENT_ID,
+        "client_secret": client_secret or settings.GITHUB_CLIENT_SECRET,
+        "code": code,
+    }
+    if redirect_uri:
+        data["redirect_uri"] = redirect_uri
 
     def _exchange():
         res = _call(
             "POST",
             f"{settings.GITHUB_WEB_URL}/login/oauth/access_token",
             headers={"Accept": "application/json"},
-            data={
-                "client_id": settings.GITHUB_CLIENT_ID,
-                "client_secret": settings.GITHUB_CLIENT_SECRET,
-                "code": code,
-            },
+            data=data,
         ).json()
         if "access_token" not in res:
             raise GitHubError(f"OAuth code exchange failed: {res.get('error', 'unknown_error')}")

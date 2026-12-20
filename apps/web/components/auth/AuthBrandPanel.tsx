@@ -2,7 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import { motion } from "motion/react";
-import { Check } from "lucide-react";
+import { GitBranch } from "lucide-react";
+import { ProductFrame } from "@/components/marketing/ProductFrame";
 import { useMotionEngine } from "@/lib/motion-engine";
 import { cn } from "@/lib/utils";
 
@@ -13,18 +14,20 @@ const LAYERS = [
   { d: "M55 10 L99 35 L55 60 L11 35 Z", color: "#6ee7b7", lift: -14 }, // front, emerald
 ];
 
+// Example run, mirroring the landing hero timeline (labelled "Example" in the frame title).
 const STEPS = [
-  { label: "Detect", color: "#60a5fa" },
-  { label: "Build", color: "#60a5fa" },
-  { label: "Repair", color: "#818cf8" },
-  { label: "Live", color: "#34d399" },
+  { label: "Detect", color: "#60a5fa", tone: "text-info", time: "0:04", log: "Detected FastAPI on Python 3.12, port 8000" },
+  { label: "Build", color: "#60a5fa", tone: "text-info", time: "0:31", log: "Built and started in an isolated sandbox" },
+  { label: "Repair", color: "#818cf8", tone: "text-ai", time: "0:58", log: "Health check failed, agent proposed a one-line fix" },
+  { label: "Live", color: "#34d399", tone: "text-success", time: "1:13", log: "Re-tested: 200 OK, live over HTTPS" },
 ];
 const STEP_X = [30, 130, 230, 330];
 const CYCLE = 4.8;
+const STEP_MS = 1800;
 
 function ExplodingLogo({ reduced }: { reduced: boolean }) {
   return (
-    <svg viewBox="-10 -20 130 150" className="h-auto w-full max-w-[300px] overflow-visible" fill="none">
+    <svg viewBox="-10 -20 130 150" className="h-auto w-full max-w-[150px] overflow-visible" fill="none">
       {/* Soft ground shadow that tightens as the layers settle */}
       <motion.ellipse
         cx="55"
@@ -86,19 +89,35 @@ function ExplodingLogo({ reduced }: { reduced: boolean }) {
   );
 }
 
-function PipelineStrip({ reduced }: { reduced: boolean }) {
+/** Advances through STEPS while the tab is visible; parked on the last step under reduced motion. */
+function usePipelineStep(reduced: boolean): number {
   const [tick, setTick] = useState(0);
-  // Static, fully lit strip under reduced motion.
-  const step = reduced ? STEPS.length - 1 : tick;
 
   useEffect(() => {
     if (reduced) return;
-    const id = window.setInterval(() => setTick((s) => (s + 1) % STEPS.length), 1500);
-    return () => window.clearInterval(id);
+    let id: number | undefined;
+    const start = () => {
+      if (id === undefined) id = window.setInterval(() => setTick((s) => (s + 1) % STEPS.length), STEP_MS);
+    };
+    const stop = () => {
+      if (id !== undefined) window.clearInterval(id);
+      id = undefined;
+    };
+    const onVisibility = () => (document.hidden ? stop() : start());
+    start();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [reduced]);
 
+  return reduced ? STEPS.length - 1 : tick;
+}
+
+function PipelineStrip({ step, reduced }: { step: number; reduced: boolean }) {
   return (
-    <svg viewBox="0 0 360 64" className="h-auto w-full max-w-[380px]" fill="none">
+    <svg viewBox="0 0 360 64" className="mx-auto h-auto w-full max-w-[400px]" fill="none">
       <line x1={STEP_X[0]} y1="20" x2={STEP_X[3]} y2="20" stroke="#24262f" strokeWidth="2" strokeLinecap="round" />
       <motion.line
         x1={STEP_X[0]}
@@ -118,7 +137,7 @@ function PipelineStrip({ reduced }: { reduced: boolean }) {
               cx={STEP_X[i]}
               cy="20"
               r="6"
-              fill="#09090b"
+              fill="#111216"
               stroke={lit ? s.color : "#3b3e4c"}
               strokeWidth="2"
               style={{ transition: "stroke 300ms" }}
@@ -162,42 +181,108 @@ function PipelineStrip({ reduced }: { reduced: boolean }) {
   );
 }
 
-/** Decorative brand side panel for the auth screens (wide viewports only). */
+/** Log lines revealed up to the current step, in the landing hero's terminal style. */
+function PipelineLog({ step, reduced }: { step: number; reduced: boolean }) {
+  return (
+    <ol className="space-y-1 border-t border-line-subtle bg-sunken px-5 py-3.5 font-mono text-[12px] leading-5">
+      {STEPS.map((s, i) => {
+        const shown = i <= step;
+        const isCurrent = i === step;
+        return (
+          <li
+            key={s.label}
+            className={cn(
+              "flex items-baseline gap-3 transition-opacity duration-200",
+              shown ? "opacity-100" : "opacity-40",
+              shown && !reduced && isCurrent && "ac-term-line-in"
+            )}
+          >
+            <span className="w-10 shrink-0 whitespace-nowrap tabular-nums text-zinc-600">{shown ? s.time : "--:--"}</span>
+            <span className={cn("w-14 shrink-0", shown ? s.tone : "text-zinc-600")}>{s.label.toLowerCase()}</span>
+            <span className="min-w-0 flex-1 truncate text-zinc-400">
+              {shown ? s.log : <span className="text-zinc-700">waiting</span>}
+              {isCurrent && (
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "ml-1.5 inline-block h-[11px] w-[5px] translate-y-[1px] bg-zinc-400/70",
+                    !reduced && "ac-term-cursor"
+                  )}
+                />
+              )}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+const PROMISES = [
+  "An isolated sandbox for every build",
+  "AI repair, re-tested before you see it",
+  "Optional sign-off on the exact code that ships",
+];
+
+/** Decorative product panel for the auth screens (wide viewports only). */
 export function AuthBrandPanel({ className }: { className?: string }) {
   const { reducedMotion } = useMotionEngine();
+  const step = usePipelineStep(reducedMotion);
+  const current = STEPS[step];
 
   return (
     <aside
       aria-hidden="true"
       data-testid="auth-brand-panel"
-      className={cn(
-        "relative flex-col items-center justify-center overflow-hidden border-l border-line-subtle bg-sunken px-10",
-        className
-      )}
+      className={cn("relative flex-col items-center gap-7", className)}
     >
-      <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,#18181b_1px,transparent_1px),linear-gradient(to_bottom,#18181b_1px,transparent_1px)] bg-[size:4rem_4rem] opacity-40 [mask-image:radial-gradient(ellipse_70%_60%_at_50%_45%,#000_40%,transparent_100%)]" />
-      <div className="pointer-events-none absolute left-1/2 top-[42%] h-[520px] w-[520px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(closest-side,rgba(99,102,241,0.14),transparent)]" />
+      <div className="pointer-events-none absolute left-1/2 top-[18%] h-[420px] w-[420px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(closest-side,rgba(99,102,241,0.16),transparent)]" />
 
-      <div className="relative flex w-full max-w-md flex-col items-center gap-12">
+      <div className="relative flex w-full max-w-[540px] flex-col items-center gap-7">
         <ExplodingLogo reduced={reducedMotion} />
-        <PipelineStrip reduced={reducedMotion} />
-        <div className="flex flex-col items-center gap-5">
-          <p className="max-w-xs text-center text-[15px] leading-relaxed text-zinc-300 text-balance">
-            From GitHub repository to a verified HTTPS endpoint.
-          </p>
-          <ul className="space-y-2 text-sm text-zinc-500">
-            {[
-              "An isolated sandbox for every build",
-              "AI repair, re-tested before you see it",
-              "Optional sign-off on the exact code that ships",
-            ].map((item) => (
-              <li key={item} className="flex items-center gap-2.5">
-                <Check className="h-3.5 w-3.5 shrink-0 text-success" />
-                {item}
-              </li>
-            ))}
-          </ul>
-        </div>
+
+        <p className="max-w-md text-center font-display display-tune text-h2 text-zinc-50 text-balance">
+          From GitHub repository to <span className="text-brand-gradient">a verified HTTPS endpoint.</span>
+        </p>
+
+        <ProductFrame
+          className="w-full"
+          bodyClassName="p-0"
+          title={
+            <span className="inline-flex items-center gap-2">
+              <GitBranch className="h-3.5 w-3.5 text-zinc-500" />
+              demo-fastapi <span className="text-zinc-600">/</span> main
+              <span className="rounded-[2px] border border-dashed border-white/15 px-1.5 py-0.5 font-pixel text-[10px] uppercase leading-none text-zinc-500">
+                Example
+              </span>
+            </span>
+          }
+          meta={
+            <span className={cn("inline-flex items-center gap-1.5", current.tone)}>
+              <span className="relative inline-flex h-1.5 w-1.5">
+                <span
+                  className={cn("absolute inset-0 rounded-full bg-current opacity-60", !reducedMotion && "ac-term-pulse-dot")}
+                />
+                <span className="relative h-1.5 w-1.5 rounded-full bg-current" />
+              </span>
+              {current.label}
+            </span>
+          }
+        >
+          <div className="px-5 pb-1 pt-4">
+            <PipelineStrip step={step} reduced={reducedMotion} />
+          </div>
+          <PipelineLog step={step} reduced={reducedMotion} />
+        </ProductFrame>
+
+        <ul className="grid w-full grid-cols-3 gap-px overflow-hidden rounded-xl border border-line bg-line-subtle [@media(max-height:860px)]:hidden">
+          {PROMISES.map((item, i) => (
+            <li key={item} className="corner-tick bg-canvas px-4 py-3.5">
+              <span className="label-pixel">{String(i + 1).padStart(2, "0")}</span>
+              <p className="mt-2.5 text-[13px] leading-snug text-zinc-400">{item}</p>
+            </li>
+          ))}
+        </ul>
       </div>
     </aside>
   );
