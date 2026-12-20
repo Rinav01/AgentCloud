@@ -2,7 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import {
   CheckCircle2,
   XCircle,
@@ -11,6 +11,12 @@ import {
   ArrowUpRight,
 } from "lucide-react";
 import { DeploymentState } from "@/lib/api/types";
+import {
+  getDeploymentPhaseSummary,
+  type FailureStageHint,
+  type StageStatus,
+} from "@/lib/deployment/deploymentStateModel";
+import { SPRING_SNAPPY, useMotionEngine } from "@/lib/motion-engine";
 
 interface PipelineStageStepperProps {
   currentState: DeploymentState;
@@ -18,10 +24,9 @@ interface PipelineStageStepperProps {
   activeTab?: "overview" | "deploy" | "fixes" | "settings" | "live";
   remediationAttempt?: number;
   maxAttempts?: number;
+  failureStage?: FailureStageHint | null;
   onOpenGateModal?: () => void;
 }
-
-type StageStatus = "completed" | "active" | "gate" | "failed" | "pending";
 
 interface StageDefinition {
   id: 1 | 2 | 3 | 4;
@@ -78,165 +83,21 @@ export default function PipelineStageStepper({
   currentState,
   projectId,
   activeTab,
-  remediationAttempt = 1,
+  remediationAttempt = 0,
   maxAttempts = 3,
+  failureStage = null,
   onOpenGateModal,
 }: PipelineStageStepperProps) {
-  const prefersReduced = useReducedMotion();
-
-  const isTerminalFailure =
-    currentState === "FAILED" ||
-    currentState === "ERROR" ||
-    currentState === "CANCELLED";
-
-  const getStageInfo = (
-    stage: StageDefinition
-  ): { status: StageStatus; subtext: string } => {
-    const s = String(currentState);
-    if (s === "RUNNING" || s === "LIVE") {
-      if (stage.id === 4) {
-        return { status: "completed", subtext: "Live & HTTP 2xx healthy" };
-      }
-      if (stage.id === 3) {
-        return {
-          status: "completed",
-          subtext:
-            remediationAttempt > 0
-              ? `Verified (${remediationAttempt}/${maxAttempts})`
-              : "No fixes required",
-        };
-      }
-      if (stage.id === 2) {
-        return { status: "completed", subtext: "Sandbox tests passed" };
-      }
-      return { status: "completed", subtext: "Readiness verified" };
-    }
-
-    if (s === "BLOCKED") {
-      if (stage.id === 1) {
-        return { status: "gate", subtext: "Blocked by scan findings" };
-      }
-      return { status: "pending", subtext: stage.defaultSubtext };
-    }
-
-    if (isTerminalFailure) {
-      if (stage.id === 3 && remediationAttempt > 0) {
-        return {
-          status: "failed",
-          subtext: `Stopped (${s.replace(/_/g, " ").toLowerCase()})`,
-        };
-      }
-      if (stage.id === 1 && remediationAttempt === 0) {
-        return {
-          status: "failed",
-          subtext: `Stopped (${s.replace(/_/g, " ").toLowerCase()})`,
-        };
-      }
-      if (stage.id === 1) {
-        return { status: "completed", subtext: stage.defaultSubtext };
-      }
-      return { status: "pending", subtext: stage.defaultSubtext };
-    }
-
-    // Stage 1: Repository Scan
-    if (stage.id === 1) {
-      if (
-        [
-          "QUEUED",
-          "PROJECT_CREATED",
-          "REPOSITORIES_UPLOADED",
-          "CLONING",
-          "INSTALLING",
-          "SCANNING",
-        ].includes(s)
-      ) {
-        const friendly: Record<string, string> = {
-          QUEUED: "Preparing workspace...",
-          CLONING: "Fetching Git branch...",
-          INSTALLING: "Checking manifests...",
-          SCANNING: "Scanning framework & ports...",
-        };
-        return {
-          status: "active",
-          subtext: friendly[s] || "Scanning repository...",
-        };
-      }
-      return { status: "completed", subtext: stage.defaultSubtext };
-    }
-
-    // Stage 2: Sandbox & Tests
-    if (stage.id === 2) {
-      if (
-        ["SANDBOX_PROVISIONING", "BUILDING", "TESTING", "RE_TESTING"].includes(
-          s
-        )
-      ) {
-        const friendly: Record<string, string> = {
-          SANDBOX_PROVISIONING: "Starting 512 MB sandbox...",
-          BUILDING: "Building container image...",
-          TESTING: "Running health probes...",
-          RE_TESTING: "Re-testing AI patch...",
-        };
-        return {
-          status: "active",
-          subtext: friendly[s] || "Testing in sandbox...",
-        };
-      }
-      if (
-        ["PASSED", "DEPLOYING", "HEALTH_CHECKING", "RUNNING", "LIVE"].includes(
-          s
-        )
-      ) {
-        return { status: "completed", subtext: "Sandbox build & tests passed" };
-      }
-      return { status: "pending", subtext: stage.defaultSubtext };
-    }
-
-    // Stage 3: AI Remediation & Gate
-    if (stage.id === 3) {
-      if (["REMEDIATION_REQUIRED", "REMEDIATING"].includes(s)) {
-        return {
-          status: "active",
-          subtext: `Attempt ${remediationAttempt}/${maxAttempts}: ${s.replace(
-            /_/g,
-            " "
-          )}`,
-        };
-      }
-      if (s === "AWAITING_APPROVAL") {
-        return { status: "gate", subtext: "Awaiting your sign-off" };
-      }
-      if (
-        [
-          "BUILDING",
-          "TESTING",
-          "RE_TESTING",
-          "PASSED",
-          "DEPLOYING",
-          "HEALTH_CHECKING",
-          "RUNNING",
-          "LIVE",
-        ].includes(s)
-      ) {
-        return { status: "completed", subtext: "Verified & ready" };
-      }
-      return { status: "pending", subtext: stage.defaultSubtext };
-    }
-
-    // Stage 4: Production Deploy
-    if (s === "AWAITING_SECRETS") {
-      return { status: "gate", subtext: "Add required app secrets" };
-    }
-    if (["PASSED", "DEPLOYING", "HEALTH_CHECKING"].includes(s)) {
-      return { status: "active", subtext: "Promoting live endpoint..." };
-    }
-
-    return { status: "pending", subtext: stage.defaultSubtext };
-  };
+  const { reducedMotion: prefersReduced } = useMotionEngine();
+  const phaseSummary = getDeploymentPhaseSummary(currentState, {
+    remediationAttempts: remediationAttempt,
+    maxAttempts,
+    failureStage,
+  });
 
   const stageStatuses = STAGES.map((st) => ({
     stage: st,
-    info: getStageInfo(st),
+    info: phaseSummary.stages[st.id],
   }));
 
   const getStageHref = (stage: StageDefinition, status: StageStatus) => {
@@ -375,12 +236,36 @@ export default function PipelineStageStepper({
               }`
             : "";
 
+          const isLiveCelebration =
+            stage.id === 4 &&
+            status === "completed" &&
+            (currentState === "LIVE" || currentState === "RUNNING");
+
+          const isHighlighted = status === "active" || status === "gate";
+
           return (
             <div
               key={stage.id}
-              className={`group flex flex-col justify-between rounded-lg border px-3 py-2.5 transition-[border-color,background-color] duration-150 ${cardBorder} ${interactiveClass}`}
+              className={`group relative flex flex-col justify-between rounded-lg border px-3 py-2.5 transition-[border-color,background-color] duration-150 ${cardBorder} ${interactiveClass}`}
             >
-              <div className="flex items-center justify-between gap-2">
+              {isHighlighted && !prefersReduced && (
+                <motion.span
+                  layoutId="pipeline-stage-active-ring"
+                  aria-hidden="true"
+                  transition={{
+                    type: "spring",
+                    stiffness: SPRING_SNAPPY.stiffness,
+                    damping: SPRING_SNAPPY.damping,
+                    mass: SPRING_SNAPPY.mass,
+                  }}
+                  className={`pointer-events-none absolute inset-0 rounded-lg border ${
+                    status === "gate"
+                      ? "border-indigo-400/70"
+                      : "border-blue-400/70"
+                  }`}
+                />
+              )}
+              <div className="relative z-10 flex items-center justify-between gap-2">
                 {targetHref ? (
                   <Link
                     href={targetHref}
@@ -395,8 +280,50 @@ export default function PipelineStageStepper({
                 )}
 
                 <span className="flex items-center gap-1.5">
-                  {status === "completed" && (
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                  {status === "completed" && isLiveCelebration ? (
+                    <span
+                      data-testid="live-milestone-check"
+                      className="relative flex h-4 w-4 shrink-0 items-center justify-center"
+                    >
+                      {!prefersReduced && (
+                        <motion.span
+                          aria-hidden="true"
+                          initial={{ scale: 0.7, opacity: 0.85 }}
+                          animate={{ scale: 1.9, opacity: 0 }}
+                          transition={{ duration: 0.55, ease: [0.23, 1, 0.32, 1] }}
+                          className="absolute inset-0 rounded-full border border-emerald-400"
+                        />
+                      )}
+                      <svg
+                        viewBox="0 0 16 16"
+                        className="h-4 w-4 text-emerald-400"
+                        fill="none"
+                        aria-hidden="true"
+                      >
+                        <circle
+                          cx="8"
+                          cy="8"
+                          r="6.5"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                          strokeOpacity="0.45"
+                        />
+                        <motion.path
+                          d="M 5 8.2 L 7.1 10.3 L 11.2 5.8"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          initial={prefersReduced ? false : { pathLength: 0 }}
+                          animate={{ pathLength: 1 }}
+                          transition={{ duration: 0.32, ease: [0.23, 1, 0.32, 1] }}
+                        />
+                      </svg>
+                    </span>
+                  ) : (
+                    status === "completed" && (
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                    )
                   )}
                   {status === "active" && (
                     <span className="flex items-center gap-1.5 font-mono text-[10px] text-blue-400">

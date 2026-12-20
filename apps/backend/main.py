@@ -285,10 +285,17 @@ async def _validate_startup_config():
 
     if not settings.USE_CELERY and not is_test_mode():
         try:
-            from services.runtime_reconciler import periodic_runtime_reconcile_loop
+            from services.runtime_reconciler import (
+                periodic_runtime_reconcile_loop,
+                recover_interrupted_in_flight_deployments_async,
+            )
         except ImportError:
-            from apps.backend.services.runtime_reconciler import periodic_runtime_reconcile_loop
+            from apps.backend.services.runtime_reconciler import (
+                periodic_runtime_reconcile_loop,
+                recover_interrupted_in_flight_deployments_async,
+            )
 
+        asyncio.create_task(recover_interrupted_in_flight_deployments_async())
         asyncio.create_task(periodic_runtime_reconcile_loop(60))
 
 

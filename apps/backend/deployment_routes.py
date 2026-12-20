@@ -890,6 +890,63 @@ async def create_deployment(
     return deployment.to_dict()
 
 
+_LIVE_OVERRIDE_BLOCKED_STATES: frozenset[str] = frozenset({
+    "QUEUED",
+    "REPOSITORIES_UPLOADED",
+    "CLONING",
+    "SCANNING",
+    "SCAN_COMPLETED",
+    "INSTALLING",
+    "CONFIGURATION_READY",
+    "SANDBOX_PROVISIONING",
+    "BUILDING",
+    "TESTING",
+    "PASSED",
+    "REMEDIATION_REQUIRED",
+    "REMEDIATING",
+    "RE_TESTING",
+    "AWAITING_SECRETS",
+    "AWAITING_APPROVAL",
+    "DEPLOYING",
+    "HEALTH_CHECKING",
+    "CANCELLING",
+    "CANCELLED",
+    "STOPPED",
+    "FAILED",
+    "ERROR",
+    "BLOCKED",
+})
+
+
+def _should_promote_live_state(state_str: str) -> bool:
+    """Never overwrite an active, waiting, failed, or stopped pipeline state with an old running container."""
+    return str(state_str or "").upper() not in _LIVE_OVERRIDE_BLOCKED_STATES
+
+
+def _ts_epoch(value: Any) -> float:
+    """Convert naive/aware datetime or ISO string to comparable UTC epoch seconds."""
+    if value is None:
+        return 0.0
+    if isinstance(value, str):
+        try:
+            from datetime import datetime, timezone
+            dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return dt.timestamp()
+        except Exception:
+            return 0.0
+    if hasattr(value, "timestamp"):
+        try:
+            from datetime import timezone
+            if getattr(value, "tzinfo", None) is None:
+                return value.replace(tzinfo=timezone.utc).timestamp()
+            return float(value.timestamp())
+        except Exception:
+            return 0.0
+    return 0.0
+
+
 @router.get("")
 async def list_deployments(
     session: SessionRecord = Depends(get_current_session),
@@ -939,11 +996,11 @@ async def list_deployments(
         app_url = settings.get_app_url(slug)
         from demo_runtime import get_demo_process_info
         demo_proc = get_demo_process_info(d.id)
-        if demo_proc and demo_proc.get("alive"):
+        if demo_proc and demo_proc.get("alive") and _should_promote_live_state(state_str):
             state_str = "LIVE"
             app_url = demo_proc.get("url") or app_url
         live_info = await asyncio.to_thread(inspect_live_deployment, d.id, repo_name, app_url)
-        if live_info and live_info["state"] == "RUNNING" and state_str not in ("LIVE", "STOPPED", "FAILED"):
+        if live_info and live_info["state"] == "RUNNING" and _should_promote_live_state(state_str):
             state_str = "LIVE"
         seen_ids.add(d.id)
         results.append({
@@ -981,19 +1038,35 @@ async def get_deployment(
         handle_dict = serialize_obj(record.deployment_handle)
         events_list = serialize_obj(record.events) or []
         state_str = record.state.value if isinstance(record.state, Enum) else str(record.state)
+        effective_error = record.error
         sandbox_id = record.sandbox_id
+
+        sql_dep = None
+        try:
+            sql_dep = store.get(deployment_id)
+        except SQLAlchemyError:
+            sql_dep = None
+
+        if sql_dep is not None:
+            sql_ts = _ts_epoch(getattr(sql_dep, "updated_at", None))
+            dur_ts = _ts_epoch(getattr(record, "updated_at", None))
+            if sql_ts > dur_ts:
+                sql_state = sql_dep.state.value if isinstance(sql_dep.state, Enum) else str(sql_dep.state)
+                state_str = sql_state
+                effective_error = sql_dep.error
 
         demo_proc = get_demo_process_info(record.id)
         if demo_proc and demo_proc.get("alive"):
-            if state_str not in ("FAILED", "REMEDIATING", "HEALTH_CHECKING", "DEPLOYING"):
+            if _should_promote_live_state(state_str):
                 state_str = "LIVE"
             if demo_proc.get("url"):
                 app_url = demo_proc["url"]
 
         live_info = await asyncio.to_thread(inspect_live_deployment, record.id, repo_name, app_url)
+        live_container_running = bool(live_info and live_info.get("state") == "RUNNING")
         if live_info:
             sandbox_id = sandbox_id or live_info["sandbox_id"]
-            if live_info["state"] == "RUNNING" and state_str not in ("LIVE", "FAILED", "REMEDIATING", "HEALTH_CHECKING"):
+            if live_container_running and state_str != "LIVE" and _should_promote_live_state(state_str):
                 state_str = "RUNNING"
             test_dict = live_info["last_test_result"]
             handle_dict = live_info["deployment_handle"]
@@ -1008,26 +1081,25 @@ async def get_deployment(
         handle_url = (handle_dict or {}).get("url") if isinstance(handle_dict, dict) else getattr(record.deployment_handle, "url", None)
         resolved_url = handle_url or app_url
         extra_meta: dict[str, Any] = {}
-        try:
-            sql_dep = store.get(deployment_id)
-            if sql_dep is not None:
-                if sql_dep.url:
-                    resolved_url = sql_dep.url
-                if sql_dep.test_result and isinstance(test_dict, dict) and not test_dict.get("port") and sql_dep.test_result.get("port"):
-                    test_dict["port"] = sql_dep.test_result.get("port")
-                br = sql_dep.build_result or {}
-                tr = sql_dep.test_result or {}
-                dr = sql_dep.deployment_result or {}
-                fc = tr.get("failure_class") or br.get("failure_class") or dr.get("failure_class")
-                extra_meta = {
-                    "failure_class": fc,
-                    "has_good_image": bool(br.get("success") and br.get("image")),
-                    "db_mode": sql_dep.db_mode,
-                    "db_config": sql_dep.db_config,
-                    "remediation_timeline": sql_dep.remediation_timeline,
-                }
-        except SQLAlchemyError:
-            pass
+        if sql_dep is not None:
+            if sql_dep.url:
+                resolved_url = sql_dep.url
+            if sql_dep.test_result and isinstance(test_dict, dict) and not test_dict.get("port") and sql_dep.test_result.get("port"):
+                test_dict["port"] = sql_dep.test_result.get("port")
+            br = sql_dep.build_result or {}
+            tr = sql_dep.test_result or {}
+            dr = sql_dep.deployment_result or {}
+            fc = None if state_str in {"RUNNING", "LIVE"} else (tr.get("failure_class") or br.get("failure_class") or dr.get("failure_class"))
+            extra_meta = {
+                "failure_class": fc,
+                "has_good_image": bool(br.get("success") and br.get("image")),
+                "db_mode": sql_dep.db_mode,
+                "db_config": sql_dep.db_config,
+                "remediation_timeline": sql_dep.remediation_timeline,
+            }
+
+        is_live_state = state_str in {"RUNNING", "LIVE"}
+        live_url = resolved_url if (is_live_state or live_container_running) else None
 
         return {
             "id": record.id,
@@ -1037,12 +1109,14 @@ async def get_deployment(
             "version": record.version,
             "initial_commit_sha": record.initial_commit_sha or "HEAD",
             "sandbox_id": sandbox_id,
-            "error": None if state_str in {"RUNNING", "LIVE"} else record.error,
+            "error": None if is_live_state else effective_error,
             "scan_report": scan_dict,
             "last_test_result": test_dict,
             "deployment_handle": handle_dict,
-            "url": resolved_url if state_str in {"RUNNING", "LIVE"} else "",
-            "health_verified": state_str in {"RUNNING", "LIVE"},
+            "url": resolved_url if is_live_state else "",
+            "live_container_running": live_container_running,
+            "live_url": live_url,
+            "health_verified": is_live_state,
             "events": events_list,
             "created_at": record.created_at.isoformat() if hasattr(record.created_at, "isoformat") else str(record.created_at),
             "updated_at": record.updated_at.isoformat() if hasattr(record.updated_at, "isoformat") else str(record.updated_at),
@@ -1132,7 +1206,12 @@ async def stream_deployment_progress(
         from live_container_inspector import inspect_live_deployment
         repo_name = record.repository.get("name") or record.repository.get("full_name") or "app"
         live_info = await asyncio.to_thread(inspect_live_deployment, record.id, repo_name)
-        live_state = live_info["state"] if live_info and live_info["state"] == "RUNNING" else record.state
+        record_state = record.state.value if isinstance(record.state, Enum) else str(record.state)
+        live_state = (
+            "RUNNING"
+            if (live_info and live_info["state"] == "RUNNING" and _should_promote_live_state(record_state))
+            else record_state
+        )
         initial_payload = {
             "deployment_id": record.id,
             "event": "SNAPSHOT",
@@ -1140,8 +1219,8 @@ async def stream_deployment_progress(
                 "state": live_state,
                 "version": record.version,
                 "remediation_history_count": len(record.remediation_history),
-                "error": None if live_state == "RUNNING" else record.error,
-                "message": live_info["raw_logs"] if live_info else None,
+                "error": None if live_state in {"RUNNING", "LIVE"} else record.error,
+                "message": live_info["raw_logs"] if (live_info and live_state in {"RUNNING", "LIVE"}) else None,
             },
         }
         yield f"data: {json.dumps(initial_payload, default=str)}\n\n"
@@ -1693,7 +1772,7 @@ async def submit_secrets(
         current_state = deployment.state.value if hasattr(deployment.state, "value") else str(deployment.state)
         analysis_data = getattr(deployment, "analysis", {}) or {}
 
-    if live_info and live_info.get("state") == "RUNNING":
+    if live_info and live_info.get("state") == "RUNNING" and _should_promote_live_state(current_state):
         current_state = "RUNNING"
 
     # Only key names ever leave the server (plus masked localhost warnings when present).

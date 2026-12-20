@@ -4,8 +4,9 @@ import { useLayoutEffect, useRef } from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import StatusBadge from "@/components/ui/StatusBadge";
+import { getDeploymentPhaseSummary } from "@/lib/deployment/deploymentStateModel";
 import { describeDeploymentState } from "@/lib/deployment/stateCopy";
-import { Project } from "@/lib/api/types";
+import { DeploymentState, Project } from "@/lib/api/types";
 import {
   EASE_OUT_EXPO,
   animateElement,
@@ -16,7 +17,64 @@ import {
 export const PROJECT_LIST_DESKTOP_COLS =
   "lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_88px_204px] lg:gap-x-3 lg:gap-y-0 2xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1.1fr)_96px_220px] 2xl:gap-x-4";
 
-export function StatusDot({ status }: { status: Project["status"] }) {
+export function StatusDot({
+  status,
+  state,
+}: {
+  status: Project["status"];
+  state?: DeploymentState | string;
+}) {
+  const { reducedMotion } = useMotionEngine();
+  if (state) {
+    const summary = getDeploymentPhaseSummary(state);
+    const pulse = !reducedMotion ? " animate-pulse" : "";
+    if (summary.isLive) {
+      return (
+        <span
+          aria-hidden="true"
+          className="h-2 w-2 shrink-0 rounded-full bg-emerald-400"
+        />
+      );
+    }
+    if (summary.isFailed) {
+      return (
+        <span
+          aria-hidden="true"
+          className="h-2 w-2 shrink-0 rounded-full bg-rose-400"
+        />
+      );
+    }
+    if (summary.isStopped) {
+      return (
+        <span
+          aria-hidden="true"
+          className="h-2 w-2 shrink-0 rounded-full bg-zinc-500"
+        />
+      );
+    }
+    if (summary.isRemediationWorking) {
+      return (
+        <span
+          aria-hidden="true"
+          className={`h-2 w-2 shrink-0 rounded-full bg-indigo-400${pulse}`}
+        />
+      );
+    }
+    if (summary.isActionRequired) {
+      return (
+        <span
+          aria-hidden="true"
+          className={`h-2 w-2 shrink-0 rounded-full bg-amber-400${pulse}`}
+        />
+      );
+    }
+    return (
+      <span
+        aria-hidden="true"
+        className={`h-2 w-2 shrink-0 rounded-full bg-blue-400${pulse}`}
+      />
+    );
+  }
   if (status === "Deployed") {
     return (
       <span
@@ -44,7 +102,7 @@ export function StatusDot({ status }: { status: Project["status"] }) {
   return (
     <span
       aria-hidden="true"
-      className="h-2 w-2 shrink-0 rounded-full bg-blue-400 animate-pulse"
+      className={`h-2 w-2 shrink-0 rounded-full bg-blue-400${!reducedMotion ? " animate-pulse" : ""}`}
     />
   );
 }
@@ -133,7 +191,7 @@ export function ProjectListRow({
       {/* Column 1: Deployment & Repository */}
       <div className="col-start-1 row-start-1 min-w-0 space-y-0.5">
         <div className="flex items-center gap-2.5">
-          <StatusDot status={project.status} />
+          <StatusDot status={project.status} state={project.state} />
           <span className="truncate font-heading text-sm font-semibold text-zinc-100">
             {project.name}
           </span>

@@ -13,6 +13,17 @@ from datetime import timezone, timedelta
 from pathlib import Path
 import pytest
 from fastapi import HTTPException
+from starlette.requests import Request
+
+
+def _dummy_request() -> Request:
+    return Request({
+        "type": "http",
+        "headers": [],
+        "method": "POST",
+        "path": "/deployments/approve",
+        "query_string": b"",
+    })
 
 # Ensure imports work from project root
 import sys
@@ -288,6 +299,7 @@ def test_t18_expired_approval_rejected():
     with pytest.raises(HTTPException) as exc:
         asyncio.run(approve_deployment(
             deployment_id="dep-expired-test",
+            request=_dummy_request(),
             body=body,
             authorization="Bearer test-token",
             sessions=MockSessions(),
@@ -330,6 +342,7 @@ def test_t19_tampered_artifact_hash_rejected():
     with pytest.raises(HTTPException) as exc:
         asyncio.run(approve_deployment(
             deployment_id="dep-tampered-test",
+            request=_dummy_request(),
             body=body,
             authorization="Bearer test-token",
             sessions=MockSessions(),
@@ -370,6 +383,7 @@ def test_t20_cross_tenant_project_access_rejected():
     with pytest.raises(HTTPException) as exc:
         asyncio.run(approve_deployment(
             deployment_id="dep-tenant-b",
+            request=_dummy_request(),
             body=body,
             authorization="Bearer test-token",
             sessions=MockSessions(),

@@ -211,3 +211,134 @@ async def periodic_runtime_reconcile_loop(interval_seconds: int = 60) -> None:
         except Exception as exc:
             logger.debug("Periodic runtime reconciliation error: %s", exc)
         await asyncio.sleep(interval_seconds)
+
+
+def _default_cleanup_sandbox(sandbox_id: str) -> bool:
+    """Best-effort cleanup of an orphaned sandbox workspace via docker-tester."""
+    try:
+        import httpx
+        try:
+            from config import settings
+        except ImportError:
+            from apps.backend.config import settings
+
+        base_url = (settings.DOCKER_TESTER_URL or "").rstrip("/")
+        if not base_url:
+            return False
+        headers = {}
+        if getattr(settings, "DOCKER_TESTER_TOKEN", None):
+            headers["Authorization"] = f"Bearer {settings.DOCKER_TESTER_TOKEN}"
+        resp = httpx.delete(f"{base_url}/workspaces/{sandbox_id}", headers=headers, timeout=5.0)
+        return resp.status_code in (200, 204, 404)
+    except Exception:
+        return False
+
+
+def recover_interrupted_in_flight_deployments_sync(
+    *,
+    sql_store: Any = None,
+    durable_store: Any = None,
+    cleanup_sandbox_fn: Any = None,
+) -> dict[str, int]:
+    """Mark orphaned in-flight deployments as ERROR on backend startup and clean up stale sandboxes."""
+    try:
+        from deployment import DeploymentState, IN_FLIGHT_STATES
+    except ImportError:
+        from apps.backend.deployment import DeploymentState, IN_FLIGHT_STATES
+
+    if sql_store is None:
+        try:
+            from dependencies import get_deployment_store
+        except ImportError:
+            from apps.backend.dependencies import get_deployment_store
+        sql_store = get_deployment_store()
+
+    if durable_store is None:
+        try:
+            from deployment_routes import deployment_store as _durable_store
+        except ImportError:
+            from apps.backend.deployment_routes import deployment_store as _durable_store
+        durable_store = _durable_store
+
+    cleanup_fn = cleanup_sandbox_fn or _default_cleanup_sandbox
+    msg = "Pipeline was interrupted by a backend restart — click Retry Deployment to resume."
+    in_flight_names = {s.value if hasattr(s, "value") else str(s) for s in IN_FLIGHT_STATES}
+    handled_ids: set[str] = set()
+    recovered = 0
+    cleaned = 0
+
+    try:
+        if hasattr(sql_store, "list_all"):
+            sql_items = sql_store.list_all()
+        elif hasattr(sql_store, "list_by_state"):
+            sql_items = list(sql_store.list_by_state(set(IN_FLIGHT_STATES)))
+        else:
+            sql_items = []
+    except Exception as exc:
+        logger.debug("Skipping SQL startup recovery: %s", exc)
+        sql_items = []
+
+    for dep in sql_items:
+        dep_state_str = dep.state.value if hasattr(dep.state, "value") else str(dep.state)
+        if dep_state_str not in in_flight_names:
+            continue
+        old_sbx = getattr(dep, "sandbox_id", None)
+        try:
+            target_err = type(dep.state)("ERROR") if hasattr(dep.state, "value") else DeploymentState.ERROR
+            sql_store.transition(dep.id, target_err, error=msg, sandbox_id=None)
+            handled_ids.add(dep.id)
+            recovered += 1
+        except Exception as exc:
+            logger.warning("Failed recovering SQL deployment %s: %s", dep.id, exc)
+            continue
+
+        try:
+            dur = durable_store.get(dep.id)
+            if dur is not None:
+                durable_store.update_fields(dep.id, state="ERROR", error=msg, sandbox_id=None)
+        except Exception as exc:
+            logger.debug("Failed syncing recovered durable deployment %s: %s", dep.id, exc)
+
+        if old_sbx:
+            try:
+                if cleanup_fn(old_sbx):
+                    cleaned += 1
+            except Exception:
+                pass
+
+    try:
+        dur_items = durable_store.list_all()
+    except Exception:
+        dur_items = []
+
+    for dur in dur_items:
+        if dur.id in handled_ids:
+            continue
+        dur_state = dur.state.value if hasattr(dur.state, "value") else str(dur.state)
+        if dur_state not in in_flight_names:
+            continue
+        old_sbx = getattr(dur, "sandbox_id", None)
+        try:
+            durable_store.update_fields(dur.id, state="ERROR", error=msg, sandbox_id=None)
+            recovered += 1
+        except Exception:
+            continue
+        if old_sbx:
+            try:
+                if cleanup_fn(old_sbx):
+                    cleaned += 1
+            except Exception:
+                pass
+
+    if recovered > 0:
+        logger.warning(
+            "Recovered %d interrupted in-flight deployment(s) on startup (sandboxes_cleaned=%d)",
+            recovered,
+            cleaned,
+        )
+    return {"recovered": recovered, "sandboxes_cleaned": cleaned}
+
+
+async def recover_interrupted_in_flight_deployments_async() -> dict[str, int]:
+    """Run startup recovery of interrupted in-flight deployments without blocking the event loop."""
+    return await asyncio.to_thread(recover_interrupted_in_flight_deployments_sync)

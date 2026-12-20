@@ -14,6 +14,10 @@ import FinalDeploymentView from "@/components/deployment/FinalDeploymentView";
 import WorkspaceCockpitSkeleton from "@/components/skeletons/WorkspaceCockpitSkeleton";
 import { useDeploymentStream } from "@/lib/hooks/useDeploymentStream";
 import {
+  getActiveRunStartMs,
+  resolveEffectiveDeploymentState,
+} from "@/lib/deployment/deploymentStateModel";
+import {
   deploymentKeys,
   isTerminalDeploymentState,
   useDeploymentQuery,
@@ -64,14 +68,17 @@ function DeployPipelineContent() {
     await refetch();
   };
 
-  const currentState = deployment?.state || streamState;
+  const currentState = resolveEffectiveDeploymentState({
+    queryState: deployment?.state,
+    streamState,
+    streamConnected: connectionStatus === "connected",
+  });
   const isTerminal = isTerminalDeploymentState(currentState);
   const isPostDeploy = POST_DEPLOY_STATES.has(currentState);
 
   useEffect(() => {
-    if (!deployment?.created_at || isTerminal) return;
-    const startMs = new Date(deployment.created_at).getTime();
-    if (Number.isNaN(startMs)) return;
+    const startMs = getActiveRunStartMs(deployment);
+    if (startMs === null || isTerminal) return;
 
     const tick = () => {
       if (typeof document !== "undefined" && document.hidden) return;
@@ -85,7 +92,7 @@ function DeployPipelineContent() {
       clearTimeout(initTimer);
       clearInterval(timer);
     };
-  }, [deployment?.created_at, isTerminal]);
+  }, [deployment, isTerminal]);
   const activeSandboxId =
     deployment?.sandbox_id ||
     (deployment?.deployment_handle?.container_id

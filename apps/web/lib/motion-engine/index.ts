@@ -1,9 +1,12 @@
 export {
+  BLUR_SWAP_TRANSITION,
   DURATIONS,
   EASE_OUT_EXPO,
   SPRING_GENTLE,
   SPRING_MICRO,
+  SPRING_PLAYFUL,
   SPRING_SNAPPY,
+  SPRING_TILT,
   buildTransformSpringKeyframes,
   solveSpring,
   type SpringConfig,

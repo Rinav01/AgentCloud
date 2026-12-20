@@ -1,20 +1,26 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useCallback, useContext } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
 import { API_BASE_URL } from "../api/client";
 import { deploymentsApi } from "../api/deploymentsApi";
-import { DeploymentState } from "../api/types";
-import { isTerminalDeploymentState } from "./useDeploymentQueries";
+import type { DeploymentRecord, DeploymentState } from "../api/types";
+import {
+  deploymentKeys,
+  isTerminalDeploymentState,
+  projectKeys,
+} from "./useDeploymentQueries";
+import {
+  createInitialStreamEntry,
+  useDeploymentStreamStore,
+  type LogLine,
+  type StreamConnectionStatus,
+} from "../stores/deploymentStreamStore";
 
-export interface LogLine {
-  id: string;
-  timestamp: string;
-  level: "INFO" | "WARN" | "ERROR";
-  message: string;
-}
+export type { LogLine };
 
 export interface UseDeploymentStreamReturn {
-  connectionStatus: "connecting" | "connected" | "disconnected" | "error";
+  connectionStatus: StreamConnectionStatus;
   state: DeploymentState;
   logs: LogLine[];
   rawLogs: string[];
@@ -26,47 +32,95 @@ export interface UseDeploymentStreamReturn {
   clearLogs: () => void;
 }
 
-const MAX_LOG_BUFFER = 5000;
+const EMPTY_LOGS: LogLine[] = [];
+const EMPTY_RAW_LOGS: string[] = [];
 
 export function useDeploymentStream(
   deploymentId: string | null,
   initialState: DeploymentState = "QUEUED"
 ): UseDeploymentStreamReturn {
+  const queryClient = useContext(QueryClientContext);
+  const queryClientRef = useRef(queryClient);
+  useEffect(() => {
+    queryClientRef.current = queryClient;
+  }, [queryClient]);
+
   const shouldAutoConnect =
     Boolean(deploymentId) &&
     typeof window !== "undefined" &&
     !isTerminalDeploymentState(initialState);
 
-  const [connectionStatus, setConnectionStatus] = useState<
-    "connecting" | "connected" | "disconnected" | "error"
-  >(shouldAutoConnect ? "connecting" : "disconnected");
-  const [state, setState] = useState<DeploymentState>(initialState);
-  const [logs, setLogs] = useState<LogLine[]>([]);
-  const [rawLogs, setRawLogs] = useState<string[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [artifactHash, setArtifactHash] = useState<string | null>(null);
-  const [remediationCount, setRemediationCount] = useState<number>(0);
-  const [sessionClosed, setSessionClosed] = useState<boolean>(false);
+  const entry = useDeploymentStreamStore((s) =>
+    deploymentId ? s.streams[deploymentId] : undefined
+  );
+
+  const initDeployment = useDeploymentStreamStore((s) => s.initDeployment);
+  const setConnectionStatus = useDeploymentStreamStore(
+    (s) => s.setConnectionStatus
+  );
+  const patchDeployment = useDeploymentStreamStore((s) => s.patchDeployment);
+  const appendLog = useDeploymentStreamStore((s) => s.appendLog);
+  const mergeHistoricalLogs = useDeploymentStreamStore(
+    (s) => s.mergeHistoricalLogs
+  );
+  const clearStoreLogs = useDeploymentStreamStore((s) => s.clearLogs);
 
   const eventSourceRef = useRef<EventSource | null>(null);
   const retryAttemptRef = useRef<number>(0);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const closedByTerminalRef = useRef<boolean>(isTerminalDeploymentState(initialState));
+  const closedByTerminalRef = useRef<boolean>(
+    isTerminalDeploymentState(initialState)
+  );
   const unmountedRef = useRef<boolean>(false);
   const pausedForHiddenRef = useRef<boolean>(false);
-  const seenLogKeysRef = useRef<Set<string>>(new Set());
-  const seenRawLogsRef = useRef<Set<string>>(new Set());
-  const connectRef = useRef<(updateConnectingState?: boolean, force?: boolean) => void>(
-    () => {}
-  );
+  const connectRef = useRef<
+    (updateConnectingState?: boolean, force?: boolean) => void
+  >(() => {});
   const prevDeploymentIdRef = useRef<string | null>(deploymentId);
+  const prevInitialStateRef = useRef<DeploymentState>(initialState);
+
+  const syncQueryCache = useCallback(
+    (
+      targetId: string,
+      updates: {
+        state?: DeploymentState;
+        artifactHash?: string;
+        error?: string;
+        terminal?: boolean;
+      }
+    ) => {
+      const qc = queryClientRef.current;
+      if (!qc) return;
+
+      qc.setQueryData<DeploymentRecord>(
+        deploymentKeys.detail(targetId),
+        (prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            ...(updates.state ? { state: updates.state } : {}),
+            ...(updates.artifactHash
+              ? { approved_artifact_hash: updates.artifactHash }
+              : {}),
+            ...(updates.error !== undefined ? { error: updates.error } : {}),
+          };
+        }
+      );
+
+      if (updates.terminal) {
+        void qc.invalidateQueries({ queryKey: projectKeys.list() });
+        void qc.invalidateQueries({
+          queryKey: deploymentKeys.detail(targetId),
+        });
+      }
+    },
+    []
+  );
 
   const clearLogs = useCallback(() => {
-    seenLogKeysRef.current.clear();
-    seenRawLogsRef.current.clear();
-    setLogs([]);
-    setRawLogs([]);
-  }, []);
+    if (!deploymentId) return;
+    clearStoreLogs(deploymentId);
+  }, [deploymentId, clearStoreLogs]);
 
   const closeActiveStream = useCallback(() => {
     if (retryTimerRef.current) {
@@ -85,45 +139,10 @@ export function useDeploymentStream(
       level: "INFO" | "WARN" | "ERROR" = "INFO",
       serverTimestamp?: string
     ) => {
-      const displayTime = serverTimestamp || new Date().toLocaleTimeString();
-      const rawEntry = serverTimestamp ? `${serverTimestamp} ${message}` : message;
-      const logKey = `${displayTime}\0${message}`;
-
-      if (!seenLogKeysRef.current.has(logKey)) {
-        seenLogKeysRef.current.add(logKey);
-        const logLine: LogLine = {
-          id: Math.random().toString(36).slice(2, 9),
-          timestamp: displayTime,
-          level,
-          message,
-        };
-        setLogs((prev) => {
-          if (prev.length >= MAX_LOG_BUFFER) {
-            const evicted = prev[0];
-            if (evicted) {
-              seenLogKeysRef.current.delete(`${evicted.timestamp}\0${evicted.message}`);
-            }
-            return [...prev.slice(-MAX_LOG_BUFFER + 1), logLine];
-          }
-          return [...prev, logLine];
-        });
-      }
-
-      if (!seenRawLogsRef.current.has(rawEntry)) {
-        seenRawLogsRef.current.add(rawEntry);
-        setRawLogs((prev) => {
-          if (prev.length >= MAX_LOG_BUFFER) {
-            const evicted = prev[0];
-            if (evicted !== undefined) {
-              seenRawLogsRef.current.delete(evicted);
-            }
-            return [...prev.slice(-MAX_LOG_BUFFER + 1), rawEntry];
-          }
-          return [...prev, rawEntry];
-        });
-      }
+      if (!deploymentId) return;
+      appendLog(deploymentId, message, level, serverTimestamp);
     },
-    []
+    [deploymentId, appendLog]
   );
 
   const finalizeTerminalStream = useCallback(
@@ -138,49 +157,79 @@ export function useDeploymentStream(
       if (eventSourceRef.current === es) {
         eventSourceRef.current = null;
       }
-      setConnectionStatus("disconnected");
+      if (deploymentId) {
+        setConnectionStatus(deploymentId, "disconnected");
+      }
     },
-    []
+    [deploymentId, setConnectionStatus]
   );
 
   const handleSseMessage = useCallback(
     (es: EventSource, rawData: string) => {
+      if (!deploymentId) return;
       try {
         const payload = JSON.parse(rawData);
 
         if (payload.event === "SNAPSHOT" && payload.data) {
-          if (payload.data.state) {
-            setState(payload.data.state);
-          }
-          if (payload.data.error) setError(payload.data.error);
-          if (payload.data.artifact_hash) {
-            setArtifactHash(payload.data.artifact_hash);
-          }
-          if (payload.data.remediation_history_count) {
-            setRemediationCount(payload.data.remediation_history_count);
-          }
-          if (isTerminalDeploymentState(payload.data.state)) {
+          const nextState = payload.data.state as DeploymentState | undefined;
+          const isTerminal = isTerminalDeploymentState(nextState);
+          patchDeployment(deploymentId, {
+            ...(nextState ? { state: nextState } : {}),
+            ...(payload.data.error ? { error: payload.data.error } : {}),
+            ...(payload.data.artifact_hash
+              ? { artifactHash: payload.data.artifact_hash }
+              : {}),
+            ...(payload.data.remediation_history_count
+              ? { remediationCount: payload.data.remediation_history_count }
+              : {}),
+          });
+          syncQueryCache(deploymentId, {
+            state: nextState,
+            artifactHash: payload.data.artifact_hash,
+            error: payload.data.error,
+            terminal: isTerminal,
+          });
+          if (isTerminal) {
             finalizeTerminalStream(es);
           }
         } else if (payload.event === "STATE_CHANGED" && payload.data) {
           const nextState = payload.data.state as DeploymentState;
-          setState(nextState);
+          const isTerminal = isTerminalDeploymentState(nextState);
+          patchDeployment(deploymentId, { state: nextState });
           addLog(`Pipeline state transitioned -> ${nextState}`, "INFO");
-          if (isTerminalDeploymentState(nextState)) {
+          syncQueryCache(deploymentId, {
+            state: nextState,
+            terminal: isTerminal,
+          });
+          if (isTerminal) {
             finalizeTerminalStream(es);
           }
         } else if (payload.event === "STAGE_UPDATE" && payload.data) {
-          if (payload.data.state) {
-            setState(payload.data.state as DeploymentState);
-          }
-          if (typeof payload.data.attempt === "number") {
-            setRemediationCount(payload.data.attempt);
-          }
+          const nextState = payload.data.state as DeploymentState | undefined;
+          const currentEntryState = deploymentId
+            ? useDeploymentStreamStore.getState().streams[deploymentId]?.state
+            : undefined;
+          const allowStatePatch =
+            Boolean(nextState) &&
+            (!isTerminalDeploymentState(currentEntryState) ||
+              !isTerminalDeploymentState(nextState));
+          patchDeployment(deploymentId, {
+            ...(allowStatePatch && nextState ? { state: nextState } : {}),
+            ...(typeof payload.data.attempt === "number"
+              ? { remediationCount: payload.data.attempt }
+              : {}),
+          });
           if (payload.data.message) {
             addLog(String(payload.data.message), "INFO");
           }
+          if (allowStatePatch && nextState) {
+            syncQueryCache(deploymentId, {
+              state: nextState,
+              terminal: isTerminalDeploymentState(nextState),
+            });
+          }
         } else if (payload.event === "SESSION_CLOSED") {
-          setSessionClosed(true);
+          patchDeployment(deploymentId, { sessionClosed: true });
           addLog("Previous session closed — stream terminated.", "WARN");
           finalizeTerminalStream(es);
         } else if (payload.event === "LOG" && payload.data) {
@@ -189,17 +238,29 @@ export function useDeploymentStream(
             (payload.data.level as "INFO" | "WARN" | "ERROR") || "INFO";
           addLog(msg, lvl, payload.data.timestamp);
         } else if (payload.event === "COMPLETED" && payload.data) {
-          if (payload.data.state) setState(payload.data.state);
-          if (payload.data.artifact_hash) {
-            setArtifactHash(payload.data.artifact_hash);
-          }
+          const nextState = payload.data.state as DeploymentState | undefined;
+          patchDeployment(deploymentId, {
+            ...(nextState ? { state: nextState } : {}),
+            ...(payload.data.artifact_hash
+              ? { artifactHash: payload.data.artifact_hash }
+              : {}),
+          });
           addLog("Deployment pipeline execution finished.", "INFO");
+          syncQueryCache(deploymentId, {
+            state: nextState,
+            artifactHash: payload.data.artifact_hash,
+            terminal: true,
+          });
           finalizeTerminalStream(es);
         } else if (payload.event === "ERROR" && payload.data) {
-          setState("ERROR");
           const errMsg = payload.data.error || "Execution error encountered";
-          setError(errMsg);
+          patchDeployment(deploymentId, { state: "ERROR", error: errMsg });
           addLog(`Error: ${errMsg}`, "ERROR");
+          syncQueryCache(deploymentId, {
+            state: "ERROR",
+            error: errMsg,
+            terminal: true,
+          });
           finalizeTerminalStream(es);
         }
       } catch {
@@ -208,12 +269,22 @@ export function useDeploymentStream(
         }
       }
     },
-    [addLog, finalizeTerminalStream]
+    [
+      deploymentId,
+      addLog,
+      finalizeTerminalStream,
+      patchDeployment,
+      syncQueryCache,
+    ]
   );
 
   const connect = useCallback(
     (updateConnectingState: boolean = true, force: boolean = false) => {
-      if (!deploymentId || typeof window === "undefined" || unmountedRef.current) {
+      if (
+        !deploymentId ||
+        typeof window === "undefined" ||
+        unmountedRef.current
+      ) {
         return;
       }
       if (!force && closedByTerminalRef.current) {
@@ -229,7 +300,7 @@ export function useDeploymentStream(
       pausedForHiddenRef.current = false;
 
       if (updateConnectingState) {
-        setConnectionStatus("connecting");
+        setConnectionStatus(deploymentId, "connecting");
       }
 
       const streamUrl = `${API_BASE_URL.replace(
@@ -247,7 +318,7 @@ export function useDeploymentStream(
             return;
           }
           retryAttemptRef.current = 0;
-          setConnectionStatus("connected");
+          setConnectionStatus(deploymentId, "connected");
           addLog(
             `Connected to real-time deployment stream for ${deploymentId}`,
             "INFO"
@@ -265,7 +336,7 @@ export function useDeploymentStream(
             eventSourceRef.current = null;
           }
           if (unmountedRef.current) return;
-          setConnectionStatus("disconnected");
+          setConnectionStatus(deploymentId, "disconnected");
           if (closedByTerminalRef.current) {
             return;
           }
@@ -286,37 +357,47 @@ export function useDeploymentStream(
       } catch {
         queueMicrotask(() => {
           if (!unmountedRef.current) {
-            setConnectionStatus("error");
+            setConnectionStatus(deploymentId, "error");
           }
         });
       }
     },
-    [deploymentId, addLog, closeActiveStream, handleSseMessage]
+    [
+      deploymentId,
+      addLog,
+      closeActiveStream,
+      handleSseMessage,
+      setConnectionStatus,
+    ]
   );
 
-  // Reset state and buffers when deploymentId changes
+  // Ensure store entry exists for active deploymentId and sync terminal -> active restarts
+  useEffect(() => {
+    if (!deploymentId) return;
+    initDeployment(deploymentId, initialState, shouldAutoConnect);
+    const prevInit = prevInitialStateRef.current;
+    prevInitialStateRef.current = initialState;
+    if (
+      prevInit !== initialState &&
+      isTerminalDeploymentState(prevInit) &&
+      !isTerminalDeploymentState(initialState)
+    ) {
+      closedByTerminalRef.current = false;
+      patchDeployment(deploymentId, {
+        state: initialState,
+        error: null,
+        sessionClosed: false,
+      });
+    }
+  }, [deploymentId, initialState, shouldAutoConnect, initDeployment, patchDeployment]);
+
+  // Reset connection refs when deploymentId changes
   useEffect(() => {
     if (prevDeploymentIdRef.current === deploymentId) return;
     prevDeploymentIdRef.current = deploymentId;
-    seenLogKeysRef.current.clear();
-    seenRawLogsRef.current.clear();
     retryAttemptRef.current = 0;
     pausedForHiddenRef.current = false;
     closedByTerminalRef.current = isTerminalDeploymentState(initialState);
-    queueMicrotask(() => {
-      setState(initialState);
-      setLogs([]);
-      setRawLogs([]);
-      setError(null);
-      setArtifactHash(null);
-      setRemediationCount(0);
-      setSessionClosed(false);
-      setConnectionStatus(
-        deploymentId && !isTerminalDeploymentState(initialState)
-          ? "connecting"
-          : "disconnected"
-      );
-    });
   }, [deploymentId, initialState]);
 
   // Fetch initial historical logs once per deploymentId
@@ -334,44 +415,7 @@ export function useDeploymentStream(
           .map((ln) => ln.trimEnd())
           .filter(Boolean);
         if (lines.length === 0) return;
-
-        setRawLogs((prev) => {
-          const next = [...lines];
-          const nextSet = new Set(lines);
-          for (const existing of prev) {
-            if (!nextSet.has(existing)) {
-              nextSet.add(existing);
-              next.push(existing);
-            }
-          }
-          const sliced = next.slice(-MAX_LOG_BUFFER);
-          seenRawLogsRef.current = new Set(sliced);
-          return sliced;
-        });
-
-        setLogs((prev) => {
-          if (prev.length >= lines.length) return prev;
-          const hist = lines.slice(-MAX_LOG_BUFFER).map((raw, idx) => {
-            const upper = raw.toUpperCase();
-            const lvl: "INFO" | "WARN" | "ERROR" =
-              upper.includes("ERROR") || upper.includes("FAIL")
-                ? "ERROR"
-                : upper.includes("WARN")
-                  ? "WARN"
-                  : "INFO";
-            const tsMatch = raw.match(/^(\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?)\s+(.*)$/);
-            const timestamp = tsMatch ? tsMatch[1] : "";
-            const message = tsMatch ? tsMatch[2] : raw;
-            seenLogKeysRef.current.add(`${timestamp}\0${message}`);
-            return {
-              id: `hist-${idx}`,
-              timestamp,
-              level: lvl,
-              message,
-            };
-          });
-          return hist;
-        });
+        mergeHistoricalLogs(deploymentId, lines);
       })
       .catch(() => {});
 
@@ -379,7 +423,7 @@ export function useDeploymentStream(
       cancelled = true;
       controller.abort();
     };
-  }, [deploymentId]);
+  }, [deploymentId, mergeHistoricalLogs]);
 
   // Manage single EventSource lifecycle + visibility/online resume
   useEffect(() => {
@@ -408,7 +452,10 @@ export function useDeploymentStream(
     const handleVisibilityOrOnline = () => {
       if (unmountedRef.current || closedByTerminalRef.current) return;
       if (typeof document !== "undefined" && document.hidden) return;
-      if (!eventSourceRef.current && (pausedForHiddenRef.current || navigator.onLine !== false)) {
+      if (
+        !eventSourceRef.current &&
+        (pausedForHiddenRef.current || navigator.onLine !== false)
+      ) {
         connectRef.current(true, false);
       }
     };
@@ -428,15 +475,17 @@ export function useDeploymentStream(
     connect(true, true);
   }, [connect]);
 
+  const fallback = createInitialStreamEntry(initialState, shouldAutoConnect);
+
   return {
-    connectionStatus,
-    state,
-    logs,
-    rawLogs,
-    error,
-    artifactHash,
-    remediationCount,
-    sessionClosed,
+    connectionStatus: entry?.connectionStatus ?? fallback.connectionStatus,
+    state: entry?.state ?? fallback.state,
+    logs: entry?.logs ?? EMPTY_LOGS,
+    rawLogs: entry?.rawLogs ?? EMPTY_RAW_LOGS,
+    error: entry?.error ?? null,
+    artifactHash: entry?.artifactHash ?? null,
+    remediationCount: entry?.remediationCount ?? 0,
+    sessionClosed: entry?.sessionClosed ?? false,
     reconnect,
     clearLogs,
   };

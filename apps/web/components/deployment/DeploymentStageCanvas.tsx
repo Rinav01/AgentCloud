@@ -1,9 +1,10 @@
 "use client";
 
 import React from "react";
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import { StageVisualScene } from "@/lib/deployment/stateCopy";
 import { DeploymentState } from "@/lib/api/types";
+import { useMotionEngine } from "@/lib/motion-engine";
 
 export interface DeploymentStageCanvasProps {
   scene: StageVisualScene;
@@ -25,7 +26,7 @@ export default function DeploymentStageCanvas({
   probeLatencyMs,
   missingSecretsCount = 0,
 }: DeploymentStageCanvasProps) {
-  const prefersReduced = useReducedMotion();
+  const { reducedMotion: prefersReduced } = useMotionEngine();
   const displayFramework = (framework || "AST PARSE").slice(0, 14).toUpperCase();
   const displayPort = port ? `:${port}` : ":8000";
   const displayLatency =
@@ -80,6 +81,13 @@ export default function DeploymentStageCanvas({
           <line x1="296" y1="12" x2="296" y2="164" />
         </g>
 
+        <motion.g
+          key={scene}
+          initial={prefersReduced ? false : { opacity: 0, scale: 0.985 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
+          style={{ transformOrigin: "180px 88px" }}
+        >
         {/* SCENE 1: AST SYNTAX DISCOVERY */}
         {scene === "ast-scan" && (
           <g>
@@ -868,6 +876,7 @@ export default function DeploymentStageCanvas({
             </g>
           </g>
         )}
+        </motion.g>
       </svg>
     </div>
   );

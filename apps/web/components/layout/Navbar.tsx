@@ -47,6 +47,7 @@ import {
   type RecentProjectEntry,
 } from "@/lib/recentProjects";
 import { useHotkeys } from "@/hooks/useHotkeys";
+import { useWorkspaceStore } from "@/lib/stores/workspaceStore";
 import { ModalSurface, PopoverSurface } from "@/lib/motion-engine";
 
 const baseNavItems = [
@@ -78,7 +79,13 @@ export interface NavbarProps {
 function NavbarContent({ mode = "standalone" }: NavbarProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const [commandOpen, setCommandOpen] = useState(false);
+  const commandOpen = useWorkspaceStore((s) => s.commandPaletteOpen);
+  const setCommandOpen = useWorkspaceStore((s) => s.setCommandPaletteOpen);
+  const toggleCommandPalette = useWorkspaceStore(
+    (s) => s.toggleCommandPalette
+  );
+  const shortcutsOpen = useWorkspaceStore((s) => s.shortcutsOpen);
+  const setShortcutsOpen = useWorkspaceStore((s) => s.setShortcutsOpen);
   const [openMenuPath, setOpenMenuPath] = useState<string | null>(null);
   const mobileMenuOpen = openMenuPath === pathname;
   const setMobileMenuOpen = (next: boolean | ((prev: boolean) => boolean)) => {
@@ -92,7 +99,6 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
   const [recentProjects, setRecentProjects] = useState<RecentProjectEntry[]>([]);
   const [paletteProjects, setPaletteProjects] = useState<Project[]>([]);
   const [paletteSelectedIdx, setPaletteSelectedIdx] = useState(0);
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [resolvedProjectName, setResolvedProjectName] = useState<string | null>(null);
 
@@ -187,7 +193,7 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
     onAdmin: () => {
       if (isAdmin) router.push("/admin");
     },
-    onHelp: () => setShortcutsOpen((prev) => !prev),
+    onHelp: () => setShortcutsOpen(!useWorkspaceStore.getState().shortcutsOpen),
   });
 
   const handleStartNewSession = async () => {
@@ -222,7 +228,7 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setCommandOpen((prev) => !prev);
+        toggleCommandPalette();
       } else if (e.key === "Escape") {
         setCommandOpen(false);
         setMobileMenuOpen(false);
@@ -233,7 +239,7 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [toggleCommandPalette, setCommandOpen, setShortcutsOpen]);
 
   const isActive = (href: string) =>
     href === "/"

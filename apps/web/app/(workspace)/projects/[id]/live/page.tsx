@@ -22,6 +22,8 @@ import TechnicalDetailsDrawer from "@/components/ui/TechnicalDetailsDrawer";
 import WorkspaceCockpitSkeleton from "@/components/skeletons/WorkspaceCockpitSkeleton";
 import { ConfettiBurst } from "@/components/services/DeploymentOrchestrationView";
 import { useDeploymentQuery } from "@/lib/hooks/useDeploymentQueries";
+import { useDeploymentStream } from "@/lib/hooks/useDeploymentStream";
+import { resolveEffectiveDeploymentState } from "@/lib/deployment/deploymentStateModel";
 import { projectsApi } from "@/lib/api/projectsApi";
 import { Project } from "@/lib/api/types";
 
@@ -35,6 +37,15 @@ function LiveDeploymentConfirmationContent() {
 
   const { data: deployment = null, isError: deploymentFailed, refetch } =
     useDeploymentQuery(id);
+  const stream = useDeploymentStream(id || null, deployment?.state || "QUEUED");
+  const effectiveState = resolveEffectiveDeploymentState({
+    queryState: deployment?.state,
+    streamState: stream.state,
+    streamConnected: stream.connectionStatus === "connected",
+  });
+  const isLiveNow = effectiveState === "RUNNING" || effectiveState === "LIVE";
+  const isPreviousRevisionLive =
+    !isLiveNow && Boolean(deployment?.live_container_running);
 
   useEffect(() => {
     if (!id || !deploymentFailed || deployment) return;
@@ -115,13 +126,28 @@ function LiveDeploymentConfirmationContent() {
           activeTab="live"
           project={project}
           deployment={deployment}
-          overrideState={deployment?.state || "QUEUED"}
+          overrideState={effectiveState}
           onRefresh={loadData}
         />
 
         <section className="space-y-5 py-5 pb-20">
-          {deployment &&
-          (deployment.state === "RUNNING" || deployment.state === "LIVE") ? (
+          {isPreviousRevisionLive && (
+            <div
+              data-testid="prev-revision-banner"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-500/35 bg-blue-500/10 px-4 py-3 text-xs text-blue-100"
+            >
+              <span>
+                New deployment is currently <strong>{effectiveState}</strong> — your previous container revision remains live at the URL below until cutover completes.
+              </span>
+              <Link
+                href={`/projects/${id}/deploy`}
+                className="font-mono text-[11px] text-blue-300 underline underline-offset-4 hover:text-blue-200"
+              >
+                Watch pipeline progress
+              </Link>
+            </div>
+          )}
+          {deployment && (isLiveNow || isPreviousRevisionLive) ? (
             <>
               <div
                 data-testid="deployment-confirmation-card"

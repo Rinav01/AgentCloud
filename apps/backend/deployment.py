@@ -296,7 +296,11 @@ class DeploymentStore:
                 raise InvalidStateTransition(f"Cannot transition {deployment.state} to {target}")
             deployment.state = target
             deployment.updated_at = datetime.now(timezone.utc)
-            if target == DeploymentState.REPOSITORIES_UPLOADED:
+            if target in {
+                DeploymentState.REPOSITORIES_UPLOADED,
+                DeploymentState.RUNNING,
+                DeploymentState.LIVE,
+            }:
                 deployment.error = None
             if error:
                 deployment.error = error
@@ -556,21 +560,67 @@ class DeploymentOrchestrator:
             if deployment.state == S.AWAITING_APPROVAL:
                 self.store.transition(deployment_id, S.CONFIGURATION_READY, remediation_status=None)
                 return await self._from_configuration(deployment_id, require_manual_approval=False)
-            if deployment.state in {S.FAILED, S.ERROR, S.RUNNING, S.LIVE}:
+            if deployment.state in {S.FAILED, S.ERROR, S.RUNNING, S.LIVE, S.REMEDIATING}:
                 heal_fn = getattr(self.services, "heal_failure", None)
-                if not deployment.sandbox_id:
-                    workspace = await self.services.clone(deployment)
-                    deployment = self.store.update(
-                        deployment_id,
-                        sandbox_id=workspace.get("sandbox_id"),
-                        commit_sha=workspace.get("commit_sha") or deployment.commit_sha,
-                    )
-                if heal_fn is not None:
-                    failure_msg = deployment.error or "Triggered remediation for failed deployment"
+                verify_fn = getattr(self.services, "verify_in_sandbox", None)
+                failure_msg = deployment.error or "Triggered remediation for failed deployment"
+                fresh_clone = not bool(deployment.sandbox_id)
+                missing_dockerfile_failure = "no dockerfile at" in failure_msg.lower()
+                prev_db_mode = deployment.db_mode or ((deployment.analysis or {}).get("_db_mode"))
+                if deployment.state != S.REMEDIATING:
                     deployment = self.store.transition(deployment_id, S.REMEDIATING)
-                    healed = await heal_fn(deployment, "manual_remediation", failure_msg)
+                try:
+                    if fresh_clone:
+                        workspace = await self.services.clone(deployment)
+                        deployment = self.store.update(
+                            deployment_id,
+                            sandbox_id=workspace.get("sandbox_id"),
+                            commit_sha=workspace.get("commit_sha") or deployment.commit_sha,
+                        )
+                        if not deployment.analysis:
+                            scanned = await self.services.scan(deployment)
+                            if prev_db_mode and isinstance(scanned, dict):
+                                scanned["_db_mode"] = prev_db_mode
+                            deployment = self.store.update(
+                                deployment_id,
+                                analysis=scanned,
+                                primary_component=select_build_target(scanned),
+                            )
+
+                    regenerated_container = False
+                    if verify_fn is not None and deployment.sandbox_id and (fresh_clone or missing_dockerfile_failure):
+                        try:
+                            from deployment_events import event_broker
+
+                            event_broker.record_log(
+                                deployment_id,
+                                "[REMEDIATE] Restoring sandbox containerization (Dockerfile & .dockerignore)...",
+                            )
+                        except Exception:
+                            pass
+                        updated_analysis = await verify_fn(deployment, self.secrets.get_all(deployment_id))
+                        if updated_analysis:
+                            if prev_db_mode and isinstance(updated_analysis, dict):
+                                updated_analysis["_db_mode"] = prev_db_mode
+                            deployment = self.store.update(
+                                deployment_id,
+                                analysis=updated_analysis,
+                                primary_component=select_build_target(updated_analysis),
+                            )
+                            regenerated_container = True
+
+                    if missing_dockerfile_failure and regenerated_container:
+                        self.store.transition(deployment_id, S.CONFIGURATION_READY, remediation_status="applied")
+                        return await self._build_test_deploy(deployment_id)
+
+                    healed = False
+                    if heal_fn is not None:
+                        healed = bool(await heal_fn(deployment, "manual_remediation", failure_msg))
+
                     if healed:
                         refreshed = await self.services.scan(deployment)
+                        if prev_db_mode and isinstance(refreshed, dict):
+                            refreshed["_db_mode"] = prev_db_mode
                         self.store.update(
                             deployment_id,
                             analysis=refreshed,
@@ -578,7 +628,21 @@ class DeploymentOrchestrator:
                         )
                         self.store.transition(deployment_id, S.CONFIGURATION_READY, remediation_status="applied")
                         return await self._build_test_deploy(deployment_id)
-                return self.store.transition(deployment_id, S.FAILED, error=deployment.error or "Remediation could not resolve the failure")
+
+                    if regenerated_container:
+                        self.store.transition(deployment_id, S.CONFIGURATION_READY, remediation_status="applied")
+                        return await self._build_test_deploy(deployment_id)
+
+                    return self.store.transition(
+                        deployment_id,
+                        S.FAILED,
+                        error=deployment.error or "Remediation could not resolve the failure",
+                    )
+                except Exception as exc:
+                    current = self.store.get(deployment_id)
+                    if current and current.state == S.REMEDIATING:
+                        return self.store.transition(deployment_id, S.FAILED, error=str(exc))
+                    raise
             raise InvalidStateTransition(f"Cannot run remediation from state {deployment.state}")
 
     async def _clone_and_scan(self, deployment_id: str) -> None:
@@ -1471,6 +1535,11 @@ class DeploymentOrchestrator:
                     return failed
             deployment_result = _merge_deploy(raw_dep)
 
+            clean_live_result = {
+                k: v
+                for k, v in deployment_result.items()
+                if k not in {"failure_class", "previous_revision_kept", "rolled_back", "rollback_result"}
+            }
             if verify_health_fn is not None:
                 deployment = self.store.transition(
                     deployment_id, S.HEALTH_CHECKING, deployment_result=deployment_result, url=deployment_result.get("url")
@@ -1510,10 +1579,15 @@ class DeploymentOrchestrator:
                     await self._cleanup(deployment_id)
                     return failed
                 live_state = S.LIVE if health.get("use_live_state") else S.RUNNING
+                live_payload = {
+                    k: v
+                    for k, v in _merge_deploy({**clean_live_result, "health_check": health}).items()
+                    if k not in {"failure_class", "previous_revision_kept", "rolled_back", "rollback_result"}
+                }
                 live = self.store.transition(
                     deployment_id,
                     live_state,
-                    deployment_result=_merge_deploy({**deployment_result, "health_check": health}),
+                    deployment_result=live_payload,
                     url=deployment_result.get("url"),
                 )
                 last_tl = timeline[-1] if timeline else {}
@@ -1530,8 +1604,13 @@ class DeploymentOrchestrator:
                 await self._cleanup(deployment_id)
                 return live
 
+            running_payload = {
+                k: v
+                for k, v in clean_live_result.items()
+                if k not in {"failure_class", "previous_revision_kept", "rolled_back", "rollback_result"}
+            }
             running = self.store.transition(
-                deployment_id, S.RUNNING, deployment_result=deployment_result, url=deployment_result.get("url")
+                deployment_id, S.RUNNING, deployment_result=running_payload, url=deployment_result.get("url")
             )
             last_tl = timeline[-1] if timeline else {}
             await _retain_memory(
@@ -1644,10 +1723,12 @@ class DeploymentOrchestrator:
         return self.store.transition(
             deployment_id,
             S.REPOSITORIES_UPLOADED,
+            error=None,
             analysis=None,
             primary_component=None,
             build_result=None,
             test_result=None,
+            deployment_result=None,
             remediation_status=None,
             sandbox_id=None,
             commit_sha=None,

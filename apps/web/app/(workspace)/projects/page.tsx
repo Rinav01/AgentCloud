@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   FolderGit2,
   Plus,
@@ -24,12 +24,17 @@ import { useToast } from "@/components/ui/ToastProvider";
 import ProjectCardGridSkeleton from "@/components/skeletons/ProjectCardGridSkeleton";
 import AstScannerGraphic from "@/components/graphics/AstScannerGraphic";
 import { Project } from "@/lib/api/types";
-import { projectsApi } from "@/lib/api/projectsApi";
-import { deploymentsApi } from "@/lib/api/deploymentsApi";
-import { preferencesApi } from "@/lib/api/preferencesApi";
 import { authApi } from "@/lib/api/authApi";
 import { ApiError } from "@/lib/api/client";
 import { toFriendlyError } from "@/lib/errors/friendlyError";
+import {
+  projectKeys,
+  useProjectLifecycleMutations,
+  useProjectsListQuery,
+  useUpdatePreferencesMutation,
+  useUserPreferencesQuery,
+} from "@/lib/hooks/useDeploymentQueries";
+import { useWorkspaceStore } from "@/lib/stores/workspaceStore";
 import { useHotkeys } from "@/hooks/useHotkeys";
 import {
   CollapseReveal,
@@ -44,14 +49,22 @@ export default function ProjectsPage() {
   const { toast } = useToast();
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [selectedStatus, setSelectedStatus] = useState<string>("All");
-  const [sortBy, setSortBy] = useState<"updated" | "name" | "status">("updated");
-  const [onboardingDismissed, setOnboardingDismissed] = useState(true);
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
-    null
+  const searchTerm = useWorkspaceStore((s) => s.projectsSearchTerm);
+  const setSearchTerm = useWorkspaceStore((s) => s.setProjectsSearchTerm);
+  const selectedStatus = useWorkspaceStore((s) => s.projectsFilter);
+  const setSelectedStatus = useWorkspaceStore((s) => s.setProjectsFilter);
+  const sortBy = useWorkspaceStore((s) => s.projectsSort);
+  const setSortBy = useWorkspaceStore((s) => s.setProjectsSort);
+  const onboardingDismissed = useWorkspaceStore((s) => s.onboardingDismissed);
+  const setOnboardingDismissed = useWorkspaceStore(
+    (s) => s.setOnboardingDismissed
   );
+  const hydrateFromServerPreferences = useWorkspaceStore(
+    (s) => s.hydrateFromServerPreferences
+  );
+  const selectedProjectId = useWorkspaceStore((s) => s.selectedProjectId);
+  const setSelectedProjectId = useWorkspaceStore((s) => s.setSelectedProjectId);
+
   const [projectPendingDelete, setProjectPendingDelete] =
     useState<Project | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -63,25 +76,16 @@ export default function ProjectsPage() {
     onSearch: () => searchInputRef.current?.focus(),
   });
 
-  const projectsListQuery = useQuery({
-    queryKey: ["projects", "list"],
-    queryFn: ({ signal }) => projectsApi.list(signal),
-    refetchIntervalInBackground: false,
-  });
+  const projectsListQuery = useProjectsListQuery();
+  const prefsQuery = useUserPreferencesQuery();
+  const updatePrefsMutation = useUpdatePreferencesMutation();
+  const { startMutation, redeployMutation, deleteMutation } =
+    useProjectLifecycleMutations();
 
-  const prefsQuery = useQuery({
-    queryKey: ["user", "preferences"],
-    queryFn: () => preferencesApi.getPreferences(),
-    refetchIntervalInBackground: false,
-  });
-
-  useEffect(() => {
-    if (!projectsListQuery.data) return;
-    const t = setTimeout(() => {
-      setProjects(projectsListQuery.data);
-    }, 0);
-    return () => clearTimeout(t);
-  }, [projectsListQuery.data]);
+  const projects = useMemo(
+    () => projectsListQuery.data ?? [],
+    [projectsListQuery.data]
+  );
 
   useEffect(() => {
     const err = projectsListQuery.error;
@@ -94,19 +98,8 @@ export default function ProjectsPage() {
   useEffect(() => {
     const prefs = prefsQuery.data;
     if (!prefs) return;
-    const t = setTimeout(() => {
-      setOnboardingDismissed(Boolean(prefs.onboarding_dismissed));
-      if (prefs.projects_filter) setSelectedStatus(prefs.projects_filter);
-      if (
-        prefs.projects_sort === "name" ||
-        prefs.projects_sort === "status" ||
-        prefs.projects_sort === "updated"
-      ) {
-        setSortBy(prefs.projects_sort);
-      }
-    }, 0);
-    return () => clearTimeout(t);
-  }, [prefsQuery.data]);
+    hydrateFromServerPreferences(prefs);
+  }, [prefsQuery.data, hydrateFromServerPreferences]);
 
   const isLoading = projectsListQuery.isLoading;
   const loadError = useMemo(() => {
@@ -117,7 +110,7 @@ export default function ProjectsPage() {
   }, [projectsListQuery.error]);
 
   const loadProjects = async () => {
-    await queryClient.invalidateQueries({ queryKey: ["projects", "list"] });
+    await queryClient.invalidateQueries({ queryKey: projectKeys.list() });
     await projectsListQuery.refetch();
   };
 
@@ -189,25 +182,25 @@ export default function ProjectsPage() {
   const handleStatusChange = (status: string) => {
     gridFlip.capture();
     setSelectedStatus(status);
-    preferencesApi.updatePreferences({ projects_filter: status }).catch(() => {});
+    updatePrefsMutation.mutate({ projects_filter: status });
   };
 
   const handleSortChange = (nextSort: "updated" | "name" | "status") => {
     gridFlip.capture();
     setSortBy(nextSort);
-    preferencesApi.updatePreferences({ projects_sort: nextSort }).catch(() => {});
+    updatePrefsMutation.mutate({ projects_sort: nextSort });
   };
 
   const handleDismissOnboarding = () => {
     setOnboardingDismissed(true);
-    preferencesApi.updatePreferences({ onboarding_dismissed: true }).catch(() => {});
+    updatePrefsMutation.mutate({ onboarding_dismissed: true });
   };
 
   const handleStartProject = async (project: Project) => {
     if (!project.deployment_id) return;
     setStartingId(project.id);
     try {
-      await deploymentsApi.start(project.deployment_id);
+      await startMutation.mutateAsync(project.deployment_id);
       toast({
         tone: "success",
         title: `Started ${project.name}`,
@@ -230,7 +223,7 @@ export default function ProjectsPage() {
     if (!project.deployment_id) return;
     setRedeployingId(project.id);
     try {
-      await deploymentsApi.redeploy(project.deployment_id);
+      await redeployMutation.mutateAsync(project.deployment_id);
       toast({
         tone: "success",
         title: `Redeploying ${project.name}`,
@@ -260,9 +253,11 @@ export default function ProjectsPage() {
     setDeletingId(target.id);
     setDeleteError(null);
     try {
-      await projectsApi.delete(target.id, target.deployment_id);
       gridFlip.capture();
-      setProjects((prev) => prev.filter((p) => p.id !== target.id));
+      await deleteMutation.mutateAsync({
+        projectId: target.id,
+        deploymentId: target.deployment_id,
+      });
       setProjectPendingDelete(null);
       toast({
         tone: "success",
@@ -614,8 +609,10 @@ export default function ProjectsPage() {
         title={`Delete ${projectPendingDelete?.name || "project"}?`}
         description="This permanently tears down any running container, removes encrypted environment secrets, and deletes deployment history for this project."
         confirmLabel={
-          deletingId ? "Deleting Project..." : "Delete Project & Container"
+          deletingId ? "Deleting Project..." : "Hold to Delete Project"
         }
+        holdingLabel="Keep holding to delete..."
+        holdToConfirm={true}
         cancelLabel="Cancel"
         tone="danger"
         busy={Boolean(deletingId)}

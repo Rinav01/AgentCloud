@@ -2,7 +2,12 @@
 
 import React, { useState, useRef } from "react";
 import Link from "next/link";
-import { motion, AnimatePresence, useScroll, useTransform } from "motion/react";
+import {
+  motion,
+  AnimatePresence,
+  useScroll,
+  useTransform,
+} from "motion/react";
 import {
   ArrowRight,
   Terminal,
@@ -16,6 +21,8 @@ import {
   ChevronDown,
 } from "lucide-react";
 import AgentCloudLogo from "@/components/ui/AgentCloudLogo";
+import { ClipPathTabs, SpotlightCard, SpringCounter } from "@/components/motion";
+import { BLUR_SWAP_TRANSITION, useMotionEngine } from "@/lib/motion-engine";
 
 type FrameworkKey = "fastapi" | "nextjs" | "gofiber";
 
@@ -72,6 +79,7 @@ const PRESETS: Record<FrameworkKey, FrameworkPreset> = {
 };
 
 export default function LandingHero() {
+  const { reducedMotion } = useMotionEngine();
   const [activeTab, setActiveTab] = useState<FrameworkKey>("fastapi");
   const [isSimulatingFix, setIsSimulatingFix] = useState(false);
   const [fixMessage, setFixMessage] = useState<string | null>(null);
@@ -181,7 +189,7 @@ export default function LandingHero() {
             </div>
 
             {/* 30-second Guided Flow Visual */}
-            <div className="rounded-xl border border-[#22242e] bg-[#111216] p-3 text-left">
+            <div className="relative overflow-hidden rounded-xl border border-[#22242e] bg-[#111216] p-3 text-left">
               <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400 mb-2">
                 7-Step Autonomous Deployment Pipeline
               </div>
@@ -205,6 +213,16 @@ export default function LandingHero() {
                   </span>
                 ))}
               </div>
+              {isSimulatingFix && !reducedMotion && (
+                <motion.div
+                  aria-hidden="true"
+                  initial={{ scaleX: 0 }}
+                  animate={{ scaleX: 1 }}
+                  transition={{ duration: 2.4, ease: "linear" }}
+                  style={{ transformOrigin: "left" }}
+                  className="absolute bottom-0 left-0 right-0 h-0.5 bg-indigo-400"
+                />
+              )}
             </div>
 
             {/* Quick Micro-Metrics */}
@@ -231,7 +249,12 @@ export default function LandingHero() {
             transition={{ duration: 0.45, ease: "easeOut" }}
             className="lg:col-span-6"
           >
-            <div className="relative rounded-2xl border border-[#22242e] bg-[#111216] p-5 sm:p-6 shadow-2xl">
+            <SpotlightCard
+              enableTilt
+              maxTiltDeg={4}
+              spotlightColor="rgba(129, 140, 248, 0.14)"
+              className="rounded-2xl border border-[#22242e] bg-[#111216] p-5 sm:p-6 shadow-2xl"
+            >
               <div className="space-y-4">
                 {/* Console Header Bar */}
                 <div className="flex items-center justify-between border-b border-[#22242e] pb-3">
@@ -255,41 +278,42 @@ export default function LandingHero() {
                 </div>
 
                 {/* Framework Selector Tabs */}
-                <div className="flex items-center gap-1.5 rounded-lg border border-[#22242e] bg-[#09090b] p-1">
-                  {(Object.keys(PRESETS) as FrameworkKey[]).map((key) => {
-                    const tab = PRESETS[key];
-                    const isActive = activeTab === key;
-                    return (
-                      <button
-                        key={key}
-                        onClick={() => setActiveTab(key)}
-                        className={`flex-1 flex items-center justify-center gap-2 rounded-md py-1.5 px-3 text-xs font-medium font-mono transition-colors ${
-                          isActive
-                            ? "bg-[#4f46e5] text-white"
-                            : "text-zinc-400 hover:text-zinc-200 hover:bg-[#111216]"
-                        }`}
-                      >
-                        <span>{tab.name}</span>
-                        {isActive && (
-                          <span className="h-1.5 w-1.5 rounded-full bg-[#34d399]" />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
+                <ClipPathTabs
+                  ariaLabel="Framework presets"
+                  value={activeTab}
+                  onChange={(k) => setActiveTab(k as FrameworkKey)}
+                  className="w-full grid grid-cols-3 border-[#22242e] bg-[#09090b]"
+                  activeLayerClassName="bg-[#4f46e5] text-white"
+                  itemClassName="flex-1 w-full justify-center"
+                  items={(Object.keys(PRESETS) as FrameworkKey[]).map((key) => ({
+                    key,
+                    label: PRESETS[key].name,
+                  }))}
+                />
 
-                {/* Solid Code Window */}
+                {/* Solid Code Window with Blur-Masked Swap */}
                 <div className="rounded-xl border border-[#22242e] bg-[#09090b] p-3.5 font-mono text-[11px] leading-relaxed">
-                  <div className="flex items-center justify-between text-zinc-400 border-b border-[#181920] pb-2 mb-2.5">
-                    <div className="flex items-center gap-2">
-                      <Terminal className="h-3.5 w-3.5 text-[#818cf8]" />
-                      <span className="text-zinc-200">{preset.file}</span>
+                  <motion.div
+                    key={preset.id}
+                    initial={
+                      reducedMotion
+                        ? { opacity: 0 }
+                        : { opacity: 0, y: 4, filter: "blur(2px)" }
+                    }
+                    animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+                    transition={BLUR_SWAP_TRANSITION}
+                  >
+                    <div className="flex items-center justify-between text-zinc-400 border-b border-[#181920] pb-2 mb-2.5">
+                      <div className="flex items-center gap-2">
+                        <Terminal className="h-3.5 w-3.5 text-[#818cf8]" />
+                        <span className="text-zinc-200">{preset.file}</span>
+                      </div>
+                      <span className="text-[10px] text-[#60a5fa]">{preset.runtime}</span>
                     </div>
-                    <span className="text-[10px] text-[#60a5fa]">{preset.runtime}</span>
-                  </div>
-                  <pre className="text-zinc-200 overflow-x-auto whitespace-pre font-mono py-1">
-                    {preset.code}
-                  </pre>
+                    <pre className="text-zinc-200 overflow-x-auto whitespace-pre font-mono py-1">
+                      {preset.code}
+                    </pre>
+                  </motion.div>
                 </div>
 
                 {/* Solid Pipeline Status Bridge */}
@@ -301,7 +325,7 @@ export default function LandingHero() {
                         <span>AST Ingestion</span>
                       </div>
                       <div className="font-mono text-[11px] text-[#60a5fa]">
-                        Port {preset.port} &bull; Clean Entrypoint
+                        <SpringCounter value={preset.port} prefix="Port " /> &bull; Clean Entrypoint
                       </div>
                     </div>
 
@@ -348,29 +372,37 @@ export default function LandingHero() {
                         <Cpu className="h-3 w-3 text-[#60a5fa]" />
                         Cgroup RAM
                       </span>
-                      <span className="text-zinc-200 font-medium">{preset.cgroupRam}</span>
+                      <span className="text-zinc-200 font-medium tabular-nums">
+                        {preset.cgroupRam} (<SpringCounter value={preset.cgroupPercent} decimals={1} suffix="%" />)
+                      </span>
                     </div>
                     <div className="h-1.5 w-full rounded-full bg-[#181920] overflow-hidden">
                       <motion.div
-                        className="h-full bg-[#60a5fa]"
-                        initial={{ width: 0 }}
-                        animate={{ width: `${preset.cgroupPercent}%` }}
-                        transition={{ duration: 0.6 }}
+                        className="h-full w-full bg-[#60a5fa]"
+                        style={{ transformOrigin: "left" }}
+                        initial={false}
+                        animate={{ scaleX: preset.cgroupPercent / 100 }}
+                        transition={
+                          reducedMotion
+                            ? { duration: 0 }
+                            : { type: "spring", stiffness: 320, damping: 30 }
+                        }
                       />
                     </div>
                   </div>
 
                   <button
+                    type="button"
                     onClick={handleSimulateFix}
                     disabled={isSimulatingFix}
-                    className="flex items-center justify-center gap-2 rounded-lg border border-[#818cf8] bg-[#111216] px-3 py-2 text-xs font-mono font-medium text-[#818cf8] transition-colors hover:bg-[#4f46e5] hover:text-white disabled:opacity-50"
+                    className="flex items-center justify-center gap-2 rounded-lg border border-[#818cf8] bg-[#111216] px-3 py-2 text-xs font-mono font-medium text-[#818cf8] transition-[color,background-color,transform] duration-150 hover:bg-[#4f46e5] hover:text-white active:scale-[0.97] disabled:opacity-50 cursor-pointer"
                   >
                     <RefreshCw className={`h-3.5 w-3.5 ${isSimulatingFix ? "animate-spin" : ""}`} />
                     <span>{isSimulatingFix ? "Synthesizing..." : "Simulate Auto-Fix"}</span>
                   </button>
                 </div>
               </div>
-            </div>
+            </SpotlightCard>
           </motion.div>
         </div>
 

@@ -38,6 +38,10 @@ import { projectsApi } from "@/lib/api/projectsApi";
 import { useDeploymentStream } from "@/lib/hooks/useDeploymentStream";
 import { useDeploymentQuery } from "@/lib/hooks/useDeploymentQueries";
 import { describeDeploymentState } from "@/lib/deployment/stateCopy";
+import {
+  getActiveRunStartMs,
+  resolveEffectiveDeploymentState,
+} from "@/lib/deployment/deploymentStateModel";
 import { recordRecentProject } from "@/lib/recentProjects";
 import { CollapseReveal, SlideBanner } from "@/lib/motion-engine";
 import {
@@ -82,10 +86,19 @@ function ProjectDetailContent() {
 
   const terminalStates = ["LIVE", "RUNNING", "FAILED", "CANCELLED", "STOPPED", "ERROR"];
   const {
+    logs: streamLogLines,
     rawLogs: streamLogs,
     state: streamState,
+    connectionStatus: streamConnectionStatus,
     sessionClosed,
+    reconnect: reconnectStream,
   } = useDeploymentStream(deployment && !notFound ? id : null, deployment?.state || "QUEUED");
+
+  const effectiveState = resolveEffectiveDeploymentState({
+    queryState: deployment?.state,
+    streamState,
+    streamConnected: streamConnectionStatus === "connected",
+  });
 
   const loadData = async () => {
     if (!id || notFound) return;
@@ -191,9 +204,7 @@ function ProjectDetailContent() {
     if (!deployment || terminalStates.includes(deployment.state)) {
       return;
     }
-    const startMs = deployment.created_at
-      ? Date.parse(deployment.created_at) || Date.now()
-      : Date.now();
+    const startMs = getActiveRunStartMs(deployment) ?? Date.now();
     const tick = () => {
       if (typeof document !== "undefined" && document.hidden) return;
       setElapsedSeconds(Math.max(0, Math.floor((Date.now() - startMs) / 1000)));
@@ -204,7 +215,7 @@ function ProjectDetailContent() {
       clearTimeout(initTick);
       clearInterval(timer);
     };
-  }, [deployment?.id, deployment?.state, deployment?.created_at]);
+  }, [deployment?.id, deployment?.state, deployment?.updated_at, deployment?.created_at]);
 
   // Fetch secret requirements & masked saved items whenever deployment enters AWAITING_SECRETS or loads
   useEffect(() => {
@@ -488,6 +499,7 @@ function ProjectDetailContent() {
               activeTab="overview"
               project={project}
               deployment={deployment}
+              overrideState={effectiveState}
               onRefresh={loadData}
             />
 
@@ -565,6 +577,7 @@ function ProjectDetailContent() {
                 <DeploymentProgressHero
                   projectId={id}
                   deployment={deployment}
+                  overrideState={effectiveState}
                   elapsedSeconds={elapsedSeconds}
                   liveUrl={deployment.url || project?.url || null}
                   missingSecretsCount={visibleMissingSecrets.length}
@@ -756,6 +769,17 @@ function ProjectDetailContent() {
                   warnings={deployment.warnings}
                   hasGoodImage={deployment.has_good_image}
                   remediationResult={remediationResult}
+                  liveLogs={streamLogLines}
+                  streamConnectionStatus={streamConnectionStatus}
+                  onRemediationTriggered={() => {
+                    reconnectStream();
+                    void loadData();
+                  }}
+                  onRedeployTriggered={() => {
+                    isTerminalRef.current = false;
+                    reconnectStream();
+                    void loadData();
+                  }}
                   onActionComplete={loadData}
                   onFixDatabase={
                     isDatabaseRelatedFailure ? () => setShowFixDbPanel(true) : undefined

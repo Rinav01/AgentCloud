@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { motion } from "motion/react";
 import {
   Sparkles,
   CheckCircle2,
@@ -23,8 +24,16 @@ import {
   DeploymentState,
 } from "@/lib/api/types";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
+import type { LogLine } from "@/lib/hooks/useDeploymentStream";
+import type { StreamConnectionStatus } from "@/lib/stores/deploymentStreamStore";
+import { parseRemediationProgress } from "@/lib/deployment/remediationProgress";
+import { parseRedeployProgress } from "@/lib/deployment/redeployProgress";
+import { SPRING_SNAPPY, useMotionEngine } from "@/lib/motion-engine";
+import { SpringCounter } from "@/components/motion";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import GitDiffStudio from "@/components/remediation/GitDiffStudio";
+import RedeployProgressTracker from "@/components/remediation/RedeployProgressTracker";
+import RemediationProgressTracker from "@/components/remediation/RemediationProgressTracker";
 import RemediationLoopGraphic from "@/components/graphics/RemediationLoopGraphic";
 
 interface RemediationAgentViewProps {
@@ -38,8 +47,21 @@ interface RemediationAgentViewProps {
   remediationStatus?: RemediationJobStatus | null;
   remediationChanges?: RemediationChangesResponse | null;
   remediationResult?: RemediationJobResult | null;
+  liveLogs?: LogLine[];
+  streamConnectionStatus?: StreamConnectionStatus;
   onActionComplete?: () => void;
+  onRemediationTriggered?: () => void;
+  onRedeployTriggered?: () => void;
   onFixDatabase?: () => void;
+}
+
+function stripAnsi(text?: string | null): string {
+  if (!text) return "";
+  return text
+    .replace(/\u001b\[[0-9;]*[a-zA-Z]/g, "")
+    .replace(/(?:^|\s)\[(?:0|3[0-7]|9[0-7]|1;3[0-7])m/g, (match) =>
+      match.startsWith(" ") ? " " : ""
+    );
 }
 
 export default function RemediationAgentView({
@@ -53,17 +75,28 @@ export default function RemediationAgentView({
   remediationStatus,
   remediationChanges,
   remediationResult,
+  liveLogs = [],
+  streamConnectionStatus,
   onActionComplete,
+  onRemediationTriggered,
+  onRedeployTriggered,
   onFixDatabase,
 }: RemediationAgentViewProps) {
+  const { reducedMotion } = useMotionEngine();
   const [isApproving, setIsApproving] = useState(false);
   const [isRejecting, setIsRejecting] = useState(false);
   const [isRerunning, setIsRerunning] = useState(false);
   const [isRetryingTest, setIsRetryingTest] = useState(false);
+  const [isRedeploying, setIsRedeploying] = useState(false);
   const [isOpeningPr, setIsOpeningPr] = useState(false);
   const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
   const [approvedSuccess, setApprovedSuccess] = useState(false);
   const [actionNotice, setActionNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const [triggeredForState, setTriggeredForState] = useState<DeploymentState | null>(null);
+  const [runStartedAtMs, setRunStartedAtMs] = useState<number | null>(null);
+  const [redeployTriggeredForState, setRedeployTriggeredForState] = useState<DeploymentState | null>(null);
+  const [redeployStartedAtMs, setRedeployStartedAtMs] = useState<number | null>(null);
+  const [redeployHasAdvanced, setRedeployHasAdvanced] = useState(false);
 
   const changes: RemediationChangesResponse = remediationChanges || {
     deployment_id: deploymentId,
@@ -83,6 +116,107 @@ export default function RemediationAgentView({
     remediationResult?.attempts && remediationResult.attempts.length > 0
       ? remediationResult.attempts
       : remediationTimeline || [];
+  const optimisticRunning =
+    triggeredForState !== null && pipelineState === triggeredForState;
+  const liveProgress = useMemo(
+    () =>
+      parseRemediationProgress({
+        pipelineState,
+        remediationStatus,
+        remediationResult,
+        attempts,
+        liveLogs,
+        optimisticRunning,
+      }),
+    [
+      pipelineState,
+      remediationStatus,
+      remediationResult,
+      attempts,
+      liveLogs,
+      optimisticRunning,
+    ]
+  );
+  useEffect(() => {
+    if (redeployTriggeredForState === null || pipelineState === redeployTriggeredForState) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (redeployHasAdvanced && (pipelineState === "FAILED" || pipelineState === "ERROR")) {
+        setRedeployTriggeredForState(null);
+        setRedeployStartedAtMs(null);
+        setRedeployHasAdvanced(false);
+      } else if (!redeployHasAdvanced) {
+        setRedeployHasAdvanced(true);
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [redeployTriggeredForState, redeployHasAdvanced, pipelineState]);
+
+  const optimisticRedeployQueued =
+    redeployTriggeredForState !== null &&
+    !redeployHasAdvanced &&
+    pipelineState === redeployTriggeredForState;
+
+  const redeployProgress = useMemo(
+    () =>
+      parseRedeployProgress({
+        pipelineState,
+        liveLogs,
+        optimisticQueued: optimisticRedeployQueued,
+        wasTriggeredInSession: redeployStartedAtMs !== null,
+        remediationActive: liveProgress.isActive,
+      }),
+    [
+      pipelineState,
+      liveLogs,
+      optimisticRedeployQueued,
+      redeployStartedAtMs,
+      liveProgress.isActive,
+    ]
+  );
+
+  const allModifiedFilesCount = useMemo(() => {
+    const unique = new Set<string>(liveProgress.filesTouched);
+    for (const c of changes.changes) {
+      if (c.file_path) unique.add(c.file_path);
+    }
+    for (const a of attempts) {
+      for (const f of a.files_changed || []) {
+        if (f) unique.add(f);
+      }
+    }
+    return unique.size;
+  }, [changes.changes, liveProgress.filesTouched, attempts]);
+  const diffLineStats = useMemo(() => {
+    if (
+      changes.summary.total_insertions > 0 ||
+      changes.summary.total_deletions > 0
+    ) {
+      return {
+        insertions: changes.summary.total_insertions,
+        deletions: changes.summary.total_deletions,
+      };
+    }
+    let insertions = 0;
+    let deletions = 0;
+    for (const a of attempts) {
+      if (!a.git_diff) continue;
+      for (const line of a.git_diff.split("\n")) {
+        if (line.startsWith("+") && !line.startsWith("+++")) {
+          insertions += 1;
+        } else if (line.startsWith("-") && !line.startsWith("---")) {
+          deletions += 1;
+        }
+      }
+    }
+    return { insertions, deletions };
+  }, [changes.summary.total_insertions, changes.summary.total_deletions, attempts]);
+  const displayAttempt = Math.max(
+    remediationStatus?.attempt || 0,
+    remediationResult?.attempt || 0,
+    attempts.length || 1
+  );
   const isFailedState = pipelineState === "FAILED" || pipelineState === "ERROR";
   const canApproveOrReject = pipelineState === "AWAITING_APPROVAL";
   const canRunManualRemediation = [
@@ -132,11 +266,13 @@ export default function RemediationAgentView({
     setActionNotice(null);
     try {
       await deploymentsApi.rerunRemediation(deploymentId);
-      setActionNotice({
-        kind: "ok",
-        text: "Remediation loop started — collecting logs and synthesizing fixes...",
-      });
-      if (onActionComplete) onActionComplete();
+      setTriggeredForState(pipelineState);
+      setRunStartedAtMs(Date.now());
+      if (onRemediationTriggered) {
+        onRemediationTriggered();
+      } else if (onActionComplete) {
+        onActionComplete();
+      }
     } catch (err: unknown) {
       setActionNotice({
         kind: "err",
@@ -168,11 +304,11 @@ export default function RemediationAgentView({
     setIsRetryingTest(true);
     setActionNotice(null);
     try {
-      const res = await deploymentsApi.retryFromLastGoodImage(deploymentId);
-      setActionNotice({
-        kind: "ok",
-        text: `Retrying TESTING stage using last good image (${res.reused_image || "cached"}) — no rebuild needed.`,
-      });
+      await deploymentsApi.retryFromLastGoodImage(deploymentId);
+      setRedeployTriggeredForState(pipelineState);
+      setRedeployStartedAtMs(Date.now());
+      setRedeployHasAdvanced(false);
+      if (onRedeployTriggered) onRedeployTriggered();
       if (onActionComplete) onActionComplete();
     } catch (err: unknown) {
       setActionNotice({
@@ -181,6 +317,26 @@ export default function RemediationAgentView({
       });
     } finally {
       setIsRetryingTest(false);
+    }
+  };
+
+  const handleRetryDeployment = async () => {
+    setIsRedeploying(true);
+    setActionNotice(null);
+    try {
+      await deploymentsApi.redeploy(deploymentId);
+      setRedeployTriggeredForState(pipelineState);
+      setRedeployStartedAtMs(Date.now());
+      setRedeployHasAdvanced(false);
+      if (onRedeployTriggered) onRedeployTriggered();
+      if (onActionComplete) onActionComplete();
+    } catch (err: unknown) {
+      setActionNotice({
+        kind: "err",
+        text: `Redeploy failed: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    } finally {
+      setIsRedeploying(false);
     }
   };
 
@@ -221,7 +377,7 @@ export default function RemediationAgentView({
                     </div>
                   )}
                   <p className="font-mono text-xs whitespace-pre-wrap text-rose-200/90">
-                    {errorMessage}
+                    {stripAnsi(errorMessage)}
                   </p>
                 </div>
               )}
@@ -247,6 +403,16 @@ export default function RemediationAgentView({
               <KeyRound className="h-3.5 w-3.5 text-amber-300" />
               <span>Edit secrets</span>
             </Link>
+            <button
+              type="button"
+              data-testid="action-retry-deployment"
+              disabled={isRedeploying}
+              onClick={() => void handleRetryDeployment()}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-indigo-500/40 bg-indigo-500/15 px-3 text-xs font-medium text-indigo-200 hover:bg-indigo-500/25 disabled:opacity-50 transition-colors"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isRedeploying ? "animate-spin" : ""}`} />
+              <span>{isRedeploying ? "Redeploying..." : "Retry Deployment"}</span>
+            </button>
             {hasGoodImage && (
               <button
                 type="button"
@@ -294,10 +460,12 @@ export default function RemediationAgentView({
                     Remediation Agent
                   </h2>
                   <span className="rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 font-mono text-xs text-indigo-300">
-                    Attempt {remediationStatus?.attempt || remediationResult?.attempt || 1} of 3
+                    {displayAttempt <= 3
+                      ? `Attempt ${displayAttempt} of 3`
+                      : `${displayAttempt} Attempts`}
                   </span>
                   <span className="rounded-full border border-zinc-800 bg-zinc-950 px-2.5 py-0.5 font-mono text-xs text-zinc-400">
-                    {changes.summary.total_insertions} insertions, {changes.summary.total_deletions} deletions
+                    {diffLineStats.insertions} insertions, {diffLineStats.deletions} deletions
                   </span>
                 </div>
                 <p className="mt-1 text-xs leading-relaxed text-zinc-400">
@@ -370,7 +538,7 @@ export default function RemediationAgentView({
 
           <div className="lg:col-span-4">
             <div className="overflow-hidden rounded-xl border border-zinc-800/90 bg-[#09090b] px-2 py-0.5">
-              <RemediationLoopGraphic />
+              <RemediationLoopGraphic active={liveProgress.isActive} />
             </div>
           </div>
         </div>
@@ -387,58 +555,163 @@ export default function RemediationAgentView({
         )}
       </div>
 
+      {/* Live Animated Redeployment Progress Bar */}
+      <RedeployProgressTracker
+        deploymentId={deploymentId}
+        progress={redeployProgress}
+        connectionStatus={streamConnectionStatus}
+        startedAtMs={redeployStartedAtMs}
+      />
+
+      {/* Live Animated Progressive Remediation Indicator */}
+      {!redeployProgress.isActive && (
+        <RemediationProgressTracker
+          deploymentId={deploymentId}
+          progress={liveProgress}
+          connectionStatus={streamConnectionStatus}
+          startedAtMs={runStartedAtMs}
+          filesChangedCount={
+            changes.changes.length || liveProgress.filesTouched.length
+          }
+          actionsCount={
+            toolCalls.length ||
+            Math.max(
+              liveProgress.toolCallCount,
+              liveProgress.liveToolEvents.length
+            )
+          }
+        />
+      )}
+
       {/* 4-Stage Agent Reasoning Strip */}
       <div
         data-testid="agent-reasoning-flow"
         className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4"
       >
-        <div className="rounded-xl border border-[#24262f] bg-[#111216] p-3.5">
-          <div className="font-mono text-[11px] text-zinc-400">
+        <div className="relative rounded-xl border border-[#24262f] bg-[#111216] p-3.5">
+          {liveProgress.isActive &&
+            liveProgress.activePhaseIndex === 0 &&
+            !reducedMotion && (
+              <motion.span
+                layoutId="reasoning-stage-active"
+                aria-hidden="true"
+                transition={{
+                  type: "spring",
+                  stiffness: SPRING_SNAPPY.stiffness,
+                  damping: SPRING_SNAPPY.damping,
+                  mass: SPRING_SNAPPY.mass,
+                }}
+                className="pointer-events-none absolute inset-0 rounded-xl border border-indigo-400/70"
+              />
+            )}
+          <div className="relative z-10 font-mono text-[11px] text-zinc-400">
             1 &middot; Diagnosis &amp; Evidence
           </div>
-          <div className="mt-1 truncate text-xs font-semibold text-zinc-100">
-            {failureClass ||
-              attempts[attempts.length - 1]?.failure_class ||
-              "Automated inspection"}
+          <div className="relative z-10 mt-1 truncate text-xs font-semibold text-zinc-100">
+            {pipelineState === "RUNNING" || pipelineState === "LIVE"
+              ? failureClass || "All checks passed"
+              : failureClass ||
+                attempts[attempts.length - 1]?.failure_class ||
+                "Automated inspection"}
           </div>
-          <div className="mt-0.5 truncate text-[11px] text-zinc-400">
-            {errorMessage ||
-              attempts[attempts.length - 1]?.short_root_cause ||
-              "Inspecting sandbox failure signals"}
+          <div className="relative z-10 mt-0.5 truncate text-[11px] text-zinc-400">
+            {pipelineState === "RUNNING" || pipelineState === "LIVE"
+              ? "Deployment verified live"
+              : stripAnsi(
+                  errorMessage || attempts[attempts.length - 1]?.short_root_cause
+                ) || "Inspecting sandbox failure signals"}
           </div>
         </div>
 
-        <div className="rounded-xl border border-[#24262f] bg-[#111216] p-3.5">
-          <div className="font-mono text-[11px] text-zinc-400">
+        <div className="relative rounded-xl border border-[#24262f] bg-[#111216] p-3.5">
+          {liveProgress.isActive &&
+            liveProgress.activePhaseIndex === 1 &&
+            !reducedMotion && (
+              <motion.span
+                layoutId="reasoning-stage-active"
+                aria-hidden="true"
+                transition={{
+                  type: "spring",
+                  stiffness: SPRING_SNAPPY.stiffness,
+                  damping: SPRING_SNAPPY.damping,
+                  mass: SPRING_SNAPPY.mass,
+                }}
+                className="pointer-events-none absolute inset-0 rounded-xl border border-indigo-400/70"
+              />
+            )}
+          <div className="relative z-10 font-mono text-[11px] text-zinc-400">
             2 &middot; Tool Trace
           </div>
-          <div className="mt-1 text-xs font-semibold text-zinc-100 tabular-nums">
-            {toolCalls.length} {toolCalls.length === 1 ? "tool call" : "tool calls"}
+          <div className="relative z-10 mt-1 text-xs font-semibold text-zinc-100 tabular-nums">
+            <SpringCounter
+              value={toolCalls.length || liveProgress.toolCallCount}
+              suffix={
+                (toolCalls.length || liveProgress.toolCallCount) === 1
+                  ? " tool call"
+                  : " tool calls"
+              }
+            />
           </div>
-          <div className="mt-0.5 text-[11px] text-zinc-400 tabular-nums">
+          <div className="relative z-10 mt-0.5 text-[11px] text-zinc-400 tabular-nums">
             Across {Math.max(1, attempts.length)}{" "}
             {Math.max(1, attempts.length) === 1 ? "attempt" : "attempts"}
           </div>
         </div>
 
-        <div className="rounded-xl border border-[#24262f] bg-[#111216] p-3.5">
-          <div className="font-mono text-[11px] text-zinc-400">
+        <div className="relative rounded-xl border border-[#24262f] bg-[#111216] p-3.5">
+          {liveProgress.isActive &&
+            liveProgress.activePhaseIndex === 2 &&
+            !reducedMotion && (
+              <motion.span
+                layoutId="reasoning-stage-active"
+                aria-hidden="true"
+                transition={{
+                  type: "spring",
+                  stiffness: SPRING_SNAPPY.stiffness,
+                  damping: SPRING_SNAPPY.damping,
+                  mass: SPRING_SNAPPY.mass,
+                }}
+                className="pointer-events-none absolute inset-0 rounded-xl border border-indigo-400/70"
+              />
+            )}
+          <div className="relative z-10 font-mono text-[11px] text-zinc-400">
             3 &middot; Patch Diff
           </div>
-          <div className="mt-1 text-xs font-semibold text-zinc-100 tabular-nums">
-            {changes.changes.length}{" "}
-            {changes.changes.length === 1 ? "file modified" : "files modified"}
+          <div className="relative z-10 mt-1 text-xs font-semibold text-zinc-100 tabular-nums">
+            <SpringCounter
+              value={allModifiedFilesCount}
+              suffix={
+                allModifiedFilesCount === 1
+                  ? " file modified"
+                  : " files modified"
+              }
+            />
           </div>
-          <div className="mt-0.5 font-mono text-[11px] text-emerald-400 tabular-nums">
-            +{changes.summary.total_insertions} / -{changes.summary.total_deletions} lines
+          <div className="relative z-10 mt-0.5 font-mono text-[11px] text-emerald-400 tabular-nums">
+            +{diffLineStats.insertions} / -{diffLineStats.deletions} lines
           </div>
         </div>
 
-        <div className="rounded-xl border border-[#24262f] bg-[#111216] p-3.5">
-          <div className="font-mono text-[11px] text-zinc-400">
+        <div className="relative rounded-xl border border-[#24262f] bg-[#111216] p-3.5">
+          {liveProgress.isActive &&
+            liveProgress.activePhaseIndex >= 3 &&
+            !reducedMotion && (
+              <motion.span
+                layoutId="reasoning-stage-active"
+                aria-hidden="true"
+                transition={{
+                  type: "spring",
+                  stiffness: SPRING_SNAPPY.stiffness,
+                  damping: SPRING_SNAPPY.damping,
+                  mass: SPRING_SNAPPY.mass,
+                }}
+                className="pointer-events-none absolute inset-0 rounded-xl border border-indigo-400/70"
+              />
+            )}
+          <div className="relative z-10 font-mono text-[11px] text-zinc-400">
             4 &middot; Verification
           </div>
-          <div className="mt-1 text-xs font-semibold text-zinc-100">
+          <div className="relative z-10 mt-1 text-xs font-semibold text-zinc-100">
             {pipelineState === "AWAITING_APPROVAL"
               ? "Passed Sandbox Gate"
               : pipelineState === "LIVE" || pipelineState === "RUNNING"
@@ -447,7 +720,7 @@ export default function RemediationAgentView({
                   ? "Needs Attention"
                   : pipelineState.replace(/_/g, " ")}
           </div>
-          <div className="mt-0.5 text-[11px] text-zinc-400">
+          <div className="relative z-10 mt-0.5 text-[11px] text-zinc-400">
             {canApproveOrReject
               ? "Ready for sign-off"
               : isFailedState
@@ -521,7 +794,7 @@ export default function RemediationAgentView({
                   </div>
                   {(att.short_root_cause || att.failure_reason) && (
                     <p className="mt-2 text-rose-300 font-mono text-[11px]">
-                      Root cause: {att.short_root_cause || att.failure_reason}
+                      Root cause: {stripAnsi(att.short_root_cause || att.failure_reason)}
                     </p>
                   )}
                   {(att.action || att.diagnosis) && (
@@ -550,13 +823,38 @@ export default function RemediationAgentView({
               <Terminal className="h-3.5 w-3.5 text-zinc-400" />
               <span>Agent Audit Stream</span>
             </span>
-            <span className="font-mono text-[10px] text-zinc-500">
-              {toolCalls.length} Actions
+            <span className="font-mono text-[10px] text-zinc-500 tabular-nums">
+              {toolCalls.length > 0
+                ? `${toolCalls.length} Actions`
+                : `${liveProgress.liveToolEvents.length} Live Events`}
             </span>
           </div>
 
           <div className="mt-3 space-y-2.5">
-            {toolCalls.length === 0 ? (
+            {toolCalls.length === 0 && liveProgress.liveToolEvents.length > 0 ? (
+              liveProgress.liveToolEvents
+                .slice(-12)
+                .reverse()
+                .map((evt) => (
+                  <div
+                    key={evt.id}
+                    className="rounded-md border border-zinc-800 bg-[#09090b] p-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-indigo-300">
+                        <span className="h-1.5 w-1.5 rounded-full bg-indigo-400" />
+                        <span>{evt.tool || evt.kind.toUpperCase()}</span>
+                      </span>
+                      <span className="font-mono text-[10px] text-zinc-500 tabular-nums">
+                        {evt.timestamp || "--:--:--"}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-xs text-zinc-300 leading-relaxed">
+                      {evt.message}
+                    </p>
+                  </div>
+                ))
+            ) : toolCalls.length === 0 ? (
               <div className="py-8 text-center text-xs text-zinc-500">
                 {pipelineState === "REMEDIATING"
                   ? "Remediation agent is inspecting repository..."

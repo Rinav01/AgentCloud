@@ -1,5 +1,6 @@
 export type DeploymentState =
   | "QUEUED"
+  | "REPOSITORIES_UPLOADED"
   | "CLONING"
   | "INSTALLING"
   | "SCANNING"
@@ -240,9 +241,18 @@ export interface DeploymentRecord {
   remediation_timeline?: RemediationAttemptSummary[];
   warnings?: Array<{ code: string; message: string }>;
   url?: string | null;
+  live_container_running?: boolean;
+  live_url?: string | null;
   requires_manual_approval?: boolean;
   approved_by?: string | null;
-  events?: Array<{ stage?: string; status?: string; message?: string; timestamp?: string }>;
+  events?: Array<{
+    state?: string;
+    at?: string;
+    stage?: string;
+    status?: string;
+    message?: string;
+    timestamp?: string;
+  }>;
   created_at?: string;
   updated_at?: string;
 }

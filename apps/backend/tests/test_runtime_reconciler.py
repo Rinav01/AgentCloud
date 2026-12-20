@@ -293,3 +293,47 @@ def test_durable_sync_runs_after_commit_and_overlapping_calls_skip(test_db: Data
         assert skipped == {"checked": 0, "stopped": 0, "restored": 0, "skipped": 1}
     finally:
         runtime_reconciler._reconcile_lock.release()
+
+
+def test_recover_interrupted_in_flight_deployments_marks_orphaned_remediating_as_error():
+    from deployment import DeploymentState, DeploymentStore
+    from deployment_routes import DurableDeploymentStore
+    from services.runtime_reconciler import recover_interrupted_in_flight_deployments_sync
+
+    sql_store = DeploymentStore()
+    durable = DurableDeploymentStore()
+    repo = {"name": "watchtower", "full_name": "org/watchtower", "clone_url": "https://github.com/org/watchtower.git"}
+
+    stuck = sql_store.create(repo, owner_key="user:1", installation_id=1)
+    sql_store.transition(stuck.id, DeploymentState.CLONING, sandbox_id="sbx-orphan-1")
+    sql_store.transition(stuck.id, DeploymentState.SCANNING)
+    sql_store.transition(stuck.id, DeploymentState.CONFIGURATION_READY)
+    sql_store.transition(stuck.id, DeploymentState.BUILDING)
+    sql_store.transition(stuck.id, DeploymentState.REMEDIATING)
+    durable.create(repo, owner_key="user:1", deployment_id=stuck.id)
+    durable.update_fields(stuck.id, state="REMEDIATING", sandbox_id="sbx-orphan-1")
+
+    healthy = sql_store.create(repo, owner_key="user:1", installation_id=1)
+    sql_store.transition(healthy.id, DeploymentState.CLONING)
+    sql_store.transition(healthy.id, DeploymentState.SCANNING)
+    sql_store.transition(healthy.id, DeploymentState.CONFIGURATION_READY)
+    sql_store.transition(healthy.id, DeploymentState.BUILDING)
+    sql_store.transition(healthy.id, DeploymentState.TESTING)
+    sql_store.transition(healthy.id, DeploymentState.PASSED)
+    sql_store.transition(healthy.id, DeploymentState.DEPLOYING)
+    sql_store.transition(healthy.id, DeploymentState.RUNNING, url="https://watchtower.example")
+
+    cleaned_sandboxes: list[str] = []
+    res = recover_interrupted_in_flight_deployments_sync(
+        sql_store=sql_store,
+        durable_store=durable,
+        cleanup_sandbox_fn=lambda sbx: cleaned_sandboxes.append(sbx) or True,
+    )
+
+    assert res == {"recovered": 1, "sandboxes_cleaned": 1}
+    assert cleaned_sandboxes == ["sbx-orphan-1"]
+    assert sql_store.get(stuck.id).state == DeploymentState.ERROR
+    assert sql_store.get(stuck.id).sandbox_id is None
+    assert "interrupted by a backend restart" in (sql_store.get(stuck.id).error or "")
+    assert durable.get(stuck.id).state == "ERROR"
+    assert sql_store.get(healthy.id).state == DeploymentState.RUNNING

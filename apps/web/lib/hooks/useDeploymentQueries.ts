@@ -1,10 +1,15 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api/client";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
+import {
+  preferencesApi,
+  type UserPreferences,
+} from "@/lib/api/preferencesApi";
+import { projectsApi } from "@/lib/api/projectsApi";
 import { servicesApi } from "@/lib/api/servicesApi";
-import type { DeploymentRecord, DeploymentState } from "@/lib/api/types";
+import type { DeploymentRecord, DeploymentState, Project } from "@/lib/api/types";
 
 export const TERMINAL_DEPLOYMENT_STATES: ReadonlySet<DeploymentState> = new Set([
   "LIVE",
@@ -20,6 +25,12 @@ export function isTerminalDeploymentState(
   if (!state) return false;
   return TERMINAL_DEPLOYMENT_STATES.has(state as DeploymentState);
 }
+
+export const projectKeys = {
+  all: ["projects"] as const,
+  list: () => ["projects", "list"] as const,
+  preferences: () => ["user", "preferences"] as const,
+};
 
 export const deploymentKeys = {
   all: ["deployments"] as const,
@@ -52,7 +63,7 @@ function isAuthOrMissingError(error: unknown): boolean {
 
 export function useDeploymentQuery(
   id: string,
-  opts?: { enabled?: boolean; pollIntervalMs?: number }
+  opts?: { enabled?: boolean; pollIntervalMs?: number; forcePoll?: boolean }
 ) {
   const pollMs = opts?.pollIntervalMs ?? 4000;
   return useQuery<DeploymentRecord>({
@@ -64,7 +75,7 @@ export function useDeploymentQuery(
       if (isAuthOrMissingError(query.state.error)) {
         return false;
       }
-      if (isTerminalDeploymentState(query.state.data?.state)) {
+      if (!opts?.forcePoll && isTerminalDeploymentState(query.state.data?.state)) {
         return false;
       }
       return pollMs;
@@ -174,5 +185,90 @@ export function useDeploymentRemediationQueries(
     statusQuery,
     changesQuery,
     resultQuery,
+  };
+}
+
+export function useProjectsListQuery() {
+  return useQuery<Project[]>({
+    queryKey: projectKeys.list(),
+    queryFn: ({ signal }) => projectsApi.list(signal),
+    refetchIntervalInBackground: false,
+  });
+}
+
+export function useUserPreferencesQuery() {
+  return useQuery<UserPreferences>({
+    queryKey: projectKeys.preferences(),
+    queryFn: () => preferencesApi.getPreferences(),
+    refetchIntervalInBackground: false,
+  });
+}
+
+export function useUpdatePreferencesMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (patch: Partial<UserPreferences>) =>
+      preferencesApi.updatePreferences(patch),
+    onMutate: async (patch) => {
+      await queryClient.cancelQueries({ queryKey: projectKeys.preferences() });
+      const previous = queryClient.getQueryData<UserPreferences>(
+        projectKeys.preferences()
+      );
+      if (previous) {
+        queryClient.setQueryData<UserPreferences>(projectKeys.preferences(), {
+          ...previous,
+          ...patch,
+        });
+      }
+      return { previous };
+    },
+    onError: (_err, _patch, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(projectKeys.preferences(), context.previous);
+      }
+    },
+    onSuccess: (data) => {
+      queryClient.setQueryData(projectKeys.preferences(), data);
+    },
+  });
+}
+
+export function useProjectLifecycleMutations() {
+  const queryClient = useQueryClient();
+
+  const startMutation = useMutation({
+    mutationFn: (deploymentId: string) => deploymentsApi.start(deploymentId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: projectKeys.list() });
+    },
+  });
+
+  const redeployMutation = useMutation({
+    mutationFn: (deploymentId: string) => deploymentsApi.redeploy(deploymentId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: projectKeys.list() });
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: ({
+      projectId,
+      deploymentId,
+    }: {
+      projectId: string;
+      deploymentId?: string;
+    }) => projectsApi.delete(projectId, deploymentId),
+    onSuccess: (_data, variables) => {
+      queryClient.setQueryData<Project[]>(projectKeys.list(), (prev) =>
+        prev ? prev.filter((p) => p.id !== variables.projectId) : prev
+      );
+      void queryClient.invalidateQueries({ queryKey: projectKeys.list() });
+    },
+  });
+
+  return {
+    startMutation,
+    redeployMutation,
+    deleteMutation,
   };
 }

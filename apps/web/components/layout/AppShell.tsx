@@ -17,11 +17,13 @@ import {
 import AgentCloudLogo from "@/components/ui/AgentCloudLogo";
 import Navbar from "@/components/layout/Navbar";
 import PublicNavbar from "@/components/layout/PublicNavbar";
+import { motion } from "motion/react";
 import Tooltip from "@/components/ui/Tooltip";
 import { useAuth } from "@/context/AuthContext";
+import { useWorkspaceStore } from "@/lib/stores/workspaceStore";
+import { SPRING_SNAPPY, useMotionEngine } from "@/lib/motion-engine";
 import { cn } from "@/lib/utils";
 
-const SIDEBAR_STORAGE_KEY = "agentcloud_sidebar_collapsed";
 const PUBLIC_ROUTES = new Set(["/services", "/docs", "/status", "/legal"]);
 
 interface NavGroup {
@@ -112,24 +114,22 @@ export function AppShell({ children, contentClassName }: AppShellProps) {
 }
 
 function AppShellInner({ children, contentClassName }: AppShellProps) {
+  const { reducedMotion } = useMotionEngine();
   const pathname = usePathname() || "/projects";
   const router = useRouter();
-  const [collapsed, setCollapsed] = useState(false);
+  const collapsed = useWorkspaceStore((s) => s.sidebarCollapsed);
+  const toggleCollapsed = useWorkspaceStore((s) => s.toggleSidebar);
+  const syncSidebarFromStorage = useWorkspaceStore(
+    (s) => s.syncSidebarFromStorage
+  );
   const authState = useAuth();
   const wasAuthenticatedRef = useRef(false);
 
   const isPublicRoute = PUBLIC_ROUTES.has(pathname);
 
   useEffect(() => {
-    const id = setTimeout(() => {
-      try {
-        setCollapsed(localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1");
-      } catch {
-        // Ignore storage restrictions
-      }
-    }, 0);
-    return () => clearTimeout(id);
-  }, []);
+    syncSidebarFromStorage();
+  }, [syncSidebarFromStorage]);
 
   useEffect(() => {
     if (authState.loading) return;
@@ -151,18 +151,6 @@ function AppShellInner({ children, contentClassName }: AppShellProps) {
       </div>
     );
   }
-
-  const toggleCollapsed = () => {
-    setCollapsed((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? "1" : "0");
-      } catch {
-        // Ignore storage restrictions
-      }
-      return next;
-    });
-  };
 
   const isRouteActive = (href: string, matchPrefix?: boolean): boolean => {
     if (href === "/projects") {
@@ -254,21 +242,38 @@ function AppShellInner({ children, contentClassName }: AppShellProps) {
                           href={item.href}
                           aria-current={active ? "page" : undefined}
                           className={cn(
-                            "flex items-center gap-2.5 rounded-lg border px-2.5 py-1.5 text-[13px] font-medium transition-colors",
+                            "relative flex items-center gap-2.5 rounded-lg border px-2.5 py-1.5 text-[13px] font-medium transition-colors",
                             collapsed ? "justify-center px-0" : "",
                             active
-                              ? "border-[#2b2e3a] bg-[#181920] text-zinc-100"
+                              ? "border-transparent text-zinc-100"
                               : "border-transparent text-zinc-400 hover:bg-[#14151b] hover:text-zinc-200"
                           )}
                         >
+                          {active && (
+                            <motion.span
+                              layoutId="sidebar-active-pill"
+                              aria-hidden="true"
+                              transition={
+                                reducedMotion
+                                  ? { duration: 0 }
+                                  : {
+                                      type: "spring",
+                                      stiffness: SPRING_SNAPPY.stiffness,
+                                      damping: SPRING_SNAPPY.damping,
+                                      mass: SPRING_SNAPPY.mass,
+                                    }
+                              }
+                              className="pointer-events-none absolute inset-0 rounded-lg border border-[#2b2e3a] bg-[#181920]"
+                            />
+                          )}
                           <Icon
                             className={cn(
-                              "h-4 w-4 shrink-0",
+                              "relative z-10 h-4 w-4 shrink-0",
                               active ? "text-indigo-400" : "text-zinc-500"
                             )}
                           />
                           {!collapsed && (
-                            <span className="truncate">{item.label}</span>
+                            <span className="relative z-10 truncate">{item.label}</span>
                           )}
                         </Link>
                       );

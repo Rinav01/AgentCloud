@@ -227,6 +227,26 @@ async def rerun_remediation(
         queue.enqueue_run(deployment.id)
         return RemediationJobStatus(deployment_id=deployment.id, status="pending")
 
+    if deployment.state in {
+        DeploymentState.FAILED,
+        DeploymentState.ERROR,
+        DeploymentState.RUNNING,
+        DeploymentState.LIVE,
+    }:
+        try:
+            orchestrator.store.transition(deployment.id, DeploymentState.REMEDIATING)
+        except InvalidStateTransition:
+            pass
+        try:
+            from deployment_events import event_broker
+
+            event_broker.record_log(
+                deployment.id,
+                "[REMEDIATE] Remediation loop started — preparing sandbox & collecting failure logs...",
+            )
+        except Exception:
+            pass
+
     if settings.USE_CELERY:
         queue.enqueue_remediation(deployment.id)
         return RemediationJobStatus(deployment_id=deployment.id, status="pending")

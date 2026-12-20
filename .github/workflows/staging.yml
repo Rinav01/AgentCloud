@@ -1,0 +1,121 @@
+name: Staging deployment
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: Full 40-character commit SHA already present on main
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agentcloud-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy-staging:
+    # Safe by default: enable only after the isolated VM and all staging secrets exist.
+    if: >-
+      vars.STAGING_DEPLOY_ENABLED == 'true' &&
+      (
+        (github.event_name == 'workflow_run' &&
+         github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.head_branch == 'main') ||
+        github.event_name == 'workflow_dispatch'
+      )
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - name: Select and validate release SHA
+        id: revision
+        env:
+          EVENT_SHA: ${{ github.event.workflow_run.head_sha }}
+          MANUAL_SHA: ${{ inputs.image_tag }}
+        run: |
+          set -euo pipefail
+          IMAGE_TAG="${EVENT_SHA:-$MANUAL_SHA}"
+          [[ "$IMAGE_TAG" =~ ^[0-9a-f]{40}$ ]] || { echo "Expected a full 40-character commit SHA" >&2; exit 1; }
+          echo "image_tag=$IMAGE_TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy to the isolated staging VM
+        uses: appleboy/ssh-action@v1.2.0
+        env:
+          IMAGE_TAG: ${{ steps.revision.outputs.image_tag }}
+          IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/agentcloud
+          GHCR_USERNAME: ${{ secrets.STAGING_GHCR_USERNAME }}
+          GHCR_READ_TOKEN: ${{ secrets.STAGING_GHCR_READ_TOKEN }}
+          STAGING_HEALTHCHECK_URL: ${{ vars.STAGING_HEALTHCHECK_URL }}
+        with:
+          host: ${{ secrets.STAGING_HOST }}
+          username: ${{ secrets.STAGING_USER }}
+          key: ${{ secrets.STAGING_SSH_KEY }}
+          fingerprint: ${{ secrets.STAGING_HOST_FINGERPRINT }}
+          envs: IMAGE_TAG,IMAGE_PREFIX,GHCR_USERNAME,GHCR_READ_TOKEN,STAGING_HEALTHCHECK_URL
+          script: |
+            set -Eeuo pipefail
+            : "${IMAGE_TAG:?missing release SHA}"
+            : "${GHCR_USERNAME:?missing GHCR username}"
+            : "${GHCR_READ_TOKEN:?missing GHCR read token}"
+            : "${STAGING_HEALTHCHECK_URL:?missing staging health URL}"
+
+            APP_DIR=/opt/agentcloud
+            STATE_FILE="$APP_DIR/.staging-last-known-good"
+            COMPOSE="docker compose -p agentcloud-staging -f docker-compose.prod.yml"
+            cd "$APP_DIR"
+
+            git fetch --quiet origin main
+            git cat-file -e "${IMAGE_TAG}^{commit}"
+            git merge-base --is-ancestor "$IMAGE_TAG" origin/main
+
+            PREVIOUS_TAG=""
+            if [[ -f "$STATE_FILE" ]]; then PREVIOUS_TAG="$(cat "$STATE_FILE")"; fi
+
+            printf '%s' "$GHCR_READ_TOKEN" | docker login ghcr.io --username "$GHCR_USERNAME" --password-stdin
+            export IMAGE_PREFIX IMAGE_TAG
+            export SANDBOX_IMAGE="${IMAGE_PREFIX}/analyzer-sandbox:${IMAGE_TAG}"
+
+            deploy_revision() {
+              local revision="$1"
+              git checkout --quiet --detach "$revision"
+              export IMAGE_TAG="$revision"
+              export SANDBOX_IMAGE="${IMAGE_PREFIX}/analyzer-sandbox:${revision}"
+              $COMPOSE pull
+              $COMPOSE up -d --no-build --remove-orphans
+            }
+
+            check_health() {
+              local base="${STAGING_HEALTHCHECK_URL%/}"
+              local attempt
+              for attempt in $(seq 1 30); do
+                if curl --fail --silent "$base/healthz" >/dev/null &&
+                   curl --fail --silent "$base/readyz" >/dev/null; then
+                  return 0
+                fi
+                sleep 10
+              done
+              return 1
+            }
+
+            if ! deploy_revision "$IMAGE_TAG" || ! check_health; then
+              echo "Staging failed health checks for $IMAGE_TAG" >&2
+              if [[ -n "$PREVIOUS_TAG" ]]; then
+                echo "Attempting rollback to $PREVIOUS_TAG" >&2
+                deploy_revision "$PREVIOUS_TAG"
+                check_health || echo "Rollback health check also failed" >&2
+              else
+                echo "No known-good revision exists; first deployment needs manual recovery" >&2
+              fi
+              docker logout ghcr.io >/dev/null 2>&1 || true
+              exit 1
+            fi
+
+            printf '%s\n' "$IMAGE_TAG" > "$STATE_FILE"
+            docker logout ghcr.io >/dev/null 2>&1 || true
+            echo "Staging is healthy at $IMAGE_TAG"
