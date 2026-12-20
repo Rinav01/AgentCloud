@@ -9,7 +9,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 # Production backend only (fixed ports 8000/5432/6379). A dev checkout uses scripts/dev.sh.
-_project="$(grep -E '^COMPOSE_PROJECT_NAME=' .env 2>/dev/null | head -1 | cut -d= -f2- | awk '{print $1}')"
+# "|| true": production .env has no COMPOSE_PROJECT_NAME, and grep's exit 1 would otherwise abort the
+# script silently under `set -eo pipefail`.
+_project="$(grep -E '^COMPOSE_PROJECT_NAME=' .env 2>/dev/null | head -1 | cut -d= -f2- | awk '{print $1}' || true)"
 if [ -n "$_project" ] && [ "$_project" != agentcloud ]; then
   echo "run-backend.sh is for production; this .env is project '$_project'. Use scripts/dev.sh up." >&2
   exit 2

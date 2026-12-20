@@ -1,0 +1,81 @@
+# How to check AgentCloud logs yourself
+
+Run everything on krs-server-1 as `mldom`, from `/home/mldom/Documents/AgentCloud`.
+Times in `journalctl` are server local time (IST). Docker and Postgres logs are UTC.
+
+## 1. Is everything up?
+
+```bash
+systemctl --user status agentcloud-backend agentcloud-frontend --no-pager | grep -E 'Active:'
+docker ps --format '{{.Names}}\t{{.Status}}' | sort
+scripts/restart-edge.sh --verify          # every line must say OK
+curl -s -o /dev/null -w 'backend  %{http_code}\n' http://127.0.0.1:8000/healthz
+curl -s -o /dev/null -w 'frontend %{http_code}\n' http://127.0.0.1:3000/
+```
+
+`activating (auto-restart)` means the service is crash-looping. Read its log (section 2).
+
+## 2. Backend (API, login, pipeline)
+
+```bash
+journalctl --user -u agentcloud-backend -f                       # live
+journalctl --user -u agentcloud-backend -n 200 --no-pager        # last 200 lines
+journalctl --user -u agentcloud-backend --since "-30min" -p warning --no-pager   # recent warnings and errors
+journalctl --user -u agentcloud-backend --since "-1h" --no-pager | grep -E "auth/(login|me)"   # login problems
+journalctl --user -u agentcloud-backend --no-pager | grep -E "Traceback|OperationalError|ERROR" | tail -20
+```
+
+Crash loop: if the service restarts every few seconds and prints nothing useful, run the start script
+by hand to see its error: `timeout 20 bash -x scripts/run-backend.sh 2>&1 | tail -20`
+
+## 3. Frontend (website, login redirects)
+
+```bash
+journalctl --user -u agentcloud-frontend -n 100 --no-pager
+```
+
+A redirect back to `/login` after a successful login is decided in `apps/web/proxy.ts`.
+It calls the backend's `/api/auth/me`, so look at the backend log for a 401 on that URL.
+
+## 4. Docker containers
+
+```bash
+docker logs --since 30m agentcloud-docker-tester-1     # builds and sandboxes
+docker logs --since 30m agentcloud-app-router-1        # routing to deployed apps
+docker logs --since 30m agentcloud-traefik-1           # edge proxy
+docker logs --since 30m agentcloud-postgres-1 2>&1 | grep -E "FATAL|PANIC|ERROR"
+docker logs --since 30m agentcloud-cloudflared         # public tunnel
+docker logs -f app-<slug>                              # one deployed app (docker ps shows the name)
+```
+
+## 5. A deployment's own log
+
+The dashboard shows live build logs on the deployment page. Those are also stored in the database:
+
+```bash
+docker exec agentcloud-postgres-1 psql -U agentcloud -d agentcloud -c \
+ "select created_at, state, left(error,300) from deployment_events where error is not null order by created_at desc limit 10;"
+
+docker exec agentcloud-postgres-1 psql -U agentcloud -d agentcloud -c \
+ "select id, state, left(coalesce(error,''),200), updated_at from deployments order by updated_at desc limit 5;"
+```
+
+In the log text, `[BUILD:...]` lines are the Docker build, `[REMEDIATE]` lines are the AI fix agent,
+and `[PIPELINE] State -> ERROR (...)` carries the reason a deployment failed.
+
+## 6. What common errors mean
+
+| Log text | Meaning | Check |
+| --- | --- | --- |
+| `password authentication failed for user "agentcloud"` | `.env` password does not match the database | Compare `POSTGRES_PASSWORD` in `.env`; test a TCP login |
+| `504 DEADLINE_EXCEEDED` | The AI model call timed out | Raise `LLM_TIMEOUT_SECONDS` in `.env`; check `GEMINI_MODEL` |
+| `Session has been revoked` / `Missing bearer session token` | Login session was rejected | Backend log lines for `/api/auth/me` |
+| `Could not resolve "./x"` in a build | A file name differs only by upper/lower case (fails on Linux) | Fix the import in the user's repo |
+| `build-placeholder-value` in a build error | A public `VITE_*` variable was not provided | Add it in the Secrets step |
+| `Main process exited, code=exited, status=1` repeating | Backend start script is failing | `bash -x scripts/run-backend.sh` |
+
+## 7. Safe rules
+
+- Do not run `docker compose down`, and do not recreate `postgres`, `redis` or `cloudflared`.
+- Never paste `.env` contents into chats or tickets. Share log lines only after removing tokens and passwords.
+- To roll back a deploy, follow the Rollback section of `docs/deployment/switch-production-to-main.md`.
