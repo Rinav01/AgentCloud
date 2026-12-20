@@ -52,6 +52,7 @@ class TesterSettings:
     # No defaults: from_env() fails loudly if APPS_DOMAIN / APPS_SCHEME are unset.
     apps_domain: str = ""
     apps_scheme: str = ""
+    apps_dev_port: int | None = None
     control_plane_host: str = ""
     apps_network: str = "agentcloud-apps"
     app_cpu_limit: float = 1.0
@@ -82,6 +83,7 @@ class TesterSettings:
             test_timeout_seconds=int(env.get("TEST_TIMEOUT_SECONDS", "90")),
             apps_domain=url_cfg.domain,
             apps_scheme=url_cfg.scheme,
+            apps_dev_port=url_cfg.port,
             control_plane_host=env.get("CONTROL_PLANE_HOST", "").strip().lower(),
             apps_network=env.get("APPS_NETWORK", "agentcloud-apps"),
             app_cpu_limit=float(env.get("APP_CPU_LIMIT", "1.0")),
@@ -91,7 +93,7 @@ class TesterSettings:
         )
 
     def app_url(self, slug: str) -> str:
-        return build_public_url(slug, PublicUrlConfig(scheme=self.apps_scheme, domain=self.apps_domain))
+        return build_public_url(slug, PublicUrlConfig(scheme=self.apps_scheme, domain=self.apps_domain, port=self.apps_dev_port))
 
 
 settings = TesterSettings.from_env()

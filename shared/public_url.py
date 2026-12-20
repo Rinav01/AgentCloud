@@ -6,6 +6,11 @@ fallback hostnames, ports or schemes: if configuration is missing the process
 refuses to start (:func:`load_public_url_config`).
 
     https://<slug>.<APPS_DOMAIN>      one DNS label deep, no port, no path prefix
+
+Exception for local development only: a stack with ``AGENTCLOUD_INSTANCE`` set (never
+production) may set ``APPS_DEV_PORT`` so links point at its app-router on a non-standard
+port, e.g. ``http://<slug>.localhost:18081``. Without AGENTCLOUD_INSTANCE the variable is
+rejected, so a production URL can never carry a port.
 """
 
 from __future__ import annotations
@@ -31,6 +36,7 @@ class PublicUrlConfigError(RuntimeError):
 class PublicUrlConfig:
     scheme: str
     domain: str
+    port: int | None = None  # dev stacks only (APPS_DEV_PORT); always None in production
 
 
 def load_public_url_config(env: Mapping[str, str] | None = None) -> PublicUrlConfig:
@@ -50,7 +56,24 @@ def load_public_url_config(env: Mapping[str, str] | None = None) -> PublicUrlCon
         raise PublicUrlConfigError(
             f"APPS_DOMAIN must be a bare hostname (no scheme, port or path), got {domain!r}"
         )
-    return PublicUrlConfig(scheme=scheme, domain=domain)
+    port = _load_dev_port(env)
+    return PublicUrlConfig(scheme=scheme, domain=domain, port=port)
+
+
+def _load_dev_port(env: Mapping[str, str]) -> int | None:
+    raw = (env.get("APPS_DEV_PORT") or "").strip()
+    if not raw:
+        return None
+    if not (env.get("AGENTCLOUD_INSTANCE") or "").strip():
+        raise PublicUrlConfigError(
+            "APPS_DEV_PORT is only allowed in a dev stack (AGENTCLOUD_INSTANCE set); "
+            "production app URLs never carry a port."
+        )
+    if (env.get("ENVIRONMENT") or "").strip().lower() in {"production", "prod"}:
+        raise PublicUrlConfigError("APPS_DEV_PORT must not be set when ENVIRONMENT=production")
+    if not raw.isdigit() or not 1 <= int(raw) <= 65535:
+        raise PublicUrlConfigError(f"APPS_DEV_PORT must be a port number, got {raw!r}")
+    return int(raw)
 
 
 def validate_slug(slug: str, *, extra_reserved: frozenset[str] | set[str] = frozenset()) -> str:
@@ -67,7 +90,8 @@ def build_public_url(slug: str, config: PublicUrlConfig | None = None) -> str:
     """The one and only URL builder: ``{APPS_SCHEME}://{slug}.{APPS_DOMAIN}``."""
     cfg = config or load_public_url_config()
     validate_slug(slug)
-    return f"{cfg.scheme}://{slug}.{cfg.domain}"
+    port = f":{cfg.port}" if cfg.port else ""
+    return f"{cfg.scheme}://{slug}.{cfg.domain}{port}"
 
 
 def public_host(slug: str, config: PublicUrlConfig | None = None) -> str:
