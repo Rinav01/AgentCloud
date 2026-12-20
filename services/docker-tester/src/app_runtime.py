@@ -20,6 +20,7 @@ from typing import Any, Callable, Iterator, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from sandbox.config import parse_memory_to_bytes
+import instance
 from settings import TesterSettings
 from shared.public_url import validate_slug as _shared_validate_slug
 
@@ -314,9 +315,9 @@ class DatabaseProvisioner:
     def resource_names(self, deployment_id: str) -> tuple[str, str, str]:
         short = _db_short_id(deployment_id)
         return (
-            f"agentcloud-db-{short}",
-            f"agc-db-{short}",
-            f"agc-pgdata-{short}",
+            instance.scoped(f"agentcloud-db-{short}"),
+            instance.scoped(f"agc-db-{short}"),
+            instance.scoped(f"agc-pgdata-{short}"),
         )
 
     def provision(self, deployment_id: str, db_name: str = "app") -> dict[str, Any]:
@@ -325,7 +326,7 @@ class DatabaseProvisioner:
         password = secrets.token_hex(16)
         user = "agentcloud"
         labels = {
-            "agentcloud.managed": "true",
+            **instance.managed_labels(),
             LABEL_KIND: "db",
             LABEL_DEPLOYMENT: deployment_id,
         }
@@ -454,7 +455,7 @@ class DatabaseProvisioner:
             "network": run_net,
             "environment": runtime_env,
             "labels": {
-                "agentcloud.managed": "true",
+                **instance.managed_labels(),
                 LABEL_KIND: "db-migrate",
                 LABEL_DEPLOYMENT: deployment_id,
             },
@@ -573,7 +574,7 @@ class AppTester:
         db_targets = extract_db_targets(runtime_env)
         allow_external_net = bool(db_targets)
         run_id = uuid.uuid4().hex[:10]
-        labels = {"agentcloud.managed": "true", LABEL_KIND: "test", LABEL_DEPLOYMENT: deployment_id}
+        labels = {**instance.managed_labels(), LABEL_KIND: "test", LABEL_DEPLOYMENT: deployment_id}
         started = time.monotonic()
         network = app = probe = None
         logs = ""
@@ -810,7 +811,7 @@ class AppDeployer:
         key = tenant_id or slug or "default"
         import hashlib
         digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
-        return f"agentcloud-tenant-{digest}"
+        return f"{instance.tenant_network_prefix()}{digest}"
 
     def _attach_router_to_network(self, network_name: str) -> None:
         """Attach app-router to the isolated tenant network so no shared app network is needed."""
@@ -830,7 +831,7 @@ class AppDeployer:
             logger.warning("could not attach app-router to %s: %s", network_name, exc)
 
     def _router_container(self) -> Any | None:
-        for router_name in ("agentcloud-app-router-1", "app-router"):
+        for router_name in instance.router_container_names():
             try:
                 return self.client.containers.get(router_name)
             except Exception:
@@ -875,7 +876,7 @@ class AppDeployer:
         except Exception:
             return []
         nets = (attrs.get("NetworkSettings", {}) or {}).get("Networks") or {}
-        return [n for n in nets if n.startswith("agentcloud-tenant-")]
+        return [n for n in nets if n.startswith(instance.tenant_network_prefix())]
 
     def _recreate_network_with_icc(self, net: Any) -> bool:
         name = net.name
@@ -966,7 +967,7 @@ class AppDeployer:
         try:
             self.client.networks.get(target_net)
         except Exception:
-            labels = {"agentcloud.managed": "true"}
+            labels = instance.managed_labels()
             if tenant_id:
                 labels["agentcloud.tenant"] = tenant_id[:64]
             self.client.networks.create(
@@ -1001,7 +1002,7 @@ class AppDeployer:
             env, client=self.client, apps_network=self.settings.apps_network
         )
         runtime_env = _apply_node_network_defaults(runtime_env)
-        name = f"app-{slug}"
+        name = instance.app_container_name(slug)
         target_network = self.ensure_network(tenant_id=tenant_id or deployment_id, slug=slug)
         existing = None
         previous_image: str | None = None
@@ -1014,7 +1015,7 @@ class AppDeployer:
             existing = None
 
         labels = {
-            "agentcloud.managed": "true",
+            **instance.managed_labels(),
             LABEL_KIND: "app",
             LABEL_SLUG: slug,
             LABEL_DEPLOYMENT: deployment_id,
@@ -1189,7 +1190,7 @@ class AppDeployer:
         validate_slug(slug)
         if not previous_image or not isinstance(previous_image, str):
             raise ValueError("previous_image is required for rollback")
-        name = f"app-{slug}"
+        name = instance.app_container_name(slug)
         self._remove_container(name)
         result = self.deploy(
             slug=slug,
@@ -1214,7 +1215,7 @@ class AppDeployer:
         labels = container.labels or {}
         port = int(labels.get(LABEL_PORT) or 0)
         if port:
-            self._sync_app_router("upsert", slug, upstream_host=f"app-{slug}", port=port)
+            self._sync_app_router("upsert", slug, upstream_host=instance.app_container_name(slug), port=port)
         return {"slug": slug, "status": "running"}
 
     def _remove_tenant_egress_firewall(self, network_name: str, net_id: str) -> None:
@@ -1249,7 +1250,7 @@ class AppDeployer:
             logger.debug("Failed to clean up tenant egress firewall for %s: %s", network_name, exc)
 
     def _cleanup_tenant_network_if_unused(self, network_name: str) -> None:
-        if not network_name or not network_name.startswith("agentcloud-tenant-"):
+        if not network_name or not network_name.startswith(instance.tenant_network_prefix()):
             return
         try:
             net = self.client.networks.get(network_name)
@@ -1263,11 +1264,11 @@ class AppDeployer:
             non_router = [
                 cid
                 for cid, info in containers.items()
-                if (info.get("Name") or "") not in {"agentcloud-app-router-1", "app-router"}
+                if (info.get("Name") or "") not in set(instance.router_container_names())
             ]
             if non_router:
                 return
-            for router_name in ("agentcloud-app-router-1", "app-router"):
+            for router_name in instance.router_container_names():
                 try:
                     router = self.client.containers.get(router_name)
                     net.disconnect(router, force=True)
@@ -1290,10 +1291,10 @@ class AppDeployer:
             image = attrs.get("Config", {}).get("Image")
             dep_id = (container.labels or {}).get(LABEL_DEPLOYMENT, "")
             nets = (attrs.get("NetworkSettings", {}) or {}).get("Networks") or {}
-            tenant_nets = [n for n in nets if n.startswith("agentcloud-tenant-")]
+            tenant_nets = [n for n in nets if n.startswith(instance.tenant_network_prefix())]
         except LookupError:
             container = None
-        self._remove_container(f"app-{slug}")
+        self._remove_container(instance.app_container_name(slug))
         self._sync_app_router("delete", slug)
         for net_name in tenant_nets:
             self._cleanup_tenant_network_if_unused(net_name)
@@ -1349,7 +1350,7 @@ class AppDeployer:
 
     def list_apps(self) -> list[dict[str, Any]]:
         apps = []
-        for c in self.client.containers.list(all=True, filters={"label": [f"{LABEL_KIND}=app"]}):
+        for c in instance.owned(self.client.containers.list(all=True, filters={"label": instance.label_filter(f"{LABEL_KIND}=app")})):
             labels = c.labels or {}
             nets = list(((c.attrs or {}).get("NetworkSettings", {}).get("Networks") or {}).keys())
             apps.append({
@@ -1367,7 +1368,7 @@ class AppDeployer:
     def _get(self, slug: str) -> Any:
         validate_slug(slug)
         try:
-            return self.client.containers.get(f"app-{slug}")
+            return self.client.containers.get(instance.app_container_name(slug))
         except Exception as exc:
             raise LookupError(f"App '{slug}' not found") from exc
 
@@ -1385,7 +1386,7 @@ def reconcile_orphans(client: Any, workspace_root: str | None) -> dict[str, Any]
     backend worker compares them with the database via ``GET /apps``.
     """
     removed_containers: list[str] = []
-    for container in client.containers.list(all=True, filters={"label": ["agentcloud.managed=true"]}):
+    for container in instance.owned(client.containers.list(all=True, filters={"label": instance.label_filter("agentcloud.managed=true")})):
         labels = container.labels or {}
         if labels.get(LABEL_KIND) == "app":
             continue
@@ -1397,7 +1398,7 @@ def reconcile_orphans(client: Any, workspace_root: str | None) -> dict[str, Any]
                 pass
 
     removed_networks: list[str] = []
-    for network in client.networks.list(filters={"label": ["agentcloud.managed=true"]}):
+    for network in instance.owned(client.networks.list(filters={"label": instance.label_filter("agentcloud.managed=true")})):
         if network.name.startswith(("sbx-net-", "agc-test-")):
             try:
                 network.remove()
@@ -1414,7 +1415,7 @@ def reconcile_orphans(client: Any, workspace_root: str | None) -> dict[str, Any]
                     shutil.rmtree(child, ignore_errors=True)
                     removed_dirs.append(child.name)
 
-    apps = [c.name for c in client.containers.list(all=True, filters={"label": [f"{LABEL_KIND}=app"]})]
+    apps = [c.name for c in instance.owned(client.containers.list(all=True, filters={"label": instance.label_filter(f"{LABEL_KIND}=app")}))]
     return {
         "removed_containers": removed_containers,
         "removed_networks": removed_networks,

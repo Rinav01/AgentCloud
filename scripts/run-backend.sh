@@ -8,13 +8,20 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
+# Production backend only (fixed ports 8000/5432/6379). A dev checkout uses scripts/dev.sh.
+_project="$(grep -E '^COMPOSE_PROJECT_NAME=' .env 2>/dev/null | head -1 | cut -d= -f2- | awk '{print $1}')"
+if [ -n "$_project" ] && [ "$_project" != agentcloud ]; then
+  echo "run-backend.sh is for production; this .env is project '$_project'. Use scripts/dev.sh up." >&2
+  exit 2
+fi
+
 docker compose up -d --no-recreate postgres redis docker-tester app-router >/dev/null  # never recreate here: use scripts/restart-edge.sh
 
 ip_of() { docker inspect "$1" --format '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' | awk '{print $1}'; }
 
 export POSTGRES_HOST="${POSTGRES_HOST_OVERRIDE:-127.0.0.1}"       # postgres publishes 127.0.0.1:5432
 export REDIS_URL="redis://127.0.0.1:6379/0"                       # redis publishes 127.0.0.1:6379
-TESTER_IP="$(ip_of agentcloud-docker-tester-1)"
+TESTER_IP="$(ip_of "$(docker compose ps -q docker-tester)")"
 [ -n "$TESTER_IP" ] || { echo "docker-tester has no IP; is it running?" >&2; exit 1; }
 export DOCKER_TESTER_URL="http://${TESTER_IP}:9999"
 # NOTE: DOCKER_TESTER_TOKEN is deliberately NOT read from the running container: it comes from .env,

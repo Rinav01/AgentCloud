@@ -47,6 +47,13 @@ except ImportError:
     from models.repository import Repository  # noqa: F401
     from models.user import User  # noqa: F401
 
+# A dev stack (AGENTCLOUD_INSTANCE set) must never migrate production's database.
+try:
+    from apps.backend.env_validation import assert_dev_isolation
+except ImportError:
+    from env_validation import assert_dev_isolation
+assert_dev_isolation(db_url or "")
+
 config = context.config
 
 if config.config_file_name is not None:

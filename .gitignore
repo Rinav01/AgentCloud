@@ -17,6 +17,7 @@ __pycache__/
 .env
 .env.*
 !.env.example
+!.env.development.example
 *.pem
 
 # Node / Frontend build outputs
