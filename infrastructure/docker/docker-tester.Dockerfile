@@ -13,6 +13,7 @@ RUN pip install -r services/docker-tester/requirements.txt
 
 COPY services/docker-tester/src services/docker-tester/src
 COPY guardrails guardrails
+COPY shared shared
 ENV PYTHONPATH="/app:/app/services/docker-tester/src"
 
 # Runs as uid 10001; compose adds the host's docker group (DOCKER_GID) for socket access.

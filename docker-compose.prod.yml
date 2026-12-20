@@ -133,7 +133,6 @@ services:
       APPS_SCHEME: https
       APPS_ENTRYPOINT: websecure
       APPS_CERT_RESOLVER: le
-      APPS_PUBLIC_PORT: ""
     group_add:
       - "${DOCKER_GID:?set DOCKER_GID (stat -c %g /var/run/docker.sock)}"
     volumes:

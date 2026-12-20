@@ -1,6 +1,5 @@
 # Everything needed to run every test suite locally:  pip install -r requirements-dev.txt
 -r apps/backend/requirements.txt
--r apps/frontend/requirements.txt
 -r services/docker-tester/requirements.txt
 -r services/app-router/requirements.txt
 pytest==9.1.1

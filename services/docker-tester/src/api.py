@@ -10,6 +10,7 @@ from __future__ import annotations
 import hmac
 import logging
 import threading
+import asyncio
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -145,11 +146,32 @@ def create_app(
                 logger.info("startup reconciliation", extra={"report": report})
             except Exception as exc:  # Docker not reachable yet; /readyz will report it
                 logger.warning("startup reconciliation skipped: %s", exc)
+        if reconcile_on_startup:
+            try:
+                logger.info("startup edge repair: %s", app.state.deployer.repair_networks())
+            except Exception as exc:
+                logger.warning("startup edge repair skipped: %s", exc)
         try:
             server_obs.start()
         except Exception as exc:
             logger.warning("failed to start server observability sampler: %s", exc)
+
+        async def _edge_heal_loop() -> None:
+            # Recreating app-router (or any compose edge container) drops its tenant-network
+            # attachments; re-attach + re-register routes every 30s so no manual step is ever needed.
+            while True:
+                await asyncio.sleep(30)
+                try:
+                    report = await asyncio.to_thread(app.state.deployer.repair_networks)
+                    if report["healed_networks"] or report["router_attached"]:
+                        logger.warning("edge self-heal: %s", report)
+                except Exception as exc:
+                    logger.debug("edge self-heal skipped: %s", exc)
+
+        heal_task = asyncio.create_task(_edge_heal_loop()) if reconcile_on_startup else None
         yield
+        if heal_task:
+            heal_task.cancel()
         server_obs.stop()
 
     app = FastAPI(title="AgentCloud docker-tester", lifespan=lifespan)
@@ -187,13 +209,6 @@ def create_app(
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
         return {"status": "ok"}
-
-    @app.get("/traefik/dynamic")
-    def traefik_dynamic(request: Request, token: str = Query(default="")) -> dict[str, Any]:
-        expected = request.app.state.settings.traefik_provider_token
-        if not expected or not hmac.compare_digest(token, expected):
-            raise HTTPException(status_code=401, detail="Invalid provider token")
-        return request.app.state.deployer.traefik_dynamic_config()
 
     app.include_router(_build_router())
     app.include_router(observability_router)
@@ -381,6 +396,10 @@ def _build_router() -> APIRouter:
     @router.get("/apps")
     def list_apps(request: Request) -> dict[str, Any]:
         return {"apps": request.app.state.deployer.list_apps()}
+
+    @router.post("/apps/repair-networks")
+    def repair_networks(request: Request) -> dict[str, Any]:
+        return request.app.state.deployer.repair_networks()
 
     @router.post("/apps/{slug}/stop")
     def stop_app(slug: str, request: Request) -> dict[str, Any]:

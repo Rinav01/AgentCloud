@@ -120,10 +120,55 @@ def _durable_remediation_result(deployment_id: str) -> tuple[str, dict[str, Any]
     )
 
 
+_DIFF_HEADER = re.compile(r"^diff --git a/(.+?) b/(.+)$")
+
+
+def _files_from_diff(git_diff: str) -> list[str]:
+    """List changed paths from ``diff --git`` headers (deleted files get the ``[DELETED] `` prefix)."""
+    files: list[str] = []
+    lines = git_diff.splitlines()
+    for idx, line in enumerate(lines):
+        m = _DIFF_HEADER.match(line)
+        if not m:
+            continue
+        if line.startswith("--- git status ---"):
+            break
+        path = m.group(2)
+        deleted = any(
+            nxt.startswith("deleted file mode")
+            for nxt in lines[idx + 1 : idx + 4]
+        )
+        entry = f"[DELETED] {path}" if deleted else path
+        if entry not in files:
+            files.append(entry)
+    return files
+
+
+def _job_has_diff(job: Any) -> bool:
+    result = getattr(job, "result", None) or {}
+    return bool((result.get("git_diff") or "").strip().split("--- git status ---")[0].strip())
+
+
+def _best_job_with_diff(deployment: Deployment, jobs, latest: Any) -> Any:
+    """The latest job, unless it produced no diff (e.g. a failed/reverted retry) and an earlier one did."""
+    if latest is not None and _job_has_diff(latest):
+        return latest
+    try:
+        all_jobs = jobs.list_for(deployment.id) if hasattr(jobs, "list_for") else []
+    except Exception:
+        all_jobs = []
+    for candidate in reversed(list(all_jobs)):
+        if _job_has_diff(candidate):
+            return candidate
+    return latest
+
+
 def _build_changes_payload(deployment_id: str, state: Any, result: dict[str, Any]) -> dict[str, Any]:
     git_diff: str = result.get("git_diff", "") or ""
     changes = []
-    for file_path in result.get("files_changed", []):
+    # Some runs record a diff but an empty file list; derive the list from the diff itself.
+    changed_files = list(result.get("files_changed") or []) or _files_from_diff(git_diff)
+    for file_path in changed_files:
         if file_path.startswith("[DELETED] "):
             actual_path = file_path[len("[DELETED] "):]
             file_diff = _extract_file_diff(actual_path, git_diff) or f"--- {actual_path}\n+++ /dev/null\n"
@@ -333,6 +378,7 @@ async def get_sandbox_changes(
         job = _latest_job(deployment, jobs)
     except HTTPException:
         job = None
+    job = _best_job_with_diff(deployment, jobs, job)
 
     if job is None or not job.result:
         synth = _durable_remediation_result(deployment.id)

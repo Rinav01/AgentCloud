@@ -79,8 +79,7 @@ def test_known_good_app_builds_passes_and_deploys(client, settings, tmp_path):
         assert "no-new-privileges:true" in container.attrs["HostConfig"]["SecurityOpt"]
         assert container.attrs["Config"]["User"] == "10001:10001"
         assert deployed["url"] == f"http://{slug}.apps.test"
-        routers = deployer.traefik_dynamic_config()["http"]["routers"]
-        assert f"app-{slug}" in routers
+        assert any(a["slug"] == slug for a in deployer.list_apps())
     finally:
         deployer.remove(slug)
         for net in client.networks.list(names=[settings.apps_network]):

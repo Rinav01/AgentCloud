@@ -1303,6 +1303,7 @@ async def cancel_deployment(
 @router.post("/{deployment_id}/approve")
 async def approve_deployment(
     deployment_id: str,
+    request: Request,
     body: ApprovalRequest | None = None,
     authorization: str = Header(default=""),
     sessions=Depends(get_session_store),
@@ -1310,9 +1311,8 @@ async def approve_deployment(
     orchestrator: DeploymentOrchestrator = Depends(get_orchestrator),
     queue: PipelineQueue = Depends(get_pipeline_queue),
 ):
-    from session_auth import bearer_token
-    token = bearer_token(authorization)
-    session = get_current_session(token, sessions)
+    # Browser clients authenticate with the HttpOnly session cookie, not an Authorization header.
+    session = get_current_session(request, authorization, sessions)
 
     record = deployment_store.get(deployment_id)
     if record is not None:

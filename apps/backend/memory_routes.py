@@ -9,17 +9,19 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 
 try:
     from hindsight_memory import default_memory_service
     from memory_demo import run_seeded_demo_sequence
+    from session_auth import get_current_session, require_admin
 except ImportError:
     from apps.backend.hindsight_memory import default_memory_service
     from apps.backend.memory_demo import run_seeded_demo_sequence
+    from apps.backend.session_auth import get_current_session, require_admin
 
-router = APIRouter(prefix="/memory", tags=["memory"])
+router = APIRouter(prefix="/memory", tags=["memory"], dependencies=[Depends(get_current_session)])
 
 
 class ToggleMemoryRequest(BaseModel):
@@ -33,18 +35,25 @@ class RunDemoRequest(BaseModel):
 
 @router.get("/status")
 def get_memory_status() -> dict[str, Any]:
+    health = default_memory_service.health()
     return {
         "enabled": default_memory_service.enabled,
-        "configured": default_memory_service._get_client() is not None,
+        "configured": default_memory_service.config_problem() is None,
+        "available": health["state"] == "available",
+        "state": health["state"],
+        "reason": health["reason"],
+        "bank_exists": health["bank_exists"],
+        "latency_ms": health["latency_ms"],
         "base_url": default_memory_service.base_url,
         "workspace_bank_id": default_memory_service.default_bank_id,
         "demo_bank_id": default_memory_service.demo_bank_id,
     }
 
 
-@router.post("/toggle")
+@router.post("/toggle", dependencies=[Depends(require_admin)])
 def toggle_memory(body: ToggleMemoryRequest) -> dict[str, Any]:
     default_memory_service.enabled = bool(body.enabled)
+    default_memory_service._health_cache = None
     return {"enabled": default_memory_service.enabled}
 
 

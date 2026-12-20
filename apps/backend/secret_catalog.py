@@ -198,3 +198,44 @@ def detect_localhost_url_issues(env_values: dict[str, str] | None) -> list[dict[
         })
     return issues
 
+
+
+_PUBLIC_ENV_PREFIXES = ("VITE_", "NEXT_PUBLIC_", "REACT_APP_", "EXPO_PUBLIC_", "PUBLIC_", "NUXT_PUBLIC_")
+_SECRET_VALUE_PATTERNS = (
+    re.compile(r"^sk-[A-Za-z0-9_\-]{20,}$"),
+    re.compile(r"^sk_(live|test)_[A-Za-z0-9]{16,}$"),
+    re.compile(r"^(ghp|gho|ghs|github_pat)_[A-Za-z0-9_]{20,}$"),
+    re.compile(r"^AKIA[0-9A-Z]{16}$"),
+    re.compile(r"^xox[abprs]-[A-Za-z0-9-]{10,}$"),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+)
+_SECRET_KEY_HINTS = ("OPENAI", "ANTHROPIC", "SECRET", "PRIVATE_KEY", "SERVICE_ROLE", "STRIPE_SECRET", "GROQ", "GEMINI")
+
+
+def detect_public_secret_vars(env_values: dict[str, str] | None) -> list[dict[str, Any]]:
+    """Warn when a browser-exposed variable (VITE_*, NEXT_PUBLIC_*, ...) looks like a server-side secret.
+
+    Firebase web keys are designed to be public and are not flagged.
+    """
+    issues: list[dict[str, Any]] = []
+    for key, raw in sorted((env_values or {}).items()):
+        if not key.startswith(_PUBLIC_ENV_PREFIXES):
+            continue
+        val = raw.strip() if isinstance(raw, str) else ""
+        by_value = any(p.search(val) for p in _SECRET_VALUE_PATTERNS) if val else False
+        by_name = any(h in key.upper() for h in _SECRET_KEY_HINTS)
+        if not (by_value or by_name):
+            continue
+        issues.append({
+            "id": f"PUBLIC_SECRET_{key}",
+            "severity": "warning",
+            "deployment_blocking": False,
+            "component": "environment",
+            "key": key,
+            "message": (
+                f"{key} is exposed to every visitor's browser because of its public prefix, but it looks like a "
+                "server-side secret. Anyone can read it from the page source and spend your quota. Move the call "
+                "behind a small backend/serverless proxy that holds the key at runtime, and rotate this key."
+            ),
+        })
+    return issues

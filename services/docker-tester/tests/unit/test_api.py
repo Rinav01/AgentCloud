@@ -23,7 +23,7 @@ def setup(tmp_path):
     manager = SandboxManager(provider_factory=lambda: FakeProvider(tmp_path, handler))
     docker_client = MagicMock()
     docker_client.containers.list.return_value = []
-    settings = TesterSettings(token=TOKEN, traefik_provider_token="traefik-token")
+    settings = TesterSettings(token=TOKEN, apps_domain="apps.example.com", apps_scheme="https")
     app = create_app(settings=settings, manager=manager, client_provider=lambda: docker_client, reconcile_on_startup=False)
     return TestClient(app), manager, docker_client
 
@@ -77,14 +77,9 @@ def test_test_and_deploy_validate_image_names(setup):
     assert resp.status_code == 400
 
 
-def test_traefik_feed_uses_its_own_token(setup):
+def test_traefik_provider_endpoint_is_gone(setup):
     client, _, _ = setup
-    assert client.get("/traefik/dynamic").status_code == 401
-    assert client.get("/traefik/dynamic", params={"token": TOKEN}).status_code == 401
-    res = client.get("/traefik/dynamic", params={"token": "traefik-token"})
-    assert res.status_code == 200
-    body = res.json()
-    assert "control-plane-root" in body["http"]["routers"]
+    assert client.get("/traefik/dynamic", params={"token": TOKEN}).status_code == 404
 
 
 # -- observability (moved from the backend) ------------------------------------------------
