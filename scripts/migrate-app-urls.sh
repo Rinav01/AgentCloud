@@ -7,7 +7,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"; cd "$ROOT"
 envv() { grep -E "^$1=" .env | head -1 | cut -d= -f2- | awk '{print $1}'; }
 SCHEME="$(envv APPS_SCHEME)"; DOMAIN="$(envv APPS_DOMAIN)"
 [ -n "$SCHEME" ] && [ -n "$DOMAIN" ] || { echo "APPS_SCHEME/APPS_DOMAIN missing in .env" >&2; exit 2; }
-psql_() { docker exec -i agentcloud-postgres-1 psql -v ON_ERROR_STOP=1 -U "$(envv POSTGRES_USER)" -d "$(envv POSTGRES_DB)" -v scheme="$SCHEME" -v domain="$DOMAIN" "$@"; }
+# The postgres container of this checkout's compose project (COMPOSE_PROJECT_NAME from .env, default agentcloud).
+PG_CID="$(docker compose ps -q postgres)"; [ -n "$PG_CID" ] || { echo "postgres container is not running" >&2; exit 2; }
+psql_() { docker exec -i "$PG_CID" psql -v ON_ERROR_STOP=1 -U "$(envv POSTGRES_USER)" -d "$(envv POSTGRES_DB)" -v scheme="$SCHEME" -v domain="$DOMAIN" "$@"; }
 
 read -r -d '' PICK <<'SQL' || true
 SELECT id, slug, url, deployment_handle, deployment_result FROM deployments
