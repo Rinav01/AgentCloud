@@ -46,22 +46,63 @@ function Row({ k, v, mono = false }: { k: string; v: React.ReactNode; mono?: boo
   );
 }
 
-function DetectVisual() {
+function TermStatusMeta({
+  label,
+  dotClass,
+  reducedMotion,
+}: {
+  label: string;
+  dotClass: string;
+  reducedMotion: boolean;
+}) {
   return (
-    <ProductFrame title="Detection report">
+    <span className="inline-flex items-center gap-1.5 text-zinc-400">
+      <span className="relative inline-flex h-1.5 w-1.5" aria-hidden="true">
+        <span
+          className={cn(
+            "absolute inset-0 rounded-full opacity-60",
+            dotClass,
+            !reducedMotion && "ac-term-pulse-dot"
+          )}
+        />
+        <span className={cn("relative h-1.5 w-1.5 rounded-full", dotClass)} />
+      </span>
+      {label}
+    </span>
+  );
+}
+
+function DetectVisual({ reducedMotion }: { reducedMotion: boolean }) {
+  const rows: { k: string; v: React.ReactNode; mono?: boolean }[] = [
+    { k: "Framework", v: "FastAPI" },
+    { k: "Runtime", v: "Python 3.12" },
+    { k: "Entrypoint", v: "main:app", mono: true },
+    { k: "Port", v: "8000", mono: true },
+    { k: "Database", v: "PostgreSQL, provisioned for you" },
+    { k: "Secrets needed", v: "DATABASE_URL, SECRET_KEY", mono: true },
+  ];
+  return (
+    <ProductFrame
+      title="Detection report"
+      meta={<TermStatusMeta label="parsed" dotClass="bg-info" reducedMotion={reducedMotion} />}
+    >
       <dl>
-        <Row k="Framework" v="FastAPI" />
-        <Row k="Runtime" v="Python 3.12" />
-        <Row k="Entrypoint" v="main:app" mono />
-        <Row k="Port" v="8000" mono />
-        <Row k="Database" v="PostgreSQL, provisioned for you" />
-        <Row k="Secrets needed" v="DATABASE_URL, SECRET_KEY" mono />
+        {rows.map((r, i) => (
+          <motion.div
+            key={r.k}
+            initial={reducedMotion ? false : { opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.18, delay: 0.03 + i * 0.045, ease: [0.23, 1, 0.32, 1] }}
+          >
+            <Row k={r.k} v={r.v} mono={r.mono} />
+          </motion.div>
+        ))}
       </dl>
     </ProductFrame>
   );
 }
 
-function BuildVisual() {
+function BuildVisual({ reducedMotion }: { reducedMotion: boolean }) {
   const lines: { t: string; c?: string }[] = [
     { t: "sandbox  1 CPU · 512 MB · 100 processes", c: "text-zinc-500" },
     { t: "$ pip install -r requirements.txt" },
@@ -72,61 +113,154 @@ function BuildVisual() {
     { t: "✕ connection refused", c: "text-rose-400" },
   ];
   return (
-    <ProductFrame title="Sandbox build log" bodyClassName="p-0">
+    <ProductFrame
+      title="Sandbox build log"
+      meta={<TermStatusMeta label="sandbox" dotClass="bg-rose-400" reducedMotion={reducedMotion} />}
+      bodyClassName="p-0"
+    >
       <pre className="overflow-x-auto px-5 py-4 font-mono text-[13px] leading-7 text-zinc-300">
-        {lines.map((l, i) => (
-          <div key={i} className={l.c}>
-            {l.t}
-          </div>
-        ))}
+        {lines.map((l, i) => {
+          const isLast = i === lines.length - 1;
+          return (
+            <motion.div
+              key={i}
+              initial={reducedMotion ? false : { opacity: 0, x: -4 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ duration: 0.18, delay: 0.04 + i * 0.085, ease: [0.23, 1, 0.32, 1] }}
+              className={l.c}
+            >
+              {l.t}
+              {isLast && (
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "ml-1.5 inline-block h-[12px] w-[6px] translate-y-[2px] bg-rose-400/75",
+                    !reducedMotion && "ac-term-cursor"
+                  )}
+                />
+              )}
+            </motion.div>
+          );
+        })}
       </pre>
     </ProductFrame>
   );
 }
 
-function RepairVisual() {
+function RepairVisual({ reducedMotion }: { reducedMotion: boolean }) {
+  const diffLines = [
+    { text: '  if __name__ == "__main__":', cls: "px-5 text-zinc-500" },
+    { text: '−     uvicorn.run(app, host="127.0.0.1")', cls: "bg-rose-500/[0.07] px-5 text-rose-300/90" },
+    { text: '+     uvicorn.run(app, host="0.0.0.0", port=8000)', cls: "bg-emerald-500/[0.07] px-5 text-emerald-300/90" },
+  ];
   return (
-    <ProductFrame title="Proposed fix · attempt 1 of 3" bodyClassName="p-0">
-      <div className="border-b border-line-subtle px-5 py-4">
+    <ProductFrame
+      title="Proposed fix · attempt 1 of 3"
+      meta={<TermStatusMeta label="patch" dotClass="bg-ai" reducedMotion={reducedMotion} />}
+      bodyClassName="p-0"
+    >
+      <motion.div
+        initial={reducedMotion ? false : { opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: 0.18, delay: 0.03, ease: [0.23, 1, 0.32, 1] }}
+        className="border-b border-line-subtle px-5 py-4"
+      >
         <p className="text-sm text-zinc-300">
           <span className="text-ai">Cause:</span> the server binds to 127.0.0.1, so nothing outside
           the container can reach it.
         </p>
-      </div>
+      </motion.div>
       <div className="overflow-x-auto font-mono text-[13px] leading-7">
         <div className="min-w-max">
-          <div className="px-5 text-zinc-500">  if __name__ == &quot;__main__&quot;:</div>
-          <div className="bg-rose-500/[0.07] px-5 text-rose-300/90">−     uvicorn.run(app, host=&quot;127.0.0.1&quot;)</div>
-          <div className="bg-emerald-500/[0.07] px-5 text-emerald-300/90">+     uvicorn.run(app, host=&quot;0.0.0.0&quot;, port=8000)</div>
+          {diffLines.map((line, i) => (
+            <motion.div
+              key={i}
+              initial={reducedMotion ? false : { opacity: 0, clipPath: "inset(0 100% 0 0)" }}
+              animate={{ opacity: 1, clipPath: "inset(0 0% 0 0)" }}
+              transition={{ duration: 0.24, delay: 0.12 + i * 0.08, ease: [0.23, 1, 0.32, 1] }}
+              className={line.cls}
+            >
+              {line.text}
+            </motion.div>
+          ))}
         </div>
       </div>
-      <div className="border-t border-line-subtle px-5 py-3 text-sm text-zinc-400">
-        Re-tested in sandbox: <span className="text-success">200 OK in 38 ms</span>
-      </div>
+      <motion.div
+        initial={reducedMotion ? false : { opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: 0.2, delay: 0.38, ease: [0.23, 1, 0.32, 1] }}
+        className="flex items-center gap-2 border-t border-line-subtle px-5 py-3 text-sm text-zinc-400"
+      >
+        <span className="relative inline-flex h-1.5 w-1.5" aria-hidden="true">
+          <span
+            className={cn(
+              "absolute inset-0 rounded-full bg-success/60",
+              !reducedMotion && "ac-term-pulse-dot"
+            )}
+          />
+          <span className="relative h-1.5 w-1.5 rounded-full bg-success" />
+        </span>
+        <span>
+          Re-tested in sandbox: <span className="text-success">200 OK in 38 ms</span>
+        </span>
+      </motion.div>
     </ProductFrame>
   );
 }
 
-function LiveVisual() {
+function LiveVisual({ reducedMotion }: { reducedMotion: boolean }) {
+  const rows: { k: string; v: React.ReactNode; mono?: boolean }[] = [
+    { k: "Changes", v: "1 file, +1 −1" },
+    {
+      k: "Health check",
+      v: (
+        <span className="inline-flex items-center gap-1.5 text-success">
+          <span className="relative inline-flex h-1.5 w-1.5" aria-hidden="true">
+            <span
+              className={cn(
+                "absolute inset-0 rounded-full bg-success/60",
+                !reducedMotion && "ac-term-pulse-dot"
+              )}
+            />
+            <span className="relative h-1.5 w-1.5 rounded-full bg-success" />
+          </span>
+          Passing
+        </span>
+      ),
+    },
+    { k: "Code hash", v: "sha256:9f2c…e41a", mono: true },
+    { k: "URL", v: "demo-fastapi.apps.agentcloud.dev", mono: true },
+  ];
   return (
     <ProductFrame title="Ready to deploy · sign-off">
       <dl>
-        <Row k="Changes" v="1 file, +1 −1" />
-        <Row k="Health check" v={<span className="text-success">Passing</span>} />
-        <Row k="Code hash" v="sha256:9f2c…e41a" mono />
-        <Row k="URL" v="demo-fastapi.apps.agentcloud.dev" mono />
+        {rows.map((r, i) => (
+          <motion.div
+            key={r.k}
+            initial={reducedMotion ? false : { opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.18, delay: 0.03 + i * 0.045, ease: [0.23, 1, 0.32, 1] }}
+          >
+            <Row k={r.k} v={r.v} mono={r.mono} />
+          </motion.div>
+        ))}
       </dl>
-      <div className="mt-4 flex items-center justify-between gap-4 rounded-lg border border-line-subtle bg-sunken px-4 py-3">
+      <motion.div
+        initial={reducedMotion ? false : { opacity: 0, y: 4 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.2, delay: 0.24, ease: [0.23, 1, 0.32, 1] }}
+        className="mt-4 flex items-center justify-between gap-4 rounded-lg border border-line-subtle bg-sunken px-4 py-3"
+      >
         <span className="text-sm text-zinc-400">Deploy this exact build?</span>
         <span aria-hidden="true" className="rounded-md bg-brand px-3 py-1.5 text-xs font-medium text-white">
           Approve
         </span>
-      </div>
+      </motion.div>
     </ProductFrame>
   );
 }
 
-const VISUALS: Record<string, () => React.ReactElement> = {
+const VISUALS: Record<string, (props: { reducedMotion: boolean }) => React.ReactElement> = {
   detect: DetectVisual,
   build: BuildVisual,
   repair: RepairVisual,
@@ -166,7 +300,7 @@ export default function PipelineShowcase() {
   const Visual = VISUALS[STEPS[active].id];
 
   return (
-    <Section id="how" data-scene-pose="how" divided className="scroll-mt-14">
+    <Section id="how" divided className="scroll-mt-14">
       <SectionHeader
         title="From repository to production in four steps"
         lede="Each step is visible as it happens, and nothing is deployed until it has passed a real health check in the sandbox."
@@ -257,7 +391,7 @@ export default function PipelineShowcase() {
               <div className="mb-4 rounded-xl border border-line-subtle bg-surface/60 px-4 py-3">
                 <StageDiagram stageId={STEPS[active].id} className="mx-auto max-w-[460px]" />
               </div>
-              <Visual />
+              <Visual reducedMotion={reducedMotion} />
             </motion.div>
           </div>
         </div>

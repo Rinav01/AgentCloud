@@ -20,7 +20,7 @@ export function AnnouncementPill({ href, badge = "New", children, className }: A
         className
       )}
     >
-      <span className="shrink-0 rounded-full bg-brand/15 px-2 py-0.5 text-[11px] font-medium text-ai">{badge}</span>
+      <span className="shrink-0 rounded-full bg-brand/15 px-2 py-1 font-pixel text-[11px] uppercase leading-none tracking-[0.02em] text-ai">{badge}</span>
       <span className="truncate">{children}</span>
       <ArrowRight
         className="h-3.5 w-3.5 shrink-0 text-zinc-500 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-zinc-300"

@@ -51,8 +51,9 @@ export default function FeaturesOverviewPage() {
           <AnnouncementPill href="/features/remediation" className="mb-7">
             The repair agent now remembers past fixes
           </AnnouncementPill>
-          <h1 className="font-heading text-h1 font-semibold text-zinc-50 text-balance sm:text-display">
-            Everything between your repo and a live URL
+          <h1 className="font-display display-tune text-h1 text-zinc-50 text-balance sm:text-display">
+            Everything between your repo and{" "}
+            <span className="text-brand-gradient">a live URL</span>
           </h1>
           <p className="mt-5 max-w-2xl text-lg leading-relaxed text-zinc-400 text-pretty">
             AgentCloud scans, builds, repairs and releases your app in four
@@ -61,13 +62,14 @@ export default function FeaturesOverviewPage() {
           </p>
           <div className="mt-9 flex flex-col gap-3 sm:flex-row">
             <ButtonLink
+              variant="pixel"
               href="/signup"
               size="xl"
               rightIcon={<ArrowRight className="h-4 w-4" />}
             >
               Get started
             </ButtonLink>
-            <ButtonLink href="/docs" variant="secondary" size="xl">
+            <ButtonLink href="/docs" variant="pixel-outline" size="xl">
               Read the docs
             </ButtonLink>
           </div>
@@ -84,13 +86,13 @@ export default function FeaturesOverviewPage() {
             <li key={cap.target} className="bg-canvas">
               <Link
                 href={cap.target}
-                className="group flex h-full flex-col p-6 transition-colors duration-150 hover:bg-surface sm:p-8"
+                className="corner-tick group relative flex h-full flex-col p-6 transition-colors duration-200 hover:bg-[#0d0d13] sm:p-8"
               >
                 <div className="pointer-events-none" aria-hidden="true">
                   <Graphic />
                 </div>
                 <div className="mt-6 flex items-baseline gap-3">
-                  <span className="font-mono text-sm text-zinc-600">
+                  <span className="label-pixel">
                     {cap.step}
                   </span>
                   <h2 className="font-heading text-h3 font-semibold text-zinc-50">
@@ -100,7 +102,7 @@ export default function FeaturesOverviewPage() {
                 <p className="mt-3 text-[15px] leading-relaxed text-zinc-400">
                   {cap.description}
                 </p>
-                <span className="mt-6 inline-flex items-center gap-1.5 text-sm text-zinc-300 group-hover:text-white">
+                <span className="mt-6 inline-flex items-center gap-1.5 text-sm text-indigo-300 group-hover:text-indigo-200">
                   Learn more
                   <ArrowRight className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5" />
                 </span>

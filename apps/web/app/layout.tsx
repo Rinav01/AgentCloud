@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { Inter, Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
+import { GeistPixelCircle } from "geist/font/pixel/circle";
+import { GeistPixelSquare } from "geist/font/pixel/square";
 import "./globals.css";
 import PageTransition from "@/components/ui/pagetrans";
 import { ToastProvider } from "@/components/ui/ToastProvider";
@@ -40,7 +42,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`dark ${inter.variable} ${plusJakartaSans.variable} ${jetbrainsMono.variable}`}
+      className={`dark ${inter.variable} ${plusJakartaSans.variable} ${jetbrainsMono.variable} ${GeistPixelCircle.variable} ${GeistPixelSquare.variable}`}
       data-scroll-behavior="smooth"
     >
       <body className="min-h-screen bg-canvas text-white antialiased">

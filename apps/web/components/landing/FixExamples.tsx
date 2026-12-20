@@ -142,37 +142,99 @@ export default function FixExamples() {
                 meta={<span className="text-zinc-500">attempt 1 of 3</span>}
                 bodyClassName="p-0"
               >
-                <div className="border-b border-line-subtle px-5 py-4 font-mono text-[13px]">
+                <motion.div
+                  initial={reducedMotion ? false : { opacity: 0, x: -4 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ duration: 0.18, delay: 0.03, ease: [0.23, 1, 0.32, 1] }}
+                  className="border-b border-line-subtle px-5 py-4 font-mono text-[13px]"
+                >
                   <span className="select-none text-rose-400">✕ </span>
                   <span className="text-rose-300/90">{ex.log}</span>
-                </div>
-                <div className="border-b border-line-subtle px-5 py-4 text-sm text-zinc-300">
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "ml-1.5 inline-block h-[11px] w-[5px] translate-y-[1px] bg-rose-400/70",
+                      !reducedMotion && "ac-term-cursor"
+                    )}
+                  />
+                </motion.div>
+                <motion.div
+                  initial={reducedMotion ? false : { opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ duration: 0.18, delay: 0.1, ease: [0.23, 1, 0.32, 1] }}
+                  className="border-b border-line-subtle px-5 py-4 text-sm text-zinc-300"
+                >
                   <span className="text-ai">Cause:</span> {ex.cause}
-                </div>
+                </motion.div>
                 <div className="border-b border-line-subtle px-5 py-1.5 font-mono text-[12px] text-zinc-500">{ex.file}</div>
                 <div className="overflow-x-auto font-mono text-[13px] leading-7">
                   <div className="min-w-max py-1">
-                    {ex.context && <div className="whitespace-pre px-5 text-zinc-500">  {ex.context}</div>}
-                    {ex.removed.split("\n").map((l, i) => (
-                      <div key={`r${i}`} className="whitespace-pre bg-rose-500/[0.07] px-5 text-rose-300/90">
-                        <span className="select-none text-rose-400/60">− </span>
-                        {l}
-                      </div>
-                    ))}
-                    {ex.added.split("\n").map((l, i) => (
-                      <div key={`a${i}`} className="whitespace-pre bg-emerald-500/[0.07] px-5 text-emerald-300/90">
-                        <span className="select-none text-emerald-400/60">+ </span>
-                        {l}
-                      </div>
-                    ))}
+                    {(() => {
+                      let lineIdx = 0;
+                      const diffDelay = (idx: number) => 0.16 + idx * 0.055;
+                      return (
+                        <>
+                          {ex.context && (
+                            <motion.div
+                              initial={reducedMotion ? false : { opacity: 0, clipPath: "inset(0 100% 0 0)" }}
+                              animate={{ opacity: 1, clipPath: "inset(0 0% 0 0)" }}
+                              transition={{ duration: 0.22, delay: diffDelay(lineIdx++), ease: [0.23, 1, 0.32, 1] }}
+                              className="whitespace-pre px-5 text-zinc-500"
+                            >
+                              {"  "}{ex.context}
+                            </motion.div>
+                          )}
+                          {ex.removed.split("\n").map((l, i) => (
+                            <motion.div
+                              key={`r${i}`}
+                              initial={reducedMotion ? false : { opacity: 0, clipPath: "inset(0 100% 0 0)" }}
+                              animate={{ opacity: 1, clipPath: "inset(0 0% 0 0)" }}
+                              transition={{ duration: 0.22, delay: diffDelay(lineIdx++), ease: [0.23, 1, 0.32, 1] }}
+                              className="whitespace-pre bg-rose-500/[0.07] px-5 text-rose-300/90"
+                            >
+                              <span className="select-none text-rose-400/60">− </span>
+                              {l}
+                            </motion.div>
+                          ))}
+                          {ex.added.split("\n").map((l, i) => (
+                            <motion.div
+                              key={`a${i}`}
+                              initial={reducedMotion ? false : { opacity: 0, clipPath: "inset(0 100% 0 0)" }}
+                              animate={{ opacity: 1, clipPath: "inset(0 0% 0 0)" }}
+                              transition={{ duration: 0.22, delay: diffDelay(lineIdx++), ease: [0.23, 1, 0.32, 1] }}
+                              className="whitespace-pre bg-emerald-500/[0.07] px-5 text-emerald-300/90"
+                            >
+                              <span className="select-none text-emerald-400/60">+ </span>
+                              {l}
+                            </motion.div>
+                          ))}
+                        </>
+                      );
+                    })()}
                   </div>
                 </div>
-                <div className="flex items-center justify-between gap-4 border-t border-line-subtle px-5 py-3 text-sm">
-                  <span className="text-zinc-400">
-                    Re-tested in the sandbox: <span className="text-success">health check passing</span>
+                <motion.div
+                  initial={reducedMotion ? false : { opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ duration: 0.2, delay: 0.34, ease: [0.23, 1, 0.32, 1] }}
+                  className="flex items-center justify-between gap-4 border-t border-line-subtle px-5 py-3 text-sm"
+                >
+                  <span className="inline-flex items-center gap-2 text-zinc-400">
+                    <span className="relative inline-flex h-1.5 w-1.5" aria-hidden="true">
+                      <span
+                        className={cn(
+                          "absolute inset-0 rounded-full bg-success/60",
+                          !reducedMotion && "ac-term-pulse-dot"
+                        )}
+                      />
+                      <span className="relative h-1.5 w-1.5 rounded-full bg-success" />
+                    </span>
+                    <span>
+                      Re-tested in the sandbox: <span className="text-success">health check passing</span>
+                    </span>
                   </span>
                   <span className="hidden text-[12px] text-zinc-600 sm:inline">ready for review</span>
-                </div>
+                </motion.div>
               </ProductFrame>
             </motion.div>
           </div>

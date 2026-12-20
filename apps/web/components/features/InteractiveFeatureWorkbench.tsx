@@ -63,15 +63,15 @@ export default function InteractiveFeatureWorkbench({
           <span aria-hidden="true" className="h-3 w-px bg-line-hover" />
           Step {Number(phaseNumber)} of 4
         </span>
-        <h1 className="font-heading text-h1 font-semibold text-zinc-50 text-balance sm:text-display">
+        <h1 className="font-display display-tune text-h1 text-zinc-50 text-balance sm:text-display">
           {title}
         </h1>
         <p className="mt-5 max-w-2xl text-lg leading-relaxed text-zinc-400 text-pretty">{description}</p>
         <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-          <ButtonLink href="/projects/new" size="lg" rightIcon={<ArrowRight className="h-4 w-4" />}>
+          <ButtonLink href="/projects/new" variant="pixel" size="lg" rightIcon={<ArrowRight className="h-4 w-4" />}>
             Deploy a repository
           </ButtonLink>
-          <ButtonLink href="/docs" variant="secondary" size="lg">
+          <ButtonLink href="/docs" variant="pixel-outline" size="lg">
             Read the docs
           </ButtonLink>
         </div>

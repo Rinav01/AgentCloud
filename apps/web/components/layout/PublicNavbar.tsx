@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { LogOut, Menu, X } from "lucide-react";
 import AgentCloudLogo from "@/components/ui/AgentCloudLogo";
+import { CONTAINER } from "@/components/marketing/Section";
 import { ButtonLink } from "@/components/ui/Button";
 import { useAuth } from "@/context/AuthContext";
 import { authApi } from "@/lib/api/authApi";
@@ -57,7 +58,7 @@ export default function PublicNavbar() {
           : "border-transparent bg-canvas"
       )}
     >
-      <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between px-5 sm:px-8">
+      <div className={cn(CONTAINER, "flex h-14 items-center justify-between")}>
         <div className="flex items-center gap-8">
           <Link
             href="/"
@@ -122,7 +123,7 @@ export default function PublicNavbar() {
               >
                 Sign in
               </Link>
-              <ButtonLink href="/signup" variant="contrast" size="sm">
+              <ButtonLink href="/signup" variant="pixel" size="sm">
                 Get started
               </ButtonLink>
             </>
@@ -145,7 +146,7 @@ export default function PublicNavbar() {
         <nav
           id="public-mobile-menu"
           aria-label="Mobile primary"
-          className="border-t border-line-subtle px-5 pb-5 pt-2 md:hidden"
+          className="border-t border-line-subtle px-4 pb-5 pt-2 sm:px-6 md:hidden"
         >
           <ul className="flex flex-col">
             {NAV_LINKS.map((link) => (

@@ -8,7 +8,7 @@ import { Section, SectionHeader } from "@/components/marketing/Section";
 import { BLUR_SWAP_TRANSITION, useMotionEngine } from "@/lib/motion-engine";
 import { cn } from "@/lib/utils";
 
-const CARD = "h-full rounded-2xl border border-line bg-surface p-6 sm:p-8";
+const CARD = "card-retro corner-tick h-full rounded-2xl border border-line bg-surface p-6 sm:p-8";
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 
 function CardHeading({
@@ -28,7 +28,7 @@ function CardHeading({
     <div>
       <div className="flex items-center gap-2">
         <Icon className={cn("h-4 w-4", tone)} aria-hidden="true" />
-        <span className={cn("text-xs font-medium", tone)}>{label}</span>
+        <span className={cn("font-pixel text-[11px] uppercase leading-none tracking-[0.02em]", tone)}>{label}</span>
       </div>
       <h3 className="mt-2 font-heading text-h3 font-semibold text-zinc-50">
         {title}
@@ -484,7 +484,7 @@ function LifecycleCard() {
 
 export default function BentoIntelligence() {
   return (
-    <Section divided data-scene-pose="bento">
+    <Section divided>
       <SectionHeader
         title="Automation you can inspect"
         lede="AgentCloud does the tedious parts of deploying, and always shows you what it did."

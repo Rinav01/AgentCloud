@@ -1,7 +1,7 @@
 import React from "react";
 import { cn } from "@/lib/utils";
 
-export const CONTAINER = "mx-auto w-full max-w-6xl px-5 sm:px-8";
+export const CONTAINER = "mx-auto w-full max-w-[1480px] px-4 sm:px-6";
 
 interface SectionProps extends React.HTMLAttributes<HTMLElement> {
   /** Adds a hairline above the section to separate it from the previous one. */
@@ -61,7 +61,7 @@ export function SectionHeader({
       <div className="max-w-2xl">
         <Heading
           className={cn(
-            "font-heading font-semibold text-zinc-50 text-balance",
+            "font-display display-tune text-zinc-50 text-balance",
             Heading === "h1" ? "text-h1 sm:text-display" : "text-h2 sm:text-h1"
           )}
         >

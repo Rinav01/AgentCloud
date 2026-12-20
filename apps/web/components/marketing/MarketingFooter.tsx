@@ -34,7 +34,7 @@ export function MarketingFooter() {
       {/* Oversized wordmark behind the footer content (adds no height), cropped by the bottom edge */}
       <div
         aria-hidden="true"
-        className={`pointer-events-none absolute inset-x-0 bottom-0 select-none ${CONTAINER} translate-y-[0.3em] bg-gradient-to-b from-zinc-800/70 to-transparent bg-clip-text font-heading text-[clamp(4rem,17vw,15rem)] font-semibold leading-none tracking-[-0.05em] text-transparent`}
+        className={`pointer-events-none absolute inset-x-0 bottom-0 select-none ${CONTAINER} translate-y-[0.3em] bg-gradient-to-b from-zinc-800/70 to-transparent bg-clip-text font-display text-[clamp(4rem,17vw,15rem)] font-medium leading-none tracking-[-0.05em] text-transparent`}
       >
         AgentCloud
       </div>

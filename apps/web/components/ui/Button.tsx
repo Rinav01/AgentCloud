@@ -9,7 +9,11 @@ export type ButtonVariant =
   | "secondary"
   | "ghost"
   | "danger"
-  | "success";
+  | "success"
+  /** Marketing: retro pixel CTA (dashed border, grain, snap hover, lift). */
+  | "pixel"
+  /** Marketing: dashed outline that snaps to a solid light fill on hover. */
+  | "pixel-outline";
 
 export type ButtonSize = "sm" | "md" | "lg" | "xl";
 
@@ -35,6 +39,11 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
     "bg-rose-500/15 text-rose-300 border border-rose-500/35 hover:bg-rose-500/25 hover:text-rose-200",
   success:
     "bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 hover:bg-emerald-500/25 hover:text-emerald-200",
+  // Colour changes snap (no fade) like a pixel display; only the lift/press animates.
+  pixel:
+    "btn-grain rounded-[2px] border border-dashed border-indigo-300/55 bg-brand font-pixel text-white transition-[transform] duration-150 hover:-translate-y-0.5 hover:border-indigo-200/80 hover:bg-brand-stronger active:translate-y-px active:scale-100 active:bg-brand-stronger motion-reduce:hover:translate-y-0",
+  "pixel-outline":
+    "rounded-[2px] border border-dashed border-white/20 bg-[#0a0a0e] text-white/75 transition-[transform] duration-150 hover:border-indigo-200 hover:bg-indigo-200 hover:text-[#0b0b1a] active:translate-y-px active:scale-100",
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {

@@ -92,7 +92,7 @@ export default function CapabilityGrid() {
           <li key={title} className="bg-canvas">
             <Link
               href={href}
-              className="group relative flex h-full flex-col p-6 transition-colors duration-150 hover:bg-surface sm:p-7"
+              className="corner-tick group relative flex h-full flex-col p-6 transition-colors duration-200 hover:bg-[#0d0d13] sm:p-7"
             >
               <div className="flex items-center justify-between">
                 <span className="flex h-9 w-9 items-center justify-center rounded-lg border border-line-subtle bg-surface text-zinc-300 transition-colors duration-150 group-hover:border-line group-hover:text-zinc-100">
@@ -106,7 +106,7 @@ export default function CapabilityGrid() {
               <h3 className="mt-5 flex items-center gap-2 text-[15px] font-medium text-zinc-50">
                 {title}
                 {badge && (
-                  <span className="rounded-full bg-brand/15 px-2 py-0.5 text-[11px] font-medium text-ai">{badge}</span>
+                  <span className="rounded-[2px] border border-dashed border-ai/40 px-1.5 py-0.5 font-pixel text-[10px] uppercase leading-none text-ai">{badge}</span>
                 )}
               </h3>
               <p className="mt-2 text-sm leading-relaxed text-zinc-400">{body}</p>

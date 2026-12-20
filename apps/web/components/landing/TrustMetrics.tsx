@@ -1,5 +1,6 @@
 import { Section, SectionHeader } from "@/components/marketing/Section";
 import { SpecIcon, type SpecIconName } from "./SpecIcons";
+import HeroLogo3D from "./hero3d/HeroLogo3D";
 
 // Every value here is traceable to configuration:
 //   repair attempts   apps/backend/orchestrator.py  (max_remediation_attempts = 3)
@@ -18,7 +19,7 @@ const SPECS: { label: string; value: string; icon: SpecIconName }[] = [
 
 export default function TrustMetrics() {
   return (
-    <Section divided data-scene-pose="specs">
+    <Section divided>
       <div className="grid gap-12 lg:grid-cols-12">
         <div className="lg:col-span-4">
           <SectionHeader
@@ -26,6 +27,25 @@ export default function TrustMetrics() {
             lede="The specifics, for when you want to know exactly what runs your code."
             className="mb-0 sm:mb-0"
           />
+          <div className="mt-8 overflow-hidden rounded-2xl border border-line-subtle bg-canvas/80">
+            <div className="h-[260px] w-full sm:h-[290px]">
+              <HeroLogo3D variant="specs" className="h-full w-full" />
+            </div>
+            <div className="flex items-center justify-between border-t border-line-subtle px-4 py-2.5 font-mono text-[11px] text-zinc-500">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
+                Verified core
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-info" aria-hidden="true" />
+                Runtime
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-brand" aria-hidden="true" />
+                Sandbox cage
+              </span>
+            </div>
+          </div>
         </div>
         <dl className="grid gap-x-10 sm:grid-cols-2 lg:col-span-8">
           {SPECS.map((spec, i) => (

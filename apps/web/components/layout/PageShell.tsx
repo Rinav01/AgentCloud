@@ -21,8 +21,8 @@ export interface PageShellProps {
 }
 
 const WIDTH_CLASSES = {
-  wide: "max-w-[1440px]",
-  standard: "max-w-5xl",
+  wide: "max-w-[1600px]",
+  standard: "max-w-6xl",
   narrow: "max-w-3xl",
 };
 
@@ -36,7 +36,7 @@ export function PageShell({
     <AppShell>
       <div
         className={cn(
-          "mx-auto px-4 py-8 sm:px-6",
+          "mx-auto px-3 py-6 sm:px-5",
           WIDTH_CLASSES[maxWidth],
           className
         )}

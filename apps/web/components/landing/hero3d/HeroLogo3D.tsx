@@ -1,126 +1,131 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
-import { motion } from "motion/react";
 import AgentCloudLogo from "@/components/ui/AgentCloudLogo";
 import { useMotionEngine } from "@/lib/motion-engine";
+import { cn } from "@/lib/utils";
+import type { StageVariant } from "./poses";
 
-// three.js is fetched only when the 3D mark is actually going to render.
 const LogoScene = dynamic(() => import("./LogoScene"), { ssr: false });
 
-type Mode = "2d" | "3d";
+export interface HeroLogo3DProps {
+  className?: string;
+  variant?: StageVariant;
+}
 
-function canUseWebGL(): boolean {
+type WebGLStatus = "pending" | "webgl" | "none";
+
+function probeWebGL(): boolean {
+  if (typeof document === "undefined") return false;
   try {
-    const nav = navigator as Navigator & { connection?: { saveData?: boolean } };
-    if (nav.connection?.saveData) return false;
     const canvas = document.createElement("canvas");
-    const ctx = canvas.getContext("webgl2") ?? canvas.getContext("webgl");
-    if (!ctx) return false;
-    (ctx as WebGLRenderingContext).getExtension("WEBGL_lose_context")?.loseContext();
+    const gl =
+      canvas.getContext("webgl2", { failIfMajorPerformanceCaveat: true }) ||
+      canvas.getContext("webgl", { failIfMajorPerformanceCaveat: true });
+    if (!gl) return false;
+    const ext = gl.getExtension("WEBGL_lose_context");
+    ext?.loseContext();
     return true;
   } catch {
     return false;
   }
 }
 
-/** Falls back to the 2D mark if the WebGL scene throws while rendering. */
-class SceneBoundary extends React.Component<
-  { onError: () => void; children: React.ReactNode },
-  { failed: boolean }
-> {
-  state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
+let cachedGetContext: unknown = null;
+let cachedStatus: "webgl" | "none" | null = null;
+
+function getClientWebGLStatus(): WebGLStatus {
+  if (typeof document === "undefined") return "none";
+  const currentGetContext = HTMLCanvasElement.prototype.getContext;
+  if (cachedStatus !== null && cachedGetContext === currentGetContext) {
+    return cachedStatus;
   }
-  componentDidCatch() {
-    this.props.onError();
-  }
-  render() {
-    return this.state.failed ? null : this.props.children;
-  }
+  cachedGetContext = currentGetContext;
+  cachedStatus = probeWebGL() ? "webgl" : "none";
+  return cachedStatus;
 }
 
-function FlatLogo({ animate }: { animate: boolean }) {
-  return (
-    <motion.div
-      animate={animate ? { scale: [0.95, 1.05, 0.95] } : undefined}
-      transition={{ duration: 3.4, repeat: Infinity, ease: "easeInOut" }}
-      className="flex h-full w-full items-center justify-center"
-    >
-      <AgentCloudLogo size={560} variant="backdrop" animation="backdrop" className="h-auto max-w-full" />
-    </motion.div>
-  );
-}
+const subscribeNoop = () => () => {};
+const getServerWebGLStatus = (): WebGLStatus => "pending";
 
-interface HeroLogo3DProps {
-  className?: string;
-}
-
-/**
- * The page's brand mark. The 2D pulsing logo renders in the hero first (and stays there for
- * reduced motion, no WebGL, Save-Data or errors). When WebGL is available, a 3D version takes
- * over in a fixed full-viewport layer behind the page content and follows the visitor through
- * every section (poses in ./poses.ts), forwards and backwards, for as long as they scroll.
- */
-export default function HeroLogo3D({ className }: HeroLogo3DProps) {
+export default function HeroLogo3D({
+  className,
+  variant = "hero",
+}: HeroLogo3DProps) {
   const { reducedMotion } = useMotionEngine();
-  const [mode, setMode] = useState<Mode>("2d");
-  const [ready, setReady] = useState(false);
-  const [active, setActive] = useState(true);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const webglStatus = useSyncExternalStore(
+    subscribeNoop,
+    getClientWebGLStatus,
+    getServerWebGLStatus
+  );
+  const [contextLost, setContextLost] = useState(false);
+  const [inView, setInView] = useState(true);
+  const [sceneReady, setSceneReady] = useState(false);
 
   useEffect(() => {
-    // Decide after mount: the server and first client render always show the 2D mark.
-    const next: Mode = !reducedMotion && canUseWebGL() ? "3d" : "2d";
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- capability check needs the DOM
-    setMode(next);
-  }, [reducedMotion]);
+    const el = containerRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) {
+          setInView(entry.isIntersecting);
+        }
+      },
+      { rootMargin: "200px 0px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
-  // The layer is always on screen, so only pause while the tab is hidden.
-  useEffect(() => {
-    if (mode !== "3d") return;
-    const onVisibility = () => setActive(document.visibilityState !== "hidden");
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => document.removeEventListener("visibilitychange", onVisibility);
-  }, [mode]);
-
-  const fallBack = () => {
-    setMode("2d");
-    setReady(false);
-  };
-
-  const show3d = mode === "3d";
+  const show3d = webglStatus === "webgl" && !reducedMotion && !contextLost;
+  const show2dFallback =
+    webglStatus === "none" || reducedMotion || contextLost;
 
   return (
-    <div className={className} data-mode={show3d && ready ? "3d" : "2d"}>
-      <div className="relative aspect-square h-full w-full">
-        <motion.div
-          className="absolute inset-0"
-          initial={false}
-          animate={{ opacity: show3d && ready ? 0 : 1 }}
-          transition={{ duration: 0.5 }}
+    <div
+      ref={containerRef}
+      data-mode={show3d ? "3d" : "2d"}
+      data-variant={variant}
+      className={cn("relative h-full w-full select-none", className)}
+    >
+      {show2dFallback ? (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-10">
+          <AgentCloudLogo
+            size={260}
+            animation={reducedMotion ? "none" : "ambient"}
+            className="h-full w-full max-h-[260px] max-w-[260px]"
+          />
+        </div>
+      ) : (
+        <div
+          aria-hidden="true"
+          className={cn(
+            "pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_55%,rgba(99,102,241,0.08),transparent_65%)] transition-opacity duration-500",
+            sceneReady ? "opacity-0" : "opacity-100"
+          )}
+        />
+      )}
+      {show3d && (
+        <div
+          className={cn(
+            "absolute inset-0 transition-opacity duration-500",
+            sceneReady ? "opacity-100" : "opacity-0"
+          )}
         >
-          <FlatLogo animate={!reducedMotion && !(show3d && ready)} />
-        </motion.div>
-      </div>
-      {show3d &&
-        createPortal(
-          // Fixed behind the page content (main is z-10); per-section opacity is set by the scene.
-          <motion.div
-            aria-hidden="true"
-            className="pointer-events-none fixed inset-0 z-0"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: ready ? 1 : 0 }}
-            transition={{ duration: 0.6 }}
-          >
-            <SceneBoundary onError={fallBack}>
-              <LogoScene active={active} onReady={() => setReady(true)} onContextLost={fallBack} />
-            </SceneBoundary>
-          </motion.div>,
-          document.body
-        )}
+          <LogoScene
+            active={inView}
+            variant={variant}
+            onReady={() => setSceneReady(true)}
+            onContextLost={() => {
+              setContextLost(true);
+              setSceneReady(false);
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 }

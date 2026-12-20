@@ -64,8 +64,8 @@ export default function AboutPage() {
             <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
             {teamMembers.length} engineers, one pipeline
           </span>
-          <h1 className="font-heading text-h1 font-semibold text-zinc-50 text-balance sm:text-display">
-            The team behind AgentCloud
+          <h1 className="font-display display-tune text-h1 text-zinc-50 text-balance sm:text-display">
+            The team behind <span className="text-brand-gradient">AgentCloud</span>
           </h1>
           <p className="mt-5 max-w-2xl text-lg leading-relaxed text-zinc-400 text-pretty">
             AgentCloud is built by {teamMembers.length} engineers who between them cover every step a

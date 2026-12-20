@@ -1,346 +1,365 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
-import {
-  AmbientLight,
-  BoxGeometry,
-  CylinderGeometry,
-  DirectionalLight,
-  DoubleSide,
-  ExtrudeGeometry,
-  Group,
-  MathUtils,
-  Mesh,
-  MeshBasicMaterial,
-  MeshPhysicalMaterial,
-  PerspectiveCamera,
-  PointLight,
-  Scene,
-  Shape,
-  ShapeGeometry,
-  Timer,
-  WebGLRenderer,
-  type Path,
-} from "three";
-import { DEFAULT_POSE, SCENE_POSES, poseAt, type ScenePose } from "./poses";
-
-/*
- * The AgentCloud mark as real geometry, in plain three.js (named imports keep the chunk small).
- * It sits in a fixed full-viewport layer and moves between per-section poses (see ./poses.ts).
- *
- * The SVG logo is an isometric drawing of three stacked square slabs. Here each slab is a
- * rounded square, rotated 45° about Y and viewed from ~35° above, which projects to the same
- * rhombus as the SVG (half-width 44, half-height 25 in logo units → sin(elevation) ≈ 0.568).
- * World units: 1 = 44 logo units = the rhombus half-width.
- */
-
-const ELEVATION = Math.asin(25 / 44); // ≈ 34.6°
-const SIDE = Math.SQRT2; // square side whose half-diagonal is 1
-const THICKNESS = 0.14;
-const LAYER_GAP = 0.62;
-const ENTRANCE = 0.6; // seconds per layer drop
-const STAGGER = 0.14;
-
-const LAYERS = [
-  { color: 0x6ee7b7, emissive: 0x34d399 }, // front (top), emerald
-  { color: 0x93c5fd, emissive: 0x60a5fa }, // mid, blue
-  { color: 0x818cf8, emissive: 0x6366f1 }, // back (bottom), indigo
-];
-
-/** The `</>` glyph in logo coordinates, laid screen-aligned on the top face like the SVG. */
-const GLYPH_POLYLINES: [number, number][][] = [
-  [
-    [43, 27],
-    [35, 35],
-    [43, 43],
-  ],
-  [
-    [60, 24],
-    [50, 46],
-  ],
-  [
-    [67, 27],
-    [75, 35],
-    [67, 43],
-  ],
-];
-
-const easeOut = (t: number) => 1 - Math.pow(1 - Math.min(Math.max(t, 0), 1), 3);
-
-function roundedSquare(side: number, radius: number) {
-  const h = side / 2;
-  const s = new Shape();
-  s.moveTo(-h + radius, -h);
-  s.lineTo(h - radius, -h);
-  s.quadraticCurveTo(h, -h, h, -h + radius);
-  s.lineTo(h, h - radius);
-  s.quadraticCurveTo(h, h, h - radius, h);
-  s.lineTo(-h + radius, h);
-  s.quadraticCurveTo(-h, h, -h, h - radius);
-  s.lineTo(-h, -h + radius);
-  s.quadraticCurveTo(-h, -h, -h + radius, -h);
-  return s;
-}
-
-function toPlane([x, y]: [number, number]): [number, number] {
-  return [(x - 55) / 44, (y - 35) / 44 / Math.sin(ELEVATION)];
-}
-
-function buildGlyph(material: MeshBasicMaterial) {
-  const group = new Group();
-  const stroke = 3.4 / 44;
-  const joint = new CylinderGeometry(stroke / 2, stroke / 2, 0.012, 16);
-  for (const line of GLYPH_POLYLINES) {
-    const pts = line.map(toPlane);
-    for (const [x, z] of pts) {
-      const m = new Mesh(joint, material);
-      m.position.set(x, 0, z);
-      group.add(m);
-    }
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [x1, z1] = pts[i];
-      const [x2, z2] = pts[i + 1];
-      const seg = new Mesh(new BoxGeometry(Math.hypot(x2 - x1, z2 - z1), 0.012, stroke), material);
-      seg.position.set((x1 + x2) / 2, 0, (z1 + z2) / 2);
-      seg.rotation.y = -Math.atan2(z2 - z1, x2 - x1);
-      group.add(seg);
-    }
-  }
-  return group;
-}
+import * as THREE from "three";
+import { buildLogoStack, buildStageScenery, type LogoStackRig } from "./logoGeometry";
+import { buildEnclaveCore, type EnclaveCoreRig } from "./enclaveGeometry";
+import { buildStudioEnvironment } from "./studioEnvironment";
+import { evaluateStageState, STAGE_PRESETS, type StageVariant } from "./poses";
 
 export interface LogoSceneProps {
-  /** Render frames only while true (the hero is on screen). */
   active: boolean;
+  variant?: StageVariant;
   onReady?: () => void;
   onContextLost?: () => void;
 }
 
-export default function LogoScene({ active, onReady, onContextLost }: LogoSceneProps) {
-  const hostRef = useRef<HTMLDivElement>(null);
-  const loopRef = useRef<{ start: () => void; stop: () => void } | null>(null);
-  const propsRef = useRef({ onReady, onContextLost });
-  useEffect(() => {
-    propsRef.current = { onReady, onContextLost };
-  }, [onReady, onContextLost]);
+export default function LogoScene({
+  active,
+  variant = "hero",
+  onReady,
+  onContextLost,
+}: LogoSceneProps) {
+  const mountRef = useRef<HTMLDivElement>(null);
+  const activeRef = useRef(active);
+  const onReadyRef = useRef(onReady);
+  const onContextLostRef = useRef(onContextLost);
+
+  const startLoopRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    const host = hostRef.current;
-    if (!host) return;
+    activeRef.current = active;
+    onReadyRef.current = onReady;
+    onContextLostRef.current = onContextLost;
+    if (active) {
+      startLoopRef.current?.();
+    }
+  }, [active, onReady, onContextLost]);
 
-    const renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
-    renderer.setClearColor(0x000000, 0);
+  useEffect(() => {
+    const container = mountRef.current;
+    if (!container) return;
+
+    const width = Math.max(1, container.clientWidth);
+    const height = Math.max(1, container.clientHeight);
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: true,
+      powerPreference: "high-performance",
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(width, height, false);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.95;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.domElement.style.display = "block";
-    renderer.domElement.style.pointerEvents = "none";
-    host.appendChild(renderer.domElement);
+    renderer.domElement.style.width = "100%";
+    renderer.domElement.style.height = "100%";
+    container.appendChild(renderer.domElement);
 
-    const scene = new Scene();
-    const camera = new PerspectiveCamera(30, 1, 0.1, 50);
-    const distance = 7.2;
-    camera.position.set(0, distance * Math.sin(ELEVATION), distance * Math.cos(ELEVATION));
+    const scene = new THREE.Scene();
+    const studioEnv = buildStudioEnvironment(renderer);
+    scene.environment = studioEnv.texture;
+
+    const preset = STAGE_PRESETS[variant];
+    const camera = new THREE.PerspectiveCamera(32, width / height, 0.1, 30);
+    camera.position.set(0, preset.cameraY, preset.cameraZ);
     camera.lookAt(0, 0, 0);
 
-    scene.add(new AmbientLight(0xffffff, 0.55));
-    const key = new DirectionalLight(0xffffff, 2.2);
-    key.position.set(3, 6, 4);
-    const rimLight = new DirectionalLight(0x93c5fd, 1.4);
-    rimLight.position.set(-4, 2, -3);
-    const under = new PointLight(0x818cf8, 6, 8);
-    under.position.set(0, -2.5, 2);
-    scene.add(key, rimLight, under);
+    // Restrained dark-mode lighting rig
+    const hemi = new THREE.HemisphereLight(0x94a3b8, 0x09090b, 0.28);
+    scene.add(hemi);
 
-    // Geometry shared by the three slabs.
-    const slabGeo = new ExtrudeGeometry(roundedSquare(SIDE, 0.12), {
-      depth: THICKNESS,
-      bevelEnabled: true,
-      bevelThickness: 0.035,
-      bevelSize: 0.035,
-      bevelSegments: 4,
-      curveSegments: 8,
-    });
-    slabGeo.rotateX(-Math.PI / 2);
-    slabGeo.translate(0, -THICKNESS / 2, 0);
-    slabGeo.computeVertexNormals();
+    const keyRim = new THREE.DirectionalLight(0xe2e8f0, 0.95);
+    keyRim.position.set(4, 7, 5);
+    scene.add(keyRim);
 
-    const root = new Group();
-    scene.add(root);
-    const layerGroups: Group[] = [];
-    const slabMats: MeshPhysicalMaterial[] = [];
-    // Rim and glyph on the top slab fade in with it: [material, max opacity].
-    const overlays: [MeshBasicMaterial, number][] = [];
-    const disposables: { dispose: () => void }[] = [slabGeo];
+    const indigoUnder = new THREE.PointLight(0x6366f1, 1.8, 8);
+    indigoUnder.position.set(0, -1.5, 0.5);
+    scene.add(indigoUnder);
 
-    LAYERS.forEach((l, i) => {
-      const g = new Group();
-      const mat = new MeshPhysicalMaterial({
-        color: l.color,
-        emissive: l.emissive,
-        emissiveIntensity: 0.22,
-        roughness: 0.32,
-        metalness: 0.08,
-        clearcoat: 1,
-        clearcoatRoughness: 0.2,
-        transparent: true,
-        opacity: 0,
-      });
-      const slab = new Mesh(slabGeo, mat);
-      slab.rotation.y = Math.PI / 4;
-      g.add(slab);
-      slabMats.push(mat);
-      disposables.push(mat);
+    const emeraldRim = new THREE.PointLight(0x34d399, 1.0, 7);
+    emeraldRim.position.set(2.0, 2.2, 1.6);
+    scene.add(emeraldRim);
 
-      if (i === 0) {
-        const outer = roundedSquare(SIDE + 0.2, 0.18);
-        outer.holes.push(roundedSquare(SIDE + 0.15, 0.16) as unknown as Path);
-        const rimGeo = new ShapeGeometry(outer, 12);
-        rimGeo.rotateX(-Math.PI / 2);
-        const rimMat = new MeshBasicMaterial({ color: 0xa7f3d0, transparent: true, opacity: 0, side: DoubleSide });
-        const rim = new Mesh(rimGeo, rimMat);
-        rim.position.y = THICKNESS / 2 + 0.05;
-        rim.rotation.y = Math.PI / 4;
-        g.add(rim);
+    const stack: LogoStackRig | null =
+      variant === "hero" ? buildLogoStack() : null;
+    const enclave: EnclaveCoreRig | null =
+      variant === "specs" ? buildEnclaveCore() : null;
+    const activeRoot = stack ? stack.root : enclave!.root;
 
-        const glyphMat = new MeshBasicMaterial({ color: 0x09090b, transparent: true, opacity: 0 });
-        const glyph = buildGlyph(glyphMat);
-        glyph.position.y = THICKNESS / 2 + 0.042;
-        g.add(glyph);
-        disposables.push(rimGeo, rimMat, glyphMat);
-        overlays.push([rimMat, 0.55], [glyphMat, 0.85]);
+    const scenery = buildStageScenery();
+    scenery.setOpacity(preset.sceneryOpacity);
+    if (variant === "specs") {
+      scenery.group.position.y = -0.12;
+    }
+    scene.add(scenery.group);
+    scene.add(activeRoot);
+
+    // Interaction & damped drag-to-orbit inertia state
+    let targetHover = 0;
+    let currentHover = 0;
+    let targetPointerX = 0;
+    let targetPointerY = 0;
+    let currentPointerX = 0;
+    let currentPointerY = 0;
+
+    let isDragging = false;
+    let lastClientX = 0;
+    let lastClientY = 0;
+    let targetDragYaw = 0;
+    let currentDragYaw = 0;
+    let targetDragPitch = 0;
+    let currentDragPitch = 0;
+    let velYaw = 0;
+    let velPitch = 0;
+    let targetDragActive = 0;
+    let currentDragActive = 0;
+
+    let currentGap = preset.layerGap;
+    let currentExpansion = 0.18;
+    let currentYaw = preset.yaw;
+    let currentPitch = preset.pitch;
+    let currentRoll = preset.roll;
+
+    const clampDragPitch = (v: number) => Math.max(-0.55, Math.min(0.65, v));
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.button !== 0 && e.pointerType === "mouse") return;
+      isDragging = true;
+      targetDragActive = 1;
+      lastClientX = e.clientX;
+      lastClientY = e.clientY;
+      velYaw = 0;
+      velPitch = 0;
+      container.setPointerCapture?.(e.pointerId);
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      const rect = container.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        targetPointerX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        targetPointerY = ((e.clientY - rect.top) / rect.height) * 2 - 1;
       }
-      layerGroups.push(g);
-      root.add(g);
-    });
 
-    // Size the canvas to its box.
-    const resize = () => {
-      const w = host.clientWidth || 1;
-      const h = host.clientHeight || 1;
+      if (isDragging) {
+        const dx = e.clientX - lastClientX;
+        const dy = e.clientY - lastClientY;
+        lastClientX = e.clientX;
+        lastClientY = e.clientY;
+
+        const dYaw = dx * 0.0085;
+        const dPitch = dy * 0.006;
+        targetDragYaw += dYaw;
+        targetDragPitch = clampDragPitch(targetDragPitch + dPitch);
+        velYaw = dYaw * 42;
+        velPitch = dPitch * 36;
+      }
+    };
+
+    const finishDrag = (e: PointerEvent) => {
+      if (!isDragging) return;
+      isDragging = false;
+      targetDragActive = 0;
+      try {
+        if (container.hasPointerCapture?.(e.pointerId)) {
+          container.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore if pointer capture already released
+      }
+    };
+
+    const onPointerEnter = () => {
+      targetHover = 1;
+    };
+
+    const onPointerLeave = () => {
+      targetHover = 0;
+      if (!isDragging) {
+        targetPointerX = 0;
+        targetPointerY = 0;
+      }
+    };
+
+    container.addEventListener("pointerdown", onPointerDown);
+    container.addEventListener("pointermove", onPointerMove, { passive: true });
+    container.addEventListener("pointerup", finishDrag);
+    container.addEventListener("pointercancel", finishDrag);
+    container.addEventListener("pointerenter", onPointerEnter, { passive: true });
+    container.addEventListener("pointerleave", onPointerLeave, { passive: true });
+
+    const ro = new ResizeObserver(() => {
+      const w = Math.max(1, container.clientWidth);
+      const h = Math.max(1, container.clientHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       renderer.setSize(w, h, false);
-      renderer.domElement.style.width = "100%";
-      renderer.domElement.style.height = "100%";
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-    };
-    resize();
-    const ro = new ResizeObserver(resize);
-    ro.observe(host);
+    });
+    ro.observe(container);
 
-    // The canvas never takes pointer events (CTAs stay clickable); follow the cursor via window.
-    const pointer = { x: 0, y: 0 };
-    const onMove = (e: PointerEvent) => {
-      pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
-      pointer.y = (e.clientY / window.innerHeight) * 2 - 1;
-    };
-    window.addEventListener("pointermove", onMove, { passive: true });
-
-    const onLost = (e: Event) => {
-      e.preventDefault();
-      propsRef.current.onContextLost?.();
-    };
-    renderer.domElement.addEventListener("webglcontextlost", onLost);
-
-    const timer = new Timer();
+    let rafId: number | null = null;
+    let lastTime = performance.now();
     let elapsed = 0;
-    let readied = false;
+    let readyFired = false;
+    let contextLost = false;
 
-    // Page choreography: blend between the poses of the tagged sections around mid-viewport.
-    const halfH = camera.position.length() * Math.tan(MathUtils.degToRad(camera.fov / 2));
-    const current: ScenePose = { ...DEFAULT_POSE };
-    const target: ScenePose = { ...DEFAULT_POSE };
-    let sections: HTMLElement[] = [];
-    let sectionPoses: ScenePose[] = [];
-    const findSections = () => {
-      sections = Array.from(document.querySelectorAll<HTMLElement>("[data-scene-pose]"));
-      sectionPoses = sections.map((el) => SCENE_POSES[el.dataset.scenePose ?? ""] ?? DEFAULT_POSE);
+    const computeLocalScrollProgress = (): number => {
+      const vh = Math.max(1, window.innerHeight || 1);
+      if (variant === "hero") {
+        // Start centered at 0.5 when scrollY === 0 so hero faces straight at the user
+        const raw = 0.5 + (window.scrollY / vh) * 0.85;
+        return Math.max(0, Math.min(1, raw));
+      }
+      const rect = container.getBoundingClientRect();
+      const raw = (vh * 0.5 - (rect.top + rect.height * 0.5)) / vh + 0.5;
+      return Math.max(0, Math.min(1, raw));
     };
-    findSections();
-    let firstPose = true;
 
-    const frame = (time: number) => {
-      timer.update(time);
-      const delta = Math.min(timer.getDelta(), 0.1);
-      elapsed += delta;
-      const t = elapsed;
+    const renderFrame = (now: number) => {
+      rafId = null;
+      if (contextLost || !activeRef.current || document.hidden) return;
 
-      // Where on the page are we? (reads only; the writes below don't affect layout)
-      if (sections.length === 0 || !sections[0].isConnected) findSections();
-      const anchors = sections.map((el) => {
-        const r = el.getBoundingClientRect();
-        return r.top + r.height / 2;
-      });
-      poseAt(sectionPoses, anchors, window.innerHeight / 2, target);
-      if (firstPose) {
-        Object.assign(current, target);
-        firstPose = false;
-      }
-      // Ease toward the target so fast or jumpy scrolling still glides.
-      for (const k of Object.keys(current) as (keyof ScenePose)[]) {
-        current[k] = MathUtils.damp(current[k], target[k], 4, delta);
+      const rawDt = (now - lastTime) / 1000;
+      lastTime = now;
+      const dt = Math.min(Math.max(rawDt, 0), 0.05);
+      elapsed += dt;
+
+      if (!isDragging) {
+        targetDragYaw += velYaw * dt;
+        targetDragPitch = clampDragPitch(targetDragPitch + velPitch * dt);
+        const velDamp = Math.exp(-dt * 3.5);
+        velYaw *= velDamp;
+        velPitch *= velDamp;
+        targetDragPitch *= Math.exp(-dt * 0.45);
       }
 
-      // Narrow screens: keep the mark smaller, nearer the centre and fainter behind text.
-      const aspect = camera.aspect;
-      const narrow = Math.min(1, aspect / 1.1);
-      const halfW = halfH * aspect;
+      const lerpAlpha = 1 - Math.exp(-dt * 8);
+      const dragLerp = 1 - Math.exp(-dt * 12);
+      currentHover += (targetHover - currentHover) * lerpAlpha;
+      currentPointerX += (targetPointerX - currentPointerX) * lerpAlpha;
+      currentPointerY += (targetPointerY - currentPointerY) * lerpAlpha;
+      currentDragActive += (targetDragActive - currentDragActive) * lerpAlpha;
+      currentDragYaw += (targetDragYaw - currentDragYaw) * dragLerp;
+      currentDragPitch += (targetDragPitch - currentDragPitch) * dragLerp;
 
-      // Idle: slow float, breathing scale (3.4 s, like the 2D mark) and a gentle yaw sway.
-      root.scale.setScalar(current.scale * narrow * (1 + 0.03 * Math.sin((t * 2 * Math.PI) / 3.4)));
-      root.position.x = current.x * halfW * (aspect < 1 ? 0.3 : 1);
-      root.position.y = (current.y * halfH) / Math.cos(ELEVATION) + 0.06 * Math.sin(t * 0.8);
-      renderer.domElement.style.opacity = String(current.opacity * (aspect < 1 ? 0.45 : 1));
-
-      // Section yaw + gentle sway + cursor tilt, damped.
-      const targetYaw = current.yaw + 0.22 * Math.sin(t * 0.25) + pointer.x * 0.14;
-      root.rotation.y = MathUtils.damp(root.rotation.y, targetYaw, 3, delta);
-      root.rotation.x = MathUtils.damp(root.rotation.x, pointer.y * 0.1, 3, delta);
-
-      const spread = current.spread;
-
-      layerGroups.forEach((g, i) => {
-        // Bottom layer lands first, so the stack builds upward.
-        const order = LAYERS.length - 1 - i;
-        const p = easeOut((t - order * STAGGER) / ENTRANCE);
-        g.position.y = (1 - i) * (LAYER_GAP + spread) + (1 - p) * 1.2;
-        slabMats[i].opacity = 0.94 * p;
-        if (i === 0) overlays.forEach(([m, max]) => (m.opacity = max * p));
+      const state = evaluateStageState(variant, {
+        hover: currentHover,
+        scrollProgress: computeLocalScrollProgress(),
+        pointerX: currentPointerX,
+        pointerY: currentPointerY,
+        elapsed,
+        dragYaw: currentDragYaw,
+        dragPitch: currentDragPitch,
+        dragActive: currentDragActive,
       });
+
+      currentGap += (state.layerGap - currentGap) * lerpAlpha;
+      currentExpansion += (state.expansion - currentExpansion) * lerpAlpha;
+      currentYaw += (state.yaw - currentYaw) * lerpAlpha;
+      currentPitch += (state.pitch - currentPitch) * lerpAlpha;
+      currentRoll += (state.roll - currentRoll) * lerpAlpha;
+
+      activeRoot.scale.setScalar(preset.scale);
+      activeRoot.position.y = state.bobY;
+      activeRoot.rotation.set(currentPitch, currentYaw, currentRoll, "XYZ");
+
+      if (stack) {
+        stack.setLayerGap(currentGap, state.layerWave, state.layerFan);
+        stack.setRailOpacity(state.railOpacity);
+        stack.updateSparks(elapsed, currentGap, state.sparkSpeed);
+      } else if (enclave) {
+        enclave.update(elapsed, currentExpansion, state.sparkSpeed);
+      }
+
+      scenery.setOpacity(preset.sceneryOpacity);
+      scenery.update(elapsed, currentDragYaw + currentPointerX * 0.5);
+
+      camera.position.set(
+        currentPointerX * 0.32,
+        preset.cameraY - currentPointerY * 0.18,
+        preset.cameraZ
+      );
+      camera.lookAt(0, 0, 0);
 
       renderer.render(scene, camera);
-      if (!readied) {
-        readied = true;
-        propsRef.current.onReady?.();
+
+      if (!readyFired) {
+        readyFired = true;
+        onReadyRef.current?.();
+      }
+
+      rafId = window.requestAnimationFrame(renderFrame);
+    };
+
+    const startLoop = () => {
+      if (contextLost || !activeRef.current || document.hidden) return;
+      if (rafId !== null) return;
+      lastTime = performance.now();
+      rafId = window.requestAnimationFrame(renderFrame);
+    };
+
+    startLoopRef.current = startLoop;
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (rafId !== null) {
+          window.cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+      } else {
+        startLoop();
       }
     };
 
-    loopRef.current = {
-      start: () => {
-        timer.reset();
-        renderer.setAnimationLoop(frame);
-      },
-      stop: () => renderer.setAnimationLoop(null),
+    const onWebGLContextLost = (e: Event) => {
+      e.preventDefault();
+      contextLost = true;
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      onContextLostRef.current?.();
     };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    renderer.domElement.addEventListener("webglcontextlost", onWebGLContextLost);
+
+    startLoop();
 
     return () => {
-      renderer.setAnimationLoop(null);
-      loopRef.current = null;
+      startLoopRef.current = null;
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      renderer.domElement.removeEventListener("webglcontextlost", onWebGLContextLost);
+      container.removeEventListener("pointerdown", onPointerDown);
+      container.removeEventListener("pointermove", onPointerMove);
+      container.removeEventListener("pointerup", finishDrag);
+      container.removeEventListener("pointercancel", finishDrag);
+      container.removeEventListener("pointerenter", onPointerEnter);
+      container.removeEventListener("pointerleave", onPointerLeave);
       ro.disconnect();
-      window.removeEventListener("pointermove", onMove);
-      renderer.domElement.removeEventListener("webglcontextlost", onLost);
-      scene.traverse((o) => {
-        if (o instanceof Mesh && o.geometry !== slabGeo) o.geometry.dispose();
-      });
-      disposables.forEach((d) => d.dispose());
+
+      stack?.dispose();
+      enclave?.dispose();
+      scenery.dispose();
+      studioEnv.dispose();
       renderer.dispose();
-      renderer.domElement.remove();
+      if (renderer.domElement.parentNode === container) {
+        container.removeChild(renderer.domElement);
+      }
     };
-  }, []);
+  }, [variant]);
 
-  // Pause the render loop while the hero is off screen.
-  useEffect(() => {
-    if (active) loopRef.current?.start();
-    else loopRef.current?.stop();
-  }, [active]);
-
-  return <div ref={hostRef} className="h-full w-full" />;
+  return (
+    <div
+      ref={mountRef}
+      className="relative h-full w-full cursor-grab touch-pan-y active:cursor-grabbing"
+    />
+  );
 }

@@ -1,67 +1,192 @@
-/**
- * Scroll choreography for the page-wide 3D mark.
- *
- * Sections opt in with `data-scene-pose="<name>"`. Each frame the scene finds the two tagged
- * sections around the middle of the viewport and blends between their poses, so the mark
- * glides from section to section and simply reverses when scrolling back up.
- *
- * x / y are fractions of the visible half-width / half-height (−1 … 1), scale is relative to the
- * viewport height, spread pulls the three layers apart, yaw is cumulative radians (so the mark
- * keeps turning the same way down the page), opacity keeps body text legible.
- */
-export interface ScenePose {
-  x: number;
-  y: number;
-  scale: number;
-  spread: number;
+export type StageVariant = "hero" | "specs";
+
+export interface StagePreset {
   yaw: number;
-  opacity: number;
+  pitch: number;
+  roll: number;
+  layerGap: number;
+  hoverGapBoost: number;
+  scrollGapRange: [number, number];
+  scale: number;
+  cameraZ: number;
+  cameraY: number;
+  idleBob: number;
+  idleYawSweep: number;
+  idlePitchSweep: number;
+  idleRollSweep: number;
+  idleGapBreath: number;
+  pointerTilt: number;
+  scrollYawSweep: number;
+  maxLayerFan: number;
+  railOpacity: number;
+  sceneryOpacity: number;
 }
 
-export const SCENE_POSES: Record<string, ScenePose> = {
-  // Behind the headline, assembled, as the hero mark.
-  hero: { x: -0.25, y: 0, scale: 0.62, spread: 0, yaw: 0, opacity: 0.55 },
-  // Exploded behind the sticky step panel; the layers peek out above and below it.
-  how: { x: 0.55, y: 0, scale: 0.8, spread: 0.9, yaw: Math.PI * 0.5, opacity: 0.22 },
-  // Large and faint behind the bento cards, showing through the gutters.
-  bento: { x: -0.05, y: 0.05, scale: 1.05, spread: 0.45, yaw: Math.PI, opacity: 0.16 },
-  // Small and clear in the empty column under "Under the hood".
-  specs: { x: -0.6, y: -0.3, scale: 0.5, spread: 0.25, yaw: Math.PI * 1.5, opacity: 0.5 },
-  // Reassembled after one full turn, above the call-to-action buttons.
-  launch: { x: 0.62, y: 0.3, scale: 0.45, spread: 0, yaw: Math.PI * 2, opacity: 0.5 },
+export interface StageInputs {
+  hover: number;
+  scrollProgress: number;
+  pointerX: number;
+  pointerY: number;
+  elapsed: number;
+  dragYaw?: number;
+  dragPitch?: number;
+  dragActive?: number;
+}
+
+export interface StageRuntimeState {
+  yaw: number;
+  pitch: number;
+  roll: number;
+  layerGap: number;
+  expansion: number;
+  bobY: number;
+  railOpacity: number;
+  sparkSpeed: number;
+  layerWave: [number, number, number];
+  layerFan: number;
+}
+
+export const STAGE_PRESETS: Record<StageVariant, StagePreset> = {
+  hero: {
+    yaw: Math.PI / 4,
+    pitch: 0.78,
+    roll: 0,
+    layerGap: 0.28,
+    hoverGapBoost: 0.14,
+    scrollGapRange: [-0.02, 0.14],
+    scale: 1.0,
+    cameraZ: 5.15,
+    cameraY: 0.35,
+    idleBob: 0.075,
+    idleYawSweep: 0.56,
+    idlePitchSweep: 0.14,
+    idleRollSweep: 0.06,
+    idleGapBreath: 0.045,
+    pointerTilt: 0.48,
+    scrollYawSweep: 0.45,
+    maxLayerFan: 0.055,
+    railOpacity: 0.24,
+    sceneryOpacity: 1.0,
+  },
+  specs: {
+    yaw: 0,
+    pitch: 0.22,
+    roll: 0,
+    layerGap: 0.18,
+    hoverGapBoost: 0.42,
+    scrollGapRange: [-0.08, 0.25],
+    scale: 1.04,
+    cameraZ: 4.85,
+    cameraY: 0.22,
+    idleBob: 0.055,
+    idleYawSweep: 0.52,
+    idlePitchSweep: 0.14,
+    idleRollSweep: 0.05,
+    idleGapBreath: 0.06,
+    pointerTilt: 0.48,
+    scrollYawSweep: 0.55,
+    maxLayerFan: 0.065,
+    railOpacity: 0.52,
+    sceneryOpacity: 0.88,
+  },
 };
 
-export const DEFAULT_POSE = SCENE_POSES.hero;
-
-const KEYS: (keyof ScenePose)[] = ["x", "y", "scale", "spread", "yaw", "opacity"];
-
-const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
-const smoothstep = (t: number) => t * t * (3 - 2 * t);
-
-export function lerpPose(a: ScenePose, b: ScenePose, t: number, out: ScenePose): ScenePose {
-  for (const k of KEYS) out[k] = a[k] + (b[k] - a[k]) * t;
-  return out;
+function clamp(v: number, min: number, max: number): number {
+  if (!Number.isFinite(v)) return min;
+  return Math.max(min, Math.min(max, v));
 }
 
-/**
- * Target pose for the current scroll position. `anchors` are the viewport-relative vertical
- * centres of the tagged sections, in document order.
- */
-export function poseAt(
-  poses: ScenePose[],
-  anchors: number[],
-  viewportCenter: number,
-  out: ScenePose
-): ScenePose {
-  if (poses.length === 0) return lerpPose(DEFAULT_POSE, DEFAULT_POSE, 0, out);
-  if (viewportCenter <= anchors[0]) return lerpPose(poses[0], poses[0], 0, out);
-  for (let i = 0; i < anchors.length - 1; i++) {
-    if (viewportCenter < anchors[i + 1]) {
-      const t = (viewportCenter - anchors[i]) / (anchors[i + 1] - anchors[i]);
-      // Rest at each section for a while, then travel: a plateau at both ends of the span.
-      return lerpPose(poses[i], poses[i + 1], smoothstep(clamp01((t - 0.15) / 0.7)), out);
-    }
-  }
-  const last = poses[poses.length - 1];
-  return lerpPose(last, last, 0, out);
+function finiteOr(v: number | undefined, fallback = 0): number {
+  return v !== undefined && Number.isFinite(v) ? v : fallback;
+}
+
+export function evaluateStageState(
+  variant: StageVariant,
+  inputs: StageInputs
+): StageRuntimeState {
+  const preset = STAGE_PRESETS[variant];
+  const hover = clamp(inputs.hover, 0, 1);
+  const scroll = clamp(inputs.scrollProgress, 0, 1);
+  const px = clamp(inputs.pointerX, -1, 1);
+  const py = clamp(inputs.pointerY, -1, 1);
+  const elapsed = Number.isFinite(inputs.elapsed) ? inputs.elapsed : 0;
+  const dragYaw = finiteOr(inputs.dragYaw, 0);
+  const dragPitch = clamp(finiteOr(inputs.dragPitch, 0), -0.55, 0.65);
+  const dragActive = clamp(finiteOr(inputs.dragActive, 0), 0, 1);
+
+  const scrollDelta =
+    preset.scrollGapRange[0] +
+    (preset.scrollGapRange[1] - preset.scrollGapRange[0]) * scroll;
+
+  const layerGap = Math.max(
+    0.16,
+    preset.layerGap +
+      hover * preset.hoverGapBoost +
+      scrollDelta +
+      Math.sin(elapsed * 0.85) * preset.idleGapBreath +
+      dragActive * 0.06
+  );
+
+  const expansion = clamp(
+    hover * 0.65 +
+      dragActive * 0.5 +
+      Math.sin(elapsed * 0.85) * 0.12 +
+      scroll * 0.25,
+    0,
+    1.15
+  );
+
+  const yaw =
+    preset.yaw +
+    Math.sin(elapsed * 0.42) * preset.idleYawSweep +
+    (scroll - 0.5) * preset.scrollYawSweep +
+    px * preset.pointerTilt +
+    dragYaw;
+
+  const pitch = clamp(
+    preset.pitch +
+      Math.sin(elapsed * 0.31) * preset.idlePitchSweep -
+      py * preset.pointerTilt * 0.65 +
+      dragPitch,
+    -0.25,
+    1.15
+  );
+
+  const roll =
+    preset.roll +
+    Math.sin(elapsed * 0.27) * preset.idleRollSweep -
+    px * 0.08;
+
+  const bobY = Math.sin(elapsed * 1.15) * preset.idleBob;
+
+  const waveAmp = 0.024;
+  const layerWave: [number, number, number] = [
+    Math.sin(elapsed * 1.3) * waveAmp,
+    Math.sin(elapsed * 1.3 + 0.65) * waveAmp,
+    Math.sin(elapsed * 1.3 + 1.3) * waveAmp,
+  ];
+
+  const fanDrive = Math.min(1, hover * 0.7 + dragActive * 0.8 + 0.25);
+  const layerFan = clamp(
+    Math.sin(elapsed * 0.6) * preset.maxLayerFan * fanDrive,
+    -preset.maxLayerFan,
+    preset.maxLayerFan
+  );
+
+  return {
+    yaw,
+    pitch,
+    roll,
+    layerGap,
+    expansion,
+    bobY,
+    railOpacity: clamp(
+      preset.railOpacity + hover * 0.18 + dragActive * 0.12,
+      0,
+      1
+    ),
+    sparkSpeed: 1 + hover * 0.5 + dragActive * 0.4,
+    layerWave,
+    layerFan,
+  };
 }

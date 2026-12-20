@@ -403,7 +403,7 @@ export default function AnsiTerminal({
                   if (el) lineRefs.current.set(line.index, el);
                   else lineRefs.current.delete(line.index);
                 }}
-                className={`flex items-start gap-2.5 rounded px-1.5 py-0.5 transition-colors ${rowHighlightClass}`}
+                className={`ac-term-line-in flex items-start gap-2.5 rounded px-1.5 py-0.5 transition-colors ${rowHighlightClass}`}
               >
                 <span className="hidden w-6 shrink-0 select-none text-right text-[11px] text-zinc-600 tabular-nums sm:inline-block">
                   {line.index + 1}
@@ -427,6 +427,17 @@ export default function AnsiTerminal({
               </div>
             );
           })
+        )}
+        {filteredLines.length > 0 && (
+          <div
+            aria-hidden="true"
+            className="mt-1 flex items-center gap-2 px-1.5 py-0.5 text-zinc-600 select-none"
+          >
+            <span className="hidden w-6 shrink-0 sm:inline-block" />
+            <span className="hidden w-20 shrink-0 md:inline-block" />
+            <span className="w-11 shrink-0 text-[11px] text-zinc-600">$</span>
+            <span className="inline-block h-[12px] w-[6px] bg-zinc-500/70 ac-term-cursor" />
+          </div>
         )}
       </div>
     </div>

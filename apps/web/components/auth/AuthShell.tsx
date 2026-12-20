@@ -36,7 +36,7 @@ export function AuthShell({ title, description, footer, busy = false, children }
 
         <div className="w-full max-w-[400px]">
           <div className="rounded-xl border border-line bg-surface p-6 sm:p-8">
-            <h1 className="font-heading text-h3 font-semibold text-zinc-50">{title}</h1>
+            <h1 className="font-display display-tune text-h2 text-zinc-50">{title}</h1>
             {description && (
               <p className="mt-2 text-sm leading-relaxed text-zinc-400">{description}</p>
             )}
