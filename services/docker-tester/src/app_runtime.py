@@ -1,5 +1,5 @@
 """Running built images: smoke tests on an internal network, long-lived app containers, and
-the Traefik route table that publishes them at https://<slug>.<APPS_DOMAIN>.
+the app-router routes that publish them at https://<slug>.<APPS_DOMAIN>.
 """
 
 from __future__ import annotations
@@ -20,7 +20,9 @@ from typing import Any, Callable, Iterator, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from sandbox.config import parse_memory_to_bytes
+import instance
 from settings import TesterSettings
+from shared.public_url import validate_slug as _shared_validate_slug
 
 logger = logging.getLogger("agentcloud.docker_tester.app_runtime")
 
@@ -280,9 +282,7 @@ def validate_env(env: dict[str, str] | None) -> dict[str, str]:
 
 
 def validate_slug(slug: str) -> str:
-    if not SLUG_RE.match(slug or "") or (slug or "").startswith("xn--"):
-        raise ValueError("slug must be lowercase letters, digits and dashes (max 63 chars, not xn--)")
-    return slug
+    return _shared_validate_slug(slug)
 
 
 def _remove_quietly(obj: Any) -> None:
@@ -315,9 +315,9 @@ class DatabaseProvisioner:
     def resource_names(self, deployment_id: str) -> tuple[str, str, str]:
         short = _db_short_id(deployment_id)
         return (
-            f"agentcloud-db-{short}",
-            f"agc-db-{short}",
-            f"agc-pgdata-{short}",
+            instance.scoped(f"agentcloud-db-{short}"),
+            instance.scoped(f"agc-db-{short}"),
+            instance.scoped(f"agc-pgdata-{short}"),
         )
 
     def provision(self, deployment_id: str, db_name: str = "app") -> dict[str, Any]:
@@ -326,7 +326,7 @@ class DatabaseProvisioner:
         password = secrets.token_hex(16)
         user = "agentcloud"
         labels = {
-            "agentcloud.managed": "true",
+            **instance.managed_labels(),
             LABEL_KIND: "db",
             LABEL_DEPLOYMENT: deployment_id,
         }
@@ -455,7 +455,7 @@ class DatabaseProvisioner:
             "network": run_net,
             "environment": runtime_env,
             "labels": {
-                "agentcloud.managed": "true",
+                **instance.managed_labels(),
                 LABEL_KIND: "db-migrate",
                 LABEL_DEPLOYMENT: deployment_id,
             },
@@ -574,7 +574,7 @@ class AppTester:
         db_targets = extract_db_targets(runtime_env)
         allow_external_net = bool(db_targets)
         run_id = uuid.uuid4().hex[:10]
-        labels = {"agentcloud.managed": "true", LABEL_KIND: "test", LABEL_DEPLOYMENT: deployment_id}
+        labels = {**instance.managed_labels(), LABEL_KIND: "test", LABEL_DEPLOYMENT: deployment_id}
         started = time.monotonic()
         network = app = probe = None
         logs = ""
@@ -807,25 +807,11 @@ class AppDeployer:
     def client(self) -> Any:
         return self._client_provider()
 
-    def router_labels(self, slug: str, port: int) -> dict[str, str]:
-        """Build Traefik subdomain routing labels for a deployed app container."""
-        name = f"app-{slug}"
-        labels = {
-            "traefik.enable": "true",
-            "traefik.docker.network": self.settings.apps_network,
-            f"traefik.http.routers.{name}.rule": f"Host(`{slug}.{self.settings.apps_domain}`)",
-            f"traefik.http.routers.{name}.entrypoints": self.settings.apps_entrypoint,
-            f"traefik.http.services.{name}.loadbalancer.server.port": str(port),
-        }
-        if self.settings.apps_cert_resolver:
-            labels[f"traefik.http.routers.{name}.tls.certresolver"] = self.settings.apps_cert_resolver
-        return labels
-
     def tenant_network_name(self, tenant_id: str | None, slug: str = "") -> str:
         key = tenant_id or slug or "default"
         import hashlib
         digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
-        return f"agentcloud-tenant-{digest}"
+        return f"{instance.tenant_network_prefix()}{digest}"
 
     def _attach_router_to_network(self, network_name: str) -> None:
         """Attach app-router to the isolated tenant network so no shared app network is needed."""
@@ -833,15 +819,93 @@ class AppDeployer:
             net = self.client.networks.get(network_name)
         except Exception:
             return
-        for router_name in ("agentcloud-app-router-1", "app-router"):
+        router = self._router_container()
+        if router is None:
+            logger.warning("app-router container not found; cannot attach it to %s", network_name)
+            return
+        try:
+            nets = (router.attrs or {}).get("NetworkSettings", {}).get("Networks") or {}
+            if network_name not in nets:
+                net.connect(router)
+        except Exception as exc:
+            logger.warning("could not attach app-router to %s: %s", network_name, exc)
+
+    def _router_container(self) -> Any | None:
+        for router_name in instance.router_container_names():
             try:
-                router = self.client.containers.get(router_name)
-                nets = (router.attrs or {}).get("NetworkSettings", {}).get("Networks") or {}
-                if network_name not in nets:
-                    net.connect(router)
-                return
+                return self.client.containers.get(router_name)
             except Exception:
                 continue
+        return None
+
+    def repair_networks(self) -> dict[str, Any]:
+        """Idempotent heal of edge<->app connectivity. Never removes a container.
+
+        * Tenant networks created with ICC off (legacy bug: the router could not reach apps) are
+          recreated with ICC on and every member is re-attached with its aliases.
+        * The router is (re)attached to the tenant network of every app, which is lost whenever the
+          router container is recreated.
+        * Every running app is re-registered with the router.
+        """
+        healed: list[str] = []
+        attached: list[str] = []
+        for app in self.list_apps():
+            for net_name in self._tenant_networks_of(app["name"]):
+                try:
+                    net = self.client.networks.get(net_name)
+                except Exception:
+                    continue
+                opts = (net.attrs or {}).get("Options") or {}
+                if str(opts.get("com.docker.network.bridge.enable_icc", "true")).lower() == "false":
+                    if self._recreate_network_with_icc(net):
+                        healed.append(net_name)
+                router = self._router_container()
+                if router is not None:
+                    router.reload()
+                    nets = (router.attrs or {}).get("NetworkSettings", {}).get("Networks") or {}
+                    if net_name not in nets:
+                        self.client.networks.get(net_name).connect(router)
+                        attached.append(net_name)
+            if app["status"] == "running" and app["slug"] and app["port"]:
+                self._sync_app_router("upsert", app["slug"], upstream_host=app["name"], port=app["port"], network=app["network"])
+        return {"healed_networks": sorted(set(healed)), "router_attached": sorted(set(attached))}
+
+    def _tenant_networks_of(self, container_name: str) -> list[str]:
+        try:
+            attrs = self.client.containers.get(container_name).attrs or {}
+        except Exception:
+            return []
+        nets = (attrs.get("NetworkSettings", {}) or {}).get("Networks") or {}
+        return [n for n in nets if n.startswith(instance.tenant_network_prefix())]
+
+    def _recreate_network_with_icc(self, net: Any) -> bool:
+        name = net.name
+        old_id = net.id
+        labels = (net.attrs or {}).get("Labels") or {}
+        members: list[tuple[Any, list[str]]] = []
+        for cid in list(((net.attrs or {}).get("Containers") or {}).keys()):
+            try:
+                c = self.client.containers.get(cid)
+            except Exception:
+                continue
+            ep = ((c.attrs or {}).get("NetworkSettings", {}).get("Networks") or {}).get(name, {})
+            aliases = [a for a in (ep.get("Aliases") or []) if a and not cid.startswith(a)]
+            members.append((c, aliases))
+        for c, _ in members:
+            net.disconnect(c, force=True)
+        self._remove_tenant_egress_firewall(name, old_id)
+        net.remove()
+        new_net = self.client.networks.create(
+            name,
+            driver="bridge",
+            options={"com.docker.network.bridge.enable_icc": "true"},
+            labels=labels,
+        )
+        for c, aliases in members:
+            new_net.connect(c, aliases=aliases or None)
+        self._apply_tenant_egress_firewall(name)
+        logger.warning("recreated tenant network %s with ICC on (%d member(s) re-attached)", name, len(members))
+        return True
 
     def _apply_tenant_egress_firewall(self, network_name: str) -> None:
         """Bridge egress & host-INPUT isolation: block RFC1918, CGNAT, link-local, IPv6 ULA/link-local, and host INPUT."""
@@ -903,13 +967,16 @@ class AppDeployer:
         try:
             self.client.networks.get(target_net)
         except Exception:
-            labels = {"agentcloud.managed": "true"}
+            labels = instance.managed_labels()
             if tenant_id:
                 labels["agentcloud.tenant"] = tenant_id[:64]
             self.client.networks.create(
                 target_net,
                 driver="bridge",
-                options={"com.docker.network.bridge.enable_icc": "false"},
+                # Isolation between tenants comes from one bridge per tenant. ICC must stay ON inside
+                # it: with ICC off even the edge router (attached to every tenant network) cannot
+                # reach the app, which was the "router times out on the new app" bug.
+                options={"com.docker.network.bridge.enable_icc": "true"},
                 labels=labels,
             )
         self._attach_router_to_network(target_net)
@@ -935,7 +1002,7 @@ class AppDeployer:
             env, client=self.client, apps_network=self.settings.apps_network
         )
         runtime_env = _apply_node_network_defaults(runtime_env)
-        name = f"app-{slug}"
+        name = instance.app_container_name(slug)
         target_network = self.ensure_network(tenant_id=tenant_id or deployment_id, slug=slug)
         existing = None
         previous_image: str | None = None
@@ -948,12 +1015,11 @@ class AppDeployer:
             existing = None
 
         labels = {
-            "agentcloud.managed": "true",
+            **instance.managed_labels(),
             LABEL_KIND: "app",
             LABEL_SLUG: slug,
             LABEL_DEPLOYMENT: deployment_id,
             LABEL_PORT: str(port),
-            **self.router_labels(slug, port),
         }
         if tenant_id:
             labels["agentcloud.tenant"] = tenant_id[:64]
@@ -1120,11 +1186,11 @@ class AppDeployer:
         tenant_id: str | None = None,
         db_network: str | None = None,
     ) -> dict[str, Any]:
-        """Revert an unhealthy live container back to ``previous_image`` and restore Traefik routing."""
+        """Revert an unhealthy live container back to ``previous_image`` and restore routing."""
         validate_slug(slug)
         if not previous_image or not isinstance(previous_image, str):
             raise ValueError("previous_image is required for rollback")
-        name = f"app-{slug}"
+        name = instance.app_container_name(slug)
         self._remove_container(name)
         result = self.deploy(
             slug=slug,
@@ -1149,7 +1215,7 @@ class AppDeployer:
         labels = container.labels or {}
         port = int(labels.get(LABEL_PORT) or 0)
         if port:
-            self._sync_app_router("upsert", slug, upstream_host=f"app-{slug}", port=port)
+            self._sync_app_router("upsert", slug, upstream_host=instance.app_container_name(slug), port=port)
         return {"slug": slug, "status": "running"}
 
     def _remove_tenant_egress_firewall(self, network_name: str, net_id: str) -> None:
@@ -1184,7 +1250,7 @@ class AppDeployer:
             logger.debug("Failed to clean up tenant egress firewall for %s: %s", network_name, exc)
 
     def _cleanup_tenant_network_if_unused(self, network_name: str) -> None:
-        if not network_name or not network_name.startswith("agentcloud-tenant-"):
+        if not network_name or not network_name.startswith(instance.tenant_network_prefix()):
             return
         try:
             net = self.client.networks.get(network_name)
@@ -1198,11 +1264,11 @@ class AppDeployer:
             non_router = [
                 cid
                 for cid, info in containers.items()
-                if (info.get("Name") or "") not in {"agentcloud-app-router-1", "app-router"}
+                if (info.get("Name") or "") not in set(instance.router_container_names())
             ]
             if non_router:
                 return
-            for router_name in ("agentcloud-app-router-1", "app-router"):
+            for router_name in instance.router_container_names():
                 try:
                     router = self.client.containers.get(router_name)
                     net.disconnect(router, force=True)
@@ -1225,10 +1291,10 @@ class AppDeployer:
             image = attrs.get("Config", {}).get("Image")
             dep_id = (container.labels or {}).get(LABEL_DEPLOYMENT, "")
             nets = (attrs.get("NetworkSettings", {}) or {}).get("Networks") or {}
-            tenant_nets = [n for n in nets if n.startswith("agentcloud-tenant-")]
+            tenant_nets = [n for n in nets if n.startswith(instance.tenant_network_prefix())]
         except LookupError:
             container = None
-        self._remove_container(f"app-{slug}")
+        self._remove_container(instance.app_container_name(slug))
         self._sync_app_router("delete", slug)
         for net_name in tenant_nets:
             self._cleanup_tenant_network_if_unused(net_name)
@@ -1284,7 +1350,7 @@ class AppDeployer:
 
     def list_apps(self) -> list[dict[str, Any]]:
         apps = []
-        for c in self.client.containers.list(all=True, filters={"label": [f"{LABEL_KIND}=app"]}):
+        for c in instance.owned(self.client.containers.list(all=True, filters={"label": instance.label_filter(f"{LABEL_KIND}=app")})):
             labels = c.labels or {}
             nets = list(((c.attrs or {}).get("NetworkSettings", {}).get("Networks") or {}).keys())
             apps.append({
@@ -1299,70 +1365,10 @@ class AppDeployer:
             })
         return apps
 
-    def traefik_dynamic_config(self) -> dict[str, Any]:
-        """Route table polled by Traefik's HTTP provider on :8080.
-
-        Control-plane host serves the AgentCloud UI and redirects legacy ``/apps/<slug>/<path>``
-        requests with HTTP 301 to ``https://<slug>.<APPS_DOMAIN>/<path>`` (preserving query string).
-        """
-        routers: dict[str, Any] = {}
-        services: dict[str, Any] = {}
-        middlewares: dict[str, Any] = {}
-
-        running_apps = [a for a in self.list_apps() if a["status"] == "running" and a["slug"] and a["port"]]
-
-        for app in running_apps:
-            slug = app["slug"]
-            name = f"app-{slug}"
-            router: dict[str, Any] = {
-                "rule": f"Host(`{slug}.{self.settings.apps_domain}`)",
-                "service": name,
-                "entryPoints": [self.settings.apps_entrypoint],
-            }
-            if self.settings.apps_cert_resolver:
-                router["tls"] = {"certResolver": self.settings.apps_cert_resolver}
-            routers[name] = router
-            services[name] = {"loadBalancer": {"servers": [{"url": f"http://{name}:{app['port']}"}]}}
-
-        cp_host = getattr(self.settings, "control_plane_host", "agentcloud.kiitroboticsociety.in")
-        platform_frontend_url = self._resolve_platform_frontend_url()
-        services["platform-frontend"] = {
-            "loadBalancer": {"servers": [{"url": platform_frontend_url}]}
-        }
-        routers["control-plane-root"] = {
-            "rule": f"Host(`{cp_host}`) || Host(`localhost`) || Host(`127.0.0.1`)",
-            "service": "platform-frontend",
-            "entryPoints": [self.settings.apps_entrypoint],
-            "priority": 1,
-        }
-
-        result: dict[str, Any] = {"http": {"routers": routers, "services": services}}
-        return result
-
-    def _resolve_platform_frontend_url(self) -> str:
-        """Return ``http://frontend:8501`` when containerized, else host dev server ``http://<gateway>:3000``."""
-        try:
-            for c in self.client.containers.list(filters={"status": "running"}):
-                if c.name in {"frontend", "agentcloud-frontend-1"}:
-                    return "http://frontend:8501"
-            for net_name in ("agentcloud_platform", "platform"):
-                try:
-                    net = self.client.networks.get(net_name)
-                    configs = (net.attrs or {}).get("IPAM", {}).get("Config") or []
-                    for cfg in configs:
-                        gw = cfg.get("Gateway")
-                        if gw:
-                            return f"http://{gw}:3000"
-                except Exception:
-                    continue
-        except Exception:
-            pass
-        return "http://frontend:8501"
-
     def _get(self, slug: str) -> Any:
         validate_slug(slug)
         try:
-            return self.client.containers.get(f"app-{slug}")
+            return self.client.containers.get(instance.app_container_name(slug))
         except Exception as exc:
             raise LookupError(f"App '{slug}' not found") from exc
 
@@ -1380,7 +1386,7 @@ def reconcile_orphans(client: Any, workspace_root: str | None) -> dict[str, Any]
     backend worker compares them with the database via ``GET /apps``.
     """
     removed_containers: list[str] = []
-    for container in client.containers.list(all=True, filters={"label": ["agentcloud.managed=true"]}):
+    for container in instance.owned(client.containers.list(all=True, filters={"label": instance.label_filter("agentcloud.managed=true")})):
         labels = container.labels or {}
         if labels.get(LABEL_KIND) == "app":
             continue
@@ -1392,7 +1398,7 @@ def reconcile_orphans(client: Any, workspace_root: str | None) -> dict[str, Any]
                 pass
 
     removed_networks: list[str] = []
-    for network in client.networks.list(filters={"label": ["agentcloud.managed=true"]}):
+    for network in instance.owned(client.networks.list(filters={"label": instance.label_filter("agentcloud.managed=true")})):
         if network.name.startswith(("sbx-net-", "agc-test-")):
             try:
                 network.remove()
@@ -1409,7 +1415,7 @@ def reconcile_orphans(client: Any, workspace_root: str | None) -> dict[str, Any]
                     shutil.rmtree(child, ignore_errors=True)
                     removed_dirs.append(child.name)
 
-    apps = [c.name for c in client.containers.list(all=True, filters={"label": [f"{LABEL_KIND}=app"]})]
+    apps = [c.name for c in instance.owned(client.containers.list(all=True, filters={"label": instance.label_filter(f"{LABEL_KIND}=app")}))]
     return {
         "removed_containers": removed_containers,
         "removed_networks": removed_networks,

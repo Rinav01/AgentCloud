@@ -65,8 +65,14 @@ def _build_inline_run_env(
     *,
     include_database_url: bool = False,
     include_session_secret: bool = False,
+    skip_keys: set[str] | frozenset[str] | None = None,
 ) -> str:
-    """Build non-secret inline env bindings for Dockerfile RUN steps (never persisted as ENV)."""
+    """Build non-secret inline env bindings for Dockerfile RUN steps (never persisted as ENV).
+
+    ``skip_keys`` are variables that already have a real value via ``ENV`` (public client config such
+    as ``VITE_*``). An inline placeholder would override that value, so they are left out here.
+    """
+    skip = set(skip_keys or ())
     keys: list[str] = []
     if include_database_url:
         keys.append("DATABASE_URL")
@@ -77,6 +83,7 @@ def _build_inline_run_env(
         if (
             k
             and k not in keys
+            and k not in skip
             and k.replace("_", "").isalnum()
             and (k[0].isalpha() or k[0] == "_")
             and k not in (
@@ -109,6 +116,18 @@ def _build_inline_run_env(
             val = "build-placeholder-value"
         pairs.append(f'{k}="{val}"')
     return " ".join(pairs)
+
+
+def _placeholder_guard(out_dir: str) -> str:
+    """Dockerfile step that fails the build if a build-time placeholder leaked into the client bundle."""
+    safe_dir = re.sub(r"[^A-Za-z0-9_./-]", "", out_dir or "dist") or "dist"
+    return (
+        f'RUN if grep -rIl "build-placeholder-value" /app/{safe_dir} >/dev/null 2>&1; then '
+        'echo "[BUILD:GUARD] build-placeholder-value found in the client bundle: a public variable '
+        '(VITE_*/NEXT_PUBLIC_*/REACT_APP_*) was not provided, so a dummy value would ship to browsers. '
+        'Add the real value in the Secrets step and redeploy." >&2; '
+        f'grep -rIl "build-placeholder-value" /app/{safe_dir} >&2; exit 1; fi\n'
+    )
 
 
 def _build_default_dockerfile(
@@ -154,6 +173,7 @@ def _build_default_dockerfile(
             build_env_keys,
             include_database_url=use_db,
             include_session_secret=use_sess,
+            skip_keys={k for k, v in (extra_env or {}).items() if v is not None and str(v).strip()},
         )
         env_sp = f"{run_env_prefix} " if run_env_prefix else ""
         ignore_scripts_flag = " --ignore-scripts" if has_prisma else ""
@@ -211,7 +231,8 @@ def _build_default_dockerfile(
                 f"{install_line}"
                 "COPY . .\n"
                 f"{prisma_gen_step}"
-                f"{build_cmd}\n"
+                f"{build_cmd}"
+                f"{_placeholder_guard(out_dir)}\n"
                 "FROM nginx:alpine\n"
                 f"COPY --from=builder /app/{out_dir} /usr/share/nginx/html\n"
                 f"EXPOSE {resolved_port}\n"
@@ -923,6 +944,37 @@ class AgentCloudDeploymentServices:
         except Exception:
             localhost_issues = []
 
+        # Extra readiness checks: secrets in browser-exposed variables, and imports that only resolve
+        # on case-insensitive filesystems (the sandbox is Linux, so these fail the real build).
+        extra_issues: list[dict[str, Any]] = []
+        try:
+            from secret_catalog import detect_public_secret_vars
+            extra_issues.extend(detect_public_secret_vars(env))
+        except Exception:
+            pass
+        try:
+            from import_case_check import SANDBOX_SCRIPT, case_issue_dicts
+            if SANDBOX_SCRIPT:
+                # Fixed, trusted script run read-only through the internal exec (same path read_file uses);
+                # the agent-facing run_command deliberately blocks inline Python.
+                case_res = await asyncio.to_thread(
+                    read_tools._exec,
+                    ["python3", "-c", SANDBOX_SCRIPT, "/workspace/repository"],
+                    60,
+                )
+                out_text = (
+                    case_res.get("stdout", "") if isinstance(case_res, dict) else getattr(case_res, "stdout", "")
+                ) or ""
+                mismatches = json.loads(out_text.strip().splitlines()[-1]) if out_text.strip() else []
+                extra_issues.extend(case_issue_dicts(mismatches))
+        except Exception as exc:
+            logger.debug("case-sensitivity check skipped: %s", exc)
+        for ei in extra_issues:
+            await _emit_log(
+                f"[READINESS:{'ERROR' if ei.get('severity') == 'error' else 'WARN'}] {ei['message']}",
+                level="ERROR" if ei.get("severity") == "error" else "WARN",
+            )
+
         if has_standard_manifest:
             await _emit_stage("INSTALLING", "SKIPPED", "Skipped (installed during build)")
             await _emit_log("[INSTALLING] Skipped (installed during build) — running read-only inspection only...")
@@ -981,11 +1033,11 @@ class AgentCloudDeploymentServices:
             pass
 
         analysis = deployment.analysis or {}
-        if localhost_issues:
+        if localhost_issues or extra_issues:
             readiness = analysis.setdefault("readiness", {})
             existing_issues = list(readiness.get("issues") or [])
             existing_ids = {i.get("id") for i in existing_issues if isinstance(i, dict)}
-            for li in localhost_issues:
+            for li in list(localhost_issues) + extra_issues:
                 if li["id"] not in existing_ids:
                     existing_issues.append(li)
             readiness["issues"] = existing_issues
@@ -997,7 +1049,7 @@ class AgentCloudDeploymentServices:
         be_slug = _backend_slug_for(deployment) if is_multi else deployment.slug
         be_comp = next((c for c in components if c.get("component_type") == "backend"), None)
         be_port = int((be_comp or {}).get("port") or 8000)
-        be_public_url = settings.get_app_url(be_slug)
+        be_public_url = settings.get_app_url(be_slug) if be_slug else ""
         be_internal_url = f"http://app-{be_slug}:{be_port}"
 
         discovered_cmd = None

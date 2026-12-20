@@ -1,0 +1,102 @@
+# Local development without touching production
+
+Production and development share one server and one Docker daemon. This guide sets up a development stack that is fully separate from production: its own database, Redis, docker-tester, app router, ports, networks, volumes, sandbox folder and GitHub App. Nothing you start, migrate, deploy or delete in it can reach production.
+
+## Quick start
+
+```bash
+cp .env.development.example .env   # fill in the values marked FILL IN
+scripts/dev.sh up                  # or ./run.sh
+```
+
+From your laptop, forward the two dev ports, then open http://localhost:3100:
+
+```bash
+ssh -N -L 3100:127.0.0.1:3100 -L 18081:127.0.0.1:18081 <user>@<server>
+```
+
+Deployed dev apps open at `http://<slug>.localhost:18081`. Browsers resolve every `*.localhost` name to your own machine, so no DNS setup is needed.
+
+## What is separate
+
+| | Production | Dev stack |
+|---|---|---|
+| Compose project | `agentcloud` | `agentcloud-dev` (`COMPOSE_PROJECT_NAME`) |
+| Frontend | `:3000` (`next start`) | `127.0.0.1:3100` (`next dev`) |
+| Backend | `:8000` | `127.0.0.1:8100` |
+| Postgres | `127.0.0.1:5432`, volume `agentcloud_pgdata` | `127.0.0.1:15432`, volume `agentcloud-dev_pgdata`, DB `agentcloud_dev` |
+| Redis | `127.0.0.1:6379` | `127.0.0.1:16379` |
+| App router | `127.0.0.1:8081` | `127.0.0.1:18081` |
+| Apps network | `agentcloud-apps` | `agentcloud-dev-apps` |
+| Sandbox folder | `/var/lib/agentcloud/sandboxes` | `/var/lib/agentcloud-dev/sandboxes` |
+| Sandbox image | `agentcloud-analyzer-sandbox:latest` | `agentcloud-dev-analyzer-sandbox:latest` |
+| Resources created by docker-tester | unlabelled, e.g. `app-<slug>` | labelled `agentcloud.instance=dev`, e.g. `dev-app-<slug>` |
+| App URLs | `https://<slug>.kiitroboticsociety.in` | `http://<slug>.localhost:18081` |
+| GitHub App | production app | separate dev app |
+| Hindsight memory banks | `agentcloud-workspace`, `agentcloud-demo` | `…-dev` |
+| Traefik, Cloudflare tunnel | yes | not started |
+
+`AGENTCLOUD_INSTANCE=dev` makes docker-tester label and prefix everything it creates, and limits every list and cleanup call to its own label. As a result, the dev docker-tester's start-up cleanup cannot remove production sandboxes. Production's docker-tester also ignores anything labelled for another instance.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `scripts/dev.sh up` | Builds and starts dev Postgres, Redis, docker-tester and app-router, migrates the dev database, then runs the backend (with reload) and `next dev` in the foreground. Ctrl+C stops the two servers; the containers keep running. |
+| `scripts/dev.sh status` | Shows the dev containers, plus the apps and networks the dev docker-tester created. |
+| `scripts/dev.sh logs [service…]` | Follows container logs, e.g. `scripts/dev.sh logs docker-tester`. |
+| `scripts/dev.sh down` | Stops the dev containers. Data is kept. |
+| `scripts/dev.sh reset` | Deletes all dev data: dev apps, networks, database and Redis volumes, and the sandbox folder. It asks you to type the project name first. |
+
+`dev.sh up` also writes `apps/web/.env.development.local`, so `cd apps/web && npx next dev -p 3100` works on its own too.
+
+## Guardrails
+
+Every `dev.sh` command first runs `scripts/lib/env-guard.sh`. It refuses to start if any of these is true:
+
+- `COMPOSE_PROJECT_NAME` is empty or `agentcloud`
+- `ENVIRONMENT=production`
+- the dev settings point at a production port (5432, 6379, 8000, 3000 or 8081)
+- `APPS_DOMAIN` or `CONTROL_PLANE_HOST` contains the production domain
+- the dev settings use production's sandbox folder, apps network or sandbox image tag
+- `DATABASE_URL` is set
+
+The code has guards of its own, separate from the script:
+
+- **Backend and Alembic:** with `AGENTCLOUD_INSTANCE` set, they refuse to use `127.0.0.1:5432` or `127.0.0.1:6379`.
+- **Production-only scripts:** `scripts/run-backend.sh` and `scripts/restart-edge.sh` refuse to run when `.env` names a project other than `agentcloud`.
+- **App URLs:** an app URL can carry a port (`APPS_DEV_PORT`) only when `AGENTCLOUD_INSTANCE` is set, so production URLs never get one.
+
+## Never run these from a dev checkout
+
+- `docker compose up`, `down` or `restart` without `-p agentcloud-dev`. `scripts/dev.sh` adds the flag for you.
+- `systemctl --user restart agentcloud-backend`, or anything that frees ports 3000 or 8000.
+- `alembic upgrade` with production's `DATABASE_URL` or `POSTGRES_*` values.
+- `scripts/restart-edge.sh`, which is for production only.
+
+## Dev GitHub App
+
+Create a separate GitHub App for development: Settings → Developer settings → GitHub Apps → New GitHub App.
+
+| Setting | Value |
+|---|---|
+| Name | e.g. `agentcloud-dev-<you>` |
+| Homepage URL | `http://localhost:3100` |
+| Callback URL | `http://localhost:3100/github/callback` |
+| Request user authorization (OAuth) during installation | on |
+| Setup URL | `http://localhost:3100/github/setup` (enable "Redirect on update") |
+| Webhook | off (GitHub cannot reach a laptop) |
+| Permissions | the same as the production app (repository contents and metadata read; add contents and pull requests write only if you test `ENABLE_OPEN_PR`) |
+| Where can it be installed | only on this account |
+
+Then put these into `.env`:
+
+- `GITHUB_APP_ID`, `GITHUB_APP_NAME`, `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`;
+- `GITHUB_APP_INSTALL_URL`, which is `https://github.com/apps/<name>/installations/new`;
+- the private key. Save the key file under the repo (`*.pem` is gitignored) and set `GITHUB_PRIVATE_KEY_PATH`.
+
+Until the app exists, everything except GitHub sign-in and repository access works.
+
+## Production notes
+
+Production keeps working with no new settings: every new variable defaults to production's current value, and production's rendered `docker compose config` is unchanged. Production should run its own Compose commands only from its own checkout.

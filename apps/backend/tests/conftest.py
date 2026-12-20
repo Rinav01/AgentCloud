@@ -6,6 +6,12 @@ import sys
 import tempfile
 
 os.environ.setdefault("AGENTCLOUD_TEST_MODE", "1")
+os.environ.setdefault("APPS_DOMAIN", "apps.example.com")  # URL config has no defaults
+os.environ.setdefault("APPS_SCHEME", "https")
+# Tests run as production-like by default even when the developer's .env describes a dev stack
+# (config.py loads .env with override=False, so an explicit empty value wins).
+os.environ["AGENTCLOUD_INSTANCE"] = ""
+os.environ["APPS_DEV_PORT"] = ""
 
 import pytest
 

@@ -217,7 +217,7 @@ export default function AdminRoutesPage() {
               {routes.map((r) => (
                 <tr key={r.slug} className="transition-colors hover:bg-elevated">
                   <td className="px-4 py-3 font-mono text-xs text-blue-300">
-                    {r.slug}.{diag?.apps_domain || "kiitroboticsociety.in"}
+                    {r.slug}.{diag?.apps_domain ?? "…"}
                   </td>
                   <td className="px-4 py-3 font-mono text-xs text-zinc-200 tabular-nums">
                     {r.upstream_host}:{r.port}

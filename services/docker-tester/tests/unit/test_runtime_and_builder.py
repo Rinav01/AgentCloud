@@ -10,8 +10,7 @@ from sandbox.observability.store import ObservabilityStore
 from settings import TesterSettings
 
 SETTINGS = TesterSettings(
-    apps_domain="apps.example.com", apps_entrypoint="websecure", apps_cert_resolver="le",
-    apps_scheme="https", test_timeout_seconds=3, build_timeout_seconds=2,
+    apps_domain="apps.example.com", apps_scheme="https", test_timeout_seconds=3, build_timeout_seconds=2,
 )
 
 
@@ -44,7 +43,7 @@ def fake_container(name, labels, status="running"):
     return SimpleNamespace(id=f"id-{name}", name=name, labels=labels, status=status, attrs={"Config": {"Image": "agentcloud/app-d1:abc"}}, remove=MagicMock())
 
 
-def test_deploy_runs_hardened_container_with_traefik_labels():
+def test_deploy_runs_hardened_container_without_edge_labels():
     client = MagicMock()
     client.containers.get.side_effect = Exception("missing")
     client.containers.run.return_value = SimpleNamespace(id="cid")
@@ -65,9 +64,9 @@ def test_deploy_runs_hardened_container_with_traefik_labels():
     assert "--dns-result-order=ipv4first" in kwargs["environment"]["NODE_OPTIONS"]
     assert kwargs["security_opt"] == ["no-new-privileges:true"]
     labels = kwargs["labels"]
-    assert labels["traefik.http.routers.app-demo-abc123.rule"] == "Host(`demo-abc123.apps.example.com`)"
-    assert labels["traefik.http.routers.app-demo-abc123.tls.certresolver"] == "le"
-    assert labels["traefik.http.services.app-demo-abc123.loadbalancer.server.port"] == "8000"
+    # The only edge is app-router, fed by the router control API: no Traefik labels, no second URL builder.
+    assert not [k for k in labels if k.startswith("traefik.")]
+    assert labels["agentcloud.app.slug"] == "demo-abc123" and labels["agentcloud.app.port"] == "8000"
     assert "volumes" not in kwargs  # never the Docker socket
 
 
@@ -91,20 +90,43 @@ def test_deploy_isolates_tenant_network_when_tenant_id_supplied():
     assert client.containers.run.call_args.kwargs["labels"]["agentcloud.tenant"] == "user:42"
 
 
-def test_traefik_dynamic_config_lists_running_apps_only():
+def test_tenant_networks_keep_icc_on_so_router_can_reach_apps():
     client = MagicMock()
-    client.containers.list.return_value = [
-        fake_container("app-a", {"agentcloud.app.slug": "a", "agentcloud.app.port": "8000", "agentcloud.deployment.id": "d1"}),
-        fake_container("app-b", {"agentcloud.app.slug": "b", "agentcloud.app.port": "3000"}, status="exited"),
-    ]
-    config = AppDeployer(lambda: client, SETTINGS).traefik_dynamic_config()
-    assert "app-a" in config["http"]["routers"]
-    assert "app-b" not in config["http"]["routers"]
-    assert "control-plane-root" in config["http"]["routers"]
-    assert config["http"]["routers"]["app-a"] == {
-        "rule": "Host(`a.apps.example.com`)", "service": "app-a", "entryPoints": ["websecure"], "tls": {"certResolver": "le"},
-    }
-    assert config["http"]["services"]["app-a"]["loadBalancer"]["servers"] == [{"url": "http://app-a:8000"}]
+    client.networks.get.side_effect = Exception("not found")
+    client.containers.get.side_effect = Exception("missing")
+    client.containers.run.return_value = SimpleNamespace(id="cid")
+    AppDeployer(lambda: client, SETTINGS).deploy(slug="icc-app", image="agentcloud/app-d1:abc", port=8000, env={}, deployment_id="d1")
+    assert client.networks.create.call_args.kwargs["options"] == {"com.docker.network.bridge.enable_icc": "true"}
+
+
+def test_repair_networks_recreates_icc_off_network_and_reattaches_members():
+    client = MagicMock()
+    app = fake_container("app-a", {"agentcloud.app.slug": "a", "agentcloud.app.port": "3000"})
+    app.attrs = {"NetworkSettings": {"Networks": {"agentcloud-tenant-x": {"Aliases": ["app-a", "id-app-a"]}}}}
+    router = SimpleNamespace(id="rid", name="agentcloud-app-router-1", reload=MagicMock(), attrs={"NetworkSettings": {"Networks": {"agentcloud-tenant-x": {"Aliases": []}}}})
+    client.containers.list.return_value = [app]
+    client.containers.get.side_effect = lambda n: {"app-a": app, "agentcloud-app-router-1": router, "id-app-a": app, "rid": router}[n]
+    net = MagicMock(attrs={"Options": {"com.docker.network.bridge.enable_icc": "false"}, "Labels": {"agentcloud.managed": "true"}, "Containers": {"id-app-a": {}, "rid": {}}})
+    net.name, net.id = "agentcloud-tenant-x", "netid"
+    client.networks.get.return_value = net
+    new_net = MagicMock()
+    client.networks.create.return_value = new_net
+
+    report = AppDeployer(lambda: client, SETTINGS).repair_networks()
+
+    assert report["healed_networks"] == ["agentcloud-tenant-x"]
+    assert client.networks.create.call_args.kwargs["options"] == {"com.docker.network.bridge.enable_icc": "true"}
+    net.remove.assert_called_once()
+    assert new_net.connect.call_count == 2  # app + router re-attached
+
+
+def test_app_url_comes_from_the_single_builder_and_fails_loudly_when_unset():
+    from shared.public_url import PublicUrlConfigError
+    assert SETTINGS.app_url("demo-abc123") == "https://demo-abc123.apps.example.com"
+    with pytest.raises(PublicUrlConfigError):
+        TesterSettings.from_env({})
+    with pytest.raises(ValueError):
+        SETTINGS.app_url("api")  # reserved
 
 
 def test_reconcile_removes_sandboxes_and_keeps_apps(tmp_path):

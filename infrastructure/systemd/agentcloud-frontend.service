@@ -1,0 +1,21 @@
+[Unit]
+Description=AgentCloud Next.js frontend (production, :3000)
+After=network-online.target agentcloud-backend.service
+Wants=agentcloud-backend.service
+
+[Service]
+Type=simple
+# __ROOT__ is substituted by scripts/install-frontend-service.sh
+WorkingDirectory=__ROOT__/apps/web
+Environment=NODE_ENV=production
+Environment=PORT=3000
+Environment=HOSTNAME=0.0.0.0
+Environment=BACKEND_INTERNAL_URL=http://127.0.0.1:8000
+Environment=NEXT_PUBLIC_APPS_DOMAIN=kiitroboticsociety.in
+Environment=PATH=__NODE_BIN__:/usr/local/bin:/usr/bin:/bin
+ExecStart=__NODE_BIN__/npm run start
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

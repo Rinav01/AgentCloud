@@ -1,0 +1,16 @@
+[Unit]
+Description=AgentCloud FastAPI backend (uvicorn :8000)
+After=docker.service network-online.target
+Wants=docker.service
+
+[Service]
+Type=simple
+# __ROOT__ is substituted by scripts/install-backend-service.sh
+WorkingDirectory=__ROOT__
+ExecStart=__ROOT__/scripts/run-backend.sh
+Restart=always
+RestartSec=3
+# No EnvironmentFile on purpose: .env has inline comments systemd cannot parse; the app loads it itself.
+
+[Install]
+WantedBy=default.target

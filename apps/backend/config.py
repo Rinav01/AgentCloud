@@ -1,4 +1,7 @@
+import logging
 import os
+import sys
+from pathlib import Path
 # pyrefly: ignore [missing-import]
 from dotenv import load_dotenv
 
@@ -7,7 +10,24 @@ try:
 except ImportError:
     from apps.backend.env_validation import ensure_runtime_platform_secrets, validate_runtime_env
 
-load_dotenv(override=False)
+# Always load the repo-root .env. A bare load_dotenv() walks up from this file and silently picks up
+# a stray apps/backend/.env first, which hid APPS_* / HINDSIGHT_* from the running backend.
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))  # makes the shared ``shared`` package importable
+_ENV_FILE = Path(os.getenv("AGENTCLOUD_ENV_FILE") or _REPO_ROOT / ".env")
+load_dotenv(_ENV_FILE, override=False)
+_STRAY_ENV_FILE = Path(__file__).resolve().parent / ".env"
+if _STRAY_ENV_FILE.exists():
+    logging.getLogger("agentcloud.config").warning(
+        "Ignoring stray %s -- configuration is read only from %s", _STRAY_ENV_FILE, _ENV_FILE
+    )
+
+from shared.public_url import (  # noqa: E402
+    RESERVED_SLUGS as _PLATFORM_RESERVED_SLUGS,
+    build_public_url,
+    load_public_url_config,
+)
 
 
 def _bool(name: str, default: bool = False) -> bool:
@@ -77,38 +97,30 @@ class Settings:
     DOCKER_TESTER_URL = os.getenv("DOCKER_TESTER_URL", "http://docker-tester:9999")
     DOCKER_TESTER_TOKEN = os.getenv("DOCKER_TESTER_TOKEN", "")
     SANDBOX_IMAGE = os.getenv("SANDBOX_IMAGE", "agentcloud-analyzer-sandbox:latest")
-    APPS_DOMAIN = os.getenv("APPS_DOMAIN", "localhost")
-    APPS_PUBLIC_PORT = os.getenv("APPS_PUBLIC_PORT", "")
-    APPS_ROUTER_BIND = os.getenv("APPS_ROUTER_BIND", "127.0.0.1:8081")
-    CONTROL_PLANE_HOST = os.getenv("CONTROL_PLANE_HOST", "agentcloud.kiitroboticsociety.in")
+    # Public app URLs: no defaults -- load_public_url_config() raises at startup if unset.
+    _PUBLIC_URL_CONFIG = load_public_url_config()
+    APPS_DOMAIN = _PUBLIC_URL_CONFIG.domain
+    APPS_SCHEME = _PUBLIC_URL_CONFIG.scheme
+    APPS_ROUTER_BIND = os.getenv("APPS_ROUTER_BIND", "127.0.0.1:8081")  # where this host reaches the edge router
+    CONTROL_PLANE_HOST = os.getenv("CONTROL_PLANE_HOST", "").strip().lower()
     RESERVED_SLUGS = tuple(
-        s.strip().lower()
-        for s in os.getenv(
-            "RESERVED_SLUGS",
-            "www,agentcloud,api,admin,mail,smtp,ftp,dashboard,status,docs,app,apps,static,assets,cdn,login,auth,console",
-        ).split(",")
-        if s.strip()
-    )
-    APPS_SCHEME = os.getenv(
-        "APPS_SCHEME",
-        "https"
-        if os.getenv("ENVIRONMENT", "").strip().lower() in {"production", "prod"}
-        or os.getenv("APPS_DOMAIN", "").endswith(".in")
-        or os.getenv("APPS_DOMAIN", "").endswith(".com")
-        else "http",
+        sorted(
+            _PLATFORM_RESERVED_SLUGS
+            | {
+                s.strip().lower()
+                for s in os.getenv(
+                    "RESERVED_SLUGS",
+                    "mail,smtp,ftp,dashboard,status,docs,app,static,assets,cdn,login,auth,console",
+                ).split(",")
+                if s.strip()
+            }
+        )
     )
 
     @classmethod
     def get_app_url(cls, slug: str) -> str:
-        domain = cls.APPS_DOMAIN
-        port = cls.APPS_PUBLIC_PORT
-        scheme = cls.APPS_SCHEME
-        port_suffix = f":{port}" if port and port not in ("80", "443") else ""
-
-        if domain == "localhost":
-            dev_port = port_suffix or ":8081"
-            return f"http://{slug}.apps.localhost{dev_port}"
-        return f"{scheme}://{slug}.{domain}{port_suffix}"
+        """The only public-URL builder; see shared/public_url.py."""
+        return build_public_url(slug, cls._PUBLIC_URL_CONFIG)
     PIPELINE_EXECUTOR = os.getenv("PIPELINE_EXECUTOR", "inline")  # celery | inline
     USE_CELERY = _bool("USE_CELERY", PIPELINE_EXECUTOR == "celery")
 
