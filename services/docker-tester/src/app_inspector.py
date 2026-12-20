@@ -10,6 +10,8 @@ import urllib.request
 from datetime import datetime
 from typing import Any
 
+import instance
+
 logger = logging.getLogger("agentcloud.docker_tester.app_inspector")
 
 CACHE_TTL_SECONDS = 2.5
@@ -47,7 +49,9 @@ class AppInspector:
     def find_container(self, target_id: str, repo_name: str | None = None):
         try:
             client = self.client_provider()
-            containers = client.containers.list(all=True, filters={"label": ["agentcloud.kind=app"]})
+            containers = instance.owned(
+                client.containers.list(all=True, filters={"label": instance.label_filter("agentcloud.kind=app")})
+            )
         except Exception as exc:
             logger.debug("Docker unavailable in find_container: %s", exc)
             return None
