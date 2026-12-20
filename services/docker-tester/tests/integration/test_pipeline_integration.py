@@ -39,6 +39,7 @@ def settings():
         sandbox_image=SANDBOX_IMAGE,
         apps_network=f"agc-it-apps-{uuid.uuid4().hex[:6]}",
         apps_domain="apps.test",
+        apps_scheme="http",
         test_timeout_seconds=60,
         build_timeout_seconds=600,
     )
