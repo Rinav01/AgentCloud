@@ -77,7 +77,7 @@ class Settings:
     GITHUB_CLIENT_ID = os.getenv("GITHUB_CLIENT_ID")  # enables OAuth-during-install verification
     GITHUB_CLIENT_SECRET = os.getenv("GITHUB_CLIENT_SECRET")
     GITHUB_WEBHOOK_SECRET = os.getenv("GITHUB_WEBHOOK_SECRET", "")
-    # "Sign in with GitHub": a separate GitHub OAuth App (not the GitHub App above).
+    # "Sign in with GitHub": a separate login GitHub App (not the repository-access GitHub App above).
     GITHUB_LOGIN_CLIENT_ID = os.getenv("GITHUB_LOGIN_CLIENT_ID")
     GITHUB_LOGIN_CLIENT_SECRET = os.getenv("GITHUB_LOGIN_CLIENT_SECRET")
     # Optional; defaults to <FRONTEND_URL origin>/api/auth/github/callback.

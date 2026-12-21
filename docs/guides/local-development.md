@@ -103,18 +103,22 @@ Create a separate GitHub App for development: Settings â†’ Developer settings â†
 | Homepage URL | `http://localhost:3100` |
 | Callback URL | `http://localhost:3100/github/callback` |
 | Request user authorization (OAuth) during installation | on |
-| Setup URL | `http://localhost:3100/github/setup` (enable "Redirect on update") |
+| Setup URL | none: with OAuth during installation on, GitHub disables this field and returns to the Callback URL (the backend serves `/github/setup` too, with the same handler) |
+| Redirect on update | on |
 | Webhook | off (GitHub cannot reach a laptop) |
-| Permissions | the same as the production app (repository contents and metadata read; add contents and pull requests write only if you test `ENABLE_OPEN_PR`) |
+| Repository permissions | Contents: read-only, Metadata: read-only (the same as production; add contents and pull requests write only if you test `ENABLE_OPEN_PR`, which is off) |
+| Account permissions | Email addresses: read-only |
 | Where can it be installed | only on this account |
 
 Then put these into `.env.dev`:
 
 - `GITHUB_APP_ID`, `GITHUB_APP_NAME`, `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`;
 - `GITHUB_APP_INSTALL_URL`, which is `https://github.com/apps/<name>/installations/new`;
-- the private key. Save the key file under the repo (`*.pem` is gitignored) and set `GITHUB_PRIVATE_KEY_PATH`.
+- the private key. Save the key file under the repo (`*.pem` is gitignored, e.g. `secrets/agentcloud-local-test.pem`), run `chmod 600` on it, and set `GITHUB_PRIVATE_KEY_PATH`. Never paste the key's contents anywhere.
 
-Until the app exists, everything except GitHub sign-in and repository access works.
+The dev backend refuses to start if `GITHUB_APP_ID`, `GITHUB_CLIENT_ID` or `GITHUB_PRIVATE_KEY_PATH` is the same as in `.env.prod`: development never uses the production app.
+
+Until the app exists, everything except repository access works: "Connect GitHub App" returns `github_app_not_configured`. "Sign in with GitHub" uses the shared login app (`GITHUB_LOGIN_CLIENT_ID` / `GITHUB_LOGIN_CLIENT_SECRET`, the same values as in `.env.prod`), whose callback URLs must include `http://localhost:3100/api/auth/github/callback`.
 
 ## Production notes
 

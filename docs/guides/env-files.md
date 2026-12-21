@@ -88,21 +88,24 @@ AGENTCLOUD_MODE=prod .venv/bin/python shared/env_files.py get FRONTEND_URL
 v=$(AGENTCLOUD_MODE=dev .venv/bin/python shared/env_files.py get GEMINI_API_KEY); [ -n "$v" ] && echo set || echo empty
 ```
 
-## GitHub: two apps, two jobs
+## GitHub: three apps, two jobs
 
-AgentCloud uses GitHub in two ways:
+AgentCloud uses GitHub in two ways, with three GitHub Apps:
 
-1. **"Connect GitHub App"**, which reads people's code. Use a **different app** for testing and for the live site:
-   - Live app: settings go in `.env.prod`.
-   - Test app: settings go in `.env.dev`. Make a new app at GitHub → Settings → Developer settings → GitHub Apps with:
+1. **"Connect GitHub App"**, which reads people's code (repository contents and metadata, read-only). Use a **different app** for testing and for the live site:
+   - Live app: settings go in `.env.prod` (`GITHUB_APP_ID`, `GITHUB_APP_NAME`, `GITHUB_APP_INSTALL_URL`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_PRIVATE_KEY_PATH`).
+   - Test app: the same variables go in `.env.dev`. Make a new app at GitHub → Settings → Developer settings → GitHub Apps with:
      - Callback URL: `http://localhost:3100/github/callback`
-     - Setup URL: `http://localhost:3100/github/setup`
+     - Request user authorization (OAuth) during installation: on (GitHub then sends people to the Callback URL, so no Setup URL is needed)
      - Webhook: off
-2. **"Sign in with GitHub"**, which logs people in. You can use **one app** for both, because a GitHub App can have up to 10 callback URLs. Add both of these in the app's settings:
+   - A dev stack refuses to start if its app ID, client ID or key file is the same as in `.env.prod`. With the test app's values empty, dev still starts and "Connect GitHub App" reports that it is not configured.
+2. **"Sign in with GitHub"**, which logs people in and never reads code. One app (no repository permissions; account permission "Email addresses: read-only") serves both, because a GitHub App can have up to 10 callback URLs. Add both of these in the app's settings:
    - `http://localhost:3100/api/auth/github/callback`
    - `https://<your live domain>/api/auth/github/callback`
 
-   Then put the same `GITHUB_LOGIN_CLIENT_ID` and `GITHUB_LOGIN_CLIENT_SECRET` in `.env.dev` and in `.env.prod`.
+   Then put the same `GITHUB_LOGIN_CLIENT_ID` and `GITHUB_LOGIN_CLIENT_SECRET` in `.env.dev` and in `.env.prod`. Leave `GITHUB_LOGIN_REDIRECT_URI` empty: the backend uses `<FRONTEND_URL origin>/api/auth/github/callback`, which is one of the two URLs above.
+
+The backend never uses one app's credentials for the other's job. At startup it logs a warning (it does not stop) if either app is only half configured, if the key file is missing or unreadable, or if both jobs share one client ID.
 
 After changing settings, restart: press Ctrl+C, then run `./run.sh` again.
 
@@ -123,6 +126,8 @@ After changing settings, restart: press Ctrl+C, then run `./run.sh` again.
 |---|---|---|
 | `./run.sh` stops and lists "problems" | A dev setting points at the live site (its port, domain or database) | Fix the listed lines in `.env.dev`. Live-site values belong in `.env.prod`. |
 | "Connect GitHub App" sends you to `...reason=github_app_not_configured` | The GitHub App values are empty for this mode | Fill in the GitHub App lines in `.env.dev` (or `.env.prod`), then restart |
+| Dev backend says "... match .env.prod. Development must use its own GitHub App" | `.env.dev` holds the live app's ID, client ID or key file | Put the test app's values in `.env.dev` (or leave them empty) |
+| Log line "GitHub configuration: ..." | A GitHub setting is half filled in, or the key file can't be read | Fix the variable the message names; the message never shows the value |
 | "Sign in with GitHub" button is missing | `GITHUB_LOGIN_CLIENT_ID` or `GITHUB_LOGIN_CLIENT_SECRET` is empty | Fill them in, then restart |
 | GitHub says "redirect_uri is not associated with this application" | The sign-in app doesn't list this callback URL | Add the callback URL in the app's GitHub settings |
 | `run-backend.sh` refuses to start | It was run with dev settings | Run it without `AGENTCLOUD_MODE=dev`, and check `COMPOSE_PROJECT_NAME` in `.env.prod` |

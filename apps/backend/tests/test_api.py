@@ -287,10 +287,15 @@ def test_redeploy_resets_and_enqueues(api):
     assert api.queue.runs.count(deployment_id) == 2
 
 
-def test_open_pr_disabled_by_default(api):
+def test_open_pr_disabled_by_default(api, monkeypatch):
+    monkeypatch.setattr(settings, "ENABLE_OPEN_PR", False)
+    write_call = MagicMock(side_effect=AssertionError("GitHub write attempted with ENABLE_OPEN_PR=false"))
+    monkeypatch.setattr(deployment_routes, "open_pull_request", write_call)
     headers = login(api)
     deployment_id = make_deployment(api, headers)
     assert api.client.post(f"/deployments/{deployment_id}/open-pr", headers=headers).status_code == 404
+    assert api.client.post(f"/deployments/{deployment_id}/fix-lockfile-pr", headers=headers).status_code == 404
+    write_call.assert_not_called()
 
 
 # -- remediation & sandbox proxy ----------------------------------------------------

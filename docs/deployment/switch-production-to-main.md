@@ -151,7 +151,7 @@ Pipe the dump into that command through `docker exec -i agentcloud-postgres-1`.
 ## After the switch
 
 - **Future updates:** production follows `main` only. Run `git pull --ff-only origin main`, then steps 4 to 9. Don't check out `rohan` or any other branch on the production checkout.
-- **Automatic deploys:** the GitHub Actions deploy job is turned off and targets a different layout (`/opt/agentcloud`, `docker-compose.prod.yml`). Keep deploying by hand with this runbook until that job is reworked.
+- **Automatic deploys:** once set up, the server deploys `main` by itself after CI passes, with a database backup and automatic rollback. See [auto-deploy.md](auto-deploy.md). The GitHub Actions deploy job is a different, older setup (`/opt/agentcloud`) and stays turned off.
 - **Dev stack:** developers run their own stack with `scripts/dev.sh`, as project `agentcloud-dev`, on ports 3100, 8100, 15432, 16379 and 18081. Its containers are named `agentcloud-dev-*`. Leave them running, and don't remove them as "unknown". See `docs/guides/local-development.md`.
 - **Postgres container:** the `agentcloud-postgres-1` container was originally created from the developer checkout, but it belongs to production's project and holds production data. Leave it as it is. Don't recreate it from either checkout.
 - **Later (separate change):** production runs with `ENVIRONMENT=development`, which skips its production safety checks. Moving to `ENVIRONMENT=production` needs explicit secrets in `.env` and should be planned and tested on its own.
