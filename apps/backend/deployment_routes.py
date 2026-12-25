@@ -24,6 +24,7 @@ from dependencies import (
     get_docker_tester,
     get_durable_deployment_store,
     get_orchestrator,
+    get_remediation_store,
     get_secret_store,
     get_session_store,
 )
@@ -66,6 +67,8 @@ except ImportError:
     from services.preview_preflight import check_deployment_preview_preflight
 
 logger = logging.getLogger("agentcloud.backend.deployment_routes")
+
+from approval_policy import REFUSALS, block_reason, is_approvable  # noqa: E402
 
 router = APIRouter(prefix="/deployments", tags=["deployments"])
 
@@ -144,6 +147,49 @@ class DatabaseChoiceRequest(BaseModel):
 class ApprovalRequest(BaseModel):
     approver: str = Field(..., description="User or system entity approving deployment")
     artifact_hash: Optional[str] = Field(default=None, description="Cryptographic SHA-256 hash of approved workspace")
+    repairs_fingerprint: Optional[str] = Field(
+        default=None,
+        description="Fingerprint of the repairs the user reviewed (from GET /remediate/{id}/changes)",
+    )
+
+
+def _warn_unbound_approval(kind: str, deployment_id: str) -> None:
+    """An approval arrived without proof of what was reviewed.
+
+    Warn-only by default (logged so we can see which clients still do this);
+    refused when APPROVAL_PROOF_ENFORCED is on.
+    """
+    proof = "repairs fingerprint" if kind == "repairs" else "build digest"
+    if settings.APPROVAL_PROOF_ENFORCED:
+        logger.warning("approval.refused kind=%s deployment=%s: no %s", kind, deployment_id, proof)
+        raise HTTPException(
+            status_code=409,
+            detail="This approval isn't tied to what you reviewed. Reload the page, review again and approve.",
+        )
+    logger.warning(
+        "approval.unbound kind=%s deployment=%s: approved without a %s; accepted for now, "
+        "will be refused once APPROVAL_PROOF_ENFORCED is on",
+        kind,
+        deployment_id,
+        proof,
+    )
+
+
+def _verify_repairs_fingerprint(deployment: Deployment, body: Optional["ApprovalRequest"], jobs) -> None:
+    """Refuse the approval if the repairs changed after the user reviewed them."""
+    import hmac as _hmac
+    from remediation_routes import current_changes_payload
+
+    supplied = body.repairs_fingerprint if body is not None else None
+    if not supplied:
+        _warn_unbound_approval("repairs", deployment.id)
+        return
+    current = current_changes_payload(deployment, jobs).get("fingerprint") or ""
+    if not _hmac.compare_digest(supplied, current):
+        raise HTTPException(
+            status_code=409,
+            detail="The repairs changed after you reviewed them. Review the latest changes and approve again.",
+        )
 
 
 class DeploymentStatusResponse(BaseModel):
@@ -1117,6 +1163,11 @@ async def get_deployment(
             "live_container_running": live_container_running,
             "live_url": live_url,
             "health_verified": is_live_state,
+            "approved_artifact_hash": record.approved_artifact_hash,
+            "requires_manual_approval": record.requires_manual_approval,
+            "block_reason": block_reason(
+                state_str, effective_error, at_signoff_stage=record.approval_expires_at is not None
+            ),
             "events": events_list,
             "created_at": record.created_at.isoformat() if hasattr(record.created_at, "isoformat") else str(record.created_at),
             "updated_at": record.updated_at.isoformat() if hasattr(record.updated_at, "isoformat") else str(record.updated_at),
@@ -1310,6 +1361,7 @@ async def approve_deployment(
     store=Depends(get_deployment_store),
     orchestrator: DeploymentOrchestrator = Depends(get_orchestrator),
     queue: PipelineQueue = Depends(get_pipeline_queue),
+    jobs=Depends(get_remediation_store),
 ):
     # Browser clients authenticate with the HttpOnly session cookie, not an Authorization header.
     session = get_current_session(request, authorization, sessions)
@@ -1337,8 +1389,18 @@ async def approve_deployment(
                     status_code=400,
                     detail=f"Deployment in state {record.state} cannot be manually approved",
                 )
+            # Only "waiting for sign-off" is approvable. Security findings, failed
+            # tests and a missing build are refused, whoever asks (admins included).
+            reason = block_reason(
+                record.state, record.error, at_signoff_stage=record.approval_expires_at is not None
+            )
+            if not is_approvable(reason):
+                logger.warning("approval.blocked_refused deployment=%s reason=%s", record.id, reason)
+                raise HTTPException(status_code=409, detail=REFUSALS.get(reason or "unknown", REFUSALS["unknown"]))
             if record.approval_expires_at and datetime.now(timezone.utc) > record.approval_expires_at:
                 raise HTTPException(status_code=410, detail="Approval request has expired")
+            if not body.artifact_hash:
+                _warn_unbound_approval("release", record.id)
             if body.artifact_hash and record.approved_artifact_hash:
                 import hmac as _hmac
                 if not _hmac.compare_digest(body.artifact_hash, record.approved_artifact_hash):
@@ -1377,6 +1439,8 @@ async def approve_deployment(
             return {"deployment_id": record.id, "state": DurableDeploymentState.DEPLOYING}
 
     deployment = get_owned_deployment(deployment_id, session, store)
+    if deployment.state == DeploymentState.AWAITING_APPROVAL:
+        _verify_repairs_fingerprint(deployment, body, jobs)
     try:
         updated = orchestrator.approve(deployment.id)
     except InvalidStateTransition as exc:

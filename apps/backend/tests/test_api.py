@@ -487,3 +487,93 @@ def test_production_secrets_validation_fails_without_keys(monkeypatch):
     monkeypatch.setattr(settings, "SECRETS_ENCRYPTION_KEY", "")
     with pytest.raises(RuntimeError, match="Missing required production secrets"):
         settings.validate_production_secrets()
+
+
+# -- approval fingerprints (approve exactly what was reviewed) ------------------------
+
+FIX_DIFF = "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n-print(1)\n+print(2)\n"
+
+
+def _awaiting_repair_approval(api, headers, diff=FIX_DIFF):
+    deployment_id = make_deployment(api, headers)
+    api.jobs.save(deployment_id, "sbx-1", "completed", {"files_changed": ["app.py"], "git_diff": diff, "user_actions": []})
+    advance(api, deployment_id, S.CLONING, S.SCANNING, S.CONFIGURATION_READY, S.REMEDIATING, S.AWAITING_APPROVAL)
+    return deployment_id
+
+
+def test_changes_manifest_carries_fingerprint_of_the_diff(api):
+    import hashlib
+
+    headers = login(api)
+    deployment_id = _awaiting_repair_approval(api, headers)
+    body = api.client.get(f"/remediate/{deployment_id}/changes", headers=headers).json()
+    assert body["fingerprint"] == "sha256:" + hashlib.sha256(FIX_DIFF.encode()).hexdigest()
+
+
+def test_approve_with_matching_repairs_fingerprint(api):
+    headers = login(api)
+    deployment_id = _awaiting_repair_approval(api, headers)
+    fp = api.client.get(f"/remediate/{deployment_id}/changes", headers=headers).json()["fingerprint"]
+
+    resp = api.client.post(
+        f"/deployments/{deployment_id}/approve",
+        headers=headers,
+        json={"approver": "Web User", "repairs_fingerprint": fp},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["state"] == S.CONFIGURATION_READY
+
+
+def test_approve_refused_when_repairs_changed_after_review(api):
+    headers = login(api)
+    deployment_id = _awaiting_repair_approval(api, headers)
+    reviewed = api.client.get(f"/remediate/{deployment_id}/changes", headers=headers).json()["fingerprint"]
+
+    # The agent produces a different diff after the user looked.
+    api.jobs.save(deployment_id, "sbx-1", "completed", {
+        "files_changed": ["app.py"], "git_diff": FIX_DIFF.replace("print(2)", "print(3)"), "user_actions": [],
+    })
+
+    resp = api.client.post(
+        f"/deployments/{deployment_id}/approve",
+        headers=headers,
+        json={"approver": "Web User", "repairs_fingerprint": reviewed},
+    )
+    assert resp.status_code == 409
+    assert "changed after you reviewed" in resp.json()["detail"]
+    assert api.store.get(deployment_id).state == S.AWAITING_APPROVAL
+    assert deployment_id not in api.queue.runs[1:]
+
+
+def test_approve_without_fingerprint_is_accepted_but_logged(api, caplog):
+    headers = login(api)
+    deployment_id = _awaiting_repair_approval(api, headers)
+
+    with caplog.at_level("WARNING", logger="agentcloud.backend.deployment_routes"):
+        resp = api.client.post(f"/deployments/{deployment_id}/approve", headers=headers, json={"approver": "script"})
+
+    assert resp.status_code == 200
+    assert any("approval.unbound kind=repairs" in r.getMessage() and deployment_id in r.getMessage() for r in caplog.records)
+
+
+def test_enforcement_refuses_approval_without_fingerprint(api, monkeypatch):
+    monkeypatch.setattr(settings, "APPROVAL_PROOF_ENFORCED", True)
+    headers = login(api)
+    deployment_id = _awaiting_repair_approval(api, headers)
+
+    resp = api.client.post(f"/deployments/{deployment_id}/approve", headers=headers, json={"approver": "script"})
+    assert resp.status_code == 409
+    assert "isn't tied to what you reviewed" in resp.json()["detail"]
+    assert api.store.get(deployment_id).state == S.AWAITING_APPROVAL
+
+    fp = api.client.get(f"/remediate/{deployment_id}/changes", headers=headers).json()["fingerprint"]
+    resp = api.client.post(
+        f"/deployments/{deployment_id}/approve",
+        headers=headers,
+        json={"approver": "Web User", "repairs_fingerprint": fp},
+    )
+    assert resp.status_code == 200
+
+
+def test_enforcement_is_off_by_default():
+    assert settings.APPROVAL_PROOF_ENFORCED is False

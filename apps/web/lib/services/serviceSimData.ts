@@ -119,7 +119,8 @@ export interface ScannerComponentInfo {
   language: string;
   confidence: number;
   path: string;
-  port: number;
+  /** null when the scan didn't report a port. */
+  port: number | null;
   build_cmd?: string;
   start_cmd: string;
   evidence: {

@@ -156,6 +156,9 @@ class Settings:
     # In production a missing key is an error, never a silent dry-run.
     REQUIRE_GEMINI = _bool("REQUIRE_GEMINI", ENVIRONMENT in {"production", "prod"})
     ENABLE_OPEN_PR = _bool("ENABLE_OPEN_PR", False)
+    # Refuse approvals that carry no proof of what was reviewed (repairs fingerprint or
+    # build digest). Off = warn-only (logs "approval.unbound"). See approval_policy.py.
+    APPROVAL_PROOF_ENFORCED = _bool("APPROVAL_PROOF_ENFORCED", False)
 
     # Hindsight Persistent Memory (Cloud or self-hosted)
     HINDSIGHT_ENABLED = _bool("HINDSIGHT_ENABLED", True)

@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useId } from "react";
 import {
   CheckCircle2,
   ExternalLink,
@@ -34,6 +34,8 @@ export interface RepoPickerCardProps {
   onUseDemoRepos: () => void;
   onDisconnect: () => void;
   manualPlaceholder?: string;
+  /** Shown under the manual URL field when what was typed isn't a usable repository. */
+  manualUrlError?: string | null;
 }
 
 export default function RepoPickerCard({
@@ -55,7 +57,9 @@ export default function RepoPickerCard({
   onUseDemoRepos,
   onDisconnect,
   manualPlaceholder = "https://github.com/organization/service-repo",
+  manualUrlError,
 }: RepoPickerCardProps) {
+  const manualInputId = useId();
   const filtered = repositories.filter((r) =>
     r.full_name.toLowerCase().includes(search.toLowerCase())
   );
@@ -256,18 +260,26 @@ export default function RepoPickerCard({
       ) : (
         <div className="mt-4 space-y-3">
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-zinc-300">
+            <label htmlFor={manualInputId} className="mb-1.5 block text-xs font-medium text-zinc-300">
               Repository URL or Owner/Repo Slug
             </label>
             <input
+              id={manualInputId}
               type="text"
               placeholder={manualPlaceholder}
               value={manualUrl}
               onChange={(e) => onManualUrlChange(e.target.value)}
-              className="h-10 w-full rounded-lg border border-zinc-800 bg-canvas px-3 font-mono text-xs text-zinc-100 placeholder-zinc-500 focus:border-zinc-600 focus:outline-none"
+              aria-invalid={Boolean(manualUrlError)}
+              aria-describedby={`${manualInputId}-hint`}
+              className={`h-10 w-full rounded-lg border bg-canvas px-3 font-mono text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none ${
+                manualUrlError ? "border-rose-500/60 focus:border-rose-400" : "border-zinc-800 focus:border-zinc-600"
+              }`}
             />
-            <p className="mt-1 text-[11px] text-zinc-500">
-              Supports public GitHub repositories or custom clone URLs.
+            <p
+              id={`${manualInputId}-hint`}
+              className={`mt-1 text-xs ${manualUrlError ? "text-rose-300" : "text-zinc-500"}`}
+            >
+              {manualUrlError || "Supports public GitHub repositories or custom clone URLs."}
             </p>
           </div>
         </div>

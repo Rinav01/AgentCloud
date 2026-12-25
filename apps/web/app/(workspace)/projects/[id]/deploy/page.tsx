@@ -23,6 +23,7 @@ import {
   useDeploymentQuery,
 } from "@/lib/hooks/useDeploymentQueries";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
+import { useToast } from "@/components/ui/ToastProvider";
 
 const POST_DEPLOY_STATES = new Set([
   "DEPLOYING",
@@ -36,6 +37,7 @@ function DeployPipelineContent() {
   const params = useParams<{ id: string }>();
   const id = params?.id || "";
   const queryClient = useQueryClient();
+  const { toast } = useToast();
 
   const [gateModalOpen, setGateModalOpen] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
@@ -119,8 +121,8 @@ function DeployPipelineContent() {
     try {
       await deploymentsApi.cancel(id);
       await loadDeployment();
-    } catch {
-      // Fallback
+    } catch (err) {
+      toast({ tone: "error", title: "Couldn't cancel the deployment", description: err instanceof Error ? err.message : "Please try again." });
     }
   };
 
@@ -128,8 +130,8 @@ function DeployPipelineContent() {
     try {
       await deploymentsApi.redeploy(id);
       await loadDeployment();
-    } catch {
-      // Fallback
+    } catch (err) {
+      toast({ tone: "error", title: "Couldn't restart the deployment", description: err instanceof Error ? err.message : "Please try again." });
     }
   };
 
@@ -248,6 +250,8 @@ function DeployPipelineContent() {
           "main"
         }
         branch={deployment?.repository?.default_branch || "main"}
+        testsPassed={deployment?.last_test_result?.passed ?? null}
+        blockingCount={deployment?.scan_report?.blocking_count ?? null}
         onClose={() => setGateModalOpen(false)}
         onApproved={loadDeployment}
         onRejected={loadDeployment}

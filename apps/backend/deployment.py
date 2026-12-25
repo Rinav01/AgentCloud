@@ -677,6 +677,27 @@ class DeploymentOrchestrator:
             except Exception:
                 pass
 
+        # Warn-first: blocking issues the AI may not fix don't stop the deployment
+        # (yet). Say so in the log and pipeline console instead of passing silently.
+        try:
+            from approval_policy import unresolved_blockers
+        except ImportError:
+            from apps.backend.approval_policy import unresolved_blockers
+        blockers = unresolved_blockers(analysis)
+        if blockers:
+            ids = ", ".join(str(b.get("id") or b.get("message") or "?") for b in blockers[:5])
+            logger.warning(
+                "deployment.unresolved_blockers deployment=%s count=%d ids=%s: continuing (warn-only)",
+                deployment_id,
+                len(blockers),
+                ids,
+            )
+            _log_step(
+                f"[PIPELINE] {len(blockers)} blocking issue(s) can't be fixed automatically ({ids}). "
+                "Deployment continues for now; review them before going live.",
+                level="WARN",
+            )
+
         if deployment.remediation_status is None:
             if agent_fixable_blocking_issues(analysis):
                 _log_step("[PIPELINE] Blocking issues detected; starting AI remediation...")

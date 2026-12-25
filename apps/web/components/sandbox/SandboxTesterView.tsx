@@ -117,7 +117,8 @@ export default function SandboxTesterView({
     );
   }, [sandboxLogsQuery.data]);
 
-  const activePort = testResult?.port || detectedPort || 8000;
+  // null when nobody reported a port; labels say "unknown" instead of guessing 8000.
+  const activePort = testResult?.port || detectedPort || null;
   const isHealthyState =
     pipelineState === "PASSED" ||
     pipelineState === "LIVE" ||
@@ -146,16 +147,17 @@ export default function SandboxTesterView({
   const result: TestResult = testResult || {
     passed: isHealthyState,
     exit_code: pipelineState === "FAILED" ? 1 : 0,
-    stdout: isHealthyState
-      ? "Container image built and verified in ephemeral sandbox. Health probes succeeded."
-      : `Pipeline state: ${pipelineState}. Verification pending.`,
+    // No real result yet: say so instead of describing checks that weren't reported.
+    stdout: `No test output has been reported yet (pipeline state: ${pipelineState}).`,
     stderr: "",
     duration_ms: 0,
     test_suite: "Automated Container Sandbox Verification",
     port: activePort,
     error_summary:
       pipelineState === "FAILED"
-        ? `Container health check failed on port ${activePort}`
+        ? activePort
+          ? `Container health check failed on port ${activePort}`
+          : "Container health check failed"
         : null,
   };
 
@@ -163,10 +165,11 @@ export default function SandboxTesterView({
     result.probe_status_code != null
       ? result.probe_status_code >= 200 && result.probe_status_code < 400
       : result.passed;
+  // Never invent an HTTP status: use the reported one, or describe what we know.
   const probeStatusLabel =
     result.probe_status ||
-    (probeHealthy
-      ? "HTTP 200 OK"
+    (testResult?.passed
+      ? "Checks passed (no HTTP status reported)"
       : pipelineState === "FAILED"
         ? "HTTP Probe Failed"
         : "Awaiting Verification");
@@ -174,11 +177,11 @@ export default function SandboxTesterView({
   const probeLatencyLabel =
     result.probe_latency_ms != null
       ? `${result.probe_latency_ms}ms latency`
-      : probeHealthy
-        ? "Verified"
+      : testResult?.passed
+        ? "Latency not reported"
         : "Pending";
   const bindAddressLabel =
-    result.bind_address || `0.0.0.0:${result.port || activePort}`;
+    result.bind_address || (result.port || activePort ? `0.0.0.0:${result.port || activePort}` : "Not reported");
 
   const stdoutLines =
     testResult?.stdout
@@ -220,7 +223,7 @@ export default function SandboxTesterView({
                   512 MB Cgroup Enclave
                 </span>
                 <span className="rounded-full border border-line bg-canvas px-2.5 py-0.5 font-mono text-[11px] text-zinc-300 tabular-nums">
-                  Port {result.port || activePort}
+                  {result.port || activePort ? `Port ${result.port || activePort}` : "Port not reported"}
                 </span>
                 <span className="rounded border border-zinc-800/80 bg-zinc-900/70 px-2 py-0.5 font-mono text-[11px] text-zinc-400">
                   {effectiveSandboxId}

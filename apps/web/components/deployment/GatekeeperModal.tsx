@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useId, useState } from "react";
 import {
   ShieldCheck,
   Copy,
@@ -11,8 +11,10 @@ import {
   ArrowRight,
   Lock,
 } from "lucide-react";
+import Link from "next/link";
 import GatekeeperDigestGraphic from "@/components/graphics/GatekeeperDigestGraphic";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
+import type { RemediationChangesResponse } from "@/lib/api/types";
 import { ModalSurface } from "@/lib/motion-engine";
 
 interface GatekeeperModalProps {
@@ -21,7 +23,12 @@ interface GatekeeperModalProps {
   artifactHash?: string | null;
   commitSha?: string | null;
   branch?: string;
+  /** Number of files the AI repairs changed, if known. */
   filesModifiedCount?: number;
+  /** Result of the final sandbox tests, if reported. */
+  testsPassed?: boolean | null;
+  /** Blocking issues in the scan, if reported. */
+  blockingCount?: number | null;
   onClose: () => void;
   onApproved?: () => void;
   onRejected?: () => void;
@@ -33,7 +40,9 @@ export default function GatekeeperModal({
   artifactHash,
   commitSha,
   branch = "main",
-  filesModifiedCount = 2,
+  filesModifiedCount,
+  testsPassed,
+  blockingCount,
   onClose,
   onApproved,
   onRejected,
@@ -42,12 +51,56 @@ export default function GatekeeperModal({
   const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
+  // Two kinds of approval:
+  //  - release: a sealed build exists; the approval is bound to its digest.
+  //  - repairs: the main pipeline asks for approval right after AI repairs,
+  //    before any build exists; the approval is bound to the repairs'
+  //    fingerprint, and the dialog shows those repairs instead of a digest.
+  // Either way the server refuses the approval if what it holds has changed.
+  const hasHash = Boolean(artifactHash);
+  const kind: "release" | "repairs" = hasHash ? "release" : "repairs";
+  const [repairs, setRepairs] = useState<RemediationChangesResponse | null>(null);
+  const [repairsLoading, setRepairsLoading] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen || hasHash) return;
+    let cancelled = false;
+    const start = setTimeout(() => {
+      setRepairsLoading(true);
+      deploymentsApi
+        .getRemediationChanges(deploymentId)
+        .then((res) => {
+          if (!cancelled) setRepairs(res);
+        })
+        .catch(() => {
+          if (!cancelled) setRepairs(null);
+        })
+        .finally(() => {
+          if (!cancelled) setRepairsLoading(false);
+        });
+    }, 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(start);
+    };
+  }, [isOpen, hasHash, deploymentId]);
   const displayHash = artifactHash || "Awaiting verified artifact digest";
+  const titleId = useId();
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !submitting) onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, submitting, onClose]);
   const displayCommit = commitSha || "pending";
 
   const handleCopyHash = async () => {
+    if (!artifactHash) return;
     try {
-      await navigator.clipboard.writeText(displayHash);
+      await navigator.clipboard.writeText(artifactHash);
       setCopiedHash(true);
       setTimeout(() => setCopiedHash(false), 2000);
     } catch {
@@ -59,7 +112,10 @@ export default function GatekeeperModal({
     setSubmitting(true);
     setActionError(null);
     try {
-      await deploymentsApi.approve(deploymentId, "Web Operator");
+      await deploymentsApi.approve(deploymentId, "Web Operator", {
+        artifactHash,
+        repairsFingerprint: repairs?.fingerprint,
+      });
       onApproved?.();
       onClose();
     } catch (err: unknown) {
@@ -95,6 +151,9 @@ export default function GatekeeperModal({
     <ModalSurface
       isOpen={isOpen}
       onBackdropClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
       data-testid="gatekeeper-modal"
       backdropClassName="fixed inset-0 z-50 flex justify-center bg-black/85 p-4 overflow-y-auto"
       panelClassName="w-full max-w-xl overflow-hidden rounded-2xl border border-zinc-700 bg-raised shadow-2xl"
@@ -106,11 +165,13 @@ export default function GatekeeperModal({
               <ShieldCheck className="h-4 w-4" />
             </div>
             <div className="min-w-0">
-              <h3 className="truncate text-sm font-semibold text-zinc-100">
-                Pre-Deployment Sign-Off Gate
+              <h3 id={titleId} className="truncate text-sm font-semibold text-zinc-100">
+                {kind === "release" ? "Pre-Deployment Sign-Off Gate" : "Approve AI Repairs"}
               </h3>
-              <p className="truncate font-mono text-[11px] text-zinc-400">
-                Verify sealed container digest before routing live traffic
+              <p className="truncate text-xs text-zinc-400">
+                {kind === "release"
+                  ? "Verify sealed container digest before routing live traffic"
+                  : "Review the code changes the AI made before the build continues"}
               </p>
             </div>
           </div>
@@ -133,6 +194,46 @@ export default function GatekeeperModal({
             </div>
           )}
 
+          {kind === "repairs" && (
+            <div data-testid="gatekeeper-repairs" className="rounded-xl border border-zinc-800 bg-canvas p-3.5 text-xs">
+              {repairsLoading ? (
+                <p className="text-zinc-400">Loading the repairs to review…</p>
+              ) : repairs && repairs.changes.length > 0 ? (
+                <>
+                  <p className="font-medium text-zinc-200">
+                    {repairs.changes.length} file{repairs.changes.length === 1 ? "" : "s"} changed
+                    <span className="ml-2 font-mono text-emerald-400">+{repairs.summary.total_insertions}</span>
+                    <span className="ml-1 font-mono text-rose-400">−{repairs.summary.total_deletions}</span>
+                  </p>
+                  <ul className="mt-2 space-y-1 font-mono text-zinc-300">
+                    {repairs.changes.slice(0, 6).map((c) => (
+                      <li key={c.file_path} className="truncate">
+                        {c.change_type === "added" ? "+ " : c.change_type === "deleted" ? "− " : "~ "}
+                        {c.file_path}
+                      </li>
+                    ))}
+                    {repairs.changes.length > 6 && (
+                      <li className="text-zinc-500">…and {repairs.changes.length - 6} more</li>
+                    )}
+                  </ul>
+                </>
+              ) : (
+                <p className="text-zinc-400">
+                  {repairs ? "The AI made no code changes." : "Couldn't load the repairs."}
+                </p>
+              )}
+              <Link
+                href={`/projects/${deploymentId}/fixes`}
+                onClick={onClose}
+                className="mt-3 inline-block text-xs font-medium text-indigo-300 underline hover:text-indigo-200"
+              >
+                Review the full changes
+              </Link>
+            </div>
+          )}
+
+          {kind === "release" && (
+          <>
           {/* Animated Cryptographic Shield & Router Cutover Schematic */}
           <div className="overflow-hidden rounded-xl border border-zinc-800 bg-canvas px-3 py-1">
             <GatekeeperDigestGraphic />
@@ -148,7 +249,8 @@ export default function GatekeeperModal({
               <button
                 type="button"
                 onClick={handleCopyHash}
-                className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1 font-mono text-[11px] text-zinc-300 hover:border-zinc-700 hover:text-white cursor-pointer"
+                disabled={!hasHash}
+                className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1 font-mono text-[11px] text-zinc-300 hover:border-zinc-700 hover:text-white disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
               >
                 {copiedHash ? (
                   <>
@@ -163,7 +265,9 @@ export default function GatekeeperModal({
                 )}
               </button>
             </div>
-            <p className="mt-2 break-all font-mono text-xs text-emerald-400">
+            <p
+              className={`mt-2 break-all font-mono text-xs ${hasHash ? "text-emerald-400" : "text-zinc-500"}`}
+            >
               {displayHash}
             </p>
             <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-zinc-800/80 pt-2 font-mono text-[11px] text-zinc-400">
@@ -173,41 +277,67 @@ export default function GatekeeperModal({
             </div>
           </div>
 
-          {/* Gate Verification Checklist */}
+          {/* Gate Verification Checklist: only reported facts, "Not reported" otherwise */}
           <div className="space-y-2">
             <p className="text-xs font-medium text-zinc-300">
-              What was verified before reaching this gate
+              What was checked before reaching this gate
             </p>
             <div className="divide-y divide-zinc-800/80 rounded-xl border border-zinc-800 bg-surface">
-              <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
-                <span className="flex items-center gap-2 text-zinc-200">
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
-                  <span>Sandbox Test Suite Verification</span>
-                </span>
-                <span className="font-mono text-[11px] text-emerald-400">
-                  100% Passed
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
-                <span className="flex items-center gap-2 text-zinc-200">
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
-                  <span>AI Remediation Patch Audit</span>
-                </span>
-                <span className="font-mono text-[11px] text-zinc-400">
-                  {filesModifiedCount} files verified
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
-                <span className="flex items-center gap-2 text-zinc-200">
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
-                  <span>Security &amp; AST Policy Scan</span>
-                </span>
-                <span className="font-mono text-[11px] text-emerald-400">
-                  0 Critical Blockers
-                </span>
-              </div>
+              {[
+                {
+                  label: "Sandbox tests",
+                  value:
+                    testsPassed == null ? "Not reported" : testsPassed ? "Passed" : "Failed",
+                  ok: testsPassed === true,
+                  bad: testsPassed === false,
+                },
+                {
+                  label: "AI repairs",
+                  value:
+                    filesModifiedCount == null
+                      ? "Not reported"
+                      : filesModifiedCount === 0
+                        ? "No files changed"
+                        : `${filesModifiedCount} file${filesModifiedCount === 1 ? "" : "s"} changed`,
+                  ok: filesModifiedCount != null,
+                  bad: false,
+                },
+                {
+                  label: "Blocking scan issues",
+                  value: blockingCount == null ? "Not reported" : String(blockingCount),
+                  ok: blockingCount === 0,
+                  bad: blockingCount != null && blockingCount > 0,
+                },
+              ].map((row) => (
+                <div
+                  key={row.label}
+                  data-testid="gate-check-row"
+                  className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs"
+                >
+                  <span className="flex items-center gap-2 text-zinc-200">
+                    {row.bad ? (
+                      <XCircle className="h-4 w-4 shrink-0 text-rose-400" aria-hidden />
+                    ) : (
+                      <CheckCircle2
+                        className={`h-4 w-4 shrink-0 ${row.ok ? "text-emerald-500" : "text-zinc-600"}`}
+                        aria-hidden
+                      />
+                    )}
+                    <span>{row.label}</span>
+                  </span>
+                  <span
+                    className={`font-mono text-xs ${
+                      row.bad ? "text-rose-300" : row.ok ? "text-emerald-400" : "text-zinc-400"
+                    }`}
+                  >
+                    {row.value}
+                  </span>
+                </div>
+              ))}
             </div>
           </div>
+          </>
+          )}
         </div>
 
         {/* Responsive Modal Footer */}
@@ -224,11 +354,11 @@ export default function GatekeeperModal({
 
           <button
             type="button"
-            disabled={submitting}
+            disabled={submitting || repairsLoading}
             onClick={handleApprove}
-            className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-emerald-500 px-4 text-xs font-semibold text-zinc-950 transition-colors hover:bg-emerald-400 disabled:opacity-50 cursor-pointer"
+            className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-emerald-500 px-4 text-xs font-semibold text-zinc-950 transition-colors hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
           >
-            <span>Approve &amp; Deploy</span>
+            <span>{kind === "release" ? "Approve & Deploy" : "Approve Repairs & Continue"}</span>
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </div>

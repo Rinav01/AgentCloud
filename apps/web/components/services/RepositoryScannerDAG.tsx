@@ -699,7 +699,7 @@ export function RepositoryScannerDAG({
                       {comp.framework}
                     </div>
                     <div className="text-xs font-mono text-zinc-400">
-                      {comp.language} · <code className="text-zinc-300">{comp.path}</code> · :{comp.port}
+                      {comp.language} · <code className="text-zinc-300">{comp.path}</code> · {comp.port ? `:${comp.port}` : "port not detected"}
                     </div>
                   </div>
                   <div className="h-1.5 w-full rounded-full bg-zinc-800 overflow-hidden">

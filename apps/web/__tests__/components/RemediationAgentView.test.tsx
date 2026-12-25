@@ -117,6 +117,30 @@ describe("RemediationAgentView Component", () => {
     expect(screen.getByText("+uvicorn.run(app, host='0.0.0.0')")).toBeInTheDocument();
   });
 
+  it("still allows approving repairs before any build digest exists", async () => {
+    // The main pipeline asks for approval right after AI repairs, before a build
+    // (and therefore a digest) exists, and GET /deployments/{id} has no digest.
+    vi.mocked(deploymentsApi.approve).mockReset();
+    vi.mocked(deploymentsApi.approve).mockResolvedValue({ deployment_id: "dep-test", state: "CONFIGURATION_READY" });
+    render(
+      <RemediationAgentView
+        deploymentId="dep-test"
+        pipelineState="AWAITING_APPROVAL"
+        remediationChanges={mockChanges}
+      />
+    );
+
+    const approveBtn = screen.getByRole("button", { name: /Approve & Continue Pipeline/i });
+    expect(approveBtn).toBeEnabled();
+    fireEvent.click(approveBtn);
+    await waitFor(() =>
+      expect(deploymentsApi.approve).toHaveBeenCalledWith("dep-test", "Web User", {
+        artifactHash: undefined,
+        repairsFingerprint: undefined,
+      })
+    );
+  });
+
   it("handles approve button click and optimistically transitions", async () => {
     vi.mocked(deploymentsApi.approve).mockResolvedValue({
       deployment_id: "dep-test",
@@ -128,8 +152,9 @@ describe("RemediationAgentView Component", () => {
       <RemediationAgentView
         deploymentId="dep-test"
         pipelineState="AWAITING_APPROVAL"
-        remediationChanges={mockChanges}
+        remediationChanges={{ ...mockChanges, fingerprint: "sha256:reviewed-repairs" }}
         onActionComplete={onActionComplete}
+        artifactHash="sha256-sealed-build"
       />
     );
 
@@ -137,7 +162,10 @@ describe("RemediationAgentView Component", () => {
     fireEvent.click(approveBtn);
 
     await waitFor(() => {
-      expect(deploymentsApi.approve).toHaveBeenCalledWith("dep-test", "Web User");
+      expect(deploymentsApi.approve).toHaveBeenCalledWith("dep-test", "Web User", {
+        artifactHash: "sha256-sealed-build",
+        repairsFingerprint: "sha256:reviewed-repairs",
+      });
       expect(screen.getByText("Approved & Applied")).toBeInTheDocument();
       expect(onActionComplete).toHaveBeenCalled();
     });

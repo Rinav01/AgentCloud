@@ -53,6 +53,8 @@ interface RemediationAgentViewProps {
   onRemediationTriggered?: () => void;
   onRedeployTriggered?: () => void;
   onFixDatabase?: () => void;
+  /** Digest of the sealed build, when one exists. Sent with the approval so the server can reject a mismatch. */
+  artifactHash?: string | null;
 }
 
 function stripAnsi(text?: string | null): string {
@@ -81,6 +83,7 @@ export default function RemediationAgentView({
   onRemediationTriggered,
   onRedeployTriggered,
   onFixDatabase,
+  artifactHash,
 }: RemediationAgentViewProps) {
   const { reducedMotion } = useMotionEngine();
   const [isApproving, setIsApproving] = useState(false);
@@ -231,7 +234,10 @@ export default function RemediationAgentView({
     setIsApproving(true);
     setActionNotice(null);
     try {
-      await deploymentsApi.approve(deploymentId, "Web User");
+      await deploymentsApi.approve(deploymentId, "Web User", {
+        artifactHash,
+        repairsFingerprint: remediationChanges?.fingerprint,
+      });
       setApprovedSuccess(true);
       if (onActionComplete) onActionComplete();
     } catch (err: unknown) {

@@ -138,6 +138,9 @@ export interface RemediationChangesResponse {
   state: DeploymentState;
   summary: RemediationChangesSummary;
   changes: RemediationChangeFile[];
+  full_diff?: string;
+  /** Fingerprint of exactly these changes; send it back when approving them. */
+  fingerprint?: string;
 }
 
 export interface ToolCallRecord {
@@ -218,6 +221,14 @@ export interface DeploymentRecord {
   slug?: string;
   initial_commit_sha?: string | null;
   approved_artifact_hash?: string | null;
+  /** Why a BLOCKED deployment is blocked. Only "awaiting_signoff" can be approved. */
+  block_reason?:
+    | "security_finding"
+    | "tests_failed"
+    | "missing_digest"
+    | "awaiting_signoff"
+    | "unknown"
+    | null;
   scan_report?: ScanReport | null;
   last_test_result?: TestResult | null;
   deployment_handle?: DeploymentHandle | null;

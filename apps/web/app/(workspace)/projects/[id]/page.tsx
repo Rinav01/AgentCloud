@@ -33,6 +33,7 @@ import { parseDotEnvText } from "@/components/settings/SecretsTable";
 import WorkspaceCockpitSkeleton from "@/components/skeletons/WorkspaceCockpitSkeleton";
 import BrandedLoader from "@/components/ui/BrandedLoader";
 import HelpTip from "@/components/ui/HelpTip";
+import { useToast } from "@/components/ui/ToastProvider";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
 import { projectsApi } from "@/lib/api/projectsApi";
 import { useDeploymentStream } from "@/lib/hooks/useDeploymentStream";
@@ -55,6 +56,7 @@ function ProjectDetailContent() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const id = params?.id || "";
+  const { toast } = useToast();
 
   const [project, setProject] = useState<Project | null>(null);
   const [deployment, setDeployment] = useState<DeploymentRecord | null>(null);
@@ -592,16 +594,16 @@ function ProjectDetailContent() {
                       await deploymentsApi.redeploy(id);
                       isTerminalRef.current = false;
                       await loadData();
-                    } catch {
-                      // Handled via inline remediation view
+                    } catch (err) {
+                      toast({ tone: "error", title: "Couldn't restart the deployment", description: err instanceof Error ? err.message : "Please try again." });
                     }
                   }}
                   onCancel={async () => {
                     try {
                       await deploymentsApi.cancel(id);
                       await loadData();
-                    } catch {
-                      // Fallback
+                    } catch (err) {
+                      toast({ tone: "error", title: "Couldn't cancel the deployment", description: err instanceof Error ? err.message : "Please try again." });
                     }
                   }}
                 />
@@ -768,6 +770,7 @@ function ProjectDetailContent() {
                   errorMessage={deployment.error}
                   warnings={deployment.warnings}
                   hasGoodImage={deployment.has_good_image}
+                  artifactHash={deployment.approved_artifact_hash}
                   remediationResult={remediationResult}
                   liveLogs={streamLogLines}
                   streamConnectionStatus={streamConnectionStatus}
@@ -804,7 +807,11 @@ function ProjectDetailContent() {
                             Repository AST Scan &amp; Dependency Verification
                           </h4>
                           <p className="text-[11px] font-mono text-zinc-400">
-                            Analysis completed · 0 blocking issues · Ready to inspect
+                            {deployment?.scan_report
+                              ? `Analysis completed · ${deployment.scan_report.blocking_count ?? 0} blocking · ${
+                                  deployment.scan_report.warning_count ?? 0
+                                } warnings`
+                              : "Scan results aren't available for this deployment"}
                           </p>
                         </div>
                       </div>
@@ -879,6 +886,7 @@ function ProjectDetailContent() {
                   deployment={deployment}
                   scanReport={deployment?.scan_report}
                   onRefresh={loadData}
+                  onOpenApprovalGate={() => setGateModalOpen(true)}
                 />
               )}
             </section>
@@ -893,6 +901,8 @@ function ProjectDetailContent() {
                 "main"
               }
               branch={deployment?.repository?.default_branch || "main"}
+              testsPassed={deployment?.last_test_result?.passed ?? null}
+              blockingCount={deployment?.scan_report?.blocking_count ?? null}
               onClose={() => setGateModalOpen(false)}
               onApproved={loadData}
               onRejected={loadData}

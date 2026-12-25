@@ -33,6 +33,8 @@ interface RepositoryScannerViewProps {
   scanReport?: ScanReport | null;
   onRefresh?: () => void;
   onSecretsUpdated?: () => void;
+  /** Opens the sign-off dialog. A deployment awaiting approval is never approved from here. */
+  onOpenApprovalGate?: () => void;
 }
 
 export default function RepositoryScannerView({
@@ -41,6 +43,7 @@ export default function RepositoryScannerView({
   scanReport,
   onRefresh,
   onSecretsUpdated,
+  onOpenApprovalGate,
 }: RepositoryScannerViewProps) {
   const [filter, setFilter] = useState<"ALL" | "BLOCKER" | "WARNING" | "INFO">("ALL");
   const [selectedIssue, setSelectedIssue] = useState<ReadinessIssue | null>(null);
@@ -52,6 +55,7 @@ export default function RepositoryScannerView({
   const [secretErrorMsg, setSecretErrorMsg] = useState("");
   const [isScanning, setIsScanning] = useState(false);
   const [isPromoting, setIsPromoting] = useState(false);
+  const [promoteError, setPromoteError] = useState<string | null>(null);
   const [isSkippingDb, setIsSkippingDb] = useState(false);
   const [autoFixingId, setAutoFixingId] = useState<string | null>(null);
   const [expandedHowToId, setExpandedHowToId] = useState<string | null>(null);
@@ -64,6 +68,10 @@ export default function RepositoryScannerView({
       deployment?.state === "SCANNING");
 
   const curState = String(deployment?.state || "");
+  const blockReason = curState === "BLOCKED" ? deployment?.block_reason || "unknown" : null;
+  // A blocked deployment waiting only for sign-off is an approval wait like any other.
+  const needsSignOff =
+    curState === "AWAITING_APPROVAL" || blockReason === "awaiting_signoff";
   const isPipelineBusy = [
     "QUEUED",
     "REPOSITORIES_UPLOADED",
@@ -82,7 +90,15 @@ export default function RepositoryScannerView({
     deployment.state !== "RUNNING" &&
     deployment.state !== "LIVE" &&
     !isPipelineBusy &&
-    (!isPendingScan || curState === "BLOCKED")
+    (!isPendingScan || curState === "BLOCKED") &&
+    // Without a sign-off dialog to open, hide the button rather than approve blind.
+    (!needsSignOff || Boolean(onOpenApprovalGate))
+  );
+
+  // Blocking issues the AI isn't allowed to fix. The pipeline currently still
+  // deploys (warn-first), so say so plainly instead of letting them pass silently.
+  const unresolvedBlockers = (scanReport?.issues || []).filter(
+    (issue) => issue.deployment_blocking && !issue.remediable_by_agent
   );
 
   const repoName =
@@ -147,7 +163,7 @@ export default function RepositoryScannerView({
       ? reqVarsRaw.map((v: string | { key?: string }) =>
         typeof v === "string" ? v : v?.key || "ENV_VAR"
       )
-      : ["PORT"];
+      : [];
 
     const isJsOrTs =
       primaryComp?.language?.toLowerCase() === "javascript" ||
@@ -168,44 +184,35 @@ export default function RepositoryScannerView({
       readiness_score: readinessScore,
       components: {
         backend: {
-          framework: primaryComp?.framework || (isPendingScan ? "Scanning..." : "Express"),
-          language: primaryComp?.language || (isPendingScan ? "Scanning..." : "JavaScript (Node.js)"),
-          confidence: primaryComp?.confidence || 0.95,
-          path: primaryComp?.root || primaryComp?.entry_point || "src/",
-          port: primaryComp?.port || 3000,
+          // Only what the scan found. "Not detected" beats a confident guess
+          // (this used to default to Express/Node at 95% with made-up files).
+          framework: primaryComp?.framework || (isPendingScan ? "Scanning..." : "Not detected"),
+          language: primaryComp?.language || (isPendingScan ? "Scanning..." : "Not detected"),
+          confidence: primaryComp?.confidence ?? 0,
+          path: primaryComp?.root || primaryComp?.entry_point || "Not detected",
+          port: primaryComp?.port ?? null,
           build_cmd:
             primaryComp?.build_command ||
-            (primaryComp?.dockerfile_present
-              ? "docker build -t app ."
-              : isJsOrTs
-                ? "npm install --omit=dev"
-                : "pip install -r requirements.txt"),
+            (primaryComp?.dockerfile_present ? "docker build -t app ." : "Not detected"),
           start_cmd:
             primaryComp?.start_command ||
             (primaryComp?.entry_point
               ? `${isJsOrTs ? "node" : "python"} ${primaryComp.entry_point}`
-              : isJsOrTs
-                ? "node server.js"
-                : "uvicorn main:app"),
+              : "Not detected"),
           evidence: {
-            dependencies:
-              depSignals.length > 0
-                ? depSignals
-                : reqVarKeys.length > 0
-                  ? reqVarKeys.slice(0, 6)
-                  : ["express", "mongoose"],
-            config_files: ["package.json", primaryComp?.root ? `${primaryComp.root}/package.json` : "server.js"],
-            folder_names: [primaryComp?.root || "functions", "src/routes", "src/controllers"],
-            source_files: [primaryComp?.entry_point || "server.js", "src/app.js"],
+            dependencies: depSignals,
+            config_files: [],
+            folder_names: primaryComp?.root ? [primaryComp.root] : [],
+            source_files: primaryComp?.entry_point ? [primaryComp.entry_point] : [],
           },
         },
         frontend: {
           framework: secComp?.framework || "",
           language: secComp?.language || "",
-          confidence: secComp ? 0.9 : 0,
-          path: secComp?.entry_point || "frontend/",
-          port: secComp?.port || 3000,
-          start_cmd: "npm start",
+          confidence: secComp?.confidence ?? 0,
+          path: secComp?.root || secComp?.entry_point || "Not detected",
+          port: secComp?.port ?? null,
+          start_cmd: secComp?.start_command || "Not detected",
           evidence: {
             dependencies: [],
             config_files: [],
@@ -219,13 +226,10 @@ export default function RepositoryScannerView({
         has_docker_compose: false,
         has_nginx_config: false,
         database: dbRaw?.detected
-          ? dbRaw.type ||
-          (dbRaw.engine === "mongodb"
-            ? `MongoDB (${dbRaw.orm_display || "Mongoose"})`
-            : dbRaw.engine_display || dbRaw.engine || "MongoDB")
+          ? dbRaw.type || dbRaw.engine_display || dbRaw.engine || "Detected (type unknown)"
           : "None",
         migration_tool: dbRaw?.detected
-          ? dbRaw.orm_display || dbRaw.orm || "Mongoose ODM"
+          ? dbRaw.orm_display || dbRaw.orm || "Not detected"
           : "None",
       },
       environment_variables: reqVarKeys.map((k) => ({
@@ -353,16 +357,24 @@ export default function RepositoryScannerView({
       setSecretDrawerOpen(true);
       return;
     }
+    if (needsSignOff) {
+      // Approval needs the review in the sign-off dialog.
+      onOpenApprovalGate?.();
+      return;
+    }
     setIsPromoting(true);
+    setPromoteError(null);
     try {
-      if (curState === "AWAITING_APPROVAL" || curState === "BLOCKED") {
-        await deploymentsApi.approve(deploymentId, "operator");
-      } else if (curState === "FAILED" || curState === "ERROR") {
+      if (curState === "BLOCKED" || curState === "FAILED" || curState === "ERROR") {
+        // Security findings, failed tests and missing builds can't be approved:
+        // the only way forward is to fix the cause and run the pipeline again.
         await deploymentsApi.redeploy(deploymentId);
       } else if (curState === "STOPPED" || curState === "PASSED") {
         await deploymentsApi.start(deploymentId);
       }
       if (onRefresh) await onRefresh();
+    } catch (err) {
+      setPromoteError(err instanceof Error ? err.message : "That didn't work. Please try again.");
     } finally {
       setIsPromoting(false);
     }
@@ -438,8 +450,10 @@ export default function RepositoryScannerView({
                   ? "Processing..."
                   : curState === "AWAITING_SECRETS"
                     ? "Provide Required Secrets"
-                    : curState === "AWAITING_APPROVAL" || curState === "BLOCKED"
-                      ? "Approve Repairs & Deploy"
+                    : needsSignOff
+                      ? "Review & Approve Deployment"
+                      : curState === "BLOCKED"
+                      ? "Re-run Pipeline"
                       : curState === "FAILED" || curState === "ERROR"
                         ? "Repair & Retry Pipeline"
                         : "Continue to Deployment"}
@@ -447,6 +461,52 @@ export default function RepositoryScannerView({
             )}
           </div>
         </div>
+
+        {promoteError && (
+          <div role="alert" className="mt-4 rounded-md border border-rose-500/30 bg-rose-950/20 px-3 py-2 text-xs text-rose-200">
+            {promoteError}
+          </div>
+        )}
+
+        {blockReason && blockReason !== "awaiting_signoff" && (
+          <div
+            data-testid="scanner-block-reason"
+            className="mt-4 rounded-md border border-rose-500/30 bg-rose-950/20 px-3 py-2.5 text-xs text-rose-100"
+          >
+            <p className="font-semibold text-rose-200">
+              {blockReason === "security_finding"
+                ? "Blocked by a security finding the AI couldn't fix"
+                : blockReason === "tests_failed"
+                  ? "Blocked because tests failed on the final build"
+                  : blockReason === "missing_digest"
+                    ? "Blocked because there's no sealed build yet"
+                    : "This deployment is blocked"}
+            </p>
+            {deployment?.error && <p className="mt-1 text-rose-100/90">{deployment.error}</p>}
+            <p className="mt-1 text-rose-100/80">
+              This can&apos;t be approved. Fix the cause in your repository, then re-run the pipeline.
+            </p>
+          </div>
+        )}
+
+        {unresolvedBlockers.length > 0 && !blockReason && (
+          <div
+            data-testid="scanner-unresolved-blockers"
+            className="mt-4 rounded-md border border-amber-500/30 bg-amber-950/20 px-3 py-2.5 text-xs text-amber-100"
+          >
+            <p className="font-semibold text-amber-200">
+              {unresolvedBlockers.length} blocking issue{unresolvedBlockers.length === 1 ? "" : "s"} can&apos;t be fixed automatically
+            </p>
+            <ul className="mt-1 list-disc pl-4 text-amber-100/90">
+              {unresolvedBlockers.slice(0, 3).map((issue) => (
+                <li key={issue.id}>{issue.message}</li>
+              ))}
+            </ul>
+            <p className="mt-1 text-amber-100/80">
+              AgentCloud still deploys for now. Review these before you share the live link.
+            </p>
+          </div>
+        )}
 
         {/* Framework & Runtime Classifications */}
         <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">

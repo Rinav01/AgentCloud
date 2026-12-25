@@ -2,11 +2,13 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import RepositoryScannerView from "../../components/scanner/RepositoryScannerView";
 import { deploymentsApi } from "../../lib/api/deploymentsApi";
-import { ScanReport } from "../../lib/api/types";
+import { DeploymentRecord, ScanReport } from "../../lib/api/types";
 
 vi.mock("../../lib/api/deploymentsApi", () => ({
   deploymentsApi: {
     submitSecrets: vi.fn(),
+    approve: vi.fn(),
+    redeploy: vi.fn(),
   },
 }));
 
@@ -150,5 +152,138 @@ describe("RepositoryScannerView Component", () => {
       expect(onSecretsUpdated).toHaveBeenCalled();
     });
   });
-});
 
+  describe("deployment awaiting approval", () => {
+    const awaitingApproval = {
+      id: "dep-1",
+      state: "AWAITING_APPROVAL",
+      version: 3,
+      slug: "fastapi-app",
+      url: "",
+      repository: { full_name: "test-org/fastapi-app" },
+    } as unknown as DeploymentRecord;
+
+    it("opens the sign-off dialog instead of approving directly", () => {
+      vi.mocked(deploymentsApi.approve).mockClear();
+      const onOpenApprovalGate = vi.fn();
+      render(
+        <RepositoryScannerView
+          deploymentId="dep-1"
+          deployment={awaitingApproval}
+          scanReport={mockReport}
+          onOpenApprovalGate={onOpenApprovalGate}
+        />
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: /Review & Approve Deployment/i }));
+
+      expect(onOpenApprovalGate).toHaveBeenCalledTimes(1);
+      expect(deploymentsApi.approve).not.toHaveBeenCalled();
+    });
+
+    it("hides the approve button when no sign-off dialog is available", () => {
+      render(
+        <RepositoryScannerView
+          deploymentId="dep-1"
+          deployment={awaitingApproval}
+          scanReport={mockReport}
+        />
+      );
+
+      expect(screen.queryByRole("button", { name: /Approve/i })).not.toBeInTheDocument();
+      expect(deploymentsApi.approve).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("blocked deployments", () => {
+    const blocked = (block_reason: string, error: string) =>
+      ({
+        id: "dep-1",
+        state: "BLOCKED",
+        version: 4,
+        slug: "fastapi-app",
+        url: "",
+        error,
+        block_reason,
+        repository: { full_name: "test-org/fastapi-app" },
+      }) as unknown as DeploymentRecord;
+
+    it("never approves a security finding; explains it and offers a re-run", async () => {
+      vi.mocked(deploymentsApi.approve).mockClear();
+      vi.mocked(deploymentsApi.redeploy).mockResolvedValue({} as never);
+      render(
+        <RepositoryScannerView
+          deploymentId="dep-1"
+          deployment={blocked("security_finding", "Security blocker detected: AWS key in config.py")}
+          scanReport={mockReport}
+          onOpenApprovalGate={vi.fn()}
+        />
+      );
+
+      expect(screen.getByTestId("scanner-block-reason")).toHaveTextContent(/security finding/i);
+      expect(screen.getByTestId("scanner-block-reason")).toHaveTextContent(/AWS key in config\.py/);
+      expect(screen.queryByRole("button", { name: /Approve/i })).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: /Re-run Pipeline/i }));
+      await waitFor(() => expect(deploymentsApi.redeploy).toHaveBeenCalledWith("dep-1"));
+      expect(deploymentsApi.approve).not.toHaveBeenCalled();
+    });
+
+    it("shows the error if the re-run fails instead of failing silently", async () => {
+      vi.mocked(deploymentsApi.redeploy).mockRejectedValue(new Error("Pipeline busy"));
+      render(
+        <RepositoryScannerView
+          deploymentId="dep-1"
+          deployment={blocked("tests_failed", "Test suite did not pass against final artifact")}
+          scanReport={mockReport}
+        />
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: /Re-run Pipeline/i }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Pipeline busy");
+    });
+
+    it("treats a block that only waits for sign-off as an approval wait", () => {
+      const onOpenApprovalGate = vi.fn();
+      render(
+        <RepositoryScannerView
+          deploymentId="dep-1"
+          deployment={blocked("awaiting_signoff", "Deployment requires explicit manual approval sign-off")}
+          scanReport={mockReport}
+          onOpenApprovalGate={onOpenApprovalGate}
+        />
+      );
+
+      expect(screen.queryByTestId("scanner-block-reason")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: /Review & Approve Deployment/i }));
+      expect(onOpenApprovalGate).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("says plainly when blocking issues can't be fixed automatically", () => {
+    const report: ScanReport = {
+      ...mockReport,
+      issues: [
+        ...mockReport.issues,
+        {
+          id: "SECRET_IN_REPO",
+          category: "Security",
+          severity: "error",
+          deployment_blocking: true,
+          component: "Backend",
+          message: "A secret is committed in config.py.",
+          remediable_by_agent: false,
+          target_path: "config.py",
+          line_number: 3,
+          actions: [],
+        },
+      ],
+    };
+    render(<RepositoryScannerView deploymentId="dep-1" scanReport={report} />);
+
+    const notice = screen.getByTestId("scanner-unresolved-blockers");
+    expect(notice).toHaveTextContent(/1 blocking issue can't be fixed automatically/);
+    expect(notice).toHaveTextContent("A secret is committed in config.py.");
+    expect(notice).toHaveTextContent(/still deploys for now/);
+  });
+});

@@ -1,4 +1,9 @@
 import { apiRequest } from "./client";
+
+export interface ApprovalProof {
+  artifactHash?: string | null;
+  repairsFingerprint?: string | null;
+}
 import {
   SecretItemMeta,
   DeploymentRecord,
@@ -94,12 +99,21 @@ export const deploymentsApi = {
     }>(`/deployments/${id}/status`),
 
   // Approve remediation fixes
-  approve: (id: string, approver: string = "User") =>
+  // Send proof of what the user reviewed: the build digest (release approval)
+  // and/or the repairs fingerprint (repair approval). The server refuses the
+  // approval if what it holds no longer matches.
+  approve: (id: string, approver: string = "User", proof: ApprovalProof = {}) =>
     apiRequest<{ deployment_id: string; state: string }>(
       `/deployments/${id}/approve`,
       {
         method: "POST",
-        body: JSON.stringify({ approver }),
+        body: JSON.stringify({
+          approver,
+          ...(proof.artifactHash ? { artifact_hash: proof.artifactHash } : {}),
+          ...(proof.repairsFingerprint
+            ? { repairs_fingerprint: proof.repairsFingerprint }
+            : {}),
+        }),
       }
     ),
 

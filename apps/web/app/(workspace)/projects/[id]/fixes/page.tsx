@@ -91,6 +91,7 @@ function RemediationFixesContent() {
             failureClass={deployment?.failure_class}
             errorMessage={deployment?.error}
             hasGoodImage={deployment?.has_good_image}
+            artifactHash={deployment?.approved_artifact_hash}
             remediationTimeline={deployment?.remediation_timeline}
             remediationStatus={remediationStatus}
             remediationChanges={remediationChanges}

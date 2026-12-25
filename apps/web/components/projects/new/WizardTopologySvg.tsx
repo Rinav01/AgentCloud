@@ -12,7 +12,8 @@ export interface WizardTopologySvgProps {
   targetFrontendRepo?: string;
   branch: string;
   frontendBranch: string;
-  frameworkPreset: string;
+  /** The stack is always auto-detected now; kept optional for the diagram label. */
+  frameworkPreset?: string;
   requireManualGate: boolean;
   onJumpStep?: (step: 1 | 2 | 3 | 4) => void;
   canAdvanceFromStep1?: boolean;
@@ -25,7 +26,7 @@ export default function WizardTopologySvg({
   targetFrontendRepo,
   branch,
   frontendBranch,
-  frameworkPreset,
+  frameworkPreset = "AUTO",
   requireManualGate,
   onJumpStep,
   canAdvanceFromStep1 = false,
@@ -40,7 +41,7 @@ export default function WizardTopologySvg({
   };
 
   const presetLabel: Record<string, string> = {
-    AUTO: "AST AUTO",
+    AUTO: "AUTO-DETECT",
     FASTAPI: "FASTAPI",
     NEXTJS: "NEXT.JS",
     DOCKER: "DOCKERFILE",
@@ -255,7 +256,7 @@ export default function WizardTopologySvg({
               strokeWidth="1.6"
             />
             <text x="0" y="-4" textAnchor="middle" fill="#fafafa" fontSize="8" fontWeight="bold" fontFamily="monospace">
-              {presetLabel[frameworkPreset] || "AST AUTO"}
+              {presetLabel[frameworkPreset] || "AUTO-DETECT"}
             </text>
             <text x="0" y="8" textAnchor="middle" fill="#60a5fa" fontSize="7" fontFamily="monospace">
               512MB SBX

@@ -193,6 +193,45 @@ class DeploymentRoutesTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["state"], "DEPLOYING")
 
+    def _blocked(self, name, error, **fields):
+        record = deployment_store.create({"name": name}, owner_key=self.owner_key)
+        deployment_store.transition(record.id, DeploymentState.SCANNING, expected_version=1)
+        deployment_store.transition(record.id, DeploymentState.SCAN_COMPLETED, expected_version=2)
+        deployment_store.transition(record.id, DeploymentState.BLOCKED, expected_version=3, error=error, **fields)
+        return record.id
+
+    def test_security_finding_block_cannot_be_approved(self):
+        from approval_policy import SECURITY_BLOCKER_PREFIX
+
+        dep_id = self._blocked("sec-repo", f"{SECURITY_BLOCKER_PREFIX}: hardcoded AWS key in config.py")
+        response = self.client.post(
+            f"/deployments/{dep_id}/approve", json={"approver": "lead-engineer"}, headers=self.headers
+        )
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("security finding", response.json()["detail"])
+        self.assertEqual(deployment_store.get(dep_id).state, DeploymentState.BLOCKED)
+
+    def test_failed_tests_block_cannot_be_approved(self):
+        from approval_policy import GATE_TESTS_FAILED
+
+        dep_id = self._blocked("tests-repo", GATE_TESTS_FAILED)
+        response = self.client.post(
+            f"/deployments/{dep_id}/approve", json={"approver": "lead-engineer"}, headers=self.headers
+        )
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("Tests failed", response.json()["detail"])
+        self.assertEqual(deployment_store.get(dep_id).state, DeploymentState.BLOCKED)
+
+    def test_signoff_block_is_still_approvable(self):
+        from approval_policy import GATE_AWAITING_SIGNOFF
+
+        dep_id = self._blocked("signoff-repo", GATE_AWAITING_SIGNOFF)
+        response = self.client.post(
+            f"/deployments/{dep_id}/approve", json={"approver": "lead-engineer"}, headers=self.headers
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["state"], "DEPLOYING")
+
     def test_sse_stream_initial_snapshot(self):
         record = deployment_store.create({"name": "stream-repo"}, owner_key=self.owner_key)
         # Using TestClient without stream context or testing event_broker directly

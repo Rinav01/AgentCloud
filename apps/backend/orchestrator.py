@@ -37,6 +37,12 @@ from adapters.contracts import (
     TransientInfrastructureError,
     HealthCheckTimeoutError,
 )
+from approval_policy import (
+    GATE_AWAITING_SIGNOFF,
+    GATE_MISSING_DIGEST,
+    GATE_TESTS_FAILED,
+    SECURITY_BLOCKER_PREFIX,
+)
 from deployment_state import (
     DeploymentRecord,
     DeploymentState,
@@ -117,7 +123,7 @@ class PipelineOrchestrator:
                 if i.severity == IssueSeverity.BLOCKER and not i.remediable_by_agent
             ]
             if security_blockers:
-                reason = f"Security blocker detected: {security_blockers[0].message}"
+                reason = f"{SECURITY_BLOCKER_PREFIX}: {security_blockers[0].message}"
                 return self.store.transition(
                     deployment_id,
                     DeploymentState.BLOCKED,
@@ -394,9 +400,9 @@ class PipelineOrchestrator:
     def _evaluate_deployment_gates(self, record: DeploymentRecord) -> Optional[str]:
         """Pre-deployment verification gatekeeper."""
         if not record.approved_artifact_hash:
-            return "Missing approved artifact hash"
+            return GATE_MISSING_DIGEST
         if not (record.last_test_result and record.last_test_result.passed):
-            return "Test suite did not pass against final artifact"
+            return GATE_TESTS_FAILED
         if record.requires_manual_approval and not record.approved_by:
-            return "Deployment requires explicit manual approval sign-off"
+            return GATE_AWAITING_SIGNOFF
         return None

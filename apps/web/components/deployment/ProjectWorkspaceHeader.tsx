@@ -341,7 +341,8 @@ export default function ProjectWorkspaceHeader({
         artifactHash={deployment?.approved_artifact_hash}
         commitSha={commitSha}
         branch={branchName}
-        filesModifiedCount={fixesCount || 2}
+        testsPassed={deployment?.last_test_result?.passed ?? null}
+        blockingCount={deployment?.scan_report?.blocking_count ?? null}
         onClose={() => setGateModalOpen(false)}
         onApproved={onRefresh}
         onRejected={onRefresh}

@@ -11,9 +11,7 @@ import {
   CheckCircle2,
   GitBranch,
   FolderTree,
-  Cpu,
   ShieldCheck,
-  Sparkles,
   RefreshCw,
   AlertCircle,
   Layers,
@@ -31,6 +29,11 @@ import HelpTip from "@/components/ui/HelpTip";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
 import { servicesApi } from "@/lib/api/servicesApi";
 import { parseGitHubRepoInput } from "@/lib/githubUrl";
+import {
+  validateBranch,
+  validateManualRepo,
+  validateRepoFolder,
+} from "@/lib/projects/wizardValidation";
 import { DEMO_REPOS, DemoRepoItem } from "@/lib/services/serviceSimStore";
 import { RepositoryOption } from "@/lib/api/types";
 import { StepTransition } from "@/lib/motion-engine";
@@ -93,16 +96,19 @@ function NewProjectContent() {
   const [rootDir, setRootDir] = useState("./");
   const [backendDir, setBackendDir] = useState("");
   const [frontendDir, setFrontendDir] = useState("");
-  const [projectName, setProjectName] = useState("");
-  const [description, setDescription] = useState("");
+  // Set when the user tries to continue from step 2, so empty required fields
+  // show their error (invalid text shows its error as soon as it's typed).
+  const [step2Attempted, setStep2Attempted] = useState(false);
 
-  // Step 3: Framework & Runtime
-  const [frameworkPreset, setFrameworkPreset] = useState("AUTO");
+  // Step 3: Launch safety. (The project name comes from the repository, and the
+  // stack is always auto-detected: the backend has no name or preset to set.)
   const [requireManualGate, setRequireManualGate] = useState(true);
 
   // Step 4: Submission
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState("");
+  // Errors from starting the deployment, shown next to the launch button.
+  const [submitError, setSubmitError] = useState("");
   const exchangedCodeRef = useRef<string | null>(null);
 
   const applyRepoList = (list: Array<RepositoryOption | DemoRepoItem>) => {
@@ -236,11 +242,6 @@ function NewProjectContent() {
   const handleSelectRepo = (repo: RepositoryOption) => {
     setSelectedRepo(repo);
     setBranch(repo.default_branch || "main");
-    const namePart = repo.full_name.includes("/")
-      ? repo.full_name.split("/")[1]
-      : repo.full_name;
-    setProjectName(namePart);
-    setDescription(repo.description || "Automated cloud deployment workspace");
   };
 
   const handleSelectFrontendRepo = (repo: RepositoryOption) => {
@@ -284,31 +285,68 @@ function NewProjectContent() {
     frontendInputMode === "SELECT"
       ? selectedFrontendRepo?.full_name
       : manualFrontendUrl.trim();
+  // Step 1: a repository is chosen, and anything typed by hand is a usable repo.
+  const manualRepoError =
+    inputMode === "MANUAL" ? validateManualRepo(manualRepoUrl) : null;
+  const manualFrontendError =
+    archMode === "DUAL" && frontendInputMode === "MANUAL"
+      ? validateManualRepo(manualFrontendUrl)
+      : null;
   const canContinueStep1 = Boolean(
-    targetRepo && (archMode === "MONO" || targetFrontendRepo)
+    targetRepo &&
+      !manualRepoError &&
+      (archMode === "MONO" || (targetFrontendRepo && !manualFrontendError))
   );
 
+  // Step 2: branches and folders.
+  const step2Errors: Record<string, string | null> = {
+    branch: validateBranch(branch),
+    frontendBranch: archMode === "DUAL" ? validateBranch(frontendBranch) : null,
+    rootDir: archMode === "MONO" ? validateRepoFolder(rootDir) : null,
+    backendDir: archMode === "MONO" ? validateRepoFolder(backendDir) : null,
+    frontendDir: archMode === "MONO" ? validateRepoFolder(frontendDir) : null,
+  };
+  const canContinueStep2 = Object.values(step2Errors).every((e) => !e);
+  const step2Values: Record<string, string> = { branch, frontendBranch, rootDir, backendDir, frontendDir };
+  const fieldError = (field: string) =>
+    step2Errors[field] && (step2Attempted || step2Values[field].trim() !== "")
+      ? step2Errors[field]
+      : null;
+
+  const handleContinueFromStep2 = () => {
+    if (canContinueStep2) {
+      goToStep(3);
+      return;
+    }
+    setStep2Attempted(true);
+    const firstInvalid = Object.keys(step2Errors).find((k) => step2Errors[k]);
+    if (firstInvalid) document.getElementById(`wizard-${firstInvalid}`)?.focus();
+  };
+
+  // The project is named after its repository.
+  const derivedProjectName = (() => {
+    const parsed = inputMode === "MANUAL" ? parseGitHubRepoInput(manualRepoUrl) : null;
+    if (parsed) return parsed.repoName;
+    const full = targetRepo || "";
+    return full.includes("/") ? full.split("/").pop() || full : full;
+  })();
+
   const handleCreate = async () => {
-    setError("");
-    if (!targetRepo) {
-      setError("Please select or enter a valid GitHub repository.");
+    setSubmitError("");
+    // The steps already validate; these guards catch anything that slipped through.
+    if (!canContinueStep1) {
+      setSubmitError("Choose a repository first (step 1).");
       return;
     }
-    if (archMode === "DUAL" && !targetFrontendRepo) {
-      setError(
-        "Please select or enter a Frontend repository for Multi-Repo mode."
-      );
-      return;
-    }
-    if (!projectName.trim()) {
-      setError("Please enter a project name.");
+    if (!canContinueStep2) {
+      setSubmitError("Check the branch and folders (step 2).");
       return;
     }
 
     const parsedPrimary =
       inputMode === "MANUAL" ? parseGitHubRepoInput(manualRepoUrl) : null;
     if (inputMode === "MANUAL" && !parsedPrimary) {
-      setError(
+      setSubmitError(
         "Please enter a valid GitHub repository URL (e.g. https://github.com/owner/repo or owner/repo)."
       );
       return;
@@ -318,7 +356,7 @@ function NewProjectContent() {
         ? parseGitHubRepoInput(manualFrontendUrl)
         : null;
     if (archMode === "DUAL" && frontendInputMode === "MANUAL" && !parsedFrontend) {
-      setError(
+      setSubmitError(
         "Please enter a valid Frontend GitHub repository URL (e.g. https://github.com/owner/frontend)."
       );
       return;
@@ -382,8 +420,8 @@ function NewProjectContent() {
       router.push(`/projects/${record.deployment_id}`);
       return;
     } catch (err: unknown) {
-      setError(
-        err instanceof Error ? err.message : "Failed to initialize deployment."
+      setSubmitError(
+        err instanceof Error ? err.message : "Couldn't start the deployment. Please try again."
       );
     } finally {
       setIsSubmitting(false);
@@ -487,6 +525,7 @@ function NewProjectContent() {
         <WizardStepper
           step={step}
           canContinueStep1={canContinueStep1}
+          canContinueStep2={canContinueStep2}
           onSelectStep={goToStep}
         />
 
@@ -538,20 +577,11 @@ function NewProjectContent() {
                   onManualUrlChange={(value) => {
                     setManualRepoUrl(value);
                     const parsed = parseGitHubRepoInput(value);
-                    if (parsed) {
-                      setProjectName(parsed.repoName);
-                      if (parsed.branch) {
-                        setBranch(parsed.branch);
-                      }
-                    } else {
-                      const parts = value.split("/").filter(Boolean);
-                      if (parts.length > 0) {
-                        setProjectName(
-                          parts[parts.length - 1].replace(".git", "")
-                        );
-                      }
+                    if (parsed?.branch) {
+                      setBranch(parsed.branch);
                     }
                   }}
+                  manualUrlError={manualRepoError}
                   search={search}
                   onSearchChange={setSearch}
                   onConnectGithub={handleConnectGithub}
@@ -584,6 +614,7 @@ function NewProjectContent() {
                     onUseDemoRepos={handleUseDemoRepos}
                     onDisconnect={handleDisconnect}
                     manualPlaceholder="https://github.com/organization/frontend-repo"
+                    manualUrlError={manualFrontendError}
                   />
                 )}
 
@@ -643,63 +674,62 @@ function NewProjectContent() {
               </div>
             )}
 
-            {/* Step 2: Branch & Monorepo Scope */}
+            {/* Step 2: Branch & folders */}
             {step === 2 && (
               <div className="space-y-4 rounded-2xl border border-zinc-800 bg-surface p-4 sm:p-6">
                 <div className="border-b border-zinc-800 pb-3">
                   <h2 className="text-sm font-semibold text-zinc-100">
-                    Project Identity &amp; Branch Scope
+                    Branch &amp; Folders
                   </h2>
                   <p className="mt-0.5 text-xs text-zinc-400">
-                    Defaults are prefilled from your repository—leave subfolder paths blank to let the scanner auto-detect them.
+                    Defaults come from your repository. Leave the folders blank to let the scanner find them.
                   </p>
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1.5 block text-xs font-medium text-zinc-300">
-                      Project Name
-                    </label>
-                    <input
-                      type="text"
-                      value={projectName}
-                      onChange={(e) => setProjectName(e.target.value)}
-                      placeholder="my-service"
-                      className="h-10 w-full rounded-lg border border-zinc-800 bg-canvas px-3 text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-300">
-                      <GitBranch className="h-3.5 w-3.5 text-zinc-400" />
-                      <span>
-                        {archMode === "DUAL"
-                          ? "Backend Branch"
-                          : "Production Branch"}
-                      </span>
-                    </label>
-                    <input
-                      type="text"
-                      value={branch}
-                      onChange={(e) => setBranch(e.target.value)}
-                      placeholder="main"
-                      className="h-10 w-full rounded-lg border border-zinc-800 bg-canvas px-3 font-mono text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
-                    />
-                  </div>
+                    <div>
+                      <label htmlFor="wizard-branch" className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-300">
+                        <GitBranch className="h-3.5 w-3.5 text-zinc-400" aria-hidden />
+                        <span>{archMode === "DUAL" ? "Backend Branch" : "Production Branch"}</span>
+                      </label>
+                      <input
+                        id="wizard-branch"
+                        type="text"
+                        value={branch}
+                        onChange={(e) => setBranch(e.target.value)}
+                        placeholder="main"
+                        aria-invalid={Boolean(fieldError("branch"))}
+                        aria-describedby="wizard-branch-msg"
+                        className={`h-10 w-full rounded-lg border bg-canvas px-3 font-mono text-xs text-zinc-100 focus:outline-none ${
+                          fieldError("branch") ? "border-rose-500/60 focus:border-rose-400" : "border-zinc-800 focus:border-zinc-600"
+                        }`}
+                      />
+                      <p id="wizard-branch-msg" className={`mt-1 text-xs ${fieldError("branch") ? "text-rose-300" : "text-zinc-500"}`}>
+                        {fieldError("branch") || null}
+                      </p>
+                    </div>
 
                   {archMode === "DUAL" && (
                     <div>
-                      <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-300">
-                        <GitBranch className="h-3.5 w-3.5 text-zinc-400" />
+                      <label htmlFor="wizard-frontendBranch" className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-300">
+                        <GitBranch className="h-3.5 w-3.5 text-zinc-400" aria-hidden />
                         <span>Frontend Branch</span>
                       </label>
                       <input
+                        id="wizard-frontendBranch"
                         type="text"
                         value={frontendBranch}
                         onChange={(e) => setFrontendBranch(e.target.value)}
                         placeholder="main"
-                        className="h-10 w-full rounded-lg border border-zinc-800 bg-canvas px-3 font-mono text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
+                        aria-invalid={Boolean(fieldError("frontendBranch"))}
+                        aria-describedby="wizard-frontendBranch-msg"
+                        className={`h-10 w-full rounded-lg border bg-canvas px-3 font-mono text-xs text-zinc-100 focus:outline-none ${
+                          fieldError("frontendBranch") ? "border-rose-500/60 focus:border-rose-400" : "border-zinc-800 focus:border-zinc-600"
+                        }`}
                       />
+                      <p id="wizard-frontendBranch-msg" className={`mt-1 text-xs ${fieldError("frontendBranch") ? "text-rose-300" : "text-zinc-500"}`}>
+                        {fieldError("frontendBranch") || null}
+                      </p>
                     </div>
                   )}
                 </div>
@@ -707,73 +737,71 @@ function NewProjectContent() {
                 {archMode === "MONO" && (
                   <div className="space-y-3 pt-1">
                     <div>
-                      <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-300">
-                        <FolderTree className="h-3.5 w-3.5 text-zinc-400" />
+                      <label htmlFor="wizard-rootDir" className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-300">
+                        <FolderTree className="h-3.5 w-3.5 text-zinc-400" aria-hidden />
                         <span>Root Directory</span>
                       </label>
                       <input
+                        id="wizard-rootDir"
                         type="text"
                         value={rootDir}
                         onChange={(e) => setRootDir(e.target.value)}
                         placeholder="./ or apps/backend"
-                        className="h-10 w-full rounded-lg border border-zinc-800 bg-canvas px-3 font-mono text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
+                        aria-invalid={Boolean(fieldError("rootDir"))}
+                        aria-describedby="wizard-rootDir-msg"
+                        className={`h-10 w-full rounded-lg border bg-canvas px-3 font-mono text-xs text-zinc-100 focus:outline-none ${
+                          fieldError("rootDir") ? "border-rose-500/60 focus:border-rose-400" : "border-zinc-800 focus:border-zinc-600"
+                        }`}
                       />
+                      <p id="wizard-rootDir-msg" className={`mt-1 text-xs ${fieldError("rootDir") ? "text-rose-300" : "text-zinc-500"}`}>
+                        {fieldError("rootDir") || "Where your app lives in the repository. ./ means the top level."}
+                      </p>
                     </div>
 
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                      <div>
-                        <label className="mb-1.5 block text-xs font-medium text-zinc-300">
-                          Backend Subfolder (Optional)
-                        </label>
-                        <input
-                          type="text"
-                          value={backendDir}
-                          onChange={(e) => setBackendDir(e.target.value)}
-                          placeholder="Auto-detected"
-                          className="h-10 w-full rounded-lg border border-zinc-800 bg-canvas px-3 font-mono text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1.5 block text-xs font-medium text-zinc-300">
-                          Frontend Subfolder (Optional)
-                        </label>
-                        <input
-                          type="text"
-                          value={frontendDir}
-                          onChange={(e) => setFrontendDir(e.target.value)}
-                          placeholder="Auto-detected"
-                          className="h-10 w-full rounded-lg border border-zinc-800 bg-canvas px-3 font-mono text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
-                        />
-                      </div>
+                    <div>
+                      <label htmlFor="wizard-backendDir" className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-300">
+                        <span>Backend Subfolder (Optional)</span>
+                      </label>
+                      <input
+                        id="wizard-backendDir"
+                        type="text"
+                        value={backendDir}
+                        onChange={(e) => setBackendDir(e.target.value)}
+                        placeholder="Auto-detected"
+                        aria-invalid={Boolean(fieldError("backendDir"))}
+                        aria-describedby="wizard-backendDir-msg"
+                        className={`h-10 w-full rounded-lg border bg-canvas px-3 font-mono text-xs text-zinc-100 focus:outline-none ${
+                          fieldError("backendDir") ? "border-rose-500/60 focus:border-rose-400" : "border-zinc-800 focus:border-zinc-600"
+                        }`}
+                      />
+                      <p id="wizard-backendDir-msg" className={`mt-1 text-xs ${fieldError("backendDir") ? "text-rose-300" : "text-zinc-500"}`}>
+                        {fieldError("backendDir") || null}
+                      </p>
+                    </div>
+                    <div>
+                      <label htmlFor="wizard-frontendDir" className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-300">
+                        <span>Frontend Subfolder (Optional)</span>
+                      </label>
+                      <input
+                        id="wizard-frontendDir"
+                        type="text"
+                        value={frontendDir}
+                        onChange={(e) => setFrontendDir(e.target.value)}
+                        placeholder="Auto-detected"
+                        aria-invalid={Boolean(fieldError("frontendDir"))}
+                        aria-describedby="wizard-frontendDir-msg"
+                        className={`h-10 w-full rounded-lg border bg-canvas px-3 font-mono text-xs text-zinc-100 focus:outline-none ${
+                          fieldError("frontendDir") ? "border-rose-500/60 focus:border-rose-400" : "border-zinc-800 focus:border-zinc-600"
+                        }`}
+                      />
+                      <p id="wizard-frontendDir-msg" className={`mt-1 text-xs ${fieldError("frontendDir") ? "text-rose-300" : "text-zinc-500"}`}>
+                        {fieldError("frontendDir") || null}
+                      </p>
+                    </div>
                     </div>
                   </div>
                 )}
-
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-zinc-300">
-                    Short Description (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    placeholder="Production microservice..."
-                    className="h-10 w-full rounded-lg border border-zinc-800 bg-canvas px-3 text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
-                  />
-                </div>
-
-                {/* Plain-language What Happens Next Summary */}
-                <div className="rounded-xl border border-indigo-500/25 bg-indigo-950/15 p-3.5 text-xs text-zinc-300">
-                  <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-indigo-300">
-                    What happens when you click Initialize
-                  </p>
-                  <ul className="mt-2 grid grid-cols-1 gap-1.5 text-[11px] text-zinc-300 sm:grid-cols-2">
-                    <li>1. Clones your repo &amp; detects framework automatically</li>
-                    <li>2. Builds and verifies HTTP health in an isolated sandbox</li>
-                    <li>3. Lets you add env secrets or skip DB if not needed</li>
-                    <li>4. Waits for your final approval before going live</li>
-                  </ul>
-                </div>
 
                 <div className="flex flex-col-reverse gap-2.5 border-t border-zinc-800 pt-4 sm:flex-row sm:items-center sm:justify-between">
                   <button
@@ -786,7 +814,7 @@ function NewProjectContent() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => goToStep(3)}
+                    onClick={handleContinueFromStep2}
                     className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-zinc-100 px-5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-white cursor-pointer"
                   >
                     <span>Continue</span>
@@ -796,77 +824,16 @@ function NewProjectContent() {
               </div>
             )}
 
-            {/* Step 3: Stack Detection & Safety Gate */}
+            {/* Step 3: Launch safety */}
             {step === 3 && (
               <div className="space-y-4 rounded-2xl border border-zinc-800 bg-surface p-4 sm:p-6">
                 <div className="border-b border-zinc-800 pb-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-sm font-semibold text-zinc-100">
-                      Stack Detection &amp; Launch Safety
-                    </h2>
-                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[11px] text-emerald-300">
-                      <Sparkles className="h-3 w-3" />
-                      <span>Smart Defaults Ready</span>
-                    </span>
-                  </div>
+                  <h2 className="text-sm font-semibold text-zinc-100">
+                    Launch Safety
+                  </h2>
                   <p className="mt-0.5 text-xs text-zinc-400">
-                    AgentCloud inspects your codebase AST automatically—keep Auto-Detect unless you want to pin a specific preset.
+                    AgentCloud detects your language, framework and start command automatically when it scans the repository.
                   </p>
-                </div>
-
-                <div>
-                  <label className="mb-2 flex items-center gap-1.5 text-xs font-medium text-zinc-300">
-                    <Cpu className="h-3.5 w-3.5 text-zinc-400" />
-                    <span>Build &amp; Runtime Preset</span>
-                  </label>
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    {[
-                      {
-                        id: "AUTO",
-                        label: "Auto-Detect (AST)",
-                        sub: "Recommended · Detects language, port & Dockerfile",
-                      },
-                      {
-                        id: "FASTAPI",
-                        label: "Python / FastAPI",
-                        sub: "Uvicorn / Gunicorn ASGI service",
-                      },
-                      {
-                        id: "NEXTJS",
-                        label: "Node / Next.js",
-                        sub: "Full-stack Node.js or React runtime",
-                      },
-                      {
-                        id: "DOCKER",
-                        label: "Custom Dockerfile",
-                        sub: "Build directly from repo Dockerfile",
-                      },
-                    ].map((preset) => {
-                      const selected = frameworkPreset === preset.id;
-                      return (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          onClick={() => setFrameworkPreset(preset.id)}
-                          className={`rounded-xl border p-3.5 text-left transition-colors cursor-pointer ${
-                            selected
-                              ? "border-blue-500/50 bg-blue-500/[0.08] text-zinc-50"
-                              : "border-zinc-800 bg-canvas text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between text-xs font-semibold">
-                            <span>{preset.label}</span>
-                            {selected && (
-                              <CheckCircle2 className="h-3.5 w-3.5 text-blue-400" />
-                            )}
-                          </div>
-                          <div className="mt-1 text-[11px] text-zinc-400">
-                            {preset.sub}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
                 </div>
 
                 <div className="rounded-xl border border-zinc-800 bg-canvas p-4">
@@ -940,18 +907,10 @@ function NewProjectContent() {
                 <div className="divide-y divide-zinc-800/80 rounded-xl border border-zinc-800 bg-canvas text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
                     <span className="text-zinc-400">Project Name</span>
-                    <div className="flex items-center gap-3">
-                      <span className="font-semibold text-zinc-100">
-                        {projectName || "Untitled"}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => goToStep(2)}
-                        className="font-mono text-[11px] text-zinc-400 underline hover:text-white cursor-pointer"
-                      >
-                        Edit
-                      </button>
-                    </div>
+                    <span className="font-semibold text-zinc-100">
+                      {derivedProjectName || "Not selected"}
+                      <span className="ml-1.5 font-normal text-zinc-500">(from the repository)</span>
+                    </span>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
                     <span className="text-zinc-400">Repository Layout</span>
@@ -999,19 +958,8 @@ function NewProjectContent() {
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-                    <span className="text-zinc-400">Runtime Preset</span>
-                    <div className="flex items-center gap-3">
-                      <span className="font-mono text-zinc-200">
-                        {frameworkPreset}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => goToStep(3)}
-                        className="font-mono text-[11px] text-zinc-400 underline hover:text-white cursor-pointer"
-                      >
-                        Edit
-                      </button>
-                    </div>
+                    <span className="text-zinc-400">Stack</span>
+                    <span className="text-zinc-200">Detected automatically during the scan</span>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
                     <span className="text-zinc-400">Launch Policy</span>
@@ -1035,6 +983,16 @@ function NewProjectContent() {
                     <li>4. Waits for your final approval before going live</li>
                   </ul>
                 </div>
+
+                {submitError && (
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-950/20 p-3 text-xs text-rose-200"
+                  >
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden />
+                    <span>{submitError}</span>
+                  </div>
+                )}
 
                 <div className="flex flex-col-reverse gap-2.5 border-t border-zinc-800 pt-4 sm:flex-row sm:items-center sm:justify-between">
                   <button
@@ -1072,7 +1030,6 @@ function NewProjectContent() {
               targetFrontendRepo={targetFrontendRepo}
               branch={branch}
               frontendBranch={frontendBranch}
-              frameworkPreset={frameworkPreset}
               requireManualGate={requireManualGate}
               onJumpStep={goToStep}
               canAdvanceFromStep1={canContinueStep1}

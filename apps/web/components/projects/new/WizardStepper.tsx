@@ -17,13 +17,13 @@ export const WIZARD_STEPS: WizardStepItem[] = [
   },
   {
     id: 2,
-    shortTitle: "2. Branch & Scope",
-    subtitle: "Name & folder path",
+    shortTitle: "2. Branch & Folders",
+    subtitle: "Where your code lives",
   },
   {
     id: 3,
-    shortTitle: "3. Stack & Gate",
-    subtitle: "Auto-detect & safety",
+    shortTitle: "3. Safety",
+    subtitle: "Sign-off before going live",
   },
   {
     id: 4,
@@ -35,12 +35,15 @@ export const WIZARD_STEPS: WizardStepItem[] = [
 interface WizardStepperProps {
   step: 1 | 2 | 3 | 4;
   canContinueStep1: boolean;
+  /** Step 2 is valid; steps 3 and 4 can't be reached until it is. */
+  canContinueStep2?: boolean;
   onSelectStep: (step: 1 | 2 | 3 | 4) => void;
 }
 
 export default function WizardStepper({
   step,
   canContinueStep1,
+  canContinueStep2 = true,
   onSelectStep,
 }: WizardStepperProps) {
   const currentMeta = WIZARD_STEPS[step - 1];
@@ -49,7 +52,7 @@ export default function WizardStepper({
   const dashOffset = circumference - (pct / 100) * circumference;
 
   const canReach = (target: 1 | 2 | 3 | 4) =>
-    target === 1 || canContinueStep1 || target <= step;
+    target <= step || (canContinueStep1 && (target === 2 || canContinueStep2));
 
   return (
     <div className="mt-5">

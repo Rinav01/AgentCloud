@@ -25,11 +25,13 @@ import { useDeploymentQuery } from "@/lib/hooks/useDeploymentQueries";
 import { useDeploymentStream } from "@/lib/hooks/useDeploymentStream";
 import { resolveEffectiveDeploymentState } from "@/lib/deployment/deploymentStateModel";
 import { projectsApi } from "@/lib/api/projectsApi";
+import { useToast } from "@/components/ui/ToastProvider";
 import { Project } from "@/lib/api/types";
 
 function LiveDeploymentConfirmationContent() {
   const params = useParams<{ id: string }>();
   const id = params?.id || "";
+  const { toast } = useToast();
 
   const [project, setProject] = useState<Project | null>(null);
   const [copied, setCopied] = useState(false);
@@ -85,11 +87,13 @@ function LiveDeploymentConfirmationContent() {
     deployment?.repository?.name ||
     `project-${id.slice(0, 8)}`;
 
+  // Only show what the API reported. Unknown values say so instead of
+  // pretending (no invented "HTTP 200 OK", port 3000 or container IDs).
   const containerId =
     deployment?.sandbox_id ||
     (deployment?.deployment_handle?.container_id
       ? `ctr-${deployment.deployment_handle.container_id}`
-      : "ctr-live");
+      : null);
 
   const activePort =
     deployment?.last_test_result?.port ||
@@ -99,14 +103,15 @@ function LiveDeploymentConfirmationContent() {
         | Array<{ port?: number }>
         | undefined
     )?.[0]?.port ||
-    3000;
+    null;
 
-  const probeStatus =
-    deployment?.last_test_result?.probe_status || "HTTP 200 OK";
-  const probeLatency =
-    deployment?.last_test_result?.probe_latency_ms != null
-      ? `${deployment.last_test_result.probe_latency_ms}ms`
-      : "Healthy";
+  const probeStatus = deployment?.last_test_result?.probe_status || null;
+  const probeLatencyMs = deployment?.last_test_result?.probe_latency_ms ?? null;
+  const healthLabel = probeStatus
+    ? probeLatencyMs != null
+      ? `${probeStatus} (${probeLatencyMs}ms)`
+      : probeStatus
+    : "Health check not reported";
 
   const handleCopy = async () => {
     try {
@@ -114,7 +119,7 @@ function LiveDeploymentConfirmationContent() {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Ignore clipboard errors
+      toast({ tone: "error", title: "Couldn't copy the link", description: "Select the address and copy it manually." });
     }
   };
 
@@ -159,7 +164,9 @@ function LiveDeploymentConfirmationContent() {
                   <div className="space-y-3.5 lg:col-span-7">
                     <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-1 font-mono text-xs font-semibold text-emerald-300">
                       <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-                      <span>DEPLOYMENT CONFIRMED · HEALTH VERIFIED LIVE</span>
+                      <span>
+                        {probeStatus ? "DEPLOYMENT CONFIRMED · HEALTH VERIFIED LIVE" : "DEPLOYMENT LIVE"}
+                      </span>
                     </div>
 
                     <h2 className="font-heading text-2xl font-bold tracking-tight text-zinc-50 sm:text-3xl">
@@ -167,13 +174,15 @@ function LiveDeploymentConfirmationContent() {
                     </h2>
 
                     <p className="max-w-xl text-xs leading-relaxed text-zinc-400 sm:text-sm">
-                      Your container passed isolated sandbox checks, encrypted secrets are mounted, and live HTTP 2xx health probes are responding cleanly.
+                      {probeStatus
+                        ? "Your container passed sandbox checks and its live health check is responding."
+                        : "Your container is running. No live health check result has been reported yet."}
                     </p>
 
                     <div className="flex flex-wrap items-center gap-2 pt-0.5 font-mono text-xs">
                       <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-300">
                         <Activity className="h-3.5 w-3.5 text-emerald-400" />
-                        {probeStatus} ({probeLatency})
+                        {healthLabel}
                       </span>
                       <span className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-canvas px-2.5 py-1 text-zinc-300">
                         <GitBranch className="h-3.5 w-3.5 text-zinc-400" />
@@ -272,9 +281,9 @@ function LiveDeploymentConfirmationContent() {
                 title="Live Runtime & Ingress Telemetry"
                 items={[
                   { label: "Deployment ID", value: id },
-                  { label: "Runtime Container", value: containerId },
-                  { label: "Internal Port", value: `:${activePort}` },
-                  { label: "Health Probe", value: `${probeStatus} (${probeLatency})` },
+                  { label: "Runtime Container", value: containerId || "Not reported" },
+                  { label: "Internal Port", value: activePort ? `:${activePort}` : "Not reported" },
+                  { label: "Health Probe", value: healthLabel },
                 ]}
               />
 

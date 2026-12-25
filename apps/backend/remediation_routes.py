@@ -18,6 +18,7 @@ Routes
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import re
 from typing import Any
@@ -163,6 +164,15 @@ def _best_job_with_diff(deployment: Deployment, jobs, latest: Any) -> Any:
     return latest
 
 
+def repairs_fingerprint(full_diff: str) -> str:
+    """Fingerprint of the exact repairs shown to the user (the full diff).
+
+    Approving repairs sends this back; if the diff changed in between, the
+    approval is refused, so nobody approves changes they did not see.
+    """
+    return "sha256:" + hashlib.sha256((full_diff or "").encode("utf-8")).hexdigest()
+
+
 def _build_changes_payload(deployment_id: str, state: Any, result: dict[str, Any]) -> dict[str, Any]:
     git_diff: str = result.get("git_diff", "") or ""
     changes = []
@@ -199,6 +209,7 @@ def _build_changes_payload(deployment_id: str, state: Any, result: dict[str, Any
         },
         "changes": changes,
         "full_diff": git_diff,
+        "fingerprint": repairs_fingerprint(git_diff),
         "user_actions": result.get("user_actions", []),
     }
 
@@ -366,13 +377,10 @@ async def get_remediation_result(
     return {**(job.result or {}), "attempts": attempts, "timeline": attempts}
 
 
-@router.get("/{deployment_id}/changes")
-async def get_sandbox_changes(
-    deployment: Deployment = Depends(get_owned_deployment),
-    jobs=Depends(get_remediation_store),
-) -> dict[str, Any]:
-    """
-    Phase 4 handoff endpoint: the git diff and changed file list for the diff inspector UI.
+def current_changes_payload(deployment: Deployment, jobs) -> dict[str, Any]:
+    """The change manifest the diff viewer shows, including its fingerprint.
+
+    Shared by GET /changes and by approval, so both see exactly the same repairs.
     """
     try:
         job = _latest_job(deployment, jobs)
@@ -396,8 +404,21 @@ async def get_sandbox_changes(
                 "total_deletions": 0,
             },
             "changes": [],
+            "full_diff": "",
+            "fingerprint": repairs_fingerprint(""),
         }
     return _build_changes_payload(deployment.id, deployment.state, job.result)
+
+
+@router.get("/{deployment_id}/changes")
+async def get_sandbox_changes(
+    deployment: Deployment = Depends(get_owned_deployment),
+    jobs=Depends(get_remediation_store),
+) -> dict[str, Any]:
+    """
+    Phase 4 handoff endpoint: the git diff and changed file list for the diff inspector UI.
+    """
+    return current_changes_payload(deployment, jobs)
 
 
 def _count(diff: str) -> tuple[int, int]:

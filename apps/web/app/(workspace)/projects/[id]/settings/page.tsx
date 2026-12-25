@@ -35,9 +35,10 @@ function ProjectSettingsContent() {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [repoUrl, setRepoUrl] = useState("");
-  const [branchPolicy, setBranchPolicy] = useState("main");
-  const [autoDeployPush, setAutoDeployPush] = useState(true);
-  const [requireManualGate, setRequireManualGate] = useState(true);
+  // Only a real project row can be renamed (PATCH /api/projects/{id}); a
+  // deployment's name comes from its repository and can't be saved.
+  const [hasProjectRow, setHasProjectRow] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [confirmDeleteText, setConfirmDeleteText] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -66,6 +67,7 @@ function ProjectSettingsContent() {
     if (!resolvedDeployment) {
       try {
         currentProject = await projectsApi.getById(id);
+        setHasProjectRow(true);
         setProject(currentProject);
         setName(currentProject.name);
         setDescription(currentProject.description);
@@ -194,8 +196,10 @@ function ProjectSettingsContent() {
 
   const handleSaveGeneral = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!hasProjectRow) return;
     setSaving(true);
     setSuccessMsg("");
+    setSaveError(null);
     try {
       await apiRequest(`/api/projects/${id}`, {
         method: "PATCH",
@@ -203,24 +207,29 @@ function ProjectSettingsContent() {
           name: name.trim(),
           description: description.trim(),
         }),
-      }).catch(() => null);
-      setSuccessMsg("Workspace configuration saved.");
-      if (deployment?.state === "RUNNING" || deployment?.state === "LIVE") {
-        router.push(`/projects/${id}/live`);
-      } else {
-        setTimeout(() => setSuccessMsg(""), 3000);
-      }
+      });
+      setSuccessMsg("Changes saved.");
+      setTimeout(() => setSuccessMsg(""), 3000);
+    } catch (err) {
+      // Say it failed. This used to report "saved" whatever happened.
+      setSaveError(err instanceof Error ? err.message : "Couldn't save your changes. Please try again.");
     } finally {
       setSaving(false);
     }
   };
 
   const handleDeleteSecret = async (key: string) => {
+    setSecretsFeedback(null);
     try {
       await deploymentsApi.deleteSecret(id, key);
       await loadData();
     } catch (err) {
-      console.error("Failed deleting secret:", err);
+      setSecretsFeedback({
+        kind: "error",
+        msg: `Couldn't delete ${key}: ${err instanceof Error ? err.message : "please try again."}`,
+      });
+      // The table hides the row optimistically; reload so it reappears.
+      await loadData();
     }
   };
 
@@ -255,21 +264,13 @@ function ProjectSettingsContent() {
     }
   };
 
-  const handleDeployAndConfirm = async () => {
+  // Navigation only. Approving a deployment must go through the sign-off
+  // dialog (GatekeeperModal), which shows the build digest being approved.
+  const handleDeployAndConfirm = () => {
     setDeploying(true);
-    try {
-      const isAlreadyLive =
-        deployment?.state === "RUNNING" || deployment?.state === "LIVE";
-      if (!isAlreadyLive) {
-        await deploymentsApi.approve(id, "operator").catch(() => null);
-        await deploymentsApi.start(id).catch(() => null);
-        router.push(`/projects/${id}`);
-        return;
-      }
-      router.push(`/projects/${id}/live`);
-    } finally {
-      setDeploying(false);
-    }
+    const isAlreadyLive =
+      deployment?.state === "RUNNING" || deployment?.state === "LIVE";
+    router.push(isAlreadyLive ? `/projects/${id}/live` : `/projects/${id}/deploy`);
   };
 
   const handleDelete = async () => {
@@ -461,56 +462,34 @@ function ProjectSettingsContent() {
             onDeleteSecret={handleDeleteSecret}
           />
 
-          {/* Branch & Pre-Deployment Gate Rules */}
-          <div className="rounded-lg border border-zinc-800 bg-surface p-5">
-            <h3 className="border-b border-zinc-800 pb-3 text-sm font-semibold text-zinc-100">
-              Branch & Governance Policies
-            </h3>
-
-            <div className="mt-4 space-y-3 text-xs">
-              <label className="flex cursor-pointer items-center justify-between rounded-md border border-zinc-800 bg-canvas p-3">
-                <span className="flex items-center gap-2.5">
-                  <GitBranch className="h-4 w-4 text-zinc-400" />
-                  <span>
-                    <strong className="block font-semibold text-zinc-200">
-                      Deploy automatically on push to{" "}
-                      <code className="font-mono text-zinc-100">
-                        {branchPolicy}
-                      </code>
-                    </strong>
-                    <span className="text-zinc-400">
-                      Trigger repository scan and sandbox verification on every GitHub webhook push event.
-                    </span>
-                  </span>
-                </span>
-                <input
-                  type="checkbox"
-                  checked={autoDeployPush}
-                  onChange={(e) => setAutoDeployPush(e.target.checked)}
-                  className="h-4 w-4 accent-zinc-100"
-                />
-              </label>
-
-              <label className="flex cursor-pointer items-center justify-between rounded-md border border-zinc-800 bg-canvas p-3">
-                <span className="flex items-center gap-2.5">
-                  <ShieldCheck className="h-4 w-4 text-indigo-400" />
-                  <span>
-                    <strong className="block font-semibold text-zinc-200">
-                      Require Pre-Deployment Manual Sign-Off Gate
-                    </strong>
-                    <span className="text-zinc-400">
-                      Pause in AWAITING_APPROVAL and require SHA-256 digest authorization before production deployment.
-                    </span>
-                  </span>
-                </span>
-                <input
-                  type="checkbox"
-                  checked={requireManualGate}
-                  onChange={(e) => setRequireManualGate(e.target.checked)}
-                  className="h-4 w-4 accent-zinc-100"
-                />
-              </label>
-            </div>
+          {/* Deployment rules: read-only. These were toggles that never saved anything. */}
+          <div className="rounded-lg border border-zinc-800 bg-surface p-5" data-testid="deployment-rules">
+            <h3 className="text-sm font-semibold text-zinc-100">Deployment rules</h3>
+            <dl className="mt-3 space-y-2 text-xs">
+              <div className="flex items-start justify-between gap-3">
+                <dt className="flex items-center gap-2 text-zinc-300">
+                  <ShieldCheck className="h-4 w-4 text-indigo-400" aria-hidden />
+                  Manual sign-off before going live
+                </dt>
+                <dd className="font-medium text-zinc-100">
+                  {deployment?.requires_manual_approval == null
+                    ? "Not reported"
+                    : deployment.requires_manual_approval
+                      ? "On"
+                      : "Off"}
+                </dd>
+              </div>
+              <div className="flex items-start justify-between gap-3">
+                <dt className="flex items-center gap-2 text-zinc-300">
+                  <GitBranch className="h-4 w-4 text-zinc-400" aria-hidden />
+                  Deploy automatically on every push
+                </dt>
+                <dd className="font-medium text-zinc-400">Not available yet</dd>
+              </div>
+            </dl>
+            <p className="mt-3 text-xs text-zinc-400">
+              Sign-off is chosen when you create a deployment and can&apos;t be changed here yet.
+            </p>
           </div>
 
           {/* General Configuration */}
@@ -518,6 +497,18 @@ function ProjectSettingsContent() {
             <h3 className="border-b border-zinc-800 pb-3 text-sm font-semibold text-zinc-100">
               General Configuration
             </h3>
+
+            {saveError && (
+              <div role="alert" className="mt-3 rounded-md border border-rose-500/30 bg-rose-950/20 px-3 py-2 text-xs text-rose-200">
+                {saveError}
+              </div>
+            )}
+
+            {!hasProjectRow && (
+              <p data-testid="name-not-editable" className="mt-3 text-xs text-zinc-400">
+                This deployment takes its name from its repository. Renaming isn&apos;t available yet.
+              </p>
+            )}
 
             {successMsg && (
               <div className="mt-3 rounded border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-400">
@@ -534,6 +525,7 @@ function ProjectSettingsContent() {
                   <input
                     type="text"
                     required
+                    readOnly={!hasProjectRow}
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     className="h-9 w-full rounded-md border border-zinc-800 bg-canvas px-3 text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
@@ -545,13 +537,14 @@ function ProjectSettingsContent() {
                   </label>
                   <input
                     type="text"
+                    readOnly
                     value={repoUrl}
-                    onChange={(e) => setRepoUrl(e.target.value)}
                     className="h-9 w-full rounded-md border border-zinc-800 bg-canvas px-3 font-mono text-xs text-zinc-200 focus:border-zinc-600 focus:outline-none"
                   />
                 </div>
               </div>
 
+              {hasProjectRow && (
               <div>
                 <label className="mb-1 block text-xs font-medium text-zinc-300">
                   Description
@@ -564,6 +557,9 @@ function ProjectSettingsContent() {
                 />
               </div>
 
+              )}
+
+              {hasProjectRow && (
               <div className="flex justify-end">
                 <button
                   type="submit"
@@ -574,6 +570,7 @@ function ProjectSettingsContent() {
                   <span>{saving ? "Saving..." : "Save Changes"}</span>
                 </button>
               </div>
+              )}
             </form>
           </div>
 
