@@ -222,17 +222,20 @@ export default function DeploymentProgressHero({
     <>
       <section
         data-testid="deployment-progress-hero"
-        aria-live="polite"
         className={`relative overflow-hidden rounded-2xl border bg-surface p-4 sm:p-6 shadow-xl ${palette.border}`}
       >
+        {/* Announces state changes only. The whole card isn't live: its timer ticks every second. */}
+        <p role="status" className="sr-only" data-testid="hero-status-announcer">
+          {descriptor.headline}
+        </p>
         <div className="grid grid-cols-1 items-center gap-5 lg:grid-cols-12 lg:gap-6">
           {/* Left Narrative, Progress Bar & Next-Step Actions */}
           <div className="space-y-4 lg:col-span-7">
             <div className="flex flex-wrap items-center gap-2">
               <span
-                className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 font-mono text-[11px] font-semibold ${palette.pill}`}
+                className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 font-mono text-xs font-semibold ${palette.pill}`}
               >
-                <span
+                <span aria-hidden="true"
                   className={`h-2 w-2 rounded-full ${palette.dot} ${
                     descriptor.isTerminal ? "" : "animate-pulse"
                   }`}
@@ -241,16 +244,16 @@ export default function DeploymentProgressHero({
               </span>
 
               {elapsedLabel && !isLive && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-canvas px-2.5 py-1 font-mono text-[11px] text-zinc-400">
-                  <Clock className="h-3 w-3 text-zinc-500" />
+                <span className="inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-canvas px-2.5 py-1 font-mono text-xs text-zinc-400">
+                  <Clock className="h-3 w-3 text-zinc-400" />
                   <span>{elapsedLabel}</span>
                 </span>
               )}
 
               {isLive && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-mono text-[11px] text-emerald-300">
+                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-mono text-xs text-emerald-300">
                   <CheckCircle2 className="h-3 w-3 text-emerald-400" />
-                  <span>HTTP 2xx Healthy</span>
+                  <span>{deployment?.last_test_result?.probe_status ? "Health check passed" : "Live"}</span>
                 </span>
               )}
             </div>
@@ -276,7 +279,7 @@ export default function DeploymentProgressHero({
 
             {/* Smooth Progress Meter */}
             <div className="space-y-1.5 pt-0.5">
-              <div className="flex items-center justify-between font-mono text-[11px] text-zinc-400">
+              <div className="flex items-center justify-between font-mono text-xs text-zinc-400">
                 <span>{descriptor.stepLabel}</span>
                 <span className="text-zinc-200">{descriptor.progressPct}%</span>
               </div>
@@ -340,15 +343,15 @@ export default function DeploymentProgressHero({
             />
 
             {/* Compact Context Metadata Bar below SVG */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-canvas/80 px-3 py-1.5 font-mono text-[11px] text-zinc-400">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-canvas/80 px-3 py-1.5 font-mono text-xs text-zinc-400">
               <span className="inline-flex items-center gap-1.5 truncate">
-                <Cpu className="h-3 w-3 text-zinc-500 shrink-0" />
+                <Cpu className="h-3 w-3 text-zinc-400 shrink-0" />
                 <span className="truncate">
                   {detectedFramework || "Auto-Detect Stack"}
                   {detectedPort ? ` · :${detectedPort}` : ""}
                 </span>
               </span>
-              <span className="inline-flex items-center gap-1 text-zinc-500">
+              <span className="inline-flex items-center gap-1 text-zinc-400">
                 <GitBranch className="h-3 w-3" />
                 <span>{branch}</span>
               </span>

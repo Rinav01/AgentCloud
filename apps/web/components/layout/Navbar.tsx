@@ -210,6 +210,7 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
       if (typeof window !== "undefined") {
         localStorage.removeItem("agentcloud_selected_repo");
         localStorage.removeItem("agentcloud_wizard_draft");
+        sessionStorage.removeItem("agentcloud_wizard_draft");
         localStorage.removeItem("agentcloud_active_logs");
       }
     } finally {

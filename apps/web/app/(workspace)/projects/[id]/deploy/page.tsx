@@ -194,7 +194,7 @@ function DeployPipelineContent() {
                 <button
                   type="button"
                   onClick={() => setShowSandboxPostDeploy((v) => !v)}
-                  className="rounded-lg border border-zinc-800 bg-surface px-3 py-1.5 font-mono text-[11px] text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-200 cursor-pointer"
+                  className="rounded-lg border border-zinc-800 bg-surface px-3 py-1.5 font-mono text-xs text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-200 cursor-pointer"
                 >
                   {showSandboxPostDeploy
                     ? "Hide Sandbox Verification Logs"

@@ -28,6 +28,7 @@ import {
   useSandboxTelemetryQueries,
 } from "@/lib/hooks/useDeploymentQueries";
 import type { ProcessBubbleInput } from "@/lib/services/svgChartUtils";
+import { describeDeploymentState } from "@/lib/deployment/stateCopy";
 
 interface SandboxTesterViewProps {
   deploymentId: string;
@@ -148,7 +149,7 @@ export default function SandboxTesterView({
     passed: isHealthyState,
     exit_code: pipelineState === "FAILED" ? 1 : 0,
     // No real result yet: say so instead of describing checks that weren't reported.
-    stdout: `No test output has been reported yet (pipeline state: ${pipelineState}).`,
+    stdout: `No test output has been reported yet (${describeDeploymentState(pipelineState).badgeLabel.toLowerCase()}).`,
     stderr: "",
     duration_ms: 0,
     test_suite: "Automated Container Sandbox Verification",
@@ -219,13 +220,13 @@ export default function SandboxTesterView({
                 <h2 className="text-[15px] font-semibold text-zinc-100">
                   Sandbox Tester
                 </h2>
-                <span className="rounded-full border border-blue-500/30 bg-blue-500/10 px-2.5 py-0.5 font-mono text-[11px] text-blue-300">
-                  512 MB Cgroup Enclave
+                <span className="rounded-full border border-blue-500/30 bg-blue-500/10 px-2.5 py-0.5 font-mono text-xs text-blue-300">
+                  Isolated test build
                 </span>
-                <span className="rounded-full border border-line bg-canvas px-2.5 py-0.5 font-mono text-[11px] text-zinc-300 tabular-nums">
+                <span className="rounded-full border border-line bg-canvas px-2.5 py-0.5 font-mono text-xs text-zinc-300 tabular-nums">
                   {result.port || activePort ? `Port ${result.port || activePort}` : "Port not reported"}
                 </span>
-                <span className="rounded border border-zinc-800/80 bg-zinc-900/70 px-2 py-0.5 font-mono text-[11px] text-zinc-400">
+                <span className="rounded border border-zinc-800/80 bg-zinc-900/70 px-2 py-0.5 font-mono text-xs text-zinc-400">
                   {effectiveSandboxId}
                 </span>
               </div>
@@ -262,13 +263,13 @@ export default function SandboxTesterView({
               />
             </div>
             <div className="mt-1.5 flex items-center gap-2 text-sm font-semibold text-zinc-100">
-              <span
+              <span aria-hidden="true"
                 className={`h-2 w-2 rounded-full ${probeHealthy ? "bg-emerald-500" : "bg-indigo-500"
                   }`}
               />
               <span>{probeStatusLabel}</span>
             </div>
-            <div className="mt-1 flex items-center justify-between font-mono text-[11px] text-zinc-500">
+            <div className="mt-1 flex items-center justify-between font-mono text-xs text-zinc-400">
               <span>Target: {probeTargetLabel}</span>
               <span
                 className={probeHealthy ? "text-emerald-400" : "text-indigo-400"}
@@ -281,14 +282,14 @@ export default function SandboxTesterView({
           {/* Port Binding Check */}
           <div className="rounded-md border border-line bg-canvas p-3.5">
             <div className="flex items-center justify-between text-xs text-zinc-400">
-              <span>Socket Ingress</span>
+              <span>Listening address</span>
               <Zap className="h-3.5 w-3.5 text-blue-400" />
             </div>
             <div className="mt-1.5 font-mono text-sm font-semibold text-zinc-100">
               {bindAddressLabel}
             </div>
             <div
-              className={`mt-1 text-[11px] ${result.passed ? "text-emerald-400" : "text-zinc-400"
+              className={`mt-1 text-xs ${result.passed ? "text-emerald-400" : "text-zinc-400"
                 }`}
             >
               {result.passed
@@ -306,7 +307,7 @@ export default function SandboxTesterView({
               ) : isFailedState ? (
                 <XCircle className="h-3.5 w-3.5 text-red-500" />
               ) : (
-                <span className="h-2.5 w-2.5 rounded-full bg-indigo-400 animate-pulse" />
+                <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-indigo-400 animate-pulse" />
               )}
             </div>
             <div
@@ -322,9 +323,9 @@ export default function SandboxTesterView({
                 ? "Passed All Checks"
                 : isFailedState
                 ? "Verification Failed"
-                : `Verifying (${pipelineState})`}
+                : `Verifying (${describeDeploymentState(pipelineState).badgeLabel.toLowerCase()})`}
             </div>
-            <div className="mt-1 font-mono text-[11px] text-zinc-500">
+            <div className="mt-1 font-mono text-xs text-zinc-400">
               Execution duration: {(result.duration_ms / 1000).toFixed(1)}s
             </div>
           </div>
@@ -341,7 +342,7 @@ export default function SandboxTesterView({
               <div className="mt-1 font-mono text-red-300/90">
                 {result.error_summary}
               </div>
-              <div className="mt-1.5 text-[11px] text-red-400">
+              <div className="mt-1.5 text-xs text-red-400">
                 Context handed to Remediation Agent ({deploymentId}) to synthesize patch attempt.
               </div>
             </div>
@@ -369,7 +370,7 @@ export default function SandboxTesterView({
               samples={liveSamples}
               accessor={(s) => s.mem_mb}
               yMax={512}
-              subtitle="512 MB cgroup hard cap"
+              subtitle="Memory limit: 512 MB"
             />
             <LiveMetricChart
               title="Active Processes"
@@ -388,7 +389,7 @@ export default function SandboxTesterView({
                 Sandbox Verification Lifecycle
               </span>
               <span className="text-xs font-mono text-emerald-400">
-                State: {pipelineState}
+                Now: {describeDeploymentState(pipelineState).badgeLabel}
               </span>
             </div>
             <LifecycleRibbon
@@ -410,8 +411,8 @@ export default function SandboxTesterView({
             </div>
           </div>
           <div className="space-y-1.5 sm:col-span-7">
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-canvas px-2.5 py-0.5 font-mono text-[11px] text-zinc-300">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-canvas px-2.5 py-0.5 font-mono text-xs text-zinc-300">
+              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
               <span>Ephemeral Enclave Lifecycle</span>
             </div>
             <h3 className="text-sm font-semibold text-zinc-100">
@@ -425,7 +426,7 @@ export default function SandboxTesterView({
               {["CLONING", "INSTALLING", "SCANNING", "REMEDIATING", "BUILDING", "TESTING"].includes(
                 pipelineState
               )
-                ? "Your repository builds inside a dedicated cgroup container capped at 512 MB RAM and 64 PIDs. Live output streams in the console below."
+                ? "Your app builds in an isolated test environment with up to 512 MB of memory. Live output appears in the log below."
                 : "Once verification completes, temporary build sandboxes are torn down automatically while your verified image runs cleanly in production."}
             </p>
           </div>

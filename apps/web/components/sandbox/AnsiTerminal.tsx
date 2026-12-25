@@ -197,7 +197,7 @@ export default function AnsiTerminal({
         <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs font-medium text-zinc-200">
           <TerminalIcon className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
           <span className="truncate">{title}</span>
-          <span className="shrink-0 rounded border border-line bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-zinc-400 tabular-nums">
+          <span className="shrink-0 rounded border border-line bg-elevated px-1.5 py-0.5 font-mono text-xs text-zinc-400 tabular-nums">
             {logs.length} lines
           </span>
 
@@ -205,7 +205,7 @@ export default function AnsiTerminal({
           <div
             role="group"
             aria-label="Filter logs by severity"
-            className="flex items-center gap-1 rounded-md border border-line bg-canvas p-0.5 font-mono text-[11px]"
+            className="flex items-center gap-1 rounded-md border border-line bg-canvas p-0.5 font-mono text-xs"
           >
             {(
               [
@@ -256,8 +256,9 @@ export default function AnsiTerminal({
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           {/* Search Input with Match Counter */}
           <div className="flex h-7 min-w-0 flex-1 items-center rounded-md border border-line bg-canvas px-2 sm:flex-initial">
-            <Search className="mr-1.5 h-3 w-3 shrink-0 text-zinc-500" />
+            <Search className="mr-1.5 h-3 w-3 shrink-0 text-zinc-400" />
             <input
+              aria-label="Search the log"
               type="text"
               value={searchQuery}
               onChange={(e) => {
@@ -268,7 +269,7 @@ export default function AnsiTerminal({
               className="w-full min-w-[90px] bg-transparent font-mono text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none sm:w-36"
             />
             {searchQuery.trim() !== "" && (
-              <div className="ml-1 flex items-center gap-1 border-l border-line pl-1.5 font-mono text-[11px] text-zinc-400 tabular-nums">
+              <div className="ml-1 flex items-center gap-1 border-l border-line pl-1.5 font-mono text-xs text-zinc-400 tabular-nums">
                 <span data-testid="terminal-match-counter">
                   [{matchCount > 0 ? activeMatchIdx + 1 : 0}/{matchCount}]
                 </span>
@@ -298,7 +299,7 @@ export default function AnsiTerminal({
               type="button"
               data-testid="terminal-next-error"
               onClick={jumpToNextError}
-              className="inline-flex h-7 items-center gap-1 rounded-md border border-rose-500/35 bg-rose-500/10 px-2 font-mono text-[11px] font-medium text-rose-300 transition-colors hover:bg-rose-500/20 cursor-pointer"
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-rose-500/35 bg-rose-500/10 px-2 font-mono text-xs font-medium text-rose-300 transition-colors hover:bg-rose-500/20 cursor-pointer"
             >
               <AlertCircle className="h-3 w-3" />
               <span>Next Error</span>
@@ -311,7 +312,7 @@ export default function AnsiTerminal({
             onClick={() => setWrapLines((w) => !w)}
             aria-pressed={wrapLines}
             title="Toggle line wrapping"
-            className={`inline-flex h-7 items-center gap-1 rounded-md border px-2 font-mono text-[11px] transition-colors cursor-pointer ${
+            className={`inline-flex h-7 items-center gap-1 rounded-md border px-2 font-mono text-xs transition-colors cursor-pointer ${
               wrapLines
                 ? "border-line bg-elevated text-zinc-200"
                 : "border-line bg-canvas text-zinc-400 hover:text-zinc-200"
@@ -325,7 +326,7 @@ export default function AnsiTerminal({
           <button
             type="button"
             onClick={() => setAutoScroll((prev) => !prev)}
-            className={`h-7 rounded-md border px-2.5 font-mono text-[11px] font-medium transition-colors cursor-pointer ${
+            className={`h-7 rounded-md border px-2.5 font-mono text-xs font-medium transition-colors cursor-pointer ${
               autoScroll
                 ? "border-blue-500/30 bg-blue-500/10 text-blue-300"
                 : "border-line bg-elevated text-zinc-400 hover:text-zinc-200"
@@ -372,7 +373,7 @@ export default function AnsiTerminal({
         className={`${maxHeightClass} overflow-y-auto p-3 font-mono text-[12px] leading-[18px]`}
       >
         {filteredLines.length === 0 ? (
-          <div className="py-12 text-center text-xs text-zinc-500">
+          <div className="py-12 text-center text-xs text-zinc-400">
             No matching log entries.
           </div>
         ) : (
@@ -407,13 +408,13 @@ export default function AnsiTerminal({
                 }}
                 className={`ac-term-line-in flex items-start gap-2.5 rounded px-1.5 py-0.5 transition-colors ${rowHighlightClass}`}
               >
-                <span className="hidden w-6 shrink-0 select-none text-right text-[11px] text-zinc-600 tabular-nums sm:inline-block">
+                <span className="hidden w-6 shrink-0 select-none text-right text-xs text-zinc-600 tabular-nums sm:inline-block">
                   {line.index + 1}
                 </span>
-                <span className="hidden w-20 shrink-0 select-none text-[11px] text-zinc-500 tabular-nums md:inline-block">
+                <span className="hidden w-20 shrink-0 select-none text-xs text-zinc-400 tabular-nums md:inline-block">
                   {line.timestamp}
                 </span>
-                <span className={`w-11 shrink-0 select-none text-[11px] ${levelBadge}`}>
+                <span className={`w-11 shrink-0 select-none text-xs ${levelBadge}`}>
                   {line.level}
                 </span>
                 <span
@@ -437,7 +438,7 @@ export default function AnsiTerminal({
           >
             <span className="hidden w-6 shrink-0 sm:inline-block" />
             <span className="hidden w-20 shrink-0 md:inline-block" />
-            <span className="w-11 shrink-0 text-[11px] text-zinc-600">$</span>
+            <span className="w-11 shrink-0 text-xs text-zinc-600">$</span>
             <span className="inline-block h-[12px] w-[6px] bg-zinc-500/70 ac-term-cursor" />
           </div>
         )}

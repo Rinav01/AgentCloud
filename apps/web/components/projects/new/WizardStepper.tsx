@@ -82,7 +82,7 @@ export default function WizardStepper({
                 className="transition-[color,background-color,border-color,opacity,transform,box-shadow] duration-500 ease-out"
               />
             </svg>
-            <span className="absolute font-mono text-[11px] font-bold text-zinc-100">
+            <span className="absolute font-mono text-xs font-bold text-zinc-100">
               {step}/4
             </span>
           </div>
@@ -90,7 +90,7 @@ export default function WizardStepper({
             <div className="text-xs font-semibold text-zinc-100">
               {currentMeta.shortTitle}
             </div>
-            <div className="text-[11px] text-zinc-400">
+            <div className="text-xs text-zinc-400">
               {currentMeta.subtitle}
             </div>
           </div>
@@ -149,7 +149,7 @@ export default function WizardStepper({
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
                 )}
               </div>
-              <span className="mt-0.5 truncate text-[11px] text-zinc-400">
+              <span className="mt-0.5 truncate text-xs text-zinc-400">
                 {s.subtitle}
               </span>
             </button>

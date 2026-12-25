@@ -226,14 +226,14 @@ export default function SecretsTable({
               Environment Variables & Secrets Vault
             </h3>
             <p className="text-xs text-zinc-400">
-              Encrypted with AES-256-GCM at rest and injected into sandbox & production containers.
+              Stored encrypted and given to your app when it runs, in both the test build and the live app.
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
           {savedBanner && (
-            <span className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 font-mono text-[11px] text-emerald-400">
+            <span className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 font-mono text-xs text-emerald-400">
               <Check className="h-3 w-3" />
               <span>Synced to Vault</span>
             </span>
@@ -268,10 +268,11 @@ export default function SecretsTable({
       {/* Bulk .env Paste Drawer */}
       {bulkMode && (
         <div className="border-b border-zinc-800 bg-canvas p-4">
-          <label className="block text-xs font-medium text-zinc-300">
+          <label htmlFor="secrets-bulk-paste" className="block text-xs font-medium text-zinc-300">
             Paste raw <code className="font-mono text-zinc-200">.env</code> key-value pairs
           </label>
           <textarea
+            id="secrets-bulk-paste"
             rows={4}
             value={bulkText}
             onChange={(e) => setBulkText(e.target.value)}
@@ -304,10 +305,11 @@ export default function SecretsTable({
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
           <div className="sm:col-span-4">
-            <label className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+            <label htmlFor="secrets-new-key" className="mb-1 block text-xs font-medium uppercase tracking-wider text-zinc-400">
               Key
             </label>
             <input
+              id="secrets-new-key"
               type="text"
               value={newKey}
               onChange={(e) => setNewKey(e.target.value.toUpperCase())}
@@ -317,10 +319,11 @@ export default function SecretsTable({
           </div>
 
           <div className="sm:col-span-5">
-            <label className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+            <label htmlFor="secrets-new-value" className="mb-1 block text-xs font-medium uppercase tracking-wider text-zinc-400">
               Value
             </label>
             <input
+              id="secrets-new-value"
               type="password"
               value={newVal}
               onChange={(e) => setNewVal(e.target.value)}
@@ -343,7 +346,7 @@ export default function SecretsTable({
 
         {/* Target Environment Scope Checkboxes */}
         <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-zinc-400">
-          <span className="text-[11px] uppercase tracking-wider text-zinc-500">
+          <span className="text-xs uppercase tracking-wider text-zinc-400">
             Target Scopes:
           </span>
           {(["Production", "Preview", "Development"] as const).map((env) => {
@@ -353,10 +356,10 @@ export default function SecretsTable({
                 key={env}
                 type="button"
                 onClick={() => toggleEnv(env)}
-                className={`rounded border px-2 py-0.5 font-mono text-[11px] transition-colors ${
+                className={`rounded border px-2 py-0.5 font-mono text-xs transition-colors ${
                   active
                     ? "border-zinc-600 bg-zinc-800 text-zinc-100"
-                    : "border-zinc-800 bg-zinc-950 text-zinc-500 hover:text-zinc-300"
+                    : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-300"
                 }`}
               >
                 {active ? "✓ " : ""}
@@ -370,7 +373,7 @@ export default function SecretsTable({
       {/* Secrets Key-Value Table */}
       <div className="divide-y divide-zinc-800/80">
         {secrets.length === 0 ? (
-          <div className="py-10 text-center text-xs text-zinc-500">
+          <div className="py-10 text-center text-xs text-zinc-400">
             No environment variables configured yet.
           </div>
         ) : (
@@ -400,7 +403,7 @@ export default function SecretsTable({
                       {secret.environments.slice(0, 2).map((env) => (
                         <span
                           key={env}
-                          className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-400"
+                          className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-xs text-zinc-400"
                         >
                           {env}
                         </span>
@@ -424,7 +427,7 @@ export default function SecretsTable({
                     {secret.environments.map((env) => (
                       <span
                         key={env}
-                        className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-400"
+                        className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-xs text-zinc-400"
                       >
                         {env}
                       </span>
@@ -440,7 +443,7 @@ export default function SecretsTable({
                         setEditingVal("");
                       }}
                       aria-label={`Edit ${secret.key}`}
-                      className="inline-flex h-8 items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 text-[11px] text-zinc-300 hover:border-zinc-700 hover:text-white cursor-pointer"
+                      className="inline-flex h-8 items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 text-xs text-zinc-300 hover:border-zinc-700 hover:text-white cursor-pointer"
                     >
                       <Pencil className="h-3 w-3" />
                       <span>{isMissing ? "Set Value" : "Replace"}</span>
@@ -458,12 +461,12 @@ export default function SecretsTable({
 
                 {/* Plain-language guide for app secrets */}
                 {(secret.description || secret.where_to_get) && (
-                  <div className="mt-2 flex items-start gap-1.5 text-[11px] text-zinc-400 sm:ml-6">
-                    <Info className="mt-0.5 h-3 w-3 shrink-0 text-zinc-500" />
+                  <div className="mt-2 flex items-start gap-1.5 text-xs text-zinc-400 sm:ml-6">
+                    <Info className="mt-0.5 h-3 w-3 shrink-0 text-zinc-400" />
                     <div>
                       {secret.description && <span>{secret.description} </span>}
                       {secret.where_to_get && (
-                        <span className="text-zinc-500">
+                        <span className="text-zinc-400">
                           Where to get it: {secret.where_to_get}
                         </span>
                       )}
@@ -475,6 +478,7 @@ export default function SecretsTable({
                 {isEditing && (
                   <div className="mt-2.5 flex flex-col gap-2 sm:ml-6 sm:flex-row sm:flex-wrap sm:items-center">
                     <input
+                      aria-label="New value"
                       type="password"
                       value={editingVal}
                       onChange={(e) => setEditingVal(e.target.value)}

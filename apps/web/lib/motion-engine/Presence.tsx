@@ -9,6 +9,7 @@ import {
 } from "./driver";
 import { DURATIONS, EASE_OUT_EXPO, SPRING_SNAPPY } from "./springs";
 import { useMotionEngine } from "./MotionEngineProvider";
+import { useFocusTrap } from "@/lib/a11y/useFocusTrap";
 
 export interface UsePresenceResult {
   mounted: boolean;
@@ -62,6 +63,8 @@ export interface ModalSurfaceProps {
   "aria-describedby"?: string;
   "aria-label"?: string;
   "data-testid"?: string;
+  /** Keep keyboard focus inside the panel while open, and restore it on close. */
+  trapFocus?: boolean;
   children: React.ReactNode;
 }
 
@@ -79,6 +82,7 @@ export function ModalSurface({
   "aria-describedby": ariaDescribedBy,
   "aria-label": ariaLabel,
   "data-testid": dataTestId,
+  trapFocus = false,
   children,
 }: ModalSurfaceProps) {
   const { reducedMotion } = useMotionEngine();
@@ -86,6 +90,7 @@ export function ModalSurface({
   const backdropElRef = useRef<HTMLDivElement | null>(null);
   const internalPanelRef = useRef<HTMLDivElement | null>(null);
   const finishExitRef = useRef(finishExit);
+  useFocusTrap(internalPanelRef, trapFocus && mounted && isOpen);
 
   useLayoutEffect(() => {
     finishExitRef.current = finishExit;

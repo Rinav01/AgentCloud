@@ -134,7 +134,7 @@ export default function RemediationProgressTracker({
           </span>
           {typeof completedDurationSec === "number" &&
             completedDurationSec > 0 && (
-              <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
+              <span className="font-mono text-xs text-zinc-400 tabular-nums">
                 in {completedDurationSec}s
               </span>
             )}
@@ -142,7 +142,7 @@ export default function RemediationProgressTracker({
           <SpringCounter
             value={effectiveActionsCount}
             suffix={effectiveActionsCount === 1 ? " action" : " actions"}
-            className="font-mono text-[11px] text-zinc-300"
+            className="font-mono text-xs text-zinc-300"
           />
           <span className="text-zinc-600">&middot;</span>
           <SpringCounter
@@ -150,13 +150,13 @@ export default function RemediationProgressTracker({
             suffix={
               effectiveFilesCount === 1 ? " file patched" : " files patched"
             }
-            className="font-mono text-[11px] text-emerald-300"
+            className="font-mono text-xs text-emerald-300"
           />
         </div>
 
         <Link
           href={`/projects/${deploymentId}/deploy`}
-          className="inline-flex items-center gap-1 font-mono text-[11px] text-zinc-300 hover:text-white transition-colors"
+          className="inline-flex items-center gap-1 font-mono text-xs text-zinc-300 hover:text-white transition-colors"
         >
           <span>View full logs</span>
           <ArrowUpRight className="h-3 w-3" />
@@ -209,14 +209,14 @@ export default function RemediationProgressTracker({
               {!reducedMotion && (
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-indigo-400 opacity-75" />
               )}
-              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-indigo-400" />
+              <span aria-hidden="true" className="relative inline-flex h-2.5 w-2.5 rounded-full bg-indigo-400" />
             </span>
           )}
           <span className="text-xs font-semibold text-zinc-100">
             {isHalted ? "Remediation Halted" : "Remediation Loop Active"}
           </span>
           <span
-            className={`rounded-full border px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums ${
+            className={`rounded-full border px-2 py-0.5 font-mono text-xs font-medium tabular-nums ${
               isHalted
                 ? "border-rose-500/30 bg-rose-500/10 text-rose-300"
                 : "border-indigo-500/30 bg-indigo-500/10 text-indigo-300"
@@ -226,7 +226,7 @@ export default function RemediationProgressTracker({
           </span>
           {!isHalted && (
             <span
-              className={`rounded-full border px-2 py-0.5 font-mono text-[11px] font-medium ${streamBadge.cls}`}
+              className={`rounded-full border px-2 py-0.5 font-mono text-xs font-medium ${streamBadge.cls}`}
             >
               {streamBadge.label}
             </span>
@@ -236,7 +236,7 @@ export default function RemediationProgressTracker({
         <div className="flex items-center gap-3 font-mono text-xs tabular-nums">
           {!isHalted && (
             <span className="inline-flex items-center gap-1.5 text-zinc-400">
-              <Clock className="h-3.5 w-3.5 text-zinc-500" />
+              <Clock className="h-3.5 w-3.5 text-zinc-400" />
               <span>{formatDurationMMSS(elapsedSec)}</span>
             </span>
           )}
@@ -307,7 +307,7 @@ export default function RemediationProgressTracker({
                 />
               )}
               <div className="relative z-10 flex items-center justify-between gap-1.5">
-                <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
+                <span className="font-mono text-xs text-zinc-400 tabular-nums">
                   0{idx + 1}
                 </span>
                 {isDone ? (
@@ -331,13 +331,16 @@ export default function RemediationProgressTracker({
                 ) : isFailedStep ? (
                   <XCircle className="h-3.5 w-3.5 text-rose-400" />
                 ) : isCurrent ? (
-                  <span className="h-2 w-2 rounded-full bg-indigo-400" />
+                  <span aria-hidden="true" className="h-2 w-2 rounded-full bg-indigo-400" />
                 ) : (
-                  <span className="h-1.5 w-1.5 rounded-full bg-zinc-700" />
+                  <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-zinc-700" />
                 )}
+                <span className="sr-only">
+                  {isFailedStep ? "failed" : isDone ? "completed" : isCurrent ? "in progress" : "not started"}
+                </span>
               </div>
               <div
-                className={`relative z-10 mt-1 truncate text-[11px] font-semibold ${
+                className={`relative z-10 mt-1 truncate text-xs font-semibold ${
                   isFailedStep
                     ? "text-rose-200"
                     : isCurrent
@@ -376,7 +379,7 @@ export default function RemediationProgressTracker({
             }
             animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
             transition={BLUR_SWAP_TRANSITION}
-            className="truncate font-mono text-[11px] text-zinc-200"
+            className="truncate font-mono text-xs text-zinc-200"
           >
             {progress.currentActionLabel}
           </motion.span>
@@ -384,7 +387,7 @@ export default function RemediationProgressTracker({
 
         <Link
           href={`/projects/${deploymentId}/deploy`}
-          className="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] text-zinc-400 hover:text-zinc-200 transition-colors"
+          className="inline-flex shrink-0 items-center gap-1 font-mono text-xs text-zinc-400 hover:text-zinc-200 transition-colors"
         >
           <span>Full stream</span>
           <ArrowUpRight className="h-3 w-3" />
@@ -394,13 +397,13 @@ export default function RemediationProgressTracker({
       {/* Files Touched Pills */}
       {progress.filesTouched.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="font-mono text-[11px] text-zinc-500">
+          <span className="font-mono text-xs text-zinc-400">
             Touched:
           </span>
           {progress.filesTouched.map((fp) => (
             <span
               key={fp}
-              className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] text-emerald-300"
+              className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-xs text-emerald-300"
             >
               <FileCode className="h-3 w-3" />
               <span>{fp}</span>
@@ -411,7 +414,7 @@ export default function RemediationProgressTracker({
 
       {/* Rolling Live Event Feed */}
       {recentEvents.length > 0 && (
-        <div className="max-h-36 space-y-1 overflow-y-auto rounded-lg border border-zinc-800/80 bg-canvas/80 p-2 font-mono text-[11px]">
+        <div className="max-h-36 space-y-1 overflow-y-auto rounded-lg border border-zinc-800/80 bg-canvas/80 p-2 font-mono text-xs">
           {recentEvents.map((evt) => {
             const badge = KIND_BADGE[evt.kind];
             return (
@@ -419,11 +422,11 @@ export default function RemediationProgressTracker({
                 key={evt.id}
                 className="flex items-start gap-2 rounded px-1.5 py-0.5 text-zinc-300"
               >
-                <span className="shrink-0 text-[11px] text-zinc-600 tabular-nums">
+                <span className="shrink-0 text-xs text-zinc-400 tabular-nums">
                   {evt.timestamp || "--:--:--"}
                 </span>
                 <span
-                  className={`shrink-0 rounded border px-1.5 py-0 text-[11px] font-semibold ${badge.cls}`}
+                  className={`shrink-0 rounded border px-1.5 py-0 text-xs font-semibold ${badge.cls}`}
                 >
                   {badge.label}
                 </span>

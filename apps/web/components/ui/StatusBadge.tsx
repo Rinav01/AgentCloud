@@ -222,7 +222,7 @@ const STATE_CONFIG: Record<string, StateStyleConfig> = {
   },
   CANCELLED: {
     label: "CANCELLED",
-    badgeClass: "border-zinc-800 bg-zinc-900 text-zinc-500",
+    badgeClass: "border-zinc-800 bg-zinc-900 text-zinc-400",
     dotClass: "bg-zinc-600",
     pulsing: false,
   },
@@ -246,8 +246,8 @@ export default function StatusBadge({
 
   const sizeClasses =
     size === "sm"
-      ? "h-5 px-2 text-[11px]"
-      : "h-6 px-2.5 text-[11px]";
+      ? "h-5 px-2 text-xs"
+      : "h-6 px-2.5 text-xs";
 
   return (
     <span
@@ -261,7 +261,7 @@ export default function StatusBadge({
             className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${config.dotClass}`}
           />
         )}
-        <span
+        <span aria-hidden="true"
           className={`relative inline-flex h-1.5 w-1.5 rounded-full ${config.dotClass}`}
         />
       </span>

@@ -107,7 +107,7 @@ test.describe("AgentCloud YC Demo End-to-End Flow", () => {
     await page.getByRole("button", { name: /^Continue$/i }).click();
     await page.getByRole("button", { name: /Review Configuration/i }).click();
     await page
-      .getByRole("button", { name: /Initialize & Scan Repository/i })
+      .getByRole("button", { name: /Start deployment/i })
       .click();
 
     await page.waitForURL(/\/projects\/[0-9a-f-]+/i, { timeout: 20_000 });
@@ -184,7 +184,7 @@ test.describe("AgentCloud YC Demo End-to-End Flow", () => {
     await page.getByRole("button", { name: /^Continue$/i }).click();
     await page.getByRole("button", { name: /Review Configuration/i }).click();
     await page
-      .getByRole("button", { name: /Initialize & Scan Repository/i })
+      .getByRole("button", { name: /Start deployment/i })
       .click();
 
     await page.waitForURL(/\/projects\/[0-9a-f-]+/i, { timeout: 20_000 });

@@ -65,6 +65,8 @@ describe("wizard validation rules", () => {
 
 describe("deploy wizard", () => {
   beforeEach(() => {
+    // The wizard saves a draft; start each test from a clean wizard.
+    window.sessionStorage.clear();
     push.mockReset();
     vi.mocked(deploymentsApi.orchestrate).mockReset();
   });
@@ -141,7 +143,7 @@ describe("deploy wizard", () => {
       "shop-api(from the repository)"
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /Initialize & Scan Repository/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Start deployment/i }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Repository not accessible");
     expect(push).not.toHaveBeenCalled();

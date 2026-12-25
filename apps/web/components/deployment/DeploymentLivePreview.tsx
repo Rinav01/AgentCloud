@@ -13,6 +13,7 @@ import {
   type PreviewPreflightResult,
 } from "@/lib/api/deploymentsApi";
 import type { DeploymentState, Project } from "@/lib/api/types";
+import { describeDeploymentState } from "@/lib/deployment/stateCopy";
 
 export const VIRTUAL_WIDTH = 1280;
 export const VIRTUAL_HEIGHT = 800;
@@ -171,7 +172,7 @@ function PreviewShimmer({
           <div className="h-16 rounded-md border border-line-subtle bg-raised" />
         </div>
       </div>
-      <div className="flex items-center justify-between font-mono text-[11px] text-zinc-500">
+      <div className="flex items-center justify-between font-mono text-xs text-zinc-400">
         <span>{label}</span>
         <span className="tabular-nums">HTTPS</span>
       </div>
@@ -307,7 +308,7 @@ function ScaledIframeStage({
             <p className="text-xs font-medium text-zinc-200">
               Embedded preview could not load
             </p>
-            <p className="max-w-[280px] text-[11px] leading-relaxed text-zinc-400">
+            <p className="max-w-[280px] text-xs leading-relaxed text-zinc-400">
               The application timed out or failed to render inside the preview
               frame.
             </p>
@@ -316,7 +317,7 @@ function ScaledIframeStage({
             <button
               type="button"
               onClick={onRetry}
-              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-raised px-2.5 text-[11px] font-medium text-zinc-200 transition-colors hover:border-line-hover hover:text-white cursor-pointer"
+              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-raised px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-line-hover hover:text-white cursor-pointer"
             >
               <RefreshCw className="h-3 w-3" />
               <span>Retry Preview</span>
@@ -325,7 +326,7 @@ function ScaledIframeStage({
               href={href}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-indigo-400/30 bg-indigo-500/15 px-2.5 text-[11px] font-medium text-indigo-200 transition-colors hover:bg-indigo-500/25"
+              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-indigo-400/30 bg-indigo-500/15 px-2.5 text-xs font-medium text-indigo-200 transition-colors hover:bg-indigo-500/25"
             >
               <span>Open in New Tab</span>
               <ExternalLink className="h-3 w-3" />
@@ -398,13 +399,13 @@ function EmbeddablePreview({
             label="Verifying preview embedding policy..."
           />
         </div>
-        <div className="flex items-center justify-between gap-2 border-t border-line-subtle bg-sunken px-3 py-1.5 text-[11px] text-zinc-500">
+        <div className="flex items-center justify-between gap-2 border-t border-line-subtle bg-sunken px-3 py-1.5 text-xs text-zinc-400">
           <span className="truncate">Checking response headers...</span>
           <a
             href={href}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] text-zinc-300 transition-colors hover:text-white"
+            className="inline-flex shrink-0 items-center gap-1 font-mono text-xs text-zinc-300 transition-colors hover:text-white"
           >
             <span>Open in new tab</span>
             <ExternalLink className="h-2.5 w-2.5" />
@@ -424,7 +425,7 @@ function EmbeddablePreview({
           href={iframeSrc}
           onRetry={onRecheck}
         />
-        <div className="flex items-center justify-between gap-2 border-t border-line-subtle bg-sunken px-3 py-1.5 text-[11px] text-zinc-500">
+        <div className="flex items-center justify-between gap-2 border-t border-line-subtle bg-sunken px-3 py-1.5 text-xs text-zinc-400">
           <span className="truncate tabular-nums">
             1280×800 live preview · Sandboxed cross-origin frame
           </span>
@@ -432,7 +433,7 @@ function EmbeddablePreview({
             href={href}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] text-zinc-300 transition-colors hover:text-white"
+            className="inline-flex shrink-0 items-center gap-1 font-mono text-xs text-zinc-300 transition-colors hover:text-white"
           >
             <span>Open in new tab</span>
             <ExternalLink className="h-2.5 w-2.5" />
@@ -462,11 +463,11 @@ function EmbeddablePreview({
             <p className="text-xs font-medium text-zinc-100">
               Embedded preview blocked by application policy
             </p>
-            <p className="max-w-[300px] text-[11px] leading-relaxed text-zinc-400">
+            <p className="max-w-[300px] text-xs leading-relaxed text-zinc-400">
               {res.detail ||
                 "The deployed application does not permit embedded previews in an iframe."}
             </p>
-            <span className="inline-block max-w-full truncate rounded border border-line bg-raised px-2 py-0.5 font-mono text-[11px] text-amber-200/90">
+            <span className="inline-block max-w-full truncate rounded border border-line bg-raised px-2 py-0.5 font-mono text-xs text-amber-200/90">
               {restrictionLabel}
             </span>
           </div>
@@ -475,7 +476,7 @@ function EmbeddablePreview({
               href={href}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-indigo-400/30 bg-indigo-500/15 px-3 text-[11px] font-medium text-indigo-200 transition-colors hover:bg-indigo-500/25"
+              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-indigo-400/30 bg-indigo-500/15 px-3 text-xs font-medium text-indigo-200 transition-colors hover:bg-indigo-500/25"
             >
               <span>Open in New Tab</span>
               <ExternalLink className="h-3 w-3" />
@@ -483,14 +484,14 @@ function EmbeddablePreview({
             <button
               type="button"
               onClick={onRecheck}
-              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-raised px-2.5 text-[11px] font-medium text-zinc-300 transition-colors hover:border-line-hover hover:text-white cursor-pointer"
+              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-raised px-2.5 text-xs font-medium text-zinc-300 transition-colors hover:border-line-hover hover:text-white cursor-pointer"
             >
               <RefreshCw className="h-3 w-3" />
               <span>Recheck</span>
             </button>
           </div>
         </div>
-        <div className="flex items-center justify-between gap-2 border-t border-line-subtle bg-sunken px-3 py-1.5 text-[11px] text-zinc-500">
+        <div className="flex items-center justify-between gap-2 border-t border-line-subtle bg-sunken px-3 py-1.5 text-xs text-zinc-400">
           <span className="truncate">
             Security policy respected · Launch externally
           </span>
@@ -498,7 +499,7 @@ function EmbeddablePreview({
             href={href}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] text-zinc-300 transition-colors hover:text-white"
+            className="inline-flex shrink-0 items-center gap-1 font-mono text-xs text-zinc-300 transition-colors hover:text-white"
           >
             <span>Open in new tab</span>
             <ExternalLink className="h-2.5 w-2.5" />
@@ -522,7 +523,7 @@ function EmbeddablePreview({
           <p className="text-xs font-medium text-zinc-200">
             Preview status could not be verified
           </p>
-          <p className="max-w-[290px] text-[11px] leading-relaxed text-zinc-400">
+          <p className="max-w-[290px] text-xs leading-relaxed text-zinc-400">
             {res?.detail ||
               preflight.errorDetail ||
               "Unable to verify embedding headers for this deployment right now."}
@@ -532,7 +533,7 @@ function EmbeddablePreview({
           <button
             type="button"
             onClick={onRecheck}
-            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-raised px-2.5 text-[11px] font-medium text-zinc-200 transition-colors hover:border-line-hover hover:text-white cursor-pointer"
+            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-raised px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-line-hover hover:text-white cursor-pointer"
           >
             <RefreshCw className="h-3 w-3" />
             <span>Retry Check</span>
@@ -541,14 +542,14 @@ function EmbeddablePreview({
             href={href}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-indigo-400/30 bg-indigo-500/15 px-2.5 text-[11px] font-medium text-indigo-200 transition-colors hover:bg-indigo-500/25"
+            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-indigo-400/30 bg-indigo-500/15 px-2.5 text-xs font-medium text-indigo-200 transition-colors hover:bg-indigo-500/25"
           >
             <span>Open in New Tab</span>
             <ExternalLink className="h-3 w-3" />
           </a>
         </div>
       </div>
-      <div className="flex items-center justify-between gap-2 border-t border-line-subtle bg-sunken px-3 py-1.5 text-[11px] text-zinc-500">
+      <div className="flex items-center justify-between gap-2 border-t border-line-subtle bg-sunken px-3 py-1.5 text-xs text-zinc-400">
         <span className="truncate">
           Embedding unverified · Open app directly to inspect
         </span>
@@ -556,7 +557,7 @@ function EmbeddablePreview({
           href={href}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] text-zinc-300 transition-colors hover:text-white"
+          className="inline-flex shrink-0 items-center gap-1 font-mono text-xs text-zinc-300 transition-colors hover:text-white"
         >
           <span>Open in new tab</span>
           <ExternalLink className="h-2.5 w-2.5" />
@@ -612,15 +613,15 @@ export default function DeploymentLivePreview({
       <div className="flex items-center justify-between gap-2 border-b border-line-subtle bg-raised px-3 py-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <div className="flex shrink-0 items-center gap-1" aria-hidden="true">
-            <span className="h-2 w-2 rounded-full bg-zinc-700/80" />
-            <span className="h-2 w-2 rounded-full bg-zinc-700/80" />
-            <span className="h-2 w-2 rounded-full bg-zinc-700/80" />
+            <span aria-hidden="true" className="h-2 w-2 rounded-full bg-zinc-700/80" />
+            <span aria-hidden="true" className="h-2 w-2 rounded-full bg-zinc-700/80" />
+            <span aria-hidden="true" className="h-2 w-2 rounded-full bg-zinc-700/80" />
           </div>
           <div
             title={validated.isValid ? validated.href : displayAddress}
-            className="flex min-w-0 flex-1 items-center gap-1.5 rounded border border-line bg-sunken px-2 py-0.5 font-mono text-[11px] text-zinc-300"
+            className="flex min-w-0 flex-1 items-center gap-1.5 rounded border border-line bg-sunken px-2 py-0.5 font-mono text-xs text-zinc-300"
           >
-            <Globe className="h-3 w-3 shrink-0 text-zinc-500" />
+            <Globe className="h-3 w-3 shrink-0 text-zinc-400" />
             <span className="truncate">{displayAddress}</span>
           </div>
         </div>
@@ -676,14 +677,14 @@ export default function DeploymentLivePreview({
               <p className="text-xs font-medium text-zinc-200">
                 Preview verification unavailable
               </p>
-              <p className="max-w-[280px] text-[11px] leading-relaxed text-zinc-400">
+              <p className="max-w-[280px] text-xs leading-relaxed text-zinc-400">
                 Missing deployment identifier to verify embedding policy.
               </p>
               <a
                 href={validated.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex h-7 items-center gap-1.5 rounded-md border border-indigo-400/30 bg-indigo-500/15 px-2.5 text-[11px] font-medium text-indigo-200 transition-colors hover:bg-indigo-500/25"
+                className="inline-flex h-7 items-center gap-1.5 rounded-md border border-indigo-400/30 bg-indigo-500/15 px-2.5 text-xs font-medium text-indigo-200 transition-colors hover:bg-indigo-500/25"
               >
                 <span>Open in New Tab</span>
                 <ExternalLink className="h-3 w-3" />
@@ -705,8 +706,8 @@ export default function DeploymentLivePreview({
                 Live homepage preview becomes available once this deployment is
                 live.
               </p>
-              <span className="inline-block rounded-full border border-line bg-raised px-2.5 py-0.5 font-mono text-[11px] uppercase tracking-wide text-zinc-400">
-                {String(state || status).replace(/_/g, " ")}
+              <span className="inline-block rounded-full border border-line bg-raised px-2.5 py-0.5 font-mono text-xs uppercase tracking-wide text-zinc-400">
+                {state ? describeDeploymentState(state).badgeLabel : String(status)}
               </span>
             </div>
           ) : (
@@ -719,7 +720,7 @@ export default function DeploymentLivePreview({
                   href={validated.href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex h-7 items-center gap-1.5 rounded-md border border-indigo-400/30 bg-indigo-500/15 px-2.5 text-[11px] font-medium text-indigo-200 transition-colors hover:bg-indigo-500/25"
+                  className="inline-flex h-7 items-center gap-1.5 rounded-md border border-indigo-400/30 bg-indigo-500/15 px-2.5 text-xs font-medium text-indigo-200 transition-colors hover:bg-indigo-500/25"
                 >
                   <span>Open in New Tab</span>
                   <ExternalLink className="h-3 w-3" />

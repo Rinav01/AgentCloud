@@ -103,8 +103,8 @@ export function ProjectInspector({
             </h2>
           </div>
           {project.repo && (
-            <p className="flex items-center gap-1.5 truncate font-mono text-[11px] text-zinc-400">
-              <GitBranch className="h-3 w-3 shrink-0 text-zinc-500" />
+            <p className="flex items-center gap-1.5 truncate font-mono text-xs text-zinc-400">
+              <GitBranch className="h-3 w-3 shrink-0 text-zinc-400" />
               <span className="truncate">{project.repo}</span>
             </p>
           )}
@@ -147,7 +147,7 @@ export function ProjectInspector({
                     : "BUILDING")
             }
           />
-          <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
+          <span className="font-mono text-xs text-zinc-400 tabular-nums">
             <SpringCounter value={stateDescriptor.progressPct} suffix="% complete" />
           </span>
         </div>
@@ -235,7 +235,7 @@ export function ProjectInspector({
       {/* Endpoint & Metadata Table */}
       <div className="divide-y divide-line-subtle text-xs">
         <div className="flex items-center justify-between gap-3 px-4 py-2.5 sm:px-5">
-          <span className="text-zinc-500">Live Endpoint</span>
+          <span className="text-zinc-400">Live Endpoint</span>
           {isLive && project.url ? (
             <div className="flex min-w-0 items-center gap-1.5">
               <a
@@ -263,20 +263,20 @@ export function ProjectInspector({
               </button>
             </div>
           ) : (
-            <span className="font-mono text-zinc-500">Not live yet</span>
+            <span className="font-mono text-zinc-400">Not live yet</span>
           )}
         </div>
 
         <div className="flex items-center justify-between gap-3 px-4 py-2.5 sm:px-5">
-          <span className="text-zinc-500">Deployment ID</span>
-          <span className="font-mono text-[11px] text-zinc-300 tabular-nums">
+          <span className="text-zinc-400">Deployment ID</span>
+          <span className="font-mono text-xs text-zinc-300 tabular-nums">
             {targetId.slice(0, 12)}
           </span>
         </div>
 
         <div className="flex items-center justify-between gap-3 px-4 py-2.5 sm:px-5">
-          <span className="text-zinc-500">Last Updated</span>
-          <span className="font-mono text-[11px] text-zinc-300 tabular-nums">
+          <span className="text-zinc-400">Last Updated</span>
+          <span className="font-mono text-xs text-zinc-300 tabular-nums">
             {project.updated}
           </span>
         </div>

@@ -206,14 +206,14 @@ export function ProjectListRow({
         {project.url && project.status === "Deployed" ? (
           <span
             title={project.url}
-            className="inline-block max-w-full truncate rounded border border-line bg-canvas px-2 py-0.5 font-mono text-[11px] text-emerald-300"
+            className="inline-block max-w-full truncate rounded border border-line bg-canvas px-2 py-0.5 font-mono text-xs text-emerald-300"
           >
             {project.url.replace(/^https?:\/\//, "")}
           </span>
         ) : (
           <span
             title={stateDescriptor ? stateDescriptor.headline : "Not live yet"}
-            className="block truncate font-mono text-[11px] text-zinc-500"
+            className="block truncate font-mono text-xs text-zinc-400"
           >
             {stateDescriptor ? stateDescriptor.headline : "Not live yet"}
           </span>
@@ -221,7 +221,7 @@ export function ProjectListRow({
       </div>
 
       {/* Column 3: Last Updated */}
-      <div className="col-start-2 row-start-2 whitespace-nowrap text-right font-mono text-[11px] text-zinc-500 tabular-nums lg:col-start-3 lg:row-start-1 lg:text-left lg:text-zinc-400">
+      <div className="col-start-2 row-start-2 whitespace-nowrap text-right font-mono text-xs text-zinc-400 tabular-nums lg:col-start-3 lg:row-start-1 lg:text-left lg:text-zinc-400">
         {project.updated}
       </div>
 
@@ -245,7 +245,7 @@ export function ProjectListRow({
           href={projectHref}
           onClick={(e) => e.stopPropagation()}
           aria-label={`Open workspace for ${project.name}`}
-          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-line bg-sidebar px-2.5 font-mono text-[11px] font-medium text-zinc-300 transition-colors hover:border-line-hover hover:text-white"
+          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-line bg-sidebar px-2.5 font-mono text-xs font-medium text-zinc-300 transition-colors hover:border-line-hover hover:text-white"
         >
           <span>Open</span>
           <ArrowUpRight className="h-3 w-3" />

@@ -6,7 +6,7 @@
 
 ---
 
-## Progress (updated 2026-12-26; clarity and silent-errors batches uncommitted on `ux/clarity`)
+## Progress (updated 2026-12-26; clarity, silent-errors and plain-language/accessibility batches uncommitted on `ux/clarity`)
 
 | Item | Status |
 |---|---|
@@ -28,6 +28,19 @@
 | P1 #14 Raw GitHub reason codes | **Fixed.** Each reason maps to a plain sentence with a next step; unknown codes get a generic one |
 | P1 #15 Developer wording on Not Found | **Fixed.** "This project doesn't exist or was deleted." |
 | Live card invented "200 OK" (found during the work) | **Fixed.** Shows "not reported" for health and port when nothing was reported |
+| P2 Jargon | **Fixed.** Status text for all 26 states, the wizard, scanner, sandbox, secrets, settings and live views use plain words ("Scanning code", "Preparing a safe test environment", "Encrypted secrets", "Approve this exact build"). Technical terms remain only in the technical details drawer, logs and the decorative illustrations (which screen readers skip). A test fails if jargon returns to the status text |
+| P2 Same panel three times | **Fixed.** Shown once, on Step 4, and its last line follows the sign-off setting |
+| P2 Raw state names | **Fixed.** Sandbox view, remediation panel, live card and project preview show plain state labels |
+| P2 Timer | **Fixed** (clarity batch): "12m 34s" |
+| P2 Initialize button | **Fixed.** "Start deployment" everywhere, including the e2e spec |
+| P2 Branch free text | **Open.** Needs a backend endpoint that lists a repository's branches |
+| P2 Refreshing loses the wizard | **Fixed.** Draft kept in sessionStorage (no secrets, validated on load) until the deployment is created or a fresh session starts |
+| A11y Labels | **Fixed.** Every field in the flow has a linked label or an aria-label |
+| A11y Approval dialog | **Fixed.** Dialog role, aria-modal and Escape (honesty batch), plus a focus trap that returns focus on close (`useFocusTrap`, opt-in on `ModalSurface`) |
+| A11y Small text and contrast | **Fixed.** 229 uses of 10–11px text raised to 12px; `text-zinc-500` (3.8–4.1:1, fails AA) replaced by `text-zinc-400` (7.1–7.8:1) in 33 flow files. Remaining `zinc-600` is decorative or disabled |
+| A11y Colour-only status | **Fixed.** 30 status dots are aria-hidden next to their text; step trackers speak each step's status |
+| A11y Live updates | **Fixed.** A status region announces the headline once per state change. The old region wrapped the whole card, including a timer that ticked every second |
+| Hero "HTTP 2xx Healthy" (found during the work) | **Fixed.** Says "Health check passed" only when one was reported |
 | Everything else | Open |
 
 ---

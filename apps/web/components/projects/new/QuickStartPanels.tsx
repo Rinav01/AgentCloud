@@ -20,7 +20,7 @@ export function ArchitectureSelectorCard({
             Deploy a single repository (or monorepo) or pair separate backend and frontend repos.
           </p>
         </div>
-        <span className="rounded-md border border-zinc-800 bg-zinc-950 px-2 py-0.5 font-mono text-[11px] text-zinc-400">
+        <span className="rounded-md border border-zinc-800 bg-zinc-950 px-2 py-0.5 font-mono text-xs text-zinc-400">
           {archMode === "MONO" ? "Single / Monorepo" : "Dual-Repo Bridge"}
         </span>
       </div>
@@ -45,7 +45,7 @@ export function ArchitectureSelectorCard({
                 <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
               )}
             </div>
-            <p className="mt-1 text-[11px] leading-relaxed text-zinc-400">
+            <p className="mt-1 text-xs leading-relaxed text-zinc-400">
               One repository containing your service or backend + frontend folders.
             </p>
           </div>
@@ -70,7 +70,7 @@ export function ArchitectureSelectorCard({
                 <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
               )}
             </div>
-            <p className="mt-1 text-[11px] leading-relaxed text-zinc-400">
+            <p className="mt-1 text-xs leading-relaxed text-zinc-400">
               Pair separate Backend API + Frontend UI repos over one private network.
             </p>
           </div>

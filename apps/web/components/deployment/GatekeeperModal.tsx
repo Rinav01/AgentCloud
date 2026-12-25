@@ -155,6 +155,7 @@ export default function GatekeeperModal({
       onBackdropClick={onClose}
       role="dialog"
       aria-modal="true"
+      trapFocus
       aria-labelledby={titleId}
       data-testid="gatekeeper-modal"
       backdropClassName="fixed inset-0 z-50 flex justify-center bg-black/85 p-4 overflow-y-auto"
@@ -182,7 +183,7 @@ export default function GatekeeperModal({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="rounded-md p-1.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-300 cursor-pointer"
+            className="rounded-md p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-300 cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
@@ -215,7 +216,7 @@ export default function GatekeeperModal({
                       </li>
                     ))}
                     {repairs.changes.length > 6 && (
-                      <li className="text-zinc-500">…and {repairs.changes.length - 6} more</li>
+                      <li className="text-zinc-400">…and {repairs.changes.length - 6} more</li>
                     )}
                   </ul>
                 </>
@@ -244,7 +245,7 @@ export default function GatekeeperModal({
           {/* Cryptographic Digest Box */}
           <div className="rounded-xl border border-zinc-800 bg-canvas p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+              <span className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-zinc-400">
                 <Lock className="h-3 w-3 text-emerald-400" />
                 <span>Cryptographic Artifact Digest (SHA-256)</span>
               </span>
@@ -252,7 +253,7 @@ export default function GatekeeperModal({
                 type="button"
                 onClick={handleCopyHash}
                 disabled={!hasHash}
-                className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1 font-mono text-[11px] text-zinc-300 hover:border-zinc-700 hover:text-white disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1 font-mono text-xs text-zinc-300 hover:border-zinc-700 hover:text-white disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
               >
                 {copiedHash ? (
                   <>
@@ -268,11 +269,11 @@ export default function GatekeeperModal({
               </button>
             </div>
             <p
-              className={`mt-2 break-all font-mono text-xs ${hasHash ? "text-emerald-400" : "text-zinc-500"}`}
+              className={`mt-2 break-all font-mono text-xs ${hasHash ? "text-emerald-400" : "text-zinc-400"}`}
             >
               {displayHash}
             </p>
-            <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-zinc-800/80 pt-2 font-mono text-[11px] text-zinc-400">
+            <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-zinc-800/80 pt-2 font-mono text-xs text-zinc-400">
               <span>Revision: commit {displayCommit}</span>
               <span>•</span>
               <span>Branch: {branch}</span>

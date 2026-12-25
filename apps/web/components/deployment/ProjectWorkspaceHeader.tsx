@@ -190,9 +190,9 @@ export default function ProjectWorkspaceHeader({
             {phaseSummary.activityPill && (
               <span
                 data-testid="workspace-activity-pill"
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-medium ${activityToneClasses[phaseSummary.activityPill.tone]}`}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-xs font-medium ${activityToneClasses[phaseSummary.activityPill.tone]}`}
               >
-                <span
+                <span aria-hidden="true"
                   className={`h-1.5 w-1.5 rounded-full bg-current${
                     phaseSummary.activityPill.pulsing && !reducedMotion
                       ? " animate-pulse"
@@ -208,9 +208,9 @@ export default function ProjectWorkspaceHeader({
                 target="_blank"
                 rel="noopener noreferrer"
                 data-testid="prev-live-pill"
-                className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[11px] font-medium text-emerald-300 transition-colors hover:bg-emerald-500/20"
+                className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-xs font-medium text-emerald-300 transition-colors hover:bg-emerald-500/20"
               >
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                 <span>Prev version live</span>
                 <ExternalLink className="h-2.5 w-2.5" />
               </a>
@@ -223,12 +223,12 @@ export default function ProjectWorkspaceHeader({
             </span>
             <span className="text-zinc-700">•</span>
             <span className="inline-flex items-center gap-1">
-              <GitBranch className="h-3 w-3 text-zinc-500" />
+              <GitBranch className="h-3 w-3 text-zinc-400" />
               <span>{branchName}</span>
             </span>
             <span className="text-zinc-700">•</span>
-            <span className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-[11px] text-zinc-300">
-              <GitCommit className="h-3 w-3 text-zinc-500" />
+            <span className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-xs text-zinc-300">
+              <GitCommit className="h-3 w-3 text-zinc-400" />
               <span>{shortSha}</span>
             </span>
           </div>
@@ -313,10 +313,10 @@ export default function ProjectWorkspaceHeader({
               <Icon className="h-3.5 w-3.5" />
               <span>{tab.label}</span>
               {tab.dotColor && !tab.badge && (
-                <span className={`h-1.5 w-1.5 rounded-full ${tab.dotColor}`} />
+                <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${tab.dotColor}`} />
               )}
               {tab.badge && (
-                <span className="rounded-full border border-indigo-500/35 bg-indigo-500/15 px-1.5 py-0.2 font-mono text-[11px] font-semibold text-indigo-300">
+                <span className="rounded-full border border-indigo-500/35 bg-indigo-500/15 px-1.5 py-0.2 font-mono text-xs font-semibold text-indigo-300">
                   {tab.badge}
                 </span>
               )}

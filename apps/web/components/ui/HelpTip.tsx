@@ -67,17 +67,17 @@ export default function HelpTip({
             type="button"
             onClick={() => setOpen(false)}
             aria-label="Close help tip"
-            className="rounded p-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200 cursor-pointer"
+            className="rounded p-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 cursor-pointer"
           >
             <X className="h-3 w-3" />
           </button>
         </div>
-        <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-300">{body}</p>
+        <p className="mt-1.5 text-xs leading-relaxed text-zinc-300">{body}</p>
         {docsHref && (
           <Link
             href={docsHref}
             onClick={() => setOpen(false)}
-            className="mt-2.5 inline-flex items-center gap-1 font-mono text-[11px] font-medium text-indigo-300 hover:text-indigo-200"
+            className="mt-2.5 inline-flex items-center gap-1 font-mono text-xs font-medium text-indigo-300 hover:text-indigo-200"
           >
             <span>{docsLabel}</span>
             <ArrowUpRight className="h-3 w-3" />

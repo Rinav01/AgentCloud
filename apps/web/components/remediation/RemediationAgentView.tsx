@@ -35,6 +35,7 @@ import GitDiffStudio from "@/components/remediation/GitDiffStudio";
 import RedeployProgressTracker from "@/components/remediation/RedeployProgressTracker";
 import RemediationProgressTracker from "@/components/remediation/RemediationProgressTracker";
 import RemediationLoopGraphic from "@/components/graphics/RemediationLoopGraphic";
+import { describeDeploymentState } from "@/lib/deployment/stateCopy";
 
 interface RemediationAgentViewProps {
   deploymentId: string;
@@ -369,7 +370,7 @@ export default function RemediationAgentView({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <span className="inline-flex items-center gap-1.5 rounded border border-rose-500/40 bg-rose-500/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-rose-300">
+              <span className="inline-flex items-center gap-1.5 rounded border border-rose-500/40 bg-rose-500/10 px-2 py-0.5 font-mono text-xs font-semibold text-rose-300">
                 {failureClass || attempts[attempts.length - 1]?.failure_class || "FAILED"}
               </span>
               <h3 className="mt-1.5 text-sm font-semibold text-zinc-100">
@@ -610,7 +611,7 @@ export default function RemediationAgentView({
                 className="pointer-events-none absolute inset-0 rounded-xl border border-indigo-400/70"
               />
             )}
-          <div className="relative z-10 font-mono text-[11px] text-zinc-400">
+          <div className="relative z-10 font-mono text-xs text-zinc-400">
             1 &middot; Diagnosis &amp; Evidence
           </div>
           <div className="relative z-10 mt-1 truncate text-xs font-semibold text-zinc-100">
@@ -620,7 +621,7 @@ export default function RemediationAgentView({
                 attempts[attempts.length - 1]?.failure_class ||
                 "Automated inspection"}
           </div>
-          <div className="relative z-10 mt-0.5 truncate text-[11px] text-zinc-400">
+          <div className="relative z-10 mt-0.5 truncate text-xs text-zinc-400">
             {pipelineState === "RUNNING" || pipelineState === "LIVE"
               ? "Deployment verified live"
               : stripAnsi(
@@ -645,7 +646,7 @@ export default function RemediationAgentView({
                 className="pointer-events-none absolute inset-0 rounded-xl border border-indigo-400/70"
               />
             )}
-          <div className="relative z-10 font-mono text-[11px] text-zinc-400">
+          <div className="relative z-10 font-mono text-xs text-zinc-400">
             2 &middot; Tool Trace
           </div>
           <div className="relative z-10 mt-1 text-xs font-semibold text-zinc-100 tabular-nums">
@@ -658,7 +659,7 @@ export default function RemediationAgentView({
               }
             />
           </div>
-          <div className="relative z-10 mt-0.5 text-[11px] text-zinc-400 tabular-nums">
+          <div className="relative z-10 mt-0.5 text-xs text-zinc-400 tabular-nums">
             Across {Math.max(1, attempts.length)}{" "}
             {Math.max(1, attempts.length) === 1 ? "attempt" : "attempts"}
           </div>
@@ -680,7 +681,7 @@ export default function RemediationAgentView({
                 className="pointer-events-none absolute inset-0 rounded-xl border border-indigo-400/70"
               />
             )}
-          <div className="relative z-10 font-mono text-[11px] text-zinc-400">
+          <div className="relative z-10 font-mono text-xs text-zinc-400">
             3 &middot; Patch Diff
           </div>
           <div className="relative z-10 mt-1 text-xs font-semibold text-zinc-100 tabular-nums">
@@ -693,7 +694,7 @@ export default function RemediationAgentView({
               }
             />
           </div>
-          <div className="relative z-10 mt-0.5 font-mono text-[11px] text-emerald-400 tabular-nums">
+          <div className="relative z-10 mt-0.5 font-mono text-xs text-emerald-400 tabular-nums">
             +{diffLineStats.insertions} / -{diffLineStats.deletions} lines
           </div>
         </div>
@@ -714,7 +715,7 @@ export default function RemediationAgentView({
                 className="pointer-events-none absolute inset-0 rounded-xl border border-indigo-400/70"
               />
             )}
-          <div className="relative z-10 font-mono text-[11px] text-zinc-400">
+          <div className="relative z-10 font-mono text-xs text-zinc-400">
             4 &middot; Verification
           </div>
           <div className="relative z-10 mt-1 text-xs font-semibold text-zinc-100">
@@ -724,9 +725,9 @@ export default function RemediationAgentView({
                 ? "Verified Live"
                 : isFailedState
                   ? "Needs Attention"
-                  : pipelineState.replace(/_/g, " ")}
+                  : describeDeploymentState(pipelineState).badgeLabel}
           </div>
-          <div className="relative z-10 mt-0.5 text-[11px] text-zinc-400">
+          <div className="relative z-10 mt-0.5 text-xs text-zinc-400">
             {canApproveOrReject
               ? "Ready for sign-off"
               : isFailedState
@@ -753,7 +754,7 @@ export default function RemediationAgentView({
         </div>
 
         {attempts.length === 0 ? (
-          <div className="py-6 text-center text-xs text-zinc-500">
+          <div className="py-6 text-center text-xs text-zinc-400">
             {pipelineState === "REMEDIATING"
               ? "Analyzing failure logs and synthesizing patch..."
               : pipelineState === "AWAITING_SECRETS"
@@ -777,11 +778,11 @@ export default function RemediationAgentView({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 font-mono text-[11px] text-indigo-300">
+                      <span className="rounded border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 font-mono text-xs text-indigo-300">
                         Attempt #{att.attempt} of 3
                       </span>
                       {att.failure_class && (
-                        <span className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] text-zinc-200">
+                        <span className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-xs text-zinc-200">
                           {att.failure_class}
                         </span>
                       )}
@@ -789,17 +790,17 @@ export default function RemediationAgentView({
                         Stage: {att.failed_stage}
                       </span>
                       {typeof att.duration_sec === "number" && att.duration_sec > 0 && (
-                        <span className="font-mono text-[11px] text-zinc-500">
+                        <span className="font-mono text-xs text-zinc-400">
                           ({att.duration_sec.toFixed(1)}s)
                         </span>
                       )}
                     </div>
-                    <span className={`rounded px-2 py-0.5 font-mono text-[11px] uppercase ${badgeCls}`}>
+                    <span className={`rounded px-2 py-0.5 font-mono text-xs uppercase ${badgeCls}`}>
                       {outcome}
                     </span>
                   </div>
                   {(att.short_root_cause || att.failure_reason) && (
-                    <p className="mt-2 text-rose-300 font-mono text-[11px]">
+                    <p className="mt-2 text-rose-300 font-mono text-xs">
                       Root cause: {stripAnsi(att.short_root_cause || att.failure_reason)}
                     </p>
                   )}
@@ -809,7 +810,7 @@ export default function RemediationAgentView({
                     </p>
                   )}
                   {att.files_changed && att.files_changed.length > 0 && (
-                    <p className="mt-1.5 font-mono text-[11px] text-emerald-400">
+                    <p className="mt-1.5 font-mono text-xs text-emerald-400">
                       Files changed: {att.files_changed.join(", ")}
                     </p>
                   )}
@@ -829,7 +830,7 @@ export default function RemediationAgentView({
               <Terminal className="h-3.5 w-3.5 text-zinc-400" />
               <span>Agent Audit Stream</span>
             </span>
-            <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
+            <span className="font-mono text-xs text-zinc-400 tabular-nums">
               {toolCalls.length > 0
                 ? `${toolCalls.length} Actions`
                 : `${liveProgress.liveToolEvents.length} Live Events`}
@@ -848,10 +849,10 @@ export default function RemediationAgentView({
                   >
                     <div className="flex items-center justify-between">
                       <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-indigo-300">
-                        <span className="h-1.5 w-1.5 rounded-full bg-indigo-400" />
+                        <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-indigo-400" />
                         <span>{evt.tool || evt.kind.toUpperCase()}</span>
                       </span>
-                      <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
+                      <span className="font-mono text-xs text-zinc-400 tabular-nums">
                         {evt.timestamp || "--:--:--"}
                       </span>
                     </div>
@@ -861,7 +862,7 @@ export default function RemediationAgentView({
                   </div>
                 ))
             ) : toolCalls.length === 0 ? (
-              <div className="py-8 text-center text-xs text-zinc-500">
+              <div className="py-8 text-center text-xs text-zinc-400">
                 {pipelineState === "REMEDIATING"
                   ? "Remediation agent is inspecting repository..."
                   : "Standby — No automated tool invocations needed."}
@@ -874,15 +875,15 @@ export default function RemediationAgentView({
                 >
                   <div className="flex items-center justify-between">
                     <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-indigo-300">
-                      <span className="h-1.5 w-1.5 rounded-full bg-indigo-400" />
+                      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-indigo-400" />
                       <span>{call.tool}</span>
                     </span>
-                    <span className="font-mono text-[11px] text-zinc-500">
+                    <span className="font-mono text-xs text-zinc-400">
                       {call.timestamp || "10:14"}
                     </span>
                   </div>
                   {call.arguments && (
-                    <div className="mt-1.5 rounded border border-zinc-800/80 bg-zinc-950 p-1.5 font-mono text-[11px] text-zinc-400">
+                    <div className="mt-1.5 rounded border border-zinc-800/80 bg-zinc-950 p-1.5 font-mono text-xs text-zinc-400">
                       {JSON.stringify(call.arguments)}
                     </div>
                   )}

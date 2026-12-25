@@ -68,8 +68,10 @@ describe("Deployment UX Upgrade — State Intelligence, SVG Scenes & Responsive 
     );
 
     expect(
-      screen.getByText(/Ready to launch — awaiting your sign-off/i)
+      screen.getByRole("heading", { name: /Ready to launch — awaiting your sign-off/i })
     ).toBeInTheDocument();
+    // State changes are announced through a dedicated status region, not the whole (ticking) card.
+    expect(screen.getByTestId("hero-status-announcer")).toHaveTextContent(/Ready to launch/i);
     expect(
       screen.getByTestId("stage-canvas-gatekeeper-seal")
     ).toBeInTheDocument();

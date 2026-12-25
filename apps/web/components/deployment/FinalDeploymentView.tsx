@@ -40,6 +40,7 @@ import {
 } from "@/components/services/DeploymentOrchestrationView";
 import { deployedBranchLabel } from "@/lib/deployment/revision";
 import { useCelebrateOnce } from "@/lib/deployment/useCelebrateOnce";
+import { describeDeploymentState } from "@/lib/deployment/stateCopy";
 
 interface FinalDeploymentViewProps {
   deploymentId: string;
@@ -186,7 +187,7 @@ export default function FinalDeploymentView({
       entries.push({
         id: entries.length + 1,
         level: "INFO",
-        text: "Application container spawned under Traefik ingress route",
+        text: "Your app started and its web address is ready",
         time: fallbackTime,
       });
     }
@@ -244,7 +245,7 @@ export default function FinalDeploymentView({
       entries.push({
         id: entries.length + 1,
         level: "INFO",
-        text: `Ingress monitoring initialized for ${deployment?.repository?.full_name || deploymentId}`,
+        text: `Monitoring started for ${deployment?.repository?.full_name || deploymentId}`,
         time: fallbackTime,
       });
     }
@@ -438,7 +439,7 @@ export default function FinalDeploymentView({
               Array.isArray(dbInfo.evidence) && dbInfo.evidence.length > 0
                 ? dbInfo.evidence.join(" · ")
                 : dbInfo.detected
-                ? "Detected by AST dependency analysis"
+                ? "Detected from your code"
                 : "Stateless repository",
             fillClass: "w-2/3",
           });
@@ -487,7 +488,7 @@ export default function FinalDeploymentView({
                 <h4 className="text-xs font-semibold text-zinc-100">
                   Deployment Pipeline Completed
                 </h4>
-                <p className="text-[11px] font-mono text-zinc-400">
+                <p className="text-xs font-mono text-zinc-400">
                   7/7 stages verified · Readiness {readinessScore}/100 · {activePort ? `Port ${activePort}` : "Port not reported"}
                 </p>
               </div>
@@ -530,7 +531,7 @@ export default function FinalDeploymentView({
         <div className="rounded-xl border border-zinc-800 bg-surface overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:px-6">
             <div>
-              <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
+              <span className="text-xs font-mono uppercase tracking-wider text-zinc-400">
                 Verification Milestones
               </span>
               <h3 className="mt-0.5 text-sm font-semibold text-zinc-100">
@@ -627,8 +628,8 @@ export default function FinalDeploymentView({
                   Live Production Deployment
                 </h2>
                 <span className="flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-300">
-                  <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                  {isRunning ? "RUNNING" : deployment?.state || "PENDING"}
+                  <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                  {isRunning ? "Running" : describeDeploymentState(deployment?.state).badgeLabel}
                 </span>
                 <span className="rounded-full border border-zinc-800 bg-canvas px-2.5 py-0.5 font-mono text-xs text-zinc-400">
                   {isLiveState ? "HTTP 2xx Health Verified" : "Awaiting Health Verification"}
@@ -687,7 +688,7 @@ export default function FinalDeploymentView({
             </div>
             <div className="mt-1 flex items-center justify-between text-xs text-gray-500">
               <span>Docker rootless runtime</span>
-              <Link href="/metrics" className="text-[11px] text-blue-400 hover:underline">
+              <Link href="/metrics" className="text-xs text-blue-400 hover:underline">
                 Live Telemetry →
               </Link>
             </div>
@@ -701,7 +702,7 @@ export default function FinalDeploymentView({
             <div className="mt-2 text-sm font-semibold text-emerald-400">
               HEALTHY (0 Restarts)
             </div>
-            <div className="mt-1 text-xs text-zinc-500">Traefik health checks active</div>
+            <div className="mt-1 text-xs text-zinc-400">Traefik health checks active</div>
           </div>
 
           <div className="rounded-md border border-zinc-800 bg-canvas p-4">
@@ -712,7 +713,7 @@ export default function FinalDeploymentView({
             <div className="mt-2 text-sm font-semibold text-zinc-100 tabular-nums">
               {liveCpu.toFixed(1)}% / 1.0 vCPU
             </div>
-            <div className="mt-1 text-xs text-zinc-500">Normal load</div>
+            <div className="mt-1 text-xs text-zinc-400">Normal load</div>
           </div>
 
           <div className="rounded-md border border-zinc-800 bg-canvas p-4">
@@ -723,7 +724,7 @@ export default function FinalDeploymentView({
             <div className="mt-2 text-sm font-semibold text-zinc-100 tabular-nums">
               {liveMemMb.toFixed(1)} MB / 512 MB
             </div>
-            <div className="mt-1 text-xs text-zinc-500">Optimal memory ceiling</div>
+            <div className="mt-1 text-xs text-zinc-400">Optimal memory ceiling</div>
           </div>
         </div>
 
@@ -768,7 +769,7 @@ export default function FinalDeploymentView({
               <Terminal className="h-4 w-4 text-emerald-400" />
               Container Runtime Log Stream
             </span>
-            <span className="flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] text-emerald-300">
+            <span className="flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs text-emerald-300">
               <Radio className="h-3 w-3 animate-pulse" /> Live Feed
             </span>
           </div>
@@ -779,9 +780,9 @@ export default function FinalDeploymentView({
                 <button
                   key={lvl}
                   onClick={() => setLogLevelFilter(lvl)}
-                  className={`rounded px-2 py-0.5 font-mono text-[11px] ${logLevelFilter === lvl
+                  className={`rounded px-2 py-0.5 font-mono text-xs ${logLevelFilter === lvl
                       ? "bg-zinc-800 text-zinc-100"
-                      : "text-zinc-500 hover:text-zinc-300"
+                      : "text-zinc-400 hover:text-zinc-300"
                     }`}
                 >
                   {lvl}
@@ -790,8 +791,9 @@ export default function FinalDeploymentView({
             </div>
 
             <div className="relative">
-              <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-zinc-500" />
+              <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-zinc-400" />
               <input
+                aria-label="Search runtime logs"
                 type="text"
                 placeholder="Search runtime logs..."
                 value={searchFilter}

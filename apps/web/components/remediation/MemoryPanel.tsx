@@ -171,7 +171,7 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
             <div className="flex items-center gap-2">
               <h4 className="text-xs font-semibold text-zinc-100">Hindsight Persistent Memory</h4>
               <span
-                className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                className={`rounded-full px-2 py-0.5 text-xs font-medium ${
                   status?.enabled
                     ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
                     : "bg-zinc-800 text-zinc-400 border border-zinc-700"
@@ -179,16 +179,16 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
               >
                 {status?.enabled ? "Memory ON" : "Memory OFF"}
               </span>
-              <span className="text-[11px] font-mono text-zinc-500">
+              <span className="text-xs font-mono text-zinc-400">
                 bank={bankId || "agentcloud-workspace"} ({source})
               </span>
               {status && status.state && status.state !== "available" && (status.reason || sourceError) && (
-                <span className="text-[10px] text-amber-300" title={status.base_url}>
+                <span className="text-xs text-amber-300" title={status.base_url}>
                   {status.reason || sourceError}
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-zinc-400">
+            <p className="text-xs text-zinc-400">
               Remembers deployment failures &amp; verified fixes across projects (secrets redacted)
             </p>
           </div>
@@ -198,7 +198,7 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
           <button
             type="button"
             onClick={() => setDemoMode((v) => !v)}
-            className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
+            className={`rounded-md border px-2.5 py-1 text-xs font-medium transition ${
               demoMode
                 ? "border-indigo-500/40 bg-indigo-500/15 text-indigo-200"
                 : "border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
@@ -211,7 +211,7 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
             type="button"
             disabled={toggling || !status}
             onClick={() => void handleToggleMemory()}
-            className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
+            className={`rounded-md border px-2.5 py-1 text-xs font-medium transition ${
               status?.enabled
                 ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
                 : "border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
@@ -224,7 +224,7 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
             type="button"
             disabled={runningDemo}
             onClick={() => void handleRunDemo()}
-            className="inline-flex items-center gap-1 rounded-md border border-indigo-500/40 bg-indigo-600/20 px-2.5 py-1 text-[11px] font-medium text-indigo-200 hover:bg-indigo-600/30 disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded-md border border-indigo-500/40 bg-indigo-600/20 px-2.5 py-1 text-xs font-medium text-indigo-200 hover:bg-indigo-600/30 disabled:opacity-50"
           >
             <Play className="h-3 w-3" />
             {runningDemo ? "Running Demo..." : "Run 5-Deploy Demo"}
@@ -234,7 +234,7 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
             type="button"
             disabled={runningDemo}
             onClick={() => void handleResetDemo()}
-            className="inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-50"
           >
             <RotateCcw className="h-3 w-3" />
             Reset Demo
@@ -243,7 +243,7 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
       </div>
 
       {demoMessage && (
-        <div className="border-b border-zinc-800/70 bg-indigo-950/20 px-4 py-2 text-[11px] text-indigo-200">
+        <div className="border-b border-zinc-800/70 bg-indigo-950/20 px-4 py-2 text-xs text-indigo-200">
           {demoMessage}
         </div>
       )}
@@ -252,7 +252,7 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
         {/* Recalled During Current / Recent Deploy */}
         {activeRecalled.length > 0 && (
           <div className="rounded-lg border border-indigo-500/30 bg-indigo-950/20 p-3 space-y-2">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-indigo-200">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-indigo-200">
               <Sparkles className="h-3.5 w-3.5 text-indigo-400" />
               Recalled from Hindsight During Remediation ({activeRecalled.length})
             </div>
@@ -260,10 +260,10 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
               {activeRecalled.map((m, idx) => (
                 <div
                   key={`${m.memory_id}-${idx}`}
-                  className="rounded border border-indigo-500/20 bg-zinc-950/70 px-2.5 py-1.5 text-[11px] text-zinc-200"
+                  className="rounded border border-indigo-500/20 bg-zinc-950/70 px-2.5 py-1.5 text-xs text-zinc-200"
                 >
                   <span
-                    className={`mr-1.5 inline-block rounded px-1.5 py-0.5 text-[11px] font-semibold ${
+                    className={`mr-1.5 inline-block rounded px-1.5 py-0.5 text-xs font-semibold ${
                       m.worked === true
                         ? "bg-emerald-500/20 text-emerald-300"
                         : m.worked === false
@@ -273,7 +273,7 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
                   >
                     {m.worked === true ? "WORKED" : m.worked === false ? "FAILED BEFORE" : "INFO"}
                   </span>
-                  <span className="mr-1.5 text-[11px] font-mono text-indigo-300">
+                  <span className="mr-1.5 text-xs font-mono text-indigo-300">
                     [{m.same_project ? "same-project" : "cross-project"}]
                   </span>
                   {m.text}
@@ -287,17 +287,17 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
         {curve.length > 0 && (
           <div className="rounded-lg border border-zinc-800 bg-zinc-950/50 p-3 space-y-2">
             <div className="flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-zinc-200">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-200">
                 <TrendingDown className="h-3.5 w-3.5 text-emerald-400" />
                 Learning Curve (Attempts &amp; Time-to-Fix Across Deploys)
               </span>
-              <span className="text-[11px] font-mono text-zinc-500">{curve.length} deploy(s)</span>
+              <span className="text-xs font-mono text-zinc-400">{curve.length} deploy(s)</span>
             </div>
             <div className="space-y-1.5">
               {curve.map((pt) => {
                 const widthPct = Math.max(8, Math.round((pt.duration_sec / maxDuration) * 100));
                 return (
-                  <div key={pt.deploy_index} className="grid grid-cols-12 items-center gap-2 text-[11px]">
+                  <div key={pt.deploy_index} className="grid grid-cols-12 items-center gap-2 text-xs">
                     <div className="col-span-4 truncate font-mono text-zinc-300">
                       #{pt.deploy_index} {pt.project_id}
                     </div>
@@ -311,7 +311,7 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
                         />
                       </div>
                     </div>
-                    <div className="col-span-3 text-right font-mono text-[11px] text-zinc-400">
+                    <div className="col-span-3 text-right font-mono text-xs text-zinc-400">
                       {pt.retries} retries · {pt.duration_sec}s
                     </div>
                   </div>
@@ -323,7 +323,7 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
 
         {/* Memories Grouped by Project */}
         <div className="space-y-2">
-          <div className="text-[11px] font-semibold text-zinc-300">
+          <div className="text-xs font-semibold text-zinc-300">
             Stored Memories by Project ({projectKeys.length})
           </div>
           {loadFailed ? (
@@ -331,7 +331,7 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
               Couldn&apos;t reach the memory service, so stored memories can&apos;t be shown right now. Deployments still work.
             </div>
           ) : projectKeys.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-zinc-800 px-3 py-4 text-center text-[11px] text-zinc-500">
+            <div className="rounded-lg border border-dashed border-zinc-800 px-3 py-4 text-center text-xs text-zinc-400">
               No memories stored in this bank yet. Run a deploy or click &ldquo;Run 5-Deploy Demo&rdquo; to watch Hindsight learn.
             </div>
           ) : (
@@ -343,13 +343,13 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-mono font-semibold text-zinc-100">{proj}</span>
-                    <span className="text-[11px] text-zinc-500">{grouped[proj].length} item(s)</span>
+                    <span className="text-xs text-zinc-400">{grouped[proj].length} item(s)</span>
                   </div>
                   <div className="space-y-1 max-h-40 overflow-y-auto pr-1">
                     {grouped[proj].map((mem, idx) => (
                       <div
                         key={`${mem.id}-${idx}`}
-                        className="flex items-start gap-1.5 rounded bg-zinc-900/70 px-2 py-1 text-[11px] text-zinc-300"
+                        className="flex items-start gap-1.5 rounded bg-zinc-900/70 px-2 py-1 text-xs text-zinc-300"
                       >
                         {mem.worked === true ? (
                           <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-emerald-400" />

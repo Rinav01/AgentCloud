@@ -181,7 +181,7 @@ export default function RepositoryScannerView({
       classification: primaryComp?.framework
         ? `${primaryComp.framework} Service`
         : isPendingScan
-          ? "AST Analysis Pending"
+          ? "Scan in progress"
           : "Web Application",
       readiness_score: readinessScore,
       components: {
@@ -236,7 +236,7 @@ export default function RepositoryScannerView({
       },
       environment_variables: reqVarKeys.map((k) => ({
         key: k,
-        source: "AST Inspection",
+        source: "Code scan",
         required: true,
         has_default: false,
       })),
@@ -522,7 +522,7 @@ export default function RepositoryScannerView({
               >
                 <div className="flex items-center justify-between text-xs text-zinc-400">
                   <span>Classification</span>
-                  <span className="flex items-center gap-1 font-mono text-[11px] text-emerald-400">
+                  <span className="flex items-center gap-1 font-mono text-xs text-emerald-400">
                     <Server className="h-3 w-3" /> Port {comp.port || 8000}
                   </span>
                 </div>
@@ -538,13 +538,13 @@ export default function RepositoryScannerView({
             <div className="rounded-md border border-zinc-800 bg-canvas p-4">
               <div className="flex items-center justify-between text-xs text-zinc-400">
                 <span>Classification</span>
-                <Server className="h-3.5 w-3.5 text-zinc-500" />
+                <Server className="h-3.5 w-3.5 text-zinc-400" />
               </div>
               <div className="mt-2 text-base font-semibold text-zinc-100">
                 {isPendingScan ? "Scanning Repository..." : "Stateless Repository"}
               </div>
-              <div className="mt-1 text-xs text-zinc-500">
-                {isPendingScan ? "AST parser analyzing dependencies" : "Single service"}
+              <div className="mt-1 text-xs text-zinc-400">
+                {isPendingScan ? "Checking dependencies…" : "Single service"}
               </div>
             </div>
           )}
@@ -607,7 +607,7 @@ export default function RepositoryScannerView({
                   </div>
                   <div className="mt-1 text-xs text-indigo-300/80 truncate">
                     {missingKeys.join(", ") ||
-                      (isPendingScan ? "Pending AST scan" : "No required secrets pending")}
+                      (isPendingScan ? "Waiting for the scan" : "No required secrets pending")}
                   </div>
                 </div>
               </>
@@ -636,7 +636,7 @@ export default function RepositoryScannerView({
             </div>
             <div className="mt-1 text-xs text-zinc-400">
               {isPendingScan
-                ? "Awaiting AST analyzer result"
+                ? "Waiting for the scan"
                 : `${report.warning_count} non-blocking warnings detected`}
             </div>
           </div>
@@ -653,7 +653,7 @@ export default function RepositoryScannerView({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-4 rounded-xl border border-zinc-800 bg-surface p-5 flex flex-col justify-between">
           <div>
-            <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
+            <span className="text-xs font-mono uppercase tracking-wider text-zinc-400">
               Readiness Telemetry
             </span>
             <h4 className="text-sm font-semibold text-zinc-100 mt-0.5">
@@ -668,8 +668,8 @@ export default function RepositoryScannerView({
 
         <div className="lg:col-span-8 rounded-xl border border-zinc-800 bg-surface p-5">
           <div className="mb-3">
-            <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
-              AST &amp; Manifest Signals
+            <span className="text-xs font-mono uppercase tracking-wider text-zinc-400">
+              What the scan found
             </span>
             <h4 className="text-sm font-semibold text-zinc-100 mt-0.5">
               Multi-Channel Evidence Sunburst
@@ -690,7 +690,7 @@ export default function RepositoryScannerView({
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
+                <span className="text-xs font-mono uppercase tracking-wider text-zinc-400">
                   Preflight Verification
                 </span>
                 <h3 className="text-base font-semibold text-zinc-100 mt-0.5">
@@ -733,7 +733,7 @@ export default function RepositoryScannerView({
                               {item.label}
                             </span>
                             <span
-                              className={`rounded px-1.5 py-0.5 font-mono text-[11px] uppercase ${item.status === "pass"
+                              className={`rounded px-1.5 py-0.5 font-mono text-xs uppercase ${item.status === "pass"
                                 ? "bg-emerald-500/15 text-emerald-300"
                                 : item.status === "warn"
                                   ? "bg-amber-500/15 text-amber-300"
@@ -834,7 +834,7 @@ export default function RepositoryScannerView({
               >
                 {tab}
                 {tab === "BLOCKER" && report.blocking_count > 0 && (
-                  <span className="ml-1.5 rounded-full bg-rose-500/20 px-1.5 py-0.2 font-mono text-[11px] text-rose-300">
+                  <span className="ml-1.5 rounded-full bg-rose-500/20 px-1.5 py-0.2 font-mono text-xs text-rose-300">
                     {report.blocking_count}
                   </span>
                 )}
@@ -854,10 +854,10 @@ export default function RepositoryScannerView({
               <div className="text-sm font-semibold text-zinc-200">
                 {isPendingScan ? "Scan In Progress" : "No Issues Detected"}
               </div>
-              <p className="mt-1 text-zinc-500">
+              <p className="mt-1 text-zinc-400">
                 {isPendingScan
-                  ? "Repository AST analysis is actively processing..."
-                  : "All AST, manifest, and environment checks passed without blockers."}
+                  ? "Scanning your repository…"
+                  : "All checks passed. Nothing blocks deployment."}
               </p>
             </div>
           )}
@@ -893,18 +893,18 @@ export default function RepositoryScannerView({
                         {issue.id}
                       </span>
                       {issue.deployment_blocking && (
-                        <span className="rounded bg-rose-500/20 px-2 py-0.5 font-mono text-[11px] font-semibold text-rose-300">
+                        <span className="rounded bg-rose-500/20 px-2 py-0.5 font-mono text-xs font-semibold text-rose-300">
                           BLOCKER
                         </span>
                       )}
                       {issue.remediable_by_agent && (
-                        <span className="inline-flex items-center gap-1 rounded bg-emerald-500/20 px-2 py-0.5 font-mono text-[11px] font-medium text-emerald-300">
+                        <span className="inline-flex items-center gap-1 rounded bg-emerald-500/20 px-2 py-0.5 font-mono text-xs font-medium text-emerald-300">
                           <Sparkles className="h-2.5 w-2.5" />
                           AI Remediable
                         </span>
                       )}
                       {issue.component && (
-                        <span className="rounded bg-white/[0.06] px-2 py-0.5 text-[11px] text-gray-300">
+                        <span className="rounded bg-white/[0.06] px-2 py-0.5 text-xs text-gray-300">
                           {issue.component}
                         </span>
                       )}
@@ -946,7 +946,7 @@ export default function RepositoryScannerView({
                     <ul className="mt-2 space-y-1 text-xs text-gray-300">
                       {issue.actions?.map((action, aidx) => (
                         <li key={aidx} className="flex items-center gap-2">
-                          <span className="h-1.5 w-1.5 rounded-full bg-blue-400" />
+                          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-blue-400" />
                           {action}
                         </li>
                       ))}
@@ -1005,8 +1005,9 @@ export default function RepositoryScannerView({
 
               <form onSubmit={handleSubmitSecret} className="mt-4 space-y-4">
                 <div>
-                  <label className="block text-xs font-medium text-zinc-300">Key Name</label>
+                  <label htmlFor="scanner-secret-key" className="block text-xs font-medium text-zinc-300">Key Name</label>
                   <input
+                    id="scanner-secret-key"
                     type="text"
                     required
                     placeholder="e.g. DATABASE_URL"
@@ -1017,8 +1018,9 @@ export default function RepositoryScannerView({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-zinc-300">Value</label>
+                  <label htmlFor="scanner-secret-value" className="block text-xs font-medium text-zinc-300">Value</label>
                   <textarea
+                    id="scanner-secret-value"
                     required
                     placeholder="postgresql://user:pass@localhost:5432/db"
                     value={secretValue}

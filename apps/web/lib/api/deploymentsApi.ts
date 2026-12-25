@@ -204,6 +204,7 @@ export const deploymentsApi = {
       // Clear transient UI state/keys so no stale state leaks across sessions
       localStorage.removeItem("agentcloud_selected_repo");
       localStorage.removeItem("agentcloud_wizard_draft");
+        sessionStorage.removeItem("agentcloud_wizard_draft");
       localStorage.removeItem("agentcloud_active_logs");
     }
     return res;

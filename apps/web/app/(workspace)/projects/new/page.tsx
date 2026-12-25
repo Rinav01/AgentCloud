@@ -40,6 +40,7 @@ import { StepTransition } from "@/lib/motion-engine";
 import { githubConnectionErrorMessage } from "@/lib/github/connectionErrors";
 import { isMissingResource } from "@/lib/errors/isMissingResource";
 import { toFriendlyError } from "@/lib/errors/friendlyError";
+import { clearWizardDraft, loadWizardDraft, saveWizardDraft } from "@/lib/projects/wizardDraft";
 
 function NewProjectContent() {
   const router = useRouter();
@@ -63,12 +64,9 @@ function NewProjectContent() {
     string | null
   >(null);
 
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      localStorage.removeItem("agentcloud_selected_repo");
-      localStorage.removeItem("agentcloud_wizard_draft");
-    }
-  }, []);
+  // Set once the saved draft (if any) has been applied, so saving doesn't
+  // overwrite it with the defaults first.
+  const draftRestoredRef = useRef(false);
 
   const [repositories, setRepositories] = useState<RepositoryOption[]>([]);
   const [loadingRepos, setLoadingRepos] = useState(true);
@@ -114,6 +112,43 @@ function NewProjectContent() {
   const [error, setError] = useState("");
   // Errors from starting the deployment, shown next to the launch button.
   const [submitError, setSubmitError] = useState("");
+
+  // Restore the wizard after a refresh or the GitHub connect redirect.
+  useEffect(() => {
+    if (typeof window !== "undefined") localStorage.removeItem("agentcloud_selected_repo");
+    const t = setTimeout(() => {
+      const draft = loadWizardDraft();
+      if (draft) {
+        setArchMode(draft.archMode);
+        setInputMode(draft.inputMode);
+        setManualRepoUrl(draft.manualRepoUrl);
+        setSelectedRepo(draft.selectedRepo);
+        setFrontendInputMode(draft.frontendInputMode);
+        setManualFrontendUrl(draft.manualFrontendUrl);
+        setSelectedFrontendRepo(draft.selectedFrontendRepo);
+        setBranch(draft.branch);
+        setFrontendBranch(draft.frontendBranch);
+        setRootDir(draft.rootDir);
+        setBackendDir(draft.backendDir);
+        setFrontendDir(draft.frontendDir);
+        setRequireManualGate(draft.requireManualGate);
+        setStep(draft.step);
+      }
+      draftRestoredRef.current = true;
+    }, 0);
+    return () => clearTimeout(t);
+  }, []);
+
+  useEffect(() => {
+    if (!draftRestoredRef.current) return;
+    saveWizardDraft({
+      step, archMode, inputMode, manualRepoUrl, selectedRepo, frontendInputMode, manualFrontendUrl,
+      selectedFrontendRepo, branch, frontendBranch, rootDir, backendDir, frontendDir, requireManualGate,
+    });
+  }, [
+    step, archMode, inputMode, manualRepoUrl, selectedRepo, frontendInputMode, manualFrontendUrl,
+    selectedFrontendRepo, branch, frontendBranch, rootDir, backendDir, frontendDir, requireManualGate,
+  ]);
   const exchangedCodeRef = useRef<string | null>(null);
 
   const applyRepoList = (list: Array<RepositoryOption | DemoRepoItem>) => {
@@ -430,6 +465,8 @@ function NewProjectContent() {
           ? { frontend_dir: frontendDir.trim() }
           : {}),
       });
+      // The deployment exists now, so the draft has done its job.
+      clearWizardDraft();
       router.push(`/projects/${record.deployment_id}`);
       return;
     } catch (err: unknown) {
@@ -461,7 +498,7 @@ function NewProjectContent() {
             Deploy a Git Repository
           </h1>
           <p className="mt-1 max-w-2xl text-xs text-zinc-400 sm:text-sm">
-            Pick your repository and let AgentCloud scan your stack, build in an isolated 512 MB sandbox, auto-repair startup faults, and verify HTTP 2xx health before going live.
+            Pick a repository. AgentCloud checks your code, test-builds it safely, fixes common startup problems, and confirms your app responds before it goes live..
           </p>
         </div>
 
@@ -492,7 +529,7 @@ function NewProjectContent() {
               <button
                 type="button"
                 onClick={handleTransferGithub}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-400/40 bg-rose-500/20 px-3 py-1.5 font-mono text-[11px] font-semibold text-rose-100 transition-colors hover:bg-rose-500/30 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-400/40 bg-rose-500/20 px-3 py-1.5 font-mono text-xs font-semibold text-rose-100 transition-colors hover:bg-rose-500/30 cursor-pointer"
               >
                 <span>Transfer GitHub to This Account</span>
               </button>
@@ -510,13 +547,13 @@ function NewProjectContent() {
         )}
 
         {/* Student-Friendly How Deployment Works Strip */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800/90 bg-surface/80 px-4 py-2.5 text-[11px] text-zinc-400">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800/90 bg-surface/80 px-4 py-2.5 text-xs text-zinc-400">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <span>
               <strong className="text-zinc-200">1. Scan:</strong> Auto-detects language &amp; start command
             </span>
             <span>
-              <strong className="text-zinc-200">2. Sandbox:</strong> Safe 512 MB test build
+              <strong className="text-zinc-200">2. Sandbox:</strong> Safe test build
             </span>
             <span>
               <strong className="text-zinc-200">3. Gate:</strong> You approve before launch
@@ -660,7 +697,7 @@ function NewProjectContent() {
                           {archMode === "DUAL" ? "Backend:" : "Selected:"}{" "}
                           <strong className="text-white">{targetRepo}</strong>
                         </span>
-                        <span className="text-zinc-500">({branch})</span>
+                        <span className="text-zinc-400">({branch})</span>
                       </div>
                     ) : (
                       <span>
@@ -680,12 +717,12 @@ function NewProjectContent() {
                                 {targetFrontendRepo}
                               </strong>
                             </span>
-                            <span className="text-zinc-500">
+                            <span className="text-zinc-400">
                               ({frontendBranch})
                             </span>
                           </>
                         ) : (
-                          <span className="text-zinc-500">
+                          <span className="text-zinc-400">
                             Select a frontend repository to continue
                           </span>
                         )}
@@ -736,7 +773,7 @@ function NewProjectContent() {
                           fieldError("branch") ? "border-rose-500/60 focus:border-rose-400" : "border-zinc-800 focus:border-zinc-600"
                         }`}
                       />
-                      <p id="wizard-branch-msg" className={`mt-1 text-xs ${fieldError("branch") ? "text-rose-300" : "text-zinc-500"}`}>
+                      <p id="wizard-branch-msg" className={`mt-1 text-xs ${fieldError("branch") ? "text-rose-300" : "text-zinc-400"}`}>
                         {fieldError("branch") || null}
                       </p>
                     </div>
@@ -759,7 +796,7 @@ function NewProjectContent() {
                           fieldError("frontendBranch") ? "border-rose-500/60 focus:border-rose-400" : "border-zinc-800 focus:border-zinc-600"
                         }`}
                       />
-                      <p id="wizard-frontendBranch-msg" className={`mt-1 text-xs ${fieldError("frontendBranch") ? "text-rose-300" : "text-zinc-500"}`}>
+                      <p id="wizard-frontendBranch-msg" className={`mt-1 text-xs ${fieldError("frontendBranch") ? "text-rose-300" : "text-zinc-400"}`}>
                         {fieldError("frontendBranch") || null}
                       </p>
                     </div>
@@ -785,7 +822,7 @@ function NewProjectContent() {
                           fieldError("rootDir") ? "border-rose-500/60 focus:border-rose-400" : "border-zinc-800 focus:border-zinc-600"
                         }`}
                       />
-                      <p id="wizard-rootDir-msg" className={`mt-1 text-xs ${fieldError("rootDir") ? "text-rose-300" : "text-zinc-500"}`}>
+                      <p id="wizard-rootDir-msg" className={`mt-1 text-xs ${fieldError("rootDir") ? "text-rose-300" : "text-zinc-400"}`}>
                         {fieldError("rootDir") || "Where your app lives in the repository. ./ means the top level."}
                       </p>
                     </div>
@@ -807,7 +844,7 @@ function NewProjectContent() {
                           fieldError("backendDir") ? "border-rose-500/60 focus:border-rose-400" : "border-zinc-800 focus:border-zinc-600"
                         }`}
                       />
-                      <p id="wizard-backendDir-msg" className={`mt-1 text-xs ${fieldError("backendDir") ? "text-rose-300" : "text-zinc-500"}`}>
+                      <p id="wizard-backendDir-msg" className={`mt-1 text-xs ${fieldError("backendDir") ? "text-rose-300" : "text-zinc-400"}`}>
                         {fieldError("backendDir") || null}
                       </p>
                     </div>
@@ -827,7 +864,7 @@ function NewProjectContent() {
                           fieldError("frontendDir") ? "border-rose-500/60 focus:border-rose-400" : "border-zinc-800 focus:border-zinc-600"
                         }`}
                       />
-                      <p id="wizard-frontendDir-msg" className={`mt-1 text-xs ${fieldError("frontendDir") ? "text-rose-300" : "text-zinc-500"}`}>
+                      <p id="wizard-frontendDir-msg" className={`mt-1 text-xs ${fieldError("frontendDir") ? "text-rose-300" : "text-zinc-400"}`}>
                         {fieldError("frontendDir") || null}
                       </p>
                     </div>
@@ -874,10 +911,10 @@ function NewProjectContent() {
                       <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-indigo-400" />
                       <span>
                         <strong className="block font-semibold text-zinc-200">
-                          Require Manual Sign-Off Before Live Cutover
+                          Ask me to approve before it goes live
                         </strong>
                         <span className="mt-0.5 block leading-relaxed text-zinc-400">
-                          When enabled, AgentCloud pauses after sandbox verification so you can review any AI diffs and approve the SHA-256 digest before going live.
+                          When enabled, AgentCloud pauses after sandbox verification so you can review any AI changes and approve this exact build before it goes live.
                         </span>
                       </span>
                     </span>
@@ -888,19 +925,6 @@ function NewProjectContent() {
                       className="mt-1 h-4 w-4 shrink-0 accent-emerald-400"
                     />
                   </label>
-                </div>
-
-                {/* Plain-language What Happens Next Summary */}
-                <div className="rounded-xl border border-indigo-500/25 bg-indigo-950/15 p-3.5 text-xs text-zinc-300">
-                  <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-indigo-300">
-                    What happens when you click Initialize
-                  </p>
-                  <ul className="mt-2 grid grid-cols-1 gap-1.5 text-[11px] text-zinc-300 sm:grid-cols-2">
-                    <li>1. Clones your repo &amp; detects framework automatically</li>
-                    <li>2. Builds and verifies HTTP health in an isolated sandbox</li>
-                    <li>3. Lets you add env secrets or skip DB if not needed</li>
-                    <li>4. Waits for your final approval before going live</li>
-                  </ul>
                 </div>
 
                 <div className="flex flex-col-reverse gap-2.5 border-t border-zinc-800 pt-4 sm:flex-row sm:items-center sm:justify-between">
@@ -941,7 +965,7 @@ function NewProjectContent() {
                     <span className="text-zinc-400">Project Name</span>
                     <span className="font-semibold text-zinc-100">
                       {derivedProjectName || "Not selected"}
-                      <span className="ml-1.5 font-normal text-zinc-500">(from the repository)</span>
+                      <span className="ml-1.5 font-normal text-zinc-400">(from the repository)</span>
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
@@ -965,7 +989,7 @@ function NewProjectContent() {
                       <button
                         type="button"
                         onClick={() => goToStep(1)}
-                        className="font-mono text-[11px] text-zinc-400 underline hover:text-white cursor-pointer"
+                        className="font-mono text-xs text-zinc-400 underline hover:text-white cursor-pointer"
                       >
                         Change
                       </button>
@@ -1005,15 +1029,19 @@ function NewProjectContent() {
 
                 {/* Plain-language What Happens Next Summary */}
                 <div className="rounded-xl border border-indigo-500/25 bg-indigo-950/15 p-3.5 text-xs text-zinc-300">
-                  <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-indigo-300">
-                    What happens when you click Initialize
+                  <p className="font-mono text-xs font-semibold uppercase tracking-wider text-indigo-300">
+                    What happens when you click Start deployment
                   </p>
-                  <ul className="mt-2 grid grid-cols-1 gap-1.5 text-[11px] text-zinc-300 sm:grid-cols-2">
-                    <li>1. Clones your repo &amp; detects framework automatically</li>
-                    <li>2. Builds and verifies HTTP health in an isolated sandbox</li>
-                    <li>3. Lets you add env secrets or skip DB if not needed</li>
-                    <li>4. Waits for your final approval before going live</li>
-                  </ul>
+                  <ol className="mt-2 grid grid-cols-1 gap-1.5 text-xs text-zinc-300 sm:grid-cols-2">
+                    <li>1. AgentCloud copies your repository and works out how to run it</li>
+                    <li>2. It builds and tests your app in a safe, isolated space</li>
+                    <li>3. It asks for any settings your app needs (you can skip the database)</li>
+                    <li>
+                      {requireManualGate
+                        ? "4. It waits for you to approve before going live"
+                        : "4. It goes live as soon as the tests pass"}
+                    </li>
+                  </ol>
                 </div>
 
                 {submitError && (
@@ -1042,9 +1070,7 @@ function NewProjectContent() {
                     className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-indigo-500 px-5 text-xs font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] transition-[color,background-color,transform] duration-150 hover:bg-indigo-400 active:scale-[0.97] disabled:opacity-50 cursor-pointer"
                   >
                     <span>
-                      {isSubmitting
-                        ? "Initializing Pipeline..."
-                        : "Initialize & Scan Repository"}
+                      {isSubmitting ? "Starting…" : "Start deployment"}
                     </span>
                     <ArrowRight className="h-3.5 w-3.5" />
                   </button>

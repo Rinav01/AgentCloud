@@ -90,7 +90,7 @@ export default function GitDiffStudio({
             <button
               type="button"
               onClick={() => setViewMode("unified")}
-              className={`relative inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+              className={`relative inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium transition-colors cursor-pointer ${
                 viewMode === "unified"
                   ? "text-zinc-100"
                   : "text-zinc-400 hover:text-zinc-200"
@@ -119,7 +119,7 @@ export default function GitDiffStudio({
             <button
               type="button"
               onClick={() => setViewMode("split")}
-              className={`relative inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+              className={`relative inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium transition-colors cursor-pointer ${
                 viewMode === "split"
                   ? "text-zinc-100"
                   : "text-zinc-400 hover:text-zinc-200"
@@ -227,7 +227,7 @@ export default function GitDiffStudio({
                     <FileCode className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
                     <span className="truncate">{file.file_path}</span>
                   </span>
-                  <span className="relative z-10 flex shrink-0 items-center gap-1 text-[11px]">
+                  <span className="relative z-10 flex shrink-0 items-center gap-1 text-xs">
                     <span className="text-emerald-400">+{file.insertions}</span>
                     {file.deletions > 0 && (
                       <span className="text-rose-400">-{file.deletions}</span>
@@ -242,12 +242,12 @@ export default function GitDiffStudio({
         {/* Right Diff Panel */}
         <div className="lg:col-span-9">
           {!activeFile ? (
-            <div className="flex flex-col items-center justify-center p-16 text-center text-xs text-zinc-500">
+            <div className="flex flex-col items-center justify-center p-16 text-center text-xs text-zinc-400">
               <Check className="mb-2 h-7 w-7 text-emerald-400" />
               <div className="text-sm font-semibold text-zinc-200">
                 Clean Build — No Code Changes Required
               </div>
-              <p className="mt-1 text-zinc-500">
+              <p className="mt-1 text-zinc-400">
                 All pre-deployment verification gates passed without requiring code patches.
               </p>
             </div>
@@ -269,7 +269,7 @@ export default function GitDiffStudio({
                     {activeFile.file_path}
                   </span>
                   <span
-                    className={`rounded border px-1.5 py-0.5 text-[11px] uppercase ${
+                    className={`rounded border px-1.5 py-0.5 text-xs uppercase ${
                       activeFile.change_type === "added"
                         ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
                         : "border-blue-500/30 bg-blue-500/10 text-blue-400"
@@ -278,7 +278,7 @@ export default function GitDiffStudio({
                     {activeFile.change_type}
                   </span>
                 </div>
-                <div className="flex items-center gap-2 text-[11px]">
+                <div className="flex items-center gap-2 text-xs">
                   <span className="text-emerald-400">
                     +{activeFile.insertions} additions
                   </span>
@@ -313,7 +313,7 @@ export default function GitDiffStudio({
                     key={i}
                     className={`flex items-start gap-3 px-2 py-0.5 ${rowClass}`}
                   >
-                    <span className="w-6 shrink-0 select-none text-right text-[11px] text-zinc-600">
+                    <span className="w-6 shrink-0 select-none text-right text-xs text-zinc-600">
                       {i + 1}
                     </span>
                     <span className="whitespace-pre-wrap break-all">{line}</span>
@@ -326,7 +326,7 @@ export default function GitDiffStudio({
               <div className="grid min-w-[540px] grid-cols-2 divide-x divide-zinc-800 font-mono text-[12px] leading-[19px]">
               {/* Left Column: Original / Deletions */}
               <div className="p-2">
-                <div className="mb-1 border-b border-zinc-800 pb-1 text-[11px] uppercase text-zinc-500">
+                <div className="mb-1 border-b border-zinc-800 pb-1 text-xs uppercase text-zinc-400">
                   Original (Before)
                 </div>
                 {leftSplitLines.map((line, i) => {
@@ -340,7 +340,7 @@ export default function GitDiffStudio({
                           : "text-zinc-400"
                       }`}
                     >
-                      <span className="w-5 shrink-0 select-none text-right text-[11px] text-zinc-600">
+                      <span className="w-5 shrink-0 select-none text-right text-xs text-zinc-600">
                         {i + 1}
                       </span>
                       <span className="whitespace-pre-wrap break-all">{line}</span>
@@ -351,7 +351,7 @@ export default function GitDiffStudio({
 
               {/* Right Column: Patched / Additions */}
               <div className="p-2">
-                <div className="mb-1 border-b border-zinc-800 pb-1 text-[11px] uppercase text-zinc-500">
+                <div className="mb-1 border-b border-zinc-800 pb-1 text-xs uppercase text-zinc-400">
                   Patched (After AI Fix)
                 </div>
                 {rightSplitLines.map((line, i) => {
@@ -365,7 +365,7 @@ export default function GitDiffStudio({
                           : "text-zinc-300"
                       }`}
                     >
-                      <span className="w-5 shrink-0 select-none text-right text-[11px] text-zinc-600">
+                      <span className="w-5 shrink-0 select-none text-right text-xs text-zinc-600">
                         {i + 1}
                       </span>
                       <span className="whitespace-pre-wrap break-all">{line}</span>

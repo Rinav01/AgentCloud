@@ -121,7 +121,7 @@ export default function InteractiveConsolePreview() {
             <span className="truncate font-semibold text-zinc-200 group-hover:underline">
               agentcloud/fastapi-gateway
             </span>
-            <span className="hidden shrink-0 items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-[11px] text-zinc-400 xl:inline-flex">
+            <span className="hidden shrink-0 items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-xs text-zinc-400 xl:inline-flex">
               <GitCommit className="h-2.5 w-2.5" />
               e4b819f
             </span>
@@ -133,7 +133,7 @@ export default function InteractiveConsolePreview() {
             type="button"
             onClick={handleRerun}
             disabled={isSimulating}
-            className="hidden items-center gap-1.5 whitespace-nowrap rounded border border-zinc-800 bg-zinc-900/80 px-2 py-1 font-mono text-[11px] text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-200 sm:inline-flex disabled:opacity-50"
+            className="hidden items-center gap-1.5 whitespace-nowrap rounded border border-zinc-800 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-200 sm:inline-flex disabled:opacity-50"
             title="Replay the example run"
           >
             <RotateCw className={`h-2.5 w-2.5 ${isSimulating ? "animate-spin text-blue-400" : ""}`} />
@@ -170,22 +170,22 @@ export default function InteractiveConsolePreview() {
                   />
                 )}
 
-                <div className="flex items-center justify-between text-[11px]">
+                <div className="flex items-center justify-between text-xs">
                   <span
                     className={`font-medium ${
-                      isActive ? "text-blue-400 font-semibold" : "text-zinc-500 " + s.accent
+                      isActive ? "text-blue-400 font-semibold" : "text-zinc-400 " + s.accent
                     }`}
                   >
                     {s.step}
                   </span>
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
                 </div>
 
                 <p className={`mt-1.5 text-xs font-semibold ${s.color}`}>
                   {s.label}
                 </p>
 
-                <div className="mt-1 flex items-center justify-between text-[11px] text-zinc-500">
+                <div className="mt-1 flex items-center justify-between text-xs text-zinc-400">
                   <span>{s.status}</span>
                   <ExternalLink className="h-2.5 w-2.5 opacity-0 transition-opacity group-hover:opacity-100 text-zinc-400" />
                 </div>
@@ -204,13 +204,13 @@ export default function InteractiveConsolePreview() {
         </div>
 
         {/* Live ANSI Stream Terminal Box */}
-        <div className="rounded-lg border border-zinc-800/80 bg-canvas p-3.5 font-mono text-[11px] leading-relaxed">
-          <div className="mb-2 flex items-center justify-between border-b border-zinc-800/60 pb-2 text-[11px] text-zinc-500">
+        <div className="rounded-lg border border-zinc-800/80 bg-canvas p-3.5 font-mono text-xs leading-relaxed">
+          <div className="mb-2 flex items-center justify-between border-b border-zinc-800/60 pb-2 text-xs text-zinc-400">
             <span className="flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
               <span>Example deployment log</span>
             </span>
-            <span className="text-[11px] text-zinc-600">streamed live</span>
+            <span className="text-xs text-zinc-400">streamed live</span>
           </div>
 
           <div className="space-y-1.5">
@@ -233,11 +233,11 @@ export default function InteractiveConsolePreview() {
                     transition={{ duration: 0.25 }}
                     className="flex items-baseline gap-2.5 hover:bg-zinc-900/40 px-1 py-0.5 rounded transition-colors"
                   >
-                    <span className="shrink-0 text-zinc-600 select-none text-[11px]">
+                    <span className="shrink-0 text-zinc-400 select-none text-xs">
                       {log.time}
                     </span>
                     <span
-                      className={`shrink-0 rounded border px-1.5 py-0.2 font-mono text-[11px] font-semibold tracking-wider ${badgeColor}`}
+                      className={`shrink-0 rounded border px-1.5 py-0.2 font-mono text-xs font-semibold tracking-wider ${badgeColor}`}
                     >
                       {log.level}
                     </span>
@@ -251,7 +251,7 @@ export default function InteractiveConsolePreview() {
           </div>
 
           {/* Terminal Input Prompt Cursor */}
-          <div className="mt-2.5 flex items-center gap-2 pt-2 border-t border-zinc-900 text-zinc-500 text-[11px]">
+          <div className="mt-2.5 flex items-center gap-2 pt-2 border-t border-zinc-900 text-zinc-400 text-xs">
             <span className="text-blue-500 font-bold">&gt;</span>
             <span className="text-zinc-400">Live at </span>
             <span className="text-emerald-400 font-semibold underline underline-offset-2">

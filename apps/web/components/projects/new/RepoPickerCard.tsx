@@ -131,7 +131,7 @@ export default function RepoPickerCard({
                 </button>
               </div>
 
-              <div className="mt-5 border-t border-zinc-800/80 pt-3.5 font-mono text-[11px] text-zinc-500">
+              <div className="mt-5 border-t border-zinc-800/80 pt-3.5 font-mono text-xs text-zinc-400">
                 Or paste any public repository URL via the{" "}
                 <button
                   type="button"
@@ -147,7 +147,7 @@ export default function RepoPickerCard({
             <div>
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/60 px-3 py-2 font-mono text-xs">
                 <div className="flex items-center gap-2">
-                  <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
+                  <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
                   <span className="text-zinc-300">
                     Connected
                     {githubLogin ? ` as @${githubLogin}` : " to GitHub App"}
@@ -158,7 +158,7 @@ export default function RepoPickerCard({
                     href="https://github.com/apps/agentcloud-dev-a34656/installations/new"
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-[11px] text-zinc-400 transition-colors hover:text-zinc-200"
+                    className="inline-flex items-center gap-1 text-xs text-zinc-400 transition-colors hover:text-zinc-200"
                   >
                     <span>Manage Repos</span>
                     <ExternalLink className="h-3 w-3" />
@@ -166,7 +166,7 @@ export default function RepoPickerCard({
                   <button
                     type="button"
                     onClick={onDisconnect}
-                    className="inline-flex items-center gap-1 text-[11px] text-zinc-500 transition-colors hover:text-rose-400 cursor-pointer"
+                    className="inline-flex items-center gap-1 text-xs text-zinc-400 transition-colors hover:text-rose-400 cursor-pointer"
                   >
                     <Unlink className="h-3 w-3" />
                     <span>Disconnect</span>
@@ -175,8 +175,9 @@ export default function RepoPickerCard({
               </div>
 
               <div className="relative mb-3">
-                <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-500" />
+                <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-400" />
                 <input
+                  aria-label="Filter repositories"
                   type="text"
                   placeholder="Filter repositories..."
                   value={search}
@@ -191,7 +192,7 @@ export default function RepoPickerCard({
                     <RepositoryPickerSkeleton count={4} />
                   </div>
                 ) : filtered.length === 0 ? (
-                  <div className="p-6 text-center font-mono text-xs text-zinc-500">
+                  <div className="p-6 text-center font-mono text-xs text-zinc-400">
                     {search
                       ? `No repositories match "${search}".`
                       : "No repositories accessible. Grant access on GitHub."}
@@ -221,7 +222,7 @@ export default function RepoPickerCard({
                               <span className="truncate font-mono font-semibold text-zinc-100">
                                 {repo.full_name}
                               </span>
-                              <span className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-400">
+                              <span className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-xs text-zinc-400">
                                 {repo.private ? (
                                   <>
                                     <Lock className="h-2.5 w-2.5" /> Private
@@ -234,14 +235,14 @@ export default function RepoPickerCard({
                               </span>
                             </div>
                             {repo.description && (
-                              <p className="mt-0.5 line-clamp-1 text-[11px] text-zinc-400">
+                              <p className="mt-0.5 line-clamp-1 text-xs text-zinc-400">
                                 {repo.description}
                               </p>
                             )}
                           </div>
                         </div>
                         <div className="flex shrink-0 items-center justify-between gap-2 pl-6 sm:justify-end sm:pl-0">
-                          <span className="flex items-center gap-1 font-mono text-[11px] text-zinc-500">
+                          <span className="flex items-center gap-1 font-mono text-xs text-zinc-400">
                             <GitBranch className="h-3 w-3" />
                             {repo.default_branch}
                           </span>
@@ -277,7 +278,7 @@ export default function RepoPickerCard({
             />
             <p
               id={`${manualInputId}-hint`}
-              className={`mt-1 text-xs ${manualUrlError ? "text-rose-300" : "text-zinc-500"}`}
+              className={`mt-1 text-xs ${manualUrlError ? "text-rose-300" : "text-zinc-400"}`}
             >
               {manualUrlError || "Supports public GitHub repositories or custom clone URLs."}
             </p>

@@ -75,7 +75,7 @@ export function DeploymentSecretsGate({
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="inline-flex items-center gap-2 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 text-[11px] font-mono text-indigo-300 mb-2">
+          <div className="inline-flex items-center gap-2 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 text-xs font-mono text-indigo-300 mb-2">
             <KeyRound className="h-3 w-3" />
             Step 4 of 7 · Configure Your App Secrets
           </div>
@@ -117,10 +117,11 @@ export function DeploymentSecretsGate({
 
       {showEnvPaste && (
         <div className="rounded-lg border border-indigo-500/30 bg-canvas p-4 space-y-2">
-          <label className="block text-xs font-medium text-zinc-300">
+          <label htmlFor="secrets-gate-env-paste" className="block text-xs font-medium text-zinc-300">
             Paste your <code className="font-mono text-indigo-300">.env</code> contents below to encrypt all variables and auto-resume deployment:
           </label>
           <textarea
+            id="secrets-gate-env-paste"
             rows={4}
             value={envPasteText}
             onChange={(e) => setEnvPasteText(e.target.value)}
@@ -157,7 +158,7 @@ export function DeploymentSecretsGate({
             {savedSecretItems.map((item) => (
               <span
                 key={item.key}
-                className="rounded border border-emerald-500/25 bg-canvas px-2.5 py-1 font-mono text-[11px] text-zinc-200"
+                className="rounded border border-emerald-500/25 bg-canvas px-2.5 py-1 font-mono text-xs text-zinc-200"
               >
                 {item.key}: <span className="text-emerald-300">{item.masked_value}</span>
               </span>
@@ -207,7 +208,7 @@ export function DeploymentSecretsGate({
                   <div className="font-semibold text-zinc-100">
                     Provision a database for this deployment
                   </div>
-                  <div className="mt-0.5 text-[11px] text-zinc-400">
+                  <div className="mt-0.5 text-xs text-zinc-400">
                     Starts isolated postgres:16-alpine container + runs Prisma migrations &amp; seed automatically.
                   </div>
                 </div>
@@ -231,7 +232,7 @@ export function DeploymentSecretsGate({
                   <div className="font-semibold text-zinc-100">
                     Use my own reachable database URL
                   </div>
-                  <div className="mt-0.5 text-[11px] text-zinc-400">
+                  <div className="mt-0.5 text-xs text-zinc-400">
                     Connect to an external Postgres/Neon/RDS URL reachable from the container.
                   </div>
                 </div>
@@ -255,7 +256,7 @@ export function DeploymentSecretsGate({
                   <div className="font-semibold text-zinc-100">
                     No database needed (Skip)
                   </div>
-                  <div className="mt-0.5 text-[11px] text-zinc-400">
+                  <div className="mt-0.5 text-xs text-zinc-400">
                     Skip database provisioning and DATABASE_URL checks for stateless apps.
                   </div>
                 </div>
@@ -263,6 +264,7 @@ export function DeploymentSecretsGate({
             </div>
             {dbMode === "external" && (
               <input
+                aria-label="External database URL"
                 type="text"
                 data-testid="external-db-url-input"
                 value={externalDbUrl}
@@ -286,12 +288,12 @@ export function DeploymentSecretsGate({
               >
                 {item.key}
               </label>
-              <span className="text-[11px] text-zinc-500">
-                Encrypted AES-256-GCM
+              <span className="text-xs text-zinc-400">
+                Encrypted
               </span>
             </div>
             <p className="text-xs text-zinc-300">{item.description}</p>
-            <p className="text-[11px] text-zinc-500">
+            <p className="text-xs text-zinc-400">
               Where to get it: {item.where_to_get}
             </p>
             <input

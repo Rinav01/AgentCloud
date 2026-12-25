@@ -51,7 +51,7 @@ export default function TechnicalDetailsDrawer({
           <Cpu className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
           <span className="font-medium text-zinc-300">{title}</span>
           {streamStatus && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-surface px-2 py-0.5 font-mono text-[11px] text-zinc-400">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-surface px-2 py-0.5 font-mono text-xs text-zinc-400">
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
                   isConnected ? "bg-emerald-400" : "bg-indigo-400"
@@ -62,7 +62,7 @@ export default function TechnicalDetailsDrawer({
           )}
         </span>
 
-        <span className="inline-flex items-center gap-1 font-mono text-[11px] text-zinc-400">
+        <span className="inline-flex items-center gap-1 font-mono text-xs text-zinc-400">
           <span>{open ? "Hide details" : "Inspect internals"}</span>
           {open ? (
             <ChevronUp className="h-3.5 w-3.5" />
@@ -76,7 +76,7 @@ export default function TechnicalDetailsDrawer({
         <div className="space-y-3 border-t border-zinc-800/90 bg-canvas px-4 py-3.5 text-xs">
           {(streamStatus || onReconnectStream || streamError) && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-surface px-3 py-2">
-              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+              <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
                 <span
                   className={`h-2 w-2 rounded-full ${
                     isConnected ? "bg-emerald-400" : "bg-indigo-400"
@@ -94,7 +94,7 @@ export default function TechnicalDetailsDrawer({
                 <button
                   type="button"
                   onClick={onReconnectStream}
-                  className="inline-flex h-7 items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 font-mono text-[11px] text-zinc-300 transition-colors hover:border-zinc-700 hover:text-white cursor-pointer"
+                  className="inline-flex h-7 items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 font-mono text-xs text-zinc-300 transition-colors hover:border-zinc-700 hover:text-white cursor-pointer"
                 >
                   <RotateCw className="h-3 w-3" />
                   <span>Reconnect SSE</span>
@@ -110,7 +110,7 @@ export default function TechnicalDetailsDrawer({
                   key={item.label}
                   className="rounded-lg border border-zinc-800/80 bg-surface px-3 py-2"
                 >
-                  <dt className="font-mono text-[11px] uppercase tracking-wider text-zinc-500">
+                  <dt className="font-mono text-xs uppercase tracking-wider text-zinc-400">
                     {item.label}
                   </dt>
                   <dd className="mt-0.5 truncate font-mono text-xs text-zinc-200">

@@ -59,7 +59,7 @@ export default function PipelineStatusStrip({
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1" role="status">
         <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${DOT_CLASS[desc.accent] ?? DOT_CLASS.blue}`} />
         <span className="text-sm font-semibold text-zinc-100">{desc.headline}</span>
-        <span className="text-xs text-zinc-500">{desc.stepLabel}</span>
+        <span className="text-xs text-zinc-400">{desc.stepLabel}</span>
         {elapsedLabel && (
           <span className="inline-flex items-center gap-1 font-mono text-xs text-zinc-400">
             <Clock className="h-3.5 w-3.5" aria-hidden="true" />

@@ -147,7 +147,7 @@ function ProjectSettingsContent() {
             const detail = missingMap.get(m);
             return {
               key: m,
-              value: "Not configured (Required by AST scan)",
+              value: "Not configured (your code needs this)",
               environments: ["Production"] as Array<"Production" | "Preview" | "Development">,
               revealed: true,
               description: detail?.description,
@@ -402,9 +402,9 @@ function ProjectSettingsContent() {
           {/* Animated AES-256-GCM Vault & Pipeline Status Hero */}
           <div className="grid grid-cols-1 items-center gap-5 rounded-2xl border border-zinc-800 bg-surface p-4 sm:p-6 lg:grid-cols-12">
             <div className="space-y-3 lg:col-span-7">
-              <div className="inline-flex items-center gap-2 rounded-full border border-indigo-500/35 bg-indigo-500/10 px-3 py-1 font-mono text-[11px] font-semibold text-indigo-300">
+              <div className="inline-flex items-center gap-2 rounded-full border border-indigo-500/35 bg-indigo-500/10 px-3 py-1 font-mono text-xs font-semibold text-indigo-300">
                 <ShieldCheck className="h-3.5 w-3.5 text-indigo-400" />
-                <span>AES-256-GCM ENCRYPTED APP VAULT</span>
+                <span>ENCRYPTED SECRETS</span>
               </div>
               <h2 className="font-heading text-lg font-bold tracking-tight text-zinc-50 sm:text-xl">
                 {deployment?.state === "RUNNING" || deployment?.state === "LIVE"
@@ -457,13 +457,14 @@ function ProjectSettingsContent() {
                   <h3 className="text-xs font-semibold text-zinc-100">
                     Database Connection Required (<code className="font-mono text-indigo-300">{missingDbSecret.key}</code>)
                   </h3>
-                  <p className="mt-0.5 text-[11px] text-zinc-400">
+                  <p className="mt-0.5 text-xs text-zinc-400">
                     The repository scanner detected a missing external database URL. Test reachability and save it securely to unblock deployment.
                   </p>
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <input
+                  aria-label="Database URL"
                   type="password"
                   value={dbUriInput}
                   onChange={(e) => setDbUriInput(e.target.value)}
@@ -491,7 +492,7 @@ function ProjectSettingsContent() {
                 </button>
               </div>
               {dbProbeResult && (
-                <p className={`text-[11px] font-mono ${dbProbeResult.ok ? "text-emerald-400" : "text-rose-300"}`}>
+                <p className={`text-xs font-mono ${dbProbeResult.ok ? "text-emerald-400" : "text-rose-300"}`}>
                   {dbProbeResult.msg}
                 </p>
               )}
@@ -605,10 +606,11 @@ function ProjectSettingsContent() {
             <form onSubmit={handleSaveGeneral} className="mt-4 space-y-4">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-300">
+                  <label htmlFor="settings-name" className="mb-1 block text-xs font-medium text-zinc-300">
                     Workspace Name
                   </label>
                   <input
+                    id="settings-name"
                     type="text"
                     required
                     readOnly={!hasProjectRow}
@@ -618,10 +620,11 @@ function ProjectSettingsContent() {
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-300">
+                  <label htmlFor="settings-repo" className="mb-1 block text-xs font-medium text-zinc-300">
                     GitHub Repository
                   </label>
                   <input
+                    id="settings-repo"
                     type="text"
                     readOnly
                     value={repoUrl}
@@ -632,10 +635,11 @@ function ProjectSettingsContent() {
 
               {hasProjectRow && (
               <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-300">
+                <label htmlFor="settings-description" className="mb-1 block text-xs font-medium text-zinc-300">
                   Description
                 </label>
                 <textarea
+                  id="settings-description"
                   rows={2}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
@@ -664,11 +668,12 @@ function ProjectSettingsContent() {
           <div className="rounded-xl border border-rose-500/30 bg-rose-950/10 p-5">
             <h3 className="text-sm font-semibold text-rose-300">Danger Zone</h3>
             <p className="mt-1 text-xs text-zinc-400">
-              Permanently teardown container instances, delete Traefik ingress routes, and purge audit history. Type{" "}
+              This permanently stops your app, removes its web address and deletes its history. Type{" "}
               <code className="break-all font-mono text-zinc-200">{id}</code> below to confirm.
             </p>
             <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
               <input
+                aria-label="Type the project ID to confirm deletion"
                 type="text"
                 value={confirmDeleteText}
                 onChange={(e) => setConfirmDeleteText(e.target.value)}

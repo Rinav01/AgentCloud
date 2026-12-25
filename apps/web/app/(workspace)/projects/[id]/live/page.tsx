@@ -169,7 +169,7 @@ function LiveDeploymentConfirmationContent() {
               </span>
               <Link
                 href={newDeployFailed || newDeployWaiting ? `/projects/${id}` : `/projects/${id}/deploy`}
-                className="font-mono text-[11px] text-blue-300 underline underline-offset-4 hover:text-blue-200"
+                className="font-mono text-xs text-blue-300 underline underline-offset-4 hover:text-blue-200"
               >
                 {newDeployFailed ? "See what went wrong" : newDeployWaiting ? "See what's needed" : "Watch progress"}
               </Link>
@@ -259,7 +259,7 @@ function LiveDeploymentConfirmationContent() {
 
                 {liveUrl && (
                   <div className="relative z-10 mt-6 rounded-xl border border-emerald-500/30 bg-canvas/95 p-4 sm:p-5">
-                    <div className="mb-2 font-mono text-[11px] uppercase tracking-wider text-emerald-400/90">
+                    <div className="mb-2 font-mono text-xs uppercase tracking-wider text-emerald-400/90">
                       {isPreviousRevisionLive ? "Previous Version Address" : "Verified Live Endpoint"}
                     </div>
                     <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -314,7 +314,7 @@ function LiveDeploymentConfirmationContent() {
               </div>
 
               <TechnicalDetailsDrawer
-                title="Live Runtime & Ingress Telemetry"
+                title="Technical details"
                 items={[
                   { label: "Deployment ID", value: id },
                   { label: "Runtime Container", value: containerId || "Not reported" },

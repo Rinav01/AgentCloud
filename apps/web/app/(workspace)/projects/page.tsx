@@ -263,7 +263,7 @@ export default function ProjectsPage() {
         tone: "success",
         title: `Deleted ${target.name}`,
         description:
-          "Containers, ingress routes, and encrypted secrets were removed.",
+          "Its app, web address and secrets were removed.",
       });
     } catch (err) {
       const friendly = toFriendlyError(err);
@@ -300,7 +300,7 @@ export default function ProjectsPage() {
                 onClick={() => handleStatusChange("All")}
                 className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1 text-zinc-300 transition-colors hover:border-line-hover cursor-pointer"
               >
-                <span className="text-zinc-500">Total</span>
+                <span className="text-zinc-400">Total</span>
                 <span className="font-semibold text-zinc-100">{stats.total}</span>
               </button>
               <button
@@ -308,8 +308,8 @@ export default function ProjectsPage() {
                 onClick={() => handleStatusChange("Deployed")}
                 className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1 text-zinc-300 transition-colors hover:border-emerald-500/40 cursor-pointer"
               >
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                <span className="text-zinc-500">Live</span>
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                <span className="text-zinc-400">Live</span>
                 <span className="font-semibold text-emerald-300">
                   {stats.deployed}
                 </span>
@@ -320,8 +320,8 @@ export default function ProjectsPage() {
                   onClick={() => handleStatusChange("Stopped")}
                   className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1 text-zinc-300 transition-colors hover:border-zinc-500/40 cursor-pointer"
                 >
-                  <span className="h-1.5 w-1.5 rounded-full bg-zinc-500" />
-                  <span className="text-zinc-500">Stopped</span>
+                  <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-zinc-500" />
+                  <span className="text-zinc-400">Stopped</span>
                   <span className="font-semibold text-zinc-300">
                     {stats.stopped}
                   </span>
@@ -332,8 +332,8 @@ export default function ProjectsPage() {
                 onClick={() => handleStatusChange("Processing")}
                 className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1 text-zinc-300 transition-colors hover:border-blue-500/40 cursor-pointer"
               >
-                <span className="h-1.5 w-1.5 rounded-full bg-blue-400" />
-                <span className="text-zinc-500">Active</span>
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-blue-400" />
+                <span className="text-zinc-400">Active</span>
                 <span className="font-semibold text-blue-300">
                   {stats.processing}
                 </span>
@@ -343,8 +343,8 @@ export default function ProjectsPage() {
                 onClick={() => handleStatusChange("NeedsAttention")}
                 className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1 text-zinc-300 transition-colors hover:border-amber-500/40 cursor-pointer"
               >
-                <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-                <span className="text-zinc-500">Attention</span>
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+                <span className="text-zinc-400">Attention</span>
                 <span className="font-semibold text-amber-300">
                   {stats.attention}
                 </span>
@@ -390,8 +390,9 @@ export default function ProjectsPage() {
         <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <div className="flex flex-1 flex-wrap items-center gap-2.5">
             <div className="relative w-full sm:w-64">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
               <input
+                aria-label="Filter projects"
                 ref={searchInputRef}
                 id="projects-search-input"
                 type="text"
@@ -401,7 +402,7 @@ export default function ProjectsPage() {
                   gridFlip.capture();
                   setSearchTerm(e.target.value);
                 }}
-                className="h-9 w-full rounded-lg border border-line bg-surface pl-9 pr-3 font-mono text-xs text-zinc-200 placeholder:text-zinc-500 transition-colors focus:border-indigo-500/60 focus:outline-none"
+                className="h-9 w-full rounded-lg border border-line bg-surface pl-9 pr-3 font-mono text-xs text-zinc-200 placeholder:text-zinc-400 transition-colors focus:border-indigo-500/60 focus:outline-none"
               />
             </div>
 
@@ -500,13 +501,13 @@ export default function ProjectsPage() {
               data-testid="deployments-list-panel"
               className="flex flex-col overflow-hidden rounded-xl border border-line bg-surface"
             >
-              <div className="flex items-center justify-between border-b border-line-subtle bg-raised px-4 py-2.5 font-mono text-[11px] text-zinc-400 lg:hidden">
+              <div className="flex items-center justify-between border-b border-line-subtle bg-raised px-4 py-2.5 font-mono text-xs text-zinc-400 lg:hidden">
                 <span>Deployment</span>
                 <span>Status &amp; Workspace</span>
               </div>
               <div
                 data-testid="projects-table-header"
-                className={`hidden border-b border-line-subtle bg-raised px-4 py-2.5 font-mono text-[11px] text-zinc-400 lg:grid lg:items-center ${PROJECT_LIST_DESKTOP_COLS}`}
+                className={`hidden border-b border-line-subtle bg-raised px-4 py-2.5 font-mono text-xs text-zinc-400 lg:grid lg:items-center ${PROJECT_LIST_DESKTOP_COLS}`}
               >
                 <span>Deployment &amp; Repository</span>
                 <span>Endpoint</span>
@@ -535,7 +536,7 @@ export default function ProjectsPage() {
                   />
                 ))}
               </div>
-              <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-line-subtle bg-sunken/70 px-4 py-2.5 font-mono text-[11px] text-zinc-500">
+              <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-line-subtle bg-sunken/70 px-4 py-2.5 font-mono text-xs text-zinc-400">
                 <span className="tabular-nums">
                   Showing {filteredProjects.length} of {projects.length}{" "}
                   {projects.length === 1 ? "deployment" : "deployments"}
@@ -576,14 +577,14 @@ export default function ProjectsPage() {
               aria-label="Deployments list"
               className="flex flex-col overflow-hidden rounded-xl border border-line bg-surface"
             >
-              <div className="flex items-center justify-between border-b border-line-subtle bg-raised px-4 py-2.5 font-mono text-[11px] text-zinc-400">
+              <div className="flex items-center justify-between border-b border-line-subtle bg-raised px-4 py-2.5 font-mono text-xs text-zinc-400">
                 <span>Deployments</span>
-                <span className="tabular-nums text-zinc-500">0 active</span>
+                <span className="tabular-nums text-zinc-400">0 active</span>
               </div>
 
               <div className="flex flex-1 flex-col justify-between gap-8 p-6 sm:p-8">
                 <div className="max-w-xl space-y-3">
-                  <span className="inline-flex items-center gap-1.5 rounded-md border border-line bg-sunken px-2.5 py-1 font-mono text-[11px] text-zinc-400">
+                  <span className="inline-flex items-center gap-1.5 rounded-md border border-line bg-sunken px-2.5 py-1 font-mono text-xs text-zinc-400">
                     <FolderGit2 className="h-3.5 w-3.5 text-indigo-400" />
                     Workspace ready
                   </span>
@@ -613,19 +614,19 @@ export default function ProjectsPage() {
 
                 <div className="grid grid-cols-1 gap-3 border-t border-line-subtle pt-6 sm:grid-cols-3">
                   <div className="rounded-lg border border-line-subtle bg-sunken/70 p-3.5">
-                    <p className="font-mono text-[11px] text-indigo-300">01 &middot; Detect stack</p>
+                    <p className="font-mono text-xs text-indigo-300">01 &middot; Detect stack</p>
                     <p className="mt-1 text-xs leading-relaxed text-zinc-400">
                       Identifies framework, port, build command, and required secrets.
                     </p>
                   </div>
                   <div className="rounded-lg border border-line-subtle bg-sunken/70 p-3.5">
-                    <p className="font-mono text-[11px] text-blue-300">02 &middot; Sandbox &amp; repair</p>
+                    <p className="font-mono text-xs text-blue-300">02 &middot; Sandbox &amp; repair</p>
                     <p className="mt-1 text-xs leading-relaxed text-zinc-400">
                       Runs isolated container builds and auto-patches failing checks.
                     </p>
                   </div>
                   <div className="rounded-lg border border-line-subtle bg-sunken/70 p-3.5">
-                    <p className="font-mono text-[11px] text-emerald-300">03 &middot; Verified HTTPS</p>
+                    <p className="font-mono text-xs text-emerald-300">03 &middot; Verified HTTPS</p>
                     <p className="mt-1 text-xs leading-relaxed text-zinc-400">
                       Routes live traffic only after HTTP health checks pass.
                     </p>
@@ -633,7 +634,7 @@ export default function ProjectsPage() {
                 </div>
               </div>
 
-              <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-line-subtle bg-sunken/70 px-4 py-2.5 font-mono text-[11px] text-zinc-500">
+              <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-line-subtle bg-sunken/70 px-4 py-2.5 font-mono text-xs text-zinc-400">
                 <span className="tabular-nums">Showing 0 of 0 deployments</span>
                 <span className="hidden sm:inline">Press / to filter once deployed</span>
               </div>
@@ -652,24 +653,24 @@ export default function ProjectsPage() {
               >
                 <div className="flex items-center justify-between border-b border-line-subtle bg-raised px-4 py-2.5">
                   <h2 className="text-[13px] font-medium text-zinc-200">Project inspector</h2>
-                  <span className="font-mono text-[11px] text-zinc-500">Standby</span>
+                  <span className="font-mono text-xs text-zinc-400">Standby</span>
                 </div>
                 <div className="space-y-3 p-4">
                   <p className="text-xs leading-relaxed text-zinc-400">
                     Select any deployment to inspect live container health, endpoints, and build
                     history.
                   </p>
-                  <dl className="divide-y divide-line-subtle rounded-lg border border-line-subtle bg-sunken/60 px-3 font-mono text-[11px]">
+                  <dl className="divide-y divide-line-subtle rounded-lg border border-line-subtle bg-sunken/60 px-3 font-mono text-xs">
                     <div className="flex items-center justify-between py-2">
-                      <dt className="text-zinc-500">Endpoint</dt>
+                      <dt className="text-zinc-400">Endpoint</dt>
                       <dd className="text-zinc-600">&mdash;</dd>
                     </div>
                     <div className="flex items-center justify-between py-2">
-                      <dt className="text-zinc-500">Runtime</dt>
+                      <dt className="text-zinc-400">Runtime</dt>
                       <dd className="text-zinc-600">&mdash;</dd>
                     </div>
                     <div className="flex items-center justify-between py-2">
-                      <dt className="text-zinc-500">Build hash</dt>
+                      <dt className="text-zinc-400">Build hash</dt>
                       <dd className="text-zinc-600">&mdash;</dd>
                     </div>
                   </dl>

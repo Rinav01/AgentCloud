@@ -79,6 +79,15 @@ const STAGES: StageDefinition[] = [
   },
 ];
 
+// Spoken status for each stage: the icons and dots only show it visually.
+const STAGE_STATUS_TEXT: Record<string, string> = {
+  completed: "completed",
+  active: "in progress",
+  gate: "waiting for you",
+  failed: "failed",
+  pending: "not started",
+};
+
 export default function PipelineStageStepper({
   currentState,
   projectId,
@@ -209,7 +218,7 @@ export default function PipelineStageStepper({
 
           let cardBorder = "border-zinc-800/80 bg-zinc-950/40";
           let titleColor = "text-zinc-400";
-          let subtextColor = "text-zinc-500";
+          let subtextColor = "text-zinc-400";
 
           if (status === "completed") {
             cardBorder = "border-zinc-800 bg-zinc-900/50";
@@ -325,11 +334,12 @@ export default function PipelineStageStepper({
                       <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
                     )
                   )}
+                  <span className="sr-only">{STAGE_STATUS_TEXT[status] ?? status}</span>
                   {status === "active" && (
-                    <span className="flex items-center gap-1.5 font-mono text-[11px] text-blue-400">
-                      <span className="relative flex h-2 w-2">
+                    <span className="flex items-center gap-1.5 font-mono text-xs text-blue-400">
+                      <span aria-hidden="true" className="relative flex h-2 w-2">
                         <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-400 opacity-75" />
-                        <span className="relative inline-flex h-2 w-2 rounded-full bg-blue-500" />
+                        <span aria-hidden="true" className="relative inline-flex h-2 w-2 rounded-full bg-blue-500" />
                       </span>
                     </span>
                   )}
@@ -350,7 +360,7 @@ export default function PipelineStageStepper({
 
               <div className="mt-1.5 flex items-center justify-between gap-2">
                 <span
-                  className={`truncate font-mono text-[11px] ${subtextColor}`}
+                  className={`truncate font-mono text-xs ${subtextColor}`}
                 >
                   {subtext}
                 </span>
@@ -364,7 +374,7 @@ export default function PipelineStageStepper({
                         e.stopPropagation();
                         onOpenGateModal();
                       }}
-                      className="shrink-0 rounded bg-indigo-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-indigo-500 cursor-pointer"
+                      className="shrink-0 rounded bg-indigo-600 px-2 py-0.5 text-xs font-semibold text-white hover:bg-indigo-500 cursor-pointer"
                     >
                       Review Gate
                     </button>

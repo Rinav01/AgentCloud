@@ -103,7 +103,7 @@ export function FleetHealthGauge({
     >
       <div className="flex items-center justify-between border-b border-line-subtle bg-raised px-4 py-2.5">
         <h2 className="text-[13px] font-medium text-zinc-200">Fleet health</h2>
-        <span className="font-mono text-[11px] tabular-nums text-zinc-500">
+        <span className="font-mono text-xs tabular-nums text-zinc-400">
           {total} {total === 1 ? "project" : "projects"}
         </span>
       </div>
@@ -172,7 +172,7 @@ export function FleetHealthGauge({
                 total > 0 ? "text-zinc-50" : "text-zinc-300"
               )}
             />
-            <span className="mt-1 font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+            <span className="mt-1 font-mono text-xs uppercase tracking-wider text-zinc-400">
               live
             </span>
           </div>
@@ -188,13 +188,13 @@ export function FleetHealthGauge({
                 <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", b.dot)} aria-hidden="true" />
                 <span className="min-w-0 flex-1 truncate text-left">{b.label}</span>
                 <span className="font-mono text-xs tabular-nums text-zinc-200">{count}</span>
-                <span className="w-9 text-right font-mono text-[11px] tabular-nums text-zinc-500">{pct}%</span>
+                <span className="w-9 text-right font-mono text-xs tabular-nums text-zinc-400">{pct}%</span>
               </>
             );
             // Nothing to filter (no handler or no projects yet): plain rows, not buttons.
             if (!onFilter || total === 0) {
               return (
-                <li key={b.key} className="flex items-center gap-2 px-2 py-1 text-[13px] text-zinc-500">
+                <li key={b.key} className="flex items-center gap-2 px-2 py-1 text-[13px] text-zinc-400">
                   {content}
                 </li>
               );
@@ -274,11 +274,11 @@ export function FleetHealthPreview({ className }: { className?: string }) {
         </svg>
         <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center leading-none">
           <span className="font-heading text-3xl font-semibold tabular-nums text-zinc-300">0%</span>
-          <span className="mt-1.5 text-[11px] text-zinc-500">live</span>
+          <span className="mt-1.5 text-xs text-zinc-400">live</span>
         </div>
       </div>
 
-      <ul className="mt-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs text-zinc-500">
+      <ul className="mt-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs text-zinc-400">
         {BUCKETS.map((b) => (
           <li key={b.key} className="flex items-center gap-1.5">
             <span className={cn("h-1.5 w-1.5 rounded-full opacity-70", b.dot)} aria-hidden="true" />
