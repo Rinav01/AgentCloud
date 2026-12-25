@@ -441,7 +441,7 @@ async def logout(
 
 
 # ---------------------------------------------------------------------------
-# Sign in with GitHub (separate GitHub OAuth App: GITHUB_LOGIN_CLIENT_ID/SECRET)
+# Sign in with GitHub (separate login GitHub App: GITHUB_LOGIN_CLIENT_ID/SECRET, never the repo-access app)
 # ---------------------------------------------------------------------------
 
 GITHUB_LOGIN_STATE_COOKIE = (
@@ -591,8 +591,9 @@ async def github_login_callback(
     try:
         user_token = await exchange_oauth_code(
             code,
-            client_id=settings.GITHUB_LOGIN_CLIENT_ID,
-            client_secret=settings.GITHUB_LOGIN_CLIENT_SECRET,
+            # Never None: None would mean the repository-access app's credentials (see exchange_oauth_code).
+            client_id=settings.GITHUB_LOGIN_CLIENT_ID or "",
+            client_secret=settings.GITHUB_LOGIN_CLIENT_SECRET or "",
             redirect_uri=_github_login_redirect_uri(),
         )
         gh_user = await get_authenticated_user(user_token)

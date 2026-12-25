@@ -104,11 +104,16 @@ async def exchange_oauth_code(
 ) -> str:
     """Exchange the ``code`` GitHub appends to the callback URL for a user access token.
 
-    Defaults to the GitHub App's client credentials; "Sign in with GitHub" passes its own OAuth App's.
+    Omitted credentials (``None``) mean the repository-access GitHub App's. "Sign in with GitHub" passes the
+    login app's; an empty value there is an error, never a silent switch to the repository-access app.
     """
+    resolved_id = settings.GITHUB_CLIENT_ID if client_id is None else client_id
+    resolved_secret = settings.GITHUB_CLIENT_SECRET if client_secret is None else client_secret
+    if not resolved_id or not resolved_secret:
+        raise GitHubError("OAuth client credentials are not configured")
     data = {
-        "client_id": client_id or settings.GITHUB_CLIENT_ID,
-        "client_secret": client_secret or settings.GITHUB_CLIENT_SECRET,
+        "client_id": resolved_id,
+        "client_secret": resolved_secret,
         "code": code,
     }
     if redirect_uri:

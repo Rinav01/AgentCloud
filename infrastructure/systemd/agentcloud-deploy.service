@@ -1,0 +1,14 @@
+[Unit]
+Description=AgentCloud continuous deployment (deploys origin/main after CI passes)
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+# __ROOT__ and __NODE_BIN__ are substituted by scripts/install-deploy-timer.sh
+WorkingDirectory=__ROOT__
+Environment=AGENTCLOUD_MODE=prod
+Environment=NEXT_PUBLIC_APPS_DOMAIN=kiitroboticsociety.in
+Environment=PATH=__NODE_BIN__:/usr/local/bin:/usr/bin:/bin
+ExecStart=__ROOT__/scripts/deploy-production.sh
+# A frontend build can take a few minutes.
+TimeoutStartSec=30min

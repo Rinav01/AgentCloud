@@ -217,7 +217,9 @@ jobs:
         run: python -m pytest tests/integration -v --tb=short
 
   deploy:
-    # Optional: set repository variable DEPLOY_ENABLED=true and the secrets below.
+    # Optional, for Docker-only servers in /opt/agentcloud: set repository variable DEPLOY_ENABLED=true
+    # and the secrets below. The krs-server-1 production deploys itself instead (pull-based, after this
+    # workflow passes): scripts/deploy-production.sh, docs/deployment/auto-deploy.md.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
