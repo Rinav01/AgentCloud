@@ -74,6 +74,34 @@ async def get_installation_repositories(
     return await asyncio.to_thread(_fetch)
 
 
+async def get_repository_branches(
+    installation_id: int,
+    full_name: str,
+    max_pages: int = 3,
+) -> tuple[list[str], bool]:
+    """Branch names of a repository the installation can see, read-only.
+
+    Returns (names, truncated). At most ``max_pages`` pages of 100 are read;
+    ``truncated`` is True when the last page was full, so there may be more.
+    Listing branches needs only the Metadata permission every installation has.
+    """
+    access_token = (await get_installation_token(installation_id))["token"]
+    url = f"{settings.GITHUB_API_URL}/repos/{full_name}/branches"
+
+    def _fetch() -> tuple[list[str], bool]:
+        names: list[str] = []
+        for page in range(1, max_pages + 1):
+            batch = _call("GET", url, headers=_headers(access_token), params={"per_page": 100, "page": page}).json()
+            if not isinstance(batch, list):
+                break
+            names.extend(str(b["name"]) for b in batch if isinstance(b, dict) and b.get("name"))
+            if len(batch) < 100:
+                return names, False
+        return names, True
+
+    return await asyncio.to_thread(_fetch)
+
+
 async def get_installation_repository(installation_id: int, repository_id: int) -> dict | None:
     repositories = await get_installation_repositories(installation_id)
     return next((repo for repo in repositories if repo["id"] == repository_id), None)

@@ -6,6 +6,7 @@ import {
   validateManualRepo,
   validateRepoFolder,
 } from "../../lib/projects/wizardValidation";
+import { TestQueryProvider } from "../testUtils";
 
 const push = vi.fn();
 
@@ -73,7 +74,7 @@ describe("deploy wizard", () => {
 
   async function renderWizard() {
     const { default: NewProjectPage } = await import("../../app/(workspace)/projects/new/page");
-    render(<NewProjectPage />);
+    render(<NewProjectPage />, { wrapper: TestQueryProvider });
     fireEvent.click(await screen.findByRole("button", { name: "Git URL" }));
   }
 

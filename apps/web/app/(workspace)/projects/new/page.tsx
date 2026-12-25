@@ -9,7 +9,6 @@ import {
   ArrowLeft,
   ChevronRight,
   CheckCircle2,
-  GitBranch,
   FolderTree,
   ShieldCheck,
   RefreshCw,
@@ -41,6 +40,7 @@ import { githubConnectionErrorMessage } from "@/lib/github/connectionErrors";
 import { isMissingResource } from "@/lib/errors/isMissingResource";
 import { toFriendlyError } from "@/lib/errors/friendlyError";
 import { clearWizardDraft, loadWizardDraft, saveWizardDraft } from "@/lib/projects/wizardDraft";
+import BranchPicker from "@/components/projects/new/BranchPicker";
 
 function NewProjectContent() {
   const router = useRouter();
@@ -756,50 +756,28 @@ function NewProjectContent() {
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div>
-                      <label htmlFor="wizard-branch" className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-300">
-                        <GitBranch className="h-3.5 w-3.5 text-zinc-400" aria-hidden />
-                        <span>{archMode === "DUAL" ? "Backend Branch" : "Production Branch"}</span>
-                      </label>
-                      <input
-                        id="wizard-branch"
-                        type="text"
-                        value={branch}
-                        onChange={(e) => setBranch(e.target.value)}
-                        placeholder="main"
-                        aria-invalid={Boolean(fieldError("branch"))}
-                        aria-describedby="wizard-branch-msg"
-                        className={`h-10 w-full rounded-lg border bg-canvas px-3 font-mono text-xs text-zinc-100 focus:outline-none ${
-                          fieldError("branch") ? "border-rose-500/60 focus:border-rose-400" : "border-zinc-800 focus:border-zinc-600"
-                        }`}
-                      />
-                      <p id="wizard-branch-msg" className={`mt-1 text-xs ${fieldError("branch") ? "text-rose-300" : "text-zinc-400"}`}>
-                        {fieldError("branch") || null}
-                      </p>
-                    </div>
+                    <BranchPicker
+                      key={`backend-${selectedRepo?.id ?? "none"}`}
+                      id="wizard-branch"
+                      label={archMode === "DUAL" ? "Backend Branch" : "Production Branch"}
+                      value={branch}
+                      onChange={setBranch}
+                      error={fieldError("branch")}
+                      repositoryId={inputMode === "SELECT" ? selectedRepo?.id ?? null : null}
+                      canList={inputMode === "SELECT" && Boolean(selectedRepo && installationId)}
+                    />
 
                   {archMode === "DUAL" && (
-                    <div>
-                      <label htmlFor="wizard-frontendBranch" className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-300">
-                        <GitBranch className="h-3.5 w-3.5 text-zinc-400" aria-hidden />
-                        <span>Frontend Branch</span>
-                      </label>
-                      <input
-                        id="wizard-frontendBranch"
-                        type="text"
-                        value={frontendBranch}
-                        onChange={(e) => setFrontendBranch(e.target.value)}
-                        placeholder="main"
-                        aria-invalid={Boolean(fieldError("frontendBranch"))}
-                        aria-describedby="wizard-frontendBranch-msg"
-                        className={`h-10 w-full rounded-lg border bg-canvas px-3 font-mono text-xs text-zinc-100 focus:outline-none ${
-                          fieldError("frontendBranch") ? "border-rose-500/60 focus:border-rose-400" : "border-zinc-800 focus:border-zinc-600"
-                        }`}
-                      />
-                      <p id="wizard-frontendBranch-msg" className={`mt-1 text-xs ${fieldError("frontendBranch") ? "text-rose-300" : "text-zinc-400"}`}>
-                        {fieldError("frontendBranch") || null}
-                      </p>
-                    </div>
+                    <BranchPicker
+                      key={`frontend-${selectedFrontendRepo?.id ?? "none"}`}
+                      id="wizard-frontendBranch"
+                      label="Frontend Branch"
+                      value={frontendBranch}
+                      onChange={setFrontendBranch}
+                      error={fieldError("frontendBranch")}
+                      repositoryId={frontendInputMode === "SELECT" ? selectedFrontendRepo?.id ?? null : null}
+                      canList={frontendInputMode === "SELECT" && Boolean(selectedFrontendRepo && installationId)}
+                    />
                   )}
                 </div>
 

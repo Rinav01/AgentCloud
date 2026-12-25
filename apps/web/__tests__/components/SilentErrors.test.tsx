@@ -6,6 +6,7 @@ import { servicesApi } from "../../lib/api/servicesApi";
 import { projectsApi } from "../../lib/api/projectsApi";
 import { deploymentsApi } from "../../lib/api/deploymentsApi";
 import GatekeeperModal from "../../components/deployment/GatekeeperModal";
+import { TestQueryProvider } from "../testUtils";
 
 // P1 #7: when something fails, the user is told. A failure is never shown as
 // "not found", "no repositories", "no secrets" or "disconnected".
@@ -136,7 +137,7 @@ describe("Settings", () => {
 describe("Deploy wizard", () => {
   async function renderWizard() {
     const { default: NewProjectPage } = await import("../../app/(workspace)/projects/new/page");
-    render(<NewProjectPage />);
+    render(<NewProjectPage />, { wrapper: TestQueryProvider });
   }
 
   it("a failed repository list says so, with Try again, instead of looking empty", async () => {

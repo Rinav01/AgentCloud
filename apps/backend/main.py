@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi import Path as PathParam
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
@@ -30,6 +31,7 @@ from github_auth import (
     get_installation_repositories,
     get_installation_repository,
     get_installation_token,
+    get_repository_branches,
     get_user_installation_ids,
 )
 from rate_limit import rate_limited, rate_limited_ip
@@ -740,6 +742,33 @@ async def github_repositories(session: SessionRecord = Depends(get_current_sessi
         logger.warning("Repository discovery unavailable for installation %s", session.installation_id)
         return {"repositories": [], "connected": False}
     return {"repositories": [format_repository(repo) for repo in repositories], "connected": True}
+
+
+@app.get("/github/repositories/{repository_id}/branches")
+async def github_repository_branches(
+    repository_id: int = PathParam(..., gt=0),
+    session: SessionRecord = Depends(get_current_session),
+):
+    """Branches of one repository from the session's installation, default branch first.
+
+    Only repositories the installation can see are listed (404 otherwise), so a
+    user can't read branches of repositories they can't deploy.
+    """
+    if not session.installation_id or session.installation_id <= 0:
+        return {"branches": [], "default_branch": None, "truncated": False, "connected": False}
+    try:
+        repo = await get_installation_repository(session.installation_id, repository_id)
+        if not repo:
+            raise HTTPException(status_code=404, detail="This repository isn't available through your GitHub connection")
+        names, truncated = await get_repository_branches(session.installation_id, repo["full_name"])
+    except HTTPException:
+        raise
+    except GitHubError:
+        logger.warning("Branch listing unavailable for installation %s", session.installation_id)
+        raise HTTPException(status_code=502, detail="Couldn't load branches from GitHub. Please try again.")
+    default = repo.get("default_branch")
+    branches = ([default] if default else []) + [n for n in names if n != default]
+    return {"branches": branches, "default_branch": default, "truncated": truncated, "connected": True}
 
 
 @app.get("/github/token")

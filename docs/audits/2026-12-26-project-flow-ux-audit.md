@@ -33,7 +33,7 @@
 | P2 Raw state names | **Fixed.** Sandbox view, remediation panel, live card and project preview show plain state labels |
 | P2 Timer | **Fixed** (clarity batch): "12m 34s" |
 | P2 Initialize button | **Fixed.** "Start deployment" everywhere, including the e2e spec |
-| P2 Branch free text | **Open.** Needs a backend endpoint that lists a repository's branches |
+| P2 Branch free text | **Fixed** (`ux/branch-picker`). New read-only `GET /github/repositories/{id}/branches` lists branches of repositories in the session's installation (404 otherwise), default first. Step 2 shows a dropdown with a "Type a branch name…" option, and falls back to the text box for pasted URLs, demo repos, load failures and branches not in the list |
 | P2 Refreshing loses the wizard | **Fixed.** Draft kept in sessionStorage (no secrets, validated on load) until the deployment is created or a fresh session starts |
 | A11y Labels | **Fixed.** Every field in the flow has a linked label or an aria-label |
 | A11y Approval dialog | **Fixed.** Dialog role, aria-modal and Escape (honesty batch), plus a focus trap that returns focus on close (`useFocusTrap`, opt-in on `ModalSurface`) |

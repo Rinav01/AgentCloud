@@ -6,6 +6,7 @@ import { clearWizardDraft, loadWizardDraft, saveWizardDraft, type WizardDraft } 
 import GatekeeperModal from "../../components/deployment/GatekeeperModal";
 import SecretsTable from "../../components/settings/SecretsTable";
 import PipelineStageStepper from "../../components/deployment/PipelineStageStepper";
+import { TestQueryProvider } from "../testUtils";
 
 // Plain-language and accessibility pass from the project-flow UX audit.
 
@@ -90,7 +91,7 @@ describe("wizard draft", () => {
   it("brings the wizard back where you left it after a refresh", async () => {
     saveWizardDraft(draft);
     const { default: NewProjectPage } = await import("../../app/(workspace)/projects/new/page");
-    render(<NewProjectPage />);
+    render(<NewProjectPage />, { wrapper: TestQueryProvider });
 
     // Step 3 with sign-off off, as saved.
     const toggle = await screen.findByRole("checkbox", { name: /Ask me to approve before it goes live/i });
