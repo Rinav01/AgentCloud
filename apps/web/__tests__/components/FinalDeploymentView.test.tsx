@@ -42,7 +42,8 @@ describe("FinalDeploymentView Component", () => {
     render(<FinalDeploymentView deploymentId="dep-prod-1" deployment={mockDeployment} />);
 
     expect(screen.getByText("Live Production Deployment")).toBeInTheDocument();
-    expect(screen.getByText("http://prod-service.apps.localhost:8080")).toBeInTheDocument();
+    // Shown on the URL card and, with no health result to add, as-is in the live card's address bar.
+    expect(screen.getAllByText("http://prod-service.apps.localhost:8080").length).toBeGreaterThan(0);
     expect(screen.getByText("agentcloud-app-test99")).toBeInTheDocument();
     expect(screen.getByText(/HEALTHY/i)).toBeInTheDocument();
 
@@ -125,5 +126,27 @@ describe("FinalDeploymentView Component", () => {
     expect(
       screen.getByText(/Paused: Waiting for Missing Secrets/i)
     ).toBeInTheDocument();
+  });
+
+  it("summary mode (Overview) shows the live card and links, without logs or controls", () => {
+    render(<FinalDeploymentView deploymentId="dep-prod-1" deployment={mockDeployment} variant="summary" />);
+
+    expect(screen.getByText(/is live in production/i)).toBeInTheDocument();
+    expect(screen.getByTestId("live-summary-links")).toBeInTheDocument();
+    expect(screen.queryByText("Container Runtime Log Stream")).not.toBeInTheDocument();
+    expect(screen.queryByText("Live Production Deployment")).not.toBeInTheDocument();
+    expect(deploymentsApi.getLogs).not.toHaveBeenCalled();
+  });
+
+  it("doesn't claim '200 OK' when no health check result was reported", () => {
+    render(
+      <FinalDeploymentView
+        deploymentId="dep-prod-1"
+        deployment={{ ...mockDeployment, last_test_result: { passed: true } } as DeploymentRecord}
+        variant="summary"
+      />
+    );
+    expect(screen.queryByText(/200 OK/)).not.toBeInTheDocument();
+    expect(screen.getByText("not reported")).toBeInTheDocument();
   });
 });

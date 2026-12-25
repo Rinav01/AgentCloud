@@ -17,6 +17,7 @@ import {
   SPRING_SNAPPY,
   useMotionEngine,
 } from "@/lib/motion-engine";
+import { useToast } from "@/components/ui/ToastProvider";
 
 interface GitDiffStudioProps {
   changes: RemediationChangeFile[];
@@ -32,6 +33,7 @@ export default function GitDiffStudio({
   prUrl = null,
 }: GitDiffStudioProps) {
   const { reducedMotion } = useMotionEngine();
+  const { toast } = useToast();
   const [selectedFileIndex, setSelectedFileIndex] = useState(0);
   const [viewMode, setViewMode] = useState<"unified" | "split">("unified");
   const [copied, setCopied] = useState(false);
@@ -46,7 +48,7 @@ export default function GitDiffStudio({
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Fallback
+      toast({ tone: "error", title: "Couldn't copy the diff", description: "Your browser blocked clipboard access. Select the text and copy it manually." });
     }
   };
 

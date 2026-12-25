@@ -6,8 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, RotateCw } from "lucide-react";
 import AppShell from "@/components/layout/AppShell";
 import ProjectWorkspaceHeader from "@/components/deployment/ProjectWorkspaceHeader";
-import DeploymentProgressHero from "@/components/deployment/DeploymentProgressHero";
-import GatekeeperModal from "@/components/deployment/GatekeeperModal";
+import PipelineStatusStrip from "@/components/deployment/PipelineStatusStrip";
 import TechnicalDetailsDrawer from "@/components/ui/TechnicalDetailsDrawer";
 import SandboxTesterView from "@/components/sandbox/SandboxTesterView";
 import FinalDeploymentView from "@/components/deployment/FinalDeploymentView";
@@ -39,7 +38,6 @@ function DeployPipelineContent() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
-  const [gateModalOpen, setGateModalOpen] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
   const [showSandboxPostDeploy, setShowSandboxPostDeploy] = useState(false);
 
@@ -110,13 +108,6 @@ function DeployPipelineContent() {
     )?.[0]?.port ||
     null;
 
-  const missingSecretsCount =
-    deployment?.scan_report?.raw_analysis?.environment?.missing_secrets
-      ?.length ||
-    deployment?.scan_report?.raw_analysis?.environment?.missing_variables
-      ?.length ||
-    0;
-
   const handleCancel = async () => {
     try {
       await deploymentsApi.cancel(id);
@@ -164,17 +155,13 @@ function DeployPipelineContent() {
             </div>
           )}
 
-          {/* Guided Progress Hero + State-Reactive Animated SVG Canvas */}
-          <DeploymentProgressHero
+          {/* One line of status. The full status and next step are on Overview; this tab is for logs. */}
+          <PipelineStatusStrip
             projectId={id}
-            deployment={deployment}
-            overrideState={currentState}
+            state={currentState}
             elapsedSeconds={elapsedSeconds}
-            missingSecretsCount={missingSecretsCount}
-            onOpenGateModal={() => setGateModalOpen(true)}
             onRetry={handleRedeploy}
             onCancel={handleCancel}
-            hideViewLogsAction={true}
           />
 
           {/* Progressive Disclosure for Low-Level SSE, Container & Port Telemetry */}
@@ -240,22 +227,6 @@ function DeployPipelineContent() {
         </section>
       </div>
 
-      <GatekeeperModal
-        isOpen={gateModalOpen}
-        deploymentId={id}
-        artifactHash={deployment?.approved_artifact_hash}
-        commitSha={
-          deployment?.initial_commit_sha ||
-          deployment?.scan_report?.commit_sha ||
-          "main"
-        }
-        branch={deployment?.repository?.default_branch || "main"}
-        testsPassed={deployment?.last_test_result?.passed ?? null}
-        blockingCount={deployment?.scan_report?.blocking_count ?? null}
-        onClose={() => setGateModalOpen(false)}
-        onApproved={loadDeployment}
-        onRejected={loadDeployment}
-      />
     </AppShell>
   );
 }

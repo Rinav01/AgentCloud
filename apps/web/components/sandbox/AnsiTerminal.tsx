@@ -12,6 +12,7 @@ import {
   AlertCircle,
   WrapText,
 } from "lucide-react";
+import { useToast } from "@/components/ui/ToastProvider";
 
 interface AnsiTerminalProps {
   title?: string;
@@ -83,6 +84,7 @@ export default function AnsiTerminal({
   logs,
   maxHeightClass = "h-[360px]",
 }: AnsiTerminalProps) {
+  const { toast } = useToast();
   const [searchQuery, setSearchQuery] = useState("");
   const [levelFilter, setLevelFilter] = useState<LogLevelFilter>("ALL");
   const [wrapLines, setWrapLines] = useState(true);
@@ -151,7 +153,7 @@ export default function AnsiTerminal({
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Fallback
+      toast({ tone: "error", title: "Couldn't copy the logs", description: "Your browser blocked clipboard access. Select the text and copy it manually." });
     }
   };
 

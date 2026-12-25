@@ -29,6 +29,7 @@ import DeploymentLivePreview, {
 import { StatusDot } from "@/components/projects/ProjectListRow";
 import { describeDeploymentState } from "@/lib/deployment/stateCopy";
 import { Project } from "@/lib/api/types";
+import { useToast } from "@/components/ui/ToastProvider";
 
 export function ProjectInspector({
   project,
@@ -48,6 +49,7 @@ export function ProjectInspector({
   isDeleting: boolean;
 }) {
   const { reducedMotion } = useMotionEngine();
+  const { toast } = useToast();
   const [copiedUrl, setCopiedUrl] = useState(false);
 
   const stateDescriptor = describeDeploymentState(
@@ -71,7 +73,7 @@ export function ProjectInspector({
       setCopiedUrl(true);
       setTimeout(() => setCopiedUrl(false), 1800);
     } catch {
-      // Ignore clipboard failures
+      toast({ tone: "error", title: "Couldn't copy the link", description: "Your browser blocked clipboard access. Select the text and copy it manually." });
     }
   };
 

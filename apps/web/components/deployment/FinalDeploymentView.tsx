@@ -38,18 +38,27 @@ import {
   VerifiedLiveAppCard,
   type LiveStackCardItem,
 } from "@/components/services/DeploymentOrchestrationView";
+import { deployedBranchLabel } from "@/lib/deployment/revision";
+import { useCelebrateOnce } from "@/lib/deployment/useCelebrateOnce";
 
 interface FinalDeploymentViewProps {
   deploymentId: string;
   deployment?: DeploymentRecord | null;
   onRefresh?: () => void;
+  /** Set false where the page already shows its own live card (the Live tab). */
+  showLiveCard?: boolean;
+  /** "summary" shows only the live card and links (Overview); "full" adds pipeline, controls and logs. */
+  variant?: "full" | "summary";
 }
 
 export default function FinalDeploymentView({
   deploymentId,
   deployment,
   onRefresh,
+  showLiveCard = true,
+  variant = "full",
 }: FinalDeploymentViewProps) {
+  const isSummary = variant === "summary";
   const isLiveState =
     deployment?.state === "RUNNING" || deployment?.state === "LIVE";
   const [copiedUrl, setCopiedUrl] = useState(false);
@@ -64,8 +73,9 @@ export default function FinalDeploymentView({
 
   const logsQuery = useDeploymentLogsQuery(deploymentId, {
     tail: 500,
-    enabled: Boolean(deploymentId),
-    pollIntervalMs: streamActive ? 5000 : false,
+    // Summary mode shows no logs, so don't fetch them.
+    enabled: Boolean(deploymentId) && !isSummary,
+    pollIntervalMs: streamActive && !isSummary ? 5000 : false,
   });
   const fetchedLogsText = typeof logsQuery.data === "string" ? logsQuery.data : "";
 
@@ -84,6 +94,7 @@ export default function FinalDeploymentView({
     deploymentId.slice(0, 8);
 
   const appUrl = isLiveState ? deployment?.url || "" : "";
+  const celebrate = useCelebrateOnce(deployment?.id || deploymentId, showLiveCard && isLiveState);
 
   const containerId =
     deployment?.deployment_handle?.container_id ||
@@ -351,13 +362,12 @@ export default function FinalDeploymentView({
     primaryComp?.port ||
     0;
 
-  const probeStatus = (
-    deployment?.last_test_result?.probe_status ||
-    (deployment?.last_test_result?.passed ? "200 OK" : "Pending")
-  ).replace(/^HTTP\s+/i, "");
+  // Only what the health check reported; never a made-up "200 OK".
+  const reportedProbe = deployment?.last_test_result?.probe_status;
+  const probeStatus = reportedProbe ? reportedProbe.replace(/^HTTP\s+/i, "") : null;
 
   const probeLatencyMs =
-    deployment?.last_test_result?.probe_latency_ms ?? 0;
+    deployment?.last_test_result?.probe_latency_ms ?? null;
 
   const readinessScore = deployment?.scan_report
     ? deployment.scan_report.blocking_count === 0 &&
@@ -466,7 +476,7 @@ export default function FinalDeploymentView({
   return (
     <div className="space-y-6">
       {/* For deployed projects: Pipeline Rail & Waterfall is collapsed behind a separate button */}
-      {isDeployedState ? (
+      {!isSummary && (isDeployedState ? (
         <div className="rounded-xl border border-line bg-surface overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-zinc-950/40">
             <div className="flex items-center gap-3">
@@ -478,7 +488,7 @@ export default function FinalDeploymentView({
                   Deployment Pipeline Completed
                 </h4>
                 <p className="text-[11px] font-mono text-zinc-400">
-                  7/7 stages verified · Readiness {readinessScore}/100 · Port {activePort}
+                  7/7 stages verified · Readiness {readinessScore}/100 · {activePort ? `Port ${activePort}` : "Port not reported"}
                 </p>
               </div>
             </div>
@@ -571,25 +581,40 @@ export default function FinalDeploymentView({
             </div>
           )}
         </div>
-      )}
+      ))}
 
       {/* Verified Live Application Card (only when health check passed / LIVE) */}
-      {isLiveState && appUrl && (
+      {showLiveCard && isLiveState && appUrl && (
         <VerifiedLiveAppCard
           url={appUrl}
-          displayUrl={`${appUrl} (Health Verified)`}
+          displayUrl={probeStatus ? `${appUrl} (Health Verified)` : appUrl}
           repoName={deployment?.repository?.full_name || "Repository"}
-          branch={deployment?.repository?.default_branch || "main"}
+          branch={deployedBranchLabel(deployment)}
           score={readinessScore}
-          port={activePort}
+          port={activePort || null}
           probeStatus={probeStatus}
           probeLatencyMs={probeLatencyMs}
           stackCards={stackCards}
-          celebrate={deployment?.state === "RUNNING" || deployment?.state === "LIVE"}
+          celebrate={celebrate}
         />
       )}
 
+      {isSummary && isLiveState && (
+        <p className="text-xs text-zinc-400" data-testid="live-summary-links">
+          Logs, restart and stop controls are on{" "}
+          <Link href={`/projects/${deploymentId}/deploy`} className="text-zinc-200 underline underline-offset-4 hover:text-white">
+            Pipeline &amp; Logs
+          </Link>
+          . Runtime details are on{" "}
+          <Link href={`/projects/${deploymentId}/live`} className="text-zinc-200 underline underline-offset-4 hover:text-white">
+            Live
+          </Link>
+          .
+        </p>
+      )}
+
       {/* Production Live URL Card */}
+      {!isSummary && (
       <div className="relative overflow-hidden rounded-xl border border-zinc-800 bg-surface p-4 sm:p-6">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-start gap-3 min-w-0">
@@ -732,8 +757,10 @@ export default function FinalDeploymentView({
           </div>
         </div>
       </div>
+      )}
 
       {/* Streaming Runtime Logs Viewer */}
+      {!isSummary && (
       <div className="overflow-hidden rounded-xl border border-line bg-canvas">
         <div className="flex flex-col gap-3 border-b border-line bg-surface px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
@@ -805,6 +832,7 @@ export default function FinalDeploymentView({
           ))}
         </div>
       </div>
+      )}
     </div>
   );
 }

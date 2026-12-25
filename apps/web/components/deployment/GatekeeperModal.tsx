@@ -16,6 +16,7 @@ import GatekeeperDigestGraphic from "@/components/graphics/GatekeeperDigestGraph
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
 import type { RemediationChangesResponse } from "@/lib/api/types";
 import { ModalSurface } from "@/lib/motion-engine";
+import { useToast } from "@/components/ui/ToastProvider";
 
 interface GatekeeperModalProps {
   isOpen: boolean;
@@ -47,6 +48,7 @@ export default function GatekeeperModal({
   onApproved,
   onRejected,
 }: GatekeeperModalProps) {
+  const { toast } = useToast();
   const [copiedHash, setCopiedHash] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -104,7 +106,7 @@ export default function GatekeeperModal({
       setCopiedHash(true);
       setTimeout(() => setCopiedHash(false), 2000);
     } catch {
-      // Fallback
+      toast({ tone: "error", title: "Couldn't copy the digest", description: "Your browser blocked clipboard access. Select the text and copy it manually." });
     }
   };
 

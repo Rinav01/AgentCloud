@@ -37,6 +37,9 @@ import {
 import { DEMO_REPOS, DemoRepoItem } from "@/lib/services/serviceSimStore";
 import { RepositoryOption } from "@/lib/api/types";
 import { StepTransition } from "@/lib/motion-engine";
+import { githubConnectionErrorMessage } from "@/lib/github/connectionErrors";
+import { isMissingResource } from "@/lib/errors/isMissingResource";
+import { toFriendlyError } from "@/lib/errors/friendlyError";
 
 function NewProjectContent() {
   const router = useRouter();
@@ -69,6 +72,8 @@ function NewProjectContent() {
 
   const [repositories, setRepositories] = useState<RepositoryOption[]>([]);
   const [loadingRepos, setLoadingRepos] = useState(true);
+  // Shown when the repository list couldn't be loaded, so it isn't mistaken for "no repositories".
+  const [repoLoadError, setRepoLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [selectedRepo, setSelectedRepo] = useState<RepositoryOption | null>(
     null
@@ -124,6 +129,7 @@ function NewProjectContent() {
 
   const loadRepositories = async (isLiveConnected: boolean) => {
     setLoadingRepos(true);
+    setRepoLoadError(null);
     try {
       if (isLiveConnected) {
         const liveList = await servicesApi.listGithubRepositories();
@@ -133,17 +139,25 @@ function NewProjectContent() {
         }
       }
 
-      const dbList = await projectsApi.listRepositories();
-      if (dbList && dbList.length > 0) {
-        setIsConnectedGithub(true);
+      // Repositories saved earlier don't mean GitHub is connected now: only
+      // whoami.installation_id (or a fresh login) sets the "Connected" badge.
+      let dbList: RepositoryOption[] = [];
+      try {
+        dbList = await projectsApi.listRepositories();
+      } catch (err) {
+        // 404 just means none saved; anything else is a real failure.
+        if (!isMissingResource(err)) throw err;
+      }
+      if (dbList.length > 0) {
         applyRepoList(dbList);
         return;
       }
 
       setRepositories([]);
       setSelectedRepo(null);
-    } catch {
+    } catch (err) {
       setRepositories([]);
+      setRepoLoadError(toFriendlyError(err).message);
     } finally {
       setLoadingRepos(false);
     }
@@ -170,15 +184,8 @@ function NewProjectContent() {
     const reason = searchParams.get("reason");
 
     const initTimer = setTimeout(() => {
-      if (reason) {
-        if (reason === "github_already_linked") {
-          setError(
-            "This GitHub account is currently linked to another AgentCloud user. If you own this GitHub account, you can transfer the link to your current account."
-          );
-        } else {
-          setError(`GitHub connection failed: ${reason.replace(/_/g, " ")}`);
-        }
-      }
+      const reasonMessage = githubConnectionErrorMessage(reason);
+      if (reasonMessage) setError(reasonMessage);
 
       if (loginCode) {
         if (exchangedCodeRef.current === loginCode) {
@@ -267,8 +274,14 @@ function NewProjectContent() {
   const handleDisconnect = async () => {
     try {
       await servicesApi.disconnectGithub();
-    } catch {
-      // Even if already unlinked server-side, reset local GitHub UI state
+    } catch (err) {
+      // Already unlinked on the server is fine. Any other failure means GitHub is
+      // still connected, so say so instead of showing "disconnected".
+      if (!isMissingResource(err)) {
+        setConnectSuccessNotice(null);
+        setError(`Couldn't disconnect GitHub. ${toFriendlyError(err).message}`);
+        return;
+      }
     }
     setIsConnectedGithub(false);
     setGithubLogin(null);
@@ -470,7 +483,7 @@ function NewProjectContent() {
         )}
 
         {error && (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-950/20 p-3 text-xs text-rose-300">
+          <div role="alert" data-testid="wizard-error" className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-950/20 p-3 text-xs text-rose-300">
             <div className="flex items-center gap-2">
               <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
               <span>{error}</span>
@@ -553,6 +566,25 @@ function NewProjectContent() {
                   archMode={archMode}
                   onChangeMode={setArchMode}
                 />
+
+                {repoLoadError && (
+                  <div
+                    role="alert"
+                    data-testid="repo-load-error"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs text-rose-200"
+                  >
+                    <span>
+                      Couldn&apos;t load your repositories. {repoLoadError} You can still paste a repository URL.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void loadRepositories(isConnectedGithub)}
+                      className="rounded-md border border-rose-400/40 px-3 py-1 font-medium hover:bg-rose-500/20 cursor-pointer"
+                    >
+                      Try again
+                    </button>
+                  </div>
+                )}
 
                 <RepoPickerCard
                   title={

@@ -6,7 +6,7 @@
 
 ---
 
-## Progress (updated 2026-12-26, uncommitted)
+## Progress (updated 2026-12-26; clarity and silent-errors batches uncommitted on `ux/clarity`)
 
 | Item | Status |
 |---|---|
@@ -16,9 +16,18 @@
 | P0 #4 Wizard fields thrown away | **Fixed (removed).** Project Name, Description and Runtime Preset are gone; the review step shows the name taken from the repo and says the stack is detected automatically |
 | P1 #11 Validation only at the end | **Fixed.** Each step checks its own fields: repo URL in step 1, branch and folders in step 2. Errors appear next to the field (`aria-invalid`, linked hints), focus moves to the first problem, the stepper can't skip an invalid step, and launch errors appear next to the button |
 | P0 #5 Settings that don't save, false "saved" | **Fixed.** Fake toggles replaced by read-only facts. Rename is offered only where it can save, and failures are shown. Failed secret deletes are reported and the row is restored |
-| P1 #7 Silent failures | **Partly fixed.** Retry/Cancel (Overview, Pipeline) and copy-link failures show an error. Other silent catches remain |
+| P1 #7 Silent failures | **Fixed.** Every failure the user caused or waits on now says so. Overview and Settings tell "couldn't load" (with Try again) apart from "not found"; a failed refresh no longer turns an open project into "not found". The wizard reports a failed repository list (with Try again) and a failed Disconnect. Settings reports secrets that couldn't load instead of an empty list. The scanner reports failed re-scans and database skips. Copy buttons say when the clipboard is blocked. The memory panel says when it's unreachable. Remaining silent catches are deliberate fallbacks (URL and JSON parsing, CSRF bootstrap, best-effort log history, the token-expiry label) |
 | BLOCKED approvals (found during the work) | **Fixed.** Only "waiting for sign-off" is approvable; security findings, failed tests and missing builds are refused |
 | Real pipeline ignores unfixable blocking issues (found during the work) | **Warn-only:** logged and shown in the scanner. A hold is pending a decision based on real numbers |
+| P1 #6 Branch shown is the repo default | **Fixed.** Header, progress hero, Live, live card and sign-off dialog show the branch picked in the wizard, or "Default branch"; never a guessed "main". The commit line shows the scanned SHA instead of the branch name |
+| P1 #8 "is live!" after a failed deploy | **Fixed.** When only the previous version runs, the Live tab says so ("didn't go live" / "being deployed" / "waiting for you"), links to the right place, shows the previous version's address, and hides health and branch from the new build |
+| P1 #9 Confetti every visit | **Fixed.** Once per deployment per browser, only when that deployment itself is live. The Live tab no longer shows two live cards |
+| P1 #10 Settings navigates by itself | **Fixed.** A "Your app is live → View it" banner and links in the secrets message replace the redirects |
+| P1 #12 Overview and Pipeline look alike | **Fixed.** Overview: status, next action, latest log line, and a short live card. Pipeline & Logs: a one-line status strip (Cancel/Retry, link to Overview when you need to act) above the logs and runtime controls |
+| P1 #13 "Connected" from old database repos | **Fixed.** Only a GitHub installation or a fresh login sets the badge |
+| P1 #14 Raw GitHub reason codes | **Fixed.** Each reason maps to a plain sentence with a next step; unknown codes get a generic one |
+| P1 #15 Developer wording on Not Found | **Fixed.** "This project doesn't exist or was deleted." |
+| Live card invented "200 OK" (found during the work) | **Fixed.** Shows "not reported" for health and port when nothing was reported |
 | Everything else | Open |
 
 ---

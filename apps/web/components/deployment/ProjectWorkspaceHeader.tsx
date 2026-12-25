@@ -28,6 +28,7 @@ import {
   type FailureStageHint,
 } from "@/lib/deployment/deploymentStateModel";
 import { useMotionEngine } from "@/lib/motion-engine";
+import { deployedBranchLabel, deployedCommit, shortCommit } from "@/lib/deployment/revision";
 
 interface ProjectWorkspaceHeaderProps {
   projectId: string;
@@ -61,11 +62,8 @@ export default function ProjectWorkspaceHeader({
     deployment?.slug ||
     `Project ${projectId.slice(0, 8)}`;
 
-  const commitSha =
-    deployment?.initial_commit_sha ||
-    deployment?.scan_report?.commit_sha ||
-    "main";
-  const shortSha = commitSha.length > 10 ? commitSha.slice(0, 8) : commitSha;
+  const commitSha = deployedCommit(deployment);
+  const shortSha = shortCommit(commitSha) ?? "Commit pending";
 
   const rawRepo =
     deployment?.repository?.full_name ||
@@ -78,7 +76,7 @@ export default function ProjectWorkspaceHeader({
       : `github.com/${rawRepo}`
     : "Repository unlinked";
 
-  const branchName = deployment?.repository?.default_branch || "main";
+  const branchName = deployedBranchLabel(deployment);
 
   const fixesCount =
     deployment?.remediation_timeline?.length ||

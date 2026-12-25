@@ -286,4 +286,17 @@ describe("RepositoryScannerView Component", () => {
     expect(notice).toHaveTextContent("A secret is committed in config.py.");
     expect(notice).toHaveTextContent(/still deploys for now/);
   });
+
+  it("says so when a new scan can't be started, instead of doing nothing", async () => {
+    vi.mocked(deploymentsApi.redeploy).mockRejectedValueOnce(new Error("Failed to fetch"));
+    render(
+      <RepositoryScannerView
+        deploymentId="dep-1"
+        deployment={{ id: "dep-1", state: "FAILED", version: 1, repository: { full_name: "o/r" } } as DeploymentRecord}
+        scanReport={mockReport}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Re-Scan Repository/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't start a new scan");
+  });
 });

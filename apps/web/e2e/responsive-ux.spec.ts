@@ -329,14 +329,18 @@ test.describe("Responsive Deployment Flow UX & Animated SVG Telemetry", () => {
       fullPage: false,
     });
 
-    // 3. Deploy Pipeline Console in BUILDING state: Isometric Sandbox SVG + Collapsed Technical Drawer
+    // 3. BUILDING state. Overview owns status and the next action (hero + sandbox SVG);
+    // Pipeline & Logs owns logs (one-line status strip + technical drawer).
     currentState = "BUILDING";
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(`/projects/${depId}/deploy`, { waitUntil: "networkidle" });
+    await page.goto(`/projects/${depId}`, { waitUntil: "networkidle" });
     await expect(page.getByTestId("deployment-progress-hero")).toBeVisible();
     await expect(
       page.getByTestId("stage-canvas-sandbox-enclave")
     ).toBeVisible();
+    await page.goto(`/projects/${depId}/deploy`, { waitUntil: "networkidle" });
+    await expect(page.getByTestId("pipeline-status-strip")).toBeVisible();
+    await expect(page.getByTestId("deployment-progress-hero")).toHaveCount(0);
     await expect(page.getByTestId("technical-details-drawer")).toBeVisible();
     await page.screenshot({
       path: path.join(

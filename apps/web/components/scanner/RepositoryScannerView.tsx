@@ -26,6 +26,8 @@ import {
   EvidenceSunburst,
 } from "@/components/services/RepositoryScannerDAG";
 import type { ScannerAnalysisResult } from "@/lib/services/serviceSimStore";
+import { deployedCommit, shortCommit } from "@/lib/deployment/revision";
+import { toFriendlyError } from "@/lib/errors/friendlyError";
 
 interface RepositoryScannerViewProps {
   deploymentId: string;
@@ -107,8 +109,8 @@ export default function RepositoryScannerView({
     "Repository";
   const commitSha =
     scanReport?.commit_sha ||
-    deployment?.initial_commit_sha?.slice(0, 7) ||
-    "latest";
+    shortCommit(deployedCommit(deployment)) ||
+    "pending";
 
   // Dynamic live report object (no hardcoded demo-service)
   const report: ScanReport = scanReport || {
@@ -256,6 +258,7 @@ export default function RepositoryScannerView({
 
   const handleManualScan = async () => {
     setIsScanning(true);
+    setPromoteError(null);
     try {
       const cur = (deployment?.state || "").toUpperCase();
       if (
@@ -304,7 +307,7 @@ export default function RepositoryScannerView({
         }
       }
     } catch (err) {
-      console.warn("Manual scan trigger error:", err);
+      setPromoteError(`Couldn't start a new scan. ${toFriendlyError(err).message}`);
     } finally {
       setTimeout(() => {
         setIsScanning(false);
@@ -342,11 +345,12 @@ export default function RepositoryScannerView({
 
   const handleSkipDatabaseFromScanner = async () => {
     setIsSkippingDb(true);
+    setPromoteError(null);
     try {
       await deploymentsApi.configureDatabase(deploymentId, "none");
       if (onRefresh) await onRefresh();
     } catch (err) {
-      console.warn("Skip database failed:", err);
+      setPromoteError(`Couldn't skip the database. ${toFriendlyError(err).message}`);
     } finally {
       setIsSkippingDb(false);
     }

@@ -233,12 +233,18 @@ export function VerifiedLiveAppCard({
   repoName?: string;
   branch?: string;
   score?: number;
-  port?: number;
-  probeStatus?: string;
-  probeLatencyMs?: number;
+  /** null means "not reported": shown as such, never filled in. */
+  port?: number | null;
+  probeStatus?: string | null;
+  probeLatencyMs?: number | null;
   stackCards?: LiveStackCardItem[];
   celebrate?: boolean;
 }) {
+  const healthText = probeStatus
+    ? probeLatencyMs != null
+      ? `${probeStatus} (${probeLatencyMs}ms)`
+      : probeStatus
+    : 'not reported';
   return (
     <div className="relative rounded-md border border-emerald-500/40 bg-surface p-6 overflow-hidden">
       <ConfettiBurst active={celebrate} />
@@ -255,8 +261,8 @@ export function VerifiedLiveAppCard({
           <p className="text-xs font-mono text-zinc-400">
             Branch <code className="text-zinc-200">{branch}</code> · Readiness{' '}
             <strong className="text-emerald-400">{score}/100</strong> · Health check{' '}
-            <strong className="text-emerald-400">
-              {probeStatus} ({probeLatencyMs}ms)
+            <strong className={probeStatus ? 'text-emerald-400' : 'text-zinc-400'}>
+              {healthText}
             </strong>
           </p>
         </div>
@@ -287,7 +293,7 @@ export function VerifiedLiveAppCard({
             <span className="truncate">{displayUrl || url}</span>
           </div>
           <span className="text-[11px] font-mono text-emerald-400">
-            TLS 1.3 · :{port}
+            {port ? `:${port}` : 'port not reported'}
           </span>
         </div>
 

@@ -27,6 +27,12 @@ import { resolveEffectiveDeploymentState } from "@/lib/deployment/deploymentStat
 import { projectsApi } from "@/lib/api/projectsApi";
 import { useToast } from "@/components/ui/ToastProvider";
 import { Project } from "@/lib/api/types";
+import { deployedBranchLabel } from "@/lib/deployment/revision";
+import { useCelebrateOnce } from "@/lib/deployment/useCelebrateOnce";
+import { describeDeploymentState } from "@/lib/deployment/stateCopy";
+
+// States where the new deployment has stopped without replacing the running version.
+const NOT_REPLACING_STATES = new Set(["FAILED", "ERROR", "BLOCKED", "CANCELLING", "CANCELLED", "STOPPED"]);
 
 function LiveDeploymentConfirmationContent() {
   const params = useParams<{ id: string }>();
@@ -35,7 +41,6 @@ function LiveDeploymentConfirmationContent() {
 
   const [project, setProject] = useState<Project | null>(null);
   const [copied, setCopied] = useState(false);
-  const [celebrate, setCelebrate] = useState(true);
 
   const { data: deployment = null, isError: deploymentFailed, refetch } =
     useDeploymentQuery(id);
@@ -48,6 +53,13 @@ function LiveDeploymentConfirmationContent() {
   const isLiveNow = effectiveState === "RUNNING" || effectiveState === "LIVE";
   const isPreviousRevisionLive =
     !isLiveNow && Boolean(deployment?.live_container_running);
+  const newState = describeDeploymentState(effectiveState);
+  // The new deployment stopped without replacing the running version.
+  const newDeployFailed =
+    isPreviousRevisionLive && NOT_REPLACING_STATES.has(String(effectiveState).toUpperCase());
+  const newDeployWaiting = isPreviousRevisionLive && !newDeployFailed && newState.isActionRequired;
+  // Celebrate the first time this deployment itself is seen live, never for an old version.
+  const celebrate = useCelebrateOnce(id, Boolean(deployment) && isLiveNow);
 
   useEffect(() => {
     if (!id || !deploymentFailed || deployment) return;
@@ -63,13 +75,6 @@ function LiveDeploymentConfirmationContent() {
     };
   }, [id, deploymentFailed, deployment]);
 
-  useEffect(() => {
-    const confettiTimer = setTimeout(() => setCelebrate(false), 4500);
-    return () => {
-      clearTimeout(confettiTimer);
-    };
-  }, [id]);
-
   const loadData = async () => {
     await refetch();
   };
@@ -80,7 +85,10 @@ function LiveDeploymentConfirmationContent() {
     `app-${id.slice(0, 6)}`;
 
   // The URL always comes from the API (built server-side by shared/public_url.py); never reconstructed here.
-  const liveUrl = deployment?.url || project?.url || "";
+  // When only the previous version runs, `url` is blank and `live_url` points at it.
+  const liveUrl = isPreviousRevisionLive
+    ? deployment?.live_url || ""
+    : deployment?.url || project?.url || "";
   const repoFullName =
     deployment?.repository?.full_name ||
     project?.repo ||
@@ -141,14 +149,29 @@ function LiveDeploymentConfirmationContent() {
               data-testid="prev-revision-banner"
               className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-500/35 bg-blue-500/10 px-4 py-3 text-xs text-blue-100"
             >
-              <span>
-                New deployment is currently <strong>{effectiveState}</strong> — your previous container revision remains live at the URL below until cutover completes.
+              <span role="status">
+                {newDeployFailed ? (
+                  <>
+                    Your latest deployment didn&apos;t go live ({newState.badgeLabel.toLowerCase()}). Your previous
+                    version is still running at the address below, unchanged.
+                  </>
+                ) : newDeployWaiting ? (
+                  <>
+                    Your latest deployment is waiting for you: {newState.headline.toLowerCase()}. Your previous
+                    version keeps running at the address below until the new one is ready.
+                  </>
+                ) : (
+                  <>
+                    A new version is being deployed ({newState.badgeLabel.toLowerCase()}). Your previous version
+                    keeps running at the address below until the new one is ready.
+                  </>
+                )}
               </span>
               <Link
-                href={`/projects/${id}/deploy`}
+                href={newDeployFailed || newDeployWaiting ? `/projects/${id}` : `/projects/${id}/deploy`}
                 className="font-mono text-[11px] text-blue-300 underline underline-offset-4 hover:text-blue-200"
               >
-                Watch pipeline progress
+                {newDeployFailed ? "See what went wrong" : newDeployWaiting ? "See what's needed" : "Watch progress"}
               </Link>
             </div>
           )}
@@ -165,20 +188,32 @@ function LiveDeploymentConfirmationContent() {
                     <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-1 font-mono text-xs font-semibold text-emerald-300">
                       <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
                       <span>
-                        {probeStatus ? "DEPLOYMENT CONFIRMED · HEALTH VERIFIED LIVE" : "DEPLOYMENT LIVE"}
+                        {isPreviousRevisionLive
+                          ? "PREVIOUS VERSION LIVE"
+                          : probeStatus
+                            ? "DEPLOYMENT CONFIRMED · HEALTH VERIFIED LIVE"
+                            : "DEPLOYMENT LIVE"}
                       </span>
                     </div>
 
                     <h2 className="font-heading text-2xl font-bold tracking-tight text-zinc-50 sm:text-3xl">
-                      {repoFullName} is live!
+                      {isPreviousRevisionLive
+                        ? `${repoFullName}: previous version still live`
+                        : `${repoFullName} is live!`}
                     </h2>
 
                     <p className="max-w-xl text-xs leading-relaxed text-zinc-400 sm:text-sm">
-                      {probeStatus
-                        ? "Your container passed sandbox checks and its live health check is responding."
-                        : "Your container is running. No live health check result has been reported yet."}
+                      {isPreviousRevisionLive
+                        ? newDeployFailed
+                          ? "The new deployment didn't replace it, so visitors still get the previous version."
+                          : "Visitors get the previous version until the new deployment finishes."
+                        : probeStatus
+                          ? "Your container passed sandbox checks and its live health check is responding."
+                          : "Your container is running. No live health check result has been reported yet."}
                     </p>
 
+                    {/* Health and branch describe the new deployment, so hide them for the previous version. */}
+                    {!isPreviousRevisionLive && (
                     <div className="flex flex-wrap items-center gap-2 pt-0.5 font-mono text-xs">
                       <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-300">
                         <Activity className="h-3.5 w-3.5 text-emerald-400" />
@@ -186,9 +221,10 @@ function LiveDeploymentConfirmationContent() {
                       </span>
                       <span className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-canvas px-2.5 py-1 text-zinc-300">
                         <GitBranch className="h-3.5 w-3.5 text-zinc-400" />
-                        {deployment?.repository?.default_branch || "main"}
+                        {deployedBranchLabel(deployment)}
                       </span>
                     </div>
+                    )}
 
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       <Link
@@ -224,7 +260,7 @@ function LiveDeploymentConfirmationContent() {
                 {liveUrl && (
                   <div className="relative z-10 mt-6 rounded-xl border border-emerald-500/30 bg-canvas/95 p-4 sm:p-5">
                     <div className="mb-2 font-mono text-[11px] uppercase tracking-wider text-emerald-400/90">
-                      Verified Live Endpoint
+                      {isPreviousRevisionLive ? "Previous Version Address" : "Verified Live Endpoint"}
                     </div>
                     <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                       <div className="flex min-w-0 items-center gap-3">
@@ -291,6 +327,7 @@ function LiveDeploymentConfirmationContent() {
                 deploymentId={id}
                 deployment={deployment}
                 onRefresh={loadData}
+                showLiveCard={false}
               />
             </>
           ) : (

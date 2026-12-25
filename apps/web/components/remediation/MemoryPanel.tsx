@@ -52,6 +52,8 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
   const [bankId, setBankId] = useState<string>("");
   const [source, setSource] = useState<string>("hindsight");
   const [sourceError, setSourceError] = useState<string | null>(null);
+  // Set when the memory service couldn't be reached, so the empty list isn't read as "no memories".
+  const [loadFailed, setLoadFailed] = useState(false);
   const [runningDemo, setRunningDemo] = useState(false);
   const [toggling, setToggling] = useState(false);
   const [demoMessage, setDemoMessage] = useState<string | null>(null);
@@ -76,8 +78,10 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
       setGrouped(itemsRes.grouped || {});
       setRecalledMap(itemsRes.recalled_by_project || {});
       setCurve(metricsRes.learning_curve || []);
+      setLoadFailed(false);
     } catch {
-      // Degrade silently in UI if backend memory endpoint is unreachable
+      // Optional panel: keep the page working, but don't pretend the bank is empty.
+      setLoadFailed(true);
     }
   }, []);
 
@@ -322,7 +326,11 @@ export default function MemoryPanel({ projectId }: { projectId?: string }) {
           <div className="text-[11px] font-semibold text-zinc-300">
             Stored Memories by Project ({projectKeys.length})
           </div>
-          {projectKeys.length === 0 ? (
+          {loadFailed ? (
+            <div role="status" data-testid="memory-load-failed" className="rounded-lg border border-dashed border-amber-500/30 px-3 py-4 text-center text-xs text-amber-200">
+              Couldn&apos;t reach the memory service, so stored memories can&apos;t be shown right now. Deployments still work.
+            </div>
+          ) : projectKeys.length === 0 ? (
             <div className="rounded-lg border border-dashed border-zinc-800 px-3 py-4 text-center text-[11px] text-zinc-500">
               No memories stored in this bank yet. Run a deploy or click &ldquo;Run 5-Deploy Demo&rdquo; to watch Hindsight learn.
             </div>

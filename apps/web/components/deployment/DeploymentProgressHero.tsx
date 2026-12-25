@@ -22,6 +22,8 @@ import {
 } from "@/lib/deployment/stateCopy";
 import DeploymentStageCanvas from "@/components/deployment/DeploymentStageCanvas";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import { deployedBranchLabel } from "@/lib/deployment/revision";
+import { formatDuration } from "@/lib/deployment/formatDuration";
 
 export interface DeploymentProgressHeroProps {
   projectId: string;
@@ -98,7 +100,7 @@ export default function DeploymentProgressHero({
     deployment?.deployment_handle?.port ||
     primaryComponent?.port ||
     null;
-  const branch = deployment?.repository?.default_branch || "main";
+  const branch = deployedBranchLabel(deployment);
   const resolvedUrl = liveUrl || deployment?.url || null;
   const isLive = activeState === "LIVE" || activeState === "RUNNING";
   const canCancel =
@@ -111,15 +113,7 @@ export default function DeploymentProgressHero({
     deployment?.remediation_history?.length ||
     1;
 
-  const formatElapsed = (sec?: number) => {
-    if (sec == null || sec < 0) return null;
-    if (sec < 60) return `${sec}s`;
-    const mins = Math.floor(sec / 60);
-    const rem = sec % 60;
-    return `${mins}m ${rem}s`;
-  };
-
-  const elapsedLabel = formatElapsed(elapsedSeconds);
+  const elapsedLabel = formatDuration(elapsedSeconds);
 
   const renderActionIcon = (kind: PrimaryActionKind) => {
     switch (kind) {

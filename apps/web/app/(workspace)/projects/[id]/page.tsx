@@ -25,8 +25,6 @@ import GatekeeperModal from "@/components/deployment/GatekeeperModal";
 import RepositoryScannerView from "@/components/scanner/RepositoryScannerView";
 import RemediationAgentView from "@/components/remediation/RemediationAgentView";
 import MemoryPanel from "@/components/remediation/MemoryPanel";
-import SandboxTesterView from "@/components/sandbox/SandboxTesterView";
-import AnsiTerminal from "@/components/sandbox/AnsiTerminal";
 import FinalDeploymentView from "@/components/deployment/FinalDeploymentView";
 import { DeploymentSecretsGate } from "@/components/deployment/DeploymentSecretsGate";
 import { parseDotEnvText } from "@/components/settings/SecretsTable";
@@ -44,13 +42,28 @@ import {
   resolveEffectiveDeploymentState,
 } from "@/lib/deployment/deploymentStateModel";
 import { recordRecentProject } from "@/lib/recentProjects";
-import { CollapseReveal, SlideBanner } from "@/lib/motion-engine";
+import { SlideBanner } from "@/lib/motion-engine";
 import {
   DeploymentRecord,
   Project,
   RemediationJobResult,
   SecretItemMeta,
 } from "@/lib/api/types";
+import { deployedBranchLabel, deployedCommit } from "@/lib/deployment/revision";
+import { formatDuration } from "@/lib/deployment/formatDuration";
+import { isMissingResource } from "@/lib/errors/isMissingResource";
+import { toFriendlyError } from "@/lib/errors/friendlyError";
+
+const ANSI_RE = /\x1b\[[0-9;]*[A-Za-z]/g;
+
+/** The most recent non-empty log line, without colour codes. */
+function latestLogLine(lines: readonly string[]): string | null {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const text = String(lines[i] ?? "").replace(ANSI_RE, "").trim();
+    if (text) return text;
+  }
+  return null;
+}
 
 function ProjectDetailContent() {
   const params = useParams<{ id: string }>();
@@ -62,6 +75,9 @@ function ProjectDetailContent() {
   const [deployment, setDeployment] = useState<DeploymentRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
+  // Set when loading failed for a reason other than "not found" (network, server error).
+  const [loadError, setLoadError] = useState<{ title: string; message: string } | null>(null);
+  const loadedOnceRef = useRef(false);
   const [showScannerDetails, setShowScannerDetails] = useState(false);
   const [missingSecretDetails, setMissingSecretDetails] = useState<
     Array<{ key: string; description: string; where_to_get: string }>
@@ -82,7 +98,6 @@ function ProjectDetailContent() {
   const [dbMode, setDbMode] = useState<"provisioned" | "external" | "none">("provisioned");
   const [externalDbUrl, setExternalDbUrl] = useState("");
   const [showFixDbPanel, setShowFixDbPanel] = useState(false);
-  const [showRawConsole, setShowRawConsole] = useState(false);
   const [gateModalOpen, setGateModalOpen] = useState(false);
   const isTerminalRef = useRef(false);
 
@@ -104,6 +119,8 @@ function ProjectDetailContent() {
 
   const loadData = async () => {
     if (!id || notFound) return;
+    // The first error that wasn't "not found". Only "not found" from both sources means the project is gone.
+    let unexpectedError: unknown = null;
     try {
       let liveDeployment: DeploymentRecord | null = null;
       let deploymentFound = false;
@@ -142,8 +159,9 @@ function ProjectDetailContent() {
           // Check if deployment reached a terminal state
           isTerminalRef.current = terminalStates.includes(liveDeployment.state);
         }
-      } catch {
-        // If 404, it doesn't exist in deployment store
+      } catch (err) {
+        // 404 means it isn't a deployment; try the project table next.
+        if (!isMissingResource(err)) unexpectedError = err;
       }
 
       if (!deploymentFound) {
@@ -166,21 +184,35 @@ function ProjectDetailContent() {
               });
               deploymentFound = true;
             }
-          } catch {
-            // Not found in DB either
+          } catch (err) {
+            if (!isMissingResource(err) && !unexpectedError) unexpectedError = err;
           }
       }
 
-      if (!deploymentFound) {
+      if (deploymentFound) {
+        loadedOnceRef.current = true;
+        setLoadError(null);
+      } else if (unexpectedError) {
+        reportLoadFailure(unexpectedError);
+      } else {
         setNotFound(true);
         isTerminalRef.current = true;
       }
     } catch (err) {
-      console.error("Error loading project:", err);
-      setNotFound(true);
-      isTerminalRef.current = true;
+      reportLoadFailure(err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  // A failed refresh keeps what's on screen and says so; a failed first load shows a retry card.
+  // Neither is reported as "not found".
+  const reportLoadFailure = (err: unknown) => {
+    const friendly = toFriendlyError(err);
+    if (loadedOnceRef.current) {
+      toast({ tone: "error", title: "Couldn't refresh this project", description: friendly.message });
+    } else {
+      setLoadError({ title: friendly.title, message: friendly.message });
     }
   };
 
@@ -468,6 +500,29 @@ function ProjectDetailContent() {
       <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6">
         {loading ? (
           <WorkspaceCockpitSkeleton />
+        ) : loadError && !deployment ? (
+          <div
+            role="alert"
+            data-testid="project-load-error"
+            className="my-12 flex min-h-[360px] flex-col items-center justify-center rounded-2xl border border-rose-500/30 bg-surface p-10 text-center"
+          >
+            <AlertTriangle className="h-7 w-7 text-rose-400" aria-hidden="true" />
+            <h2 className="mt-5 font-heading text-2xl font-bold text-white">Couldn&apos;t load this project</h2>
+            <p className="mt-2 max-w-md text-sm text-zinc-400 leading-relaxed">
+              {loadError.title}: {loadError.message}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setLoadError(null);
+                setLoading(true);
+                void loadData();
+              }}
+              className="mt-6 inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-xs font-semibold text-black hover:bg-zinc-200 cursor-pointer"
+            >
+              Try again
+            </button>
+          </div>
         ) : notFound ? (
           <div className="my-12 flex min-h-[460px] flex-col items-center justify-center rounded-2xl border border-zinc-800 bg-surface p-10 text-center">
             <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-zinc-700 bg-zinc-900 text-indigo-400">
@@ -475,7 +530,7 @@ function ProjectDetailContent() {
             </div>
             <h2 className="mt-5 font-heading text-2xl font-bold text-white">Project Not Found</h2>
             <p className="mt-2 max-w-md text-xs sm:text-sm text-zinc-400 leading-relaxed">
-              The project or deployment <code className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-zinc-200">{id}</code> was not found in your workspace or the development server restarted.
+              This project doesn&apos;t exist or was deleted. It may also belong to a different account.
             </p>
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
               <Link
@@ -609,58 +664,54 @@ function ProjectDetailContent() {
                 />
               )}
 
-              {/* Collapsible Live Build & Container Activity Console */}
+              {/* Pipeline activity: a one-line summary. The full logs live on Pipeline & Logs. */}
               {deployment &&
                 (!terminalStates.includes(deployment.state) ||
                   (["FAILED", "ERROR", "CANCELLED"].includes(deployment.state) &&
-                    streamLogs.length > 0)) && (
+                    streamLogs.length > 0)) && (() => {
+                const runStopped = ["FAILED", "ERROR", "CANCELLED"].includes(deployment.state);
+                const lastLine = latestLogLine(streamLogs);
+                const elapsedLabel = formatDuration(elapsedSeconds);
+                return (
                 <div
                   data-testid="live-pipeline-progress"
-                  className="rounded-xl border border-zinc-800 bg-surface p-4 sm:p-5 space-y-3.5"
+                  className="rounded-xl border border-zinc-800 bg-surface p-4 sm:p-5 space-y-2.5"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5">
                       <span
+                        aria-hidden="true"
                         className={`h-2 w-2 rounded-full ${
-                          ["FAILED", "ERROR", "CANCELLED"].includes(deployment.state)
-                            ? "bg-rose-400"
-                            : "bg-blue-400 animate-pulse"
+                          runStopped ? "bg-rose-400" : "bg-blue-400 animate-pulse"
                         }`}
                       />
                       <span className="text-xs sm:text-sm font-semibold text-zinc-100">
-                        Live Build &amp; Sandbox Stream
+                        {runStopped ? "This run stopped" : "Deployment in progress"}
                       </span>
+                      {!runStopped && elapsedLabel && (
+                        <span className="inline-flex items-center gap-1 font-mono text-xs text-zinc-400">
+                          <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{elapsedLabel}</span>
+                        </span>
+                      )}
                     </div>
-                    <div className="flex items-center gap-2.5 font-mono text-xs text-zinc-400">
-                      <button
-                        type="button"
-                        onClick={() => setShowRawConsole((v) => !v)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] text-zinc-300 hover:bg-zinc-800 cursor-pointer"
-                      >
-                        {showRawConsole || !terminalStates.includes(deployment.state)
-                          ? "Collapse Console"
-                          : `Expand Console (${streamLogs.length})`}
-                      </button>
-                      <span className="inline-flex items-center gap-1">
-                        <Clock className="h-3.5 w-3.5" />
-                        {elapsedSeconds}s
-                      </span>
-                    </div>
+                    <Link
+                      href={`/projects/${id}/deploy`}
+                      className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                    >
+                      {runStopped ? "View the logs from this run" : "View full logs"} →
+                    </Link>
                   </div>
-                  <CollapseReveal isOpen={showRawConsole || !terminalStates.includes(deployment.state)}>
-                    <AnsiTerminal
-                      title="Live Container & Build Output"
-                      logs={
-                        streamLogs.length > 0
-                          ? streamLogs
-                          : [
-                              "Preparing isolated build environment...",
-                              "Waiting for live container log stream...",
-                            ]
-                      }
-                      maxHeightClass="h-[260px] sm:h-[320px]"
-                    />
-                  </CollapseReveal>
+                  {lastLine && (
+                    <p
+                      data-testid="latest-log-line"
+                      className="truncate font-mono text-xs text-zinc-400"
+                      title={lastLine}
+                    >
+                      <span className="text-zinc-500">Latest: </span>
+                      {lastLine}
+                    </p>
+                  )}
                   {localhostWarnings.length > 0 && (
                     <div
                       data-testid="localhost-url-warning"
@@ -677,7 +728,8 @@ function ProjectDetailContent() {
                     </div>
                   )}
                 </div>
-              )}
+                );
+              })()}
 
               {/* Guided Inline Configure Secrets Card when AWAITING_SECRETS */}
               {deployment?.state === "AWAITING_SECRETS" && (
@@ -847,36 +899,12 @@ function ProjectDetailContent() {
                     )}
                   </div>
 
-                  {/* Primary Project Observability: Live Metrics, Vitals, cgroups & Processes */}
-                  <SandboxTesterView
-                    deploymentId={id}
-                    sandboxId={
-                      deployment?.sandbox_id ||
-                      (deployment?.deployment_handle?.container_id
-                        ? `ctr-${deployment.deployment_handle.container_id}`
-                        : undefined)
-                    }
-                    detectedPort={
-                      deployment?.last_test_result?.port ||
-                      deployment?.deployment_handle?.port ||
-                      (
-                        deployment?.scan_report?.raw_analysis?.components as
-                          | Array<{ port?: number }>
-                          | undefined
-                      )?.[0]?.port ||
-                      3000
-                    }
-                    pipelineState={deployment?.state}
-                    testResult={deployment?.last_test_result}
-                    logs={streamLogs}
-                    onRerunTests={loadData}
-                  />
-
-                  {/* Production Endpoint & Real-Time Container Stream */}
+                  {/* Live status and the way to the app. Logs and runtime controls are on Pipeline & Logs. */}
                   <FinalDeploymentView
                     deploymentId={id}
                     deployment={deployment}
                     onRefresh={loadData}
+                    variant="summary"
                   />
                 </>
               ) : (
@@ -895,12 +923,8 @@ function ProjectDetailContent() {
               isOpen={gateModalOpen}
               deploymentId={id}
               artifactHash={deployment?.approved_artifact_hash}
-              commitSha={
-                deployment?.initial_commit_sha ||
-                deployment?.scan_report?.commit_sha ||
-                "main"
-              }
-              branch={deployment?.repository?.default_branch || "main"}
+              commitSha={deployedCommit(deployment)}
+              branch={deployedBranchLabel(deployment)}
               testsPassed={deployment?.last_test_result?.passed ?? null}
               blockingCount={deployment?.scan_report?.blocking_count ?? null}
               onClose={() => setGateModalOpen(false)}

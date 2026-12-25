@@ -2,6 +2,7 @@
 
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
+import Link from "next/link";
 import {
   Trash2,
   Save,
@@ -23,6 +24,8 @@ import { useDeploymentStream } from "@/lib/hooks/useDeploymentStream";
 import { resolveEffectiveDeploymentState } from "@/lib/deployment/deploymentStateModel";
 import BrandedLoader from "@/components/ui/BrandedLoader";
 import { Project, DeploymentRecord } from "@/lib/api/types";
+import { isMissingResource } from "@/lib/errors/isMissingResource";
+import { toFriendlyError } from "@/lib/errors/friendlyError";
 
 function ProjectSettingsContent() {
   const params = useParams<{ id: string }>();
@@ -51,16 +54,25 @@ function ProjectSettingsContent() {
   const [secretsFeedback, setSecretsFeedback] = useState<{
     kind: "missing" | "ok" | "error";
     msg: string;
+    /** Where to go next. Shown as a link; Settings never navigates by itself. */
+    link?: { href: string; label: string };
   } | null>(null);
   const prevStateRef = useRef<string | null>(null);
+  // Set when the app goes live while this page is open. Shown as a banner, not a redirect.
+  const [wentLive, setWentLive] = useState(false);
+  // Loading failures, shown instead of an empty page or an empty secrets list.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [secretsLoadError, setSecretsLoadError] = useState<string | null>(null);
 
   const loadData = async () => {
     let resolvedDeployment: DeploymentRecord | null = null;
+    let unexpectedError: unknown = null;
     try {
       resolvedDeployment = await deploymentsApi.getDeployment(id);
       setDeployment(resolvedDeployment);
-    } catch {
+    } catch (err) {
       resolvedDeployment = null;
+      if (!isMissingResource(err)) unexpectedError = err;
     }
 
     let currentProject: Project | null = null;
@@ -72,9 +84,16 @@ function ProjectSettingsContent() {
         setName(currentProject.name);
         setDescription(currentProject.description);
         setRepoUrl(currentProject.repo);
-      } catch {
-        // Ignore 404 when neither deployment nor SQL project row exists
+      } catch (err) {
+        if (!isMissingResource(err) && !unexpectedError) unexpectedError = err;
       }
+    }
+
+    if (resolvedDeployment || currentProject) {
+      setLoadError(null);
+    } else if (unexpectedError) {
+      const friendly = toFriendlyError(unexpectedError);
+      setLoadError(`${friendly.title}: ${friendly.message}`);
     }
 
     const d = resolvedDeployment;
@@ -148,9 +167,11 @@ function ProjectSettingsContent() {
         }),
       ];
       setSecretsList(rows);
+      setSecretsLoadError(null);
     } catch (err) {
-      console.error("Failed to fetch deployment secrets:", err);
-      setSecretsList([]);
+      // Keep whatever list is on screen and say it couldn't be loaded; an empty
+      // list would read as "no secrets".
+      setSecretsLoadError(toFriendlyError(err).message);
     }
   };
 
@@ -188,11 +209,12 @@ function ProjectSettingsContent() {
         prev !== "LIVE" &&
         (polledDeployment.state === "RUNNING" || polledDeployment.state === "LIVE")
       ) {
-        router.push(`/projects/${id}/live`);
+        // Don't pull the user away mid-edit; offer the way there instead.
+        setWentLive(true);
       }
     }, 0);
     return () => clearTimeout(t);
-  }, [polledDeployment, id, router]);
+  }, [polledDeployment]);
 
   const handleSaveGeneral = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -239,21 +261,25 @@ function ProjectSettingsContent() {
       const res = await deploymentsApi.submitSecrets(id, secretsMap);
       await loadData();
       const updated = await deploymentsApi.getDeployment(id).catch(() => null);
+      const isLive =
+        res?.state === "RUNNING" || res?.state === "LIVE" || updated?.state === "RUNNING" || updated?.state === "LIVE";
       if (res?.missing && res.missing.length > 0) {
         setSecretsFeedback({
           kind: "missing",
-          msg: `Secrets saved, but pipeline is still waiting for missing variable(s): ${res.missing.join(", ")}`,
+          msg: `Secrets saved. The deployment is still waiting for: ${res.missing.join(", ")}`,
+        });
+      } else if (isLive) {
+        setSecretsFeedback({
+          kind: "ok",
+          msg: "Secrets saved. Your app is live.",
+          link: { href: `/projects/${id}/live`, label: "View your live app" },
         });
       } else {
         setSecretsFeedback({
           kind: "ok",
-          msg: "All required secrets configured — pipeline is resuming.",
+          msg: "All required secrets are set. The deployment is resuming.",
+          link: { href: `/projects/${id}`, label: "Watch progress" },
         });
-      }
-      if (res?.state === "RUNNING" || res?.state === "LIVE" || updated?.state === "RUNNING" || updated?.state === "LIVE") {
-        router.push(`/projects/${id}/live`);
-      } else if (!res?.missing || res.missing.length === 0) {
-        router.push(`/projects/${id}`);
       }
     } catch (err) {
       console.error("Error submitting secrets:", err);
@@ -342,6 +368,37 @@ function ProjectSettingsContent() {
         />
 
         <section className="max-w-5xl space-y-6 py-5 pb-20">
+          {loadError && (
+            <div
+              role="alert"
+              data-testid="settings-load-error"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-sm text-rose-100"
+            >
+              <span>Couldn&apos;t load this project&apos;s settings. {loadError}</span>
+              <button
+                type="button"
+                onClick={() => void loadData()}
+                className="rounded-md border border-rose-400/40 px-3 py-1 text-xs font-medium hover:bg-rose-500/20 cursor-pointer"
+              >
+                Try again
+              </button>
+            </div>
+          )}
+          {wentLive && (
+            <div
+              role="status"
+              data-testid="went-live-banner"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-100"
+            >
+              <span>Your app is live.</span>
+              <Link
+                href={`/projects/${id}/live`}
+                className="font-medium text-emerald-300 underline underline-offset-4 hover:text-emerald-200"
+              >
+                View it →
+              </Link>
+            </div>
+          )}
           {/* Animated AES-256-GCM Vault & Pipeline Status Hero */}
           <div className="grid grid-cols-1 items-center gap-5 rounded-2xl border border-zinc-800 bg-surface p-4 sm:p-6 lg:grid-cols-12">
             <div className="space-y-3 lg:col-span-7">
@@ -443,6 +500,8 @@ function ProjectSettingsContent() {
 
           {secretsFeedback && (
             <div
+              role={secretsFeedback.kind === "error" ? "alert" : "status"}
+              data-testid="secrets-feedback"
               className={`rounded-lg border px-4 py-3 text-xs font-mono ${
                 secretsFeedback.kind === "missing"
                   ? "border-amber-500/40 bg-amber-500/10 text-amber-200"
@@ -451,7 +510,34 @@ function ProjectSettingsContent() {
                   : "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
               }`}
             >
-              {secretsFeedback.msg}
+              <span>{secretsFeedback.msg}</span>
+              {secretsFeedback.link && (
+                <Link
+                  href={secretsFeedback.link.href}
+                  className="ml-2 underline underline-offset-4 hover:text-white"
+                >
+                  {secretsFeedback.link.label} →
+                </Link>
+              )}
+            </div>
+          )}
+
+          {secretsLoadError && (
+            <div
+              role="alert"
+              data-testid="secrets-load-error"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs text-rose-200"
+            >
+              <span>
+                Couldn&apos;t load your secrets, so this list may be incomplete. {secretsLoadError}
+              </span>
+              <button
+                type="button"
+                onClick={() => void loadData()}
+                className="rounded-md border border-rose-400/40 px-3 py-1 font-medium hover:bg-rose-500/20 cursor-pointer"
+              >
+                Try again
+              </button>
             </div>
           )}
 
