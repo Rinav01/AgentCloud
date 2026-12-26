@@ -41,6 +41,8 @@
 | A11y Colour-only status | **Fixed.** 30 status dots are aria-hidden next to their text; step trackers speak each step's status |
 | A11y Live updates | **Fixed.** A status region announces the headline once per state change. The old region wrapped the whole card, including a timer that ticked every second |
 | Hero "HTTP 2xx Healthy" (found during the work) | **Fixed.** Says "Health check passed" only when one was reported |
+| Technical #1 Three ways of loading data | **Fixed** (`refactor/data-loading`). Overview, Settings and Live read one shared record through `useProjectRecord` (React Query; the live stream patches the same cache; falls back to the project row only when there is no deployment). The extra 2.5 s and 3.5 s polls and the manual copies are gone. "Not found" still needs both lookups to say so; any other failure shows Try again; a failed refresh keeps the page and toasts once. Overview and Settings share one secrets query (`useDeploymentSecretsQuery`), so their missing-secrets counts can't disagree. The scanner and final view still show what the scan detected (`scan_report`), which is a separate fact |
+| Technical #3 Copied logic | **Fixed.** `lib/deployment/projectRecord.ts`: `projectFromDeployment`, `deploymentFromProject`, `detectedPort`, `sandboxIdFor`, used by Overview, Settings, Live, Deploy, the progress hero and the final view |
 | Everything else | Open |
 
 ---

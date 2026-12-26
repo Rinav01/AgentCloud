@@ -43,9 +43,6 @@ vi.mock("../../lib/api/deploymentsApi", () => ({
     reject: vi.fn(),
   },
 }));
-vi.mock("../../lib/hooks/useDeploymentQueries", () => ({
-  useDeploymentQuery: () => ({ data: undefined, isError: false, refetch: vi.fn() }),
-}));
 vi.mock("../../lib/hooks/useDeploymentStream", () => ({
   useDeploymentStream: () => ({ state: null, connectionStatus: "idle", logs: [], rawLogs: [], reconnect: vi.fn() }),
 }));
@@ -82,7 +79,7 @@ describe("isMissingResource", () => {
 describe("Overview", () => {
   async function renderOverview() {
     const { default: OverviewPage } = await import("../../app/(workspace)/projects/[id]/page");
-    render(<OverviewPage />);
+    render(<OverviewPage />, { wrapper: TestQueryProvider });
   }
 
   it("a network error says it couldn't load, with Try again, instead of 'doesn't exist'", async () => {
@@ -118,7 +115,7 @@ describe("Settings", () => {
     } as never);
     vi.mocked(deploymentsApi.getSecrets).mockRejectedValue(networkError());
     const { default: SettingsPage } = await import("../../app/(workspace)/projects/[id]/settings/page");
-    render(<SettingsPage />);
+    render(<SettingsPage />, { wrapper: TestQueryProvider });
 
     expect(await screen.findByTestId("secrets-load-error")).toHaveTextContent("Couldn't load your secrets");
   });
@@ -128,7 +125,7 @@ describe("Settings", () => {
     vi.mocked(projectsApi.getById).mockRejectedValue(new ApiError("boom", 500));
     vi.mocked(deploymentsApi.getSecrets).mockResolvedValue({ keys: [], missing: [], items: [] } as never);
     const { default: SettingsPage } = await import("../../app/(workspace)/projects/[id]/settings/page");
-    render(<SettingsPage />);
+    render(<SettingsPage />, { wrapper: TestQueryProvider });
 
     expect(await screen.findByTestId("settings-load-error")).toHaveTextContent("Couldn't load this project's settings");
   });

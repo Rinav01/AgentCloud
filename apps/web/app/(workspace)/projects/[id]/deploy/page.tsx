@@ -23,6 +23,7 @@ import {
 } from "@/lib/hooks/useDeploymentQueries";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
 import { useToast } from "@/components/ui/ToastProvider";
+import { detectedPort as portOf, sandboxIdFor } from "@/lib/deployment/projectRecord";
 
 const POST_DEPLOY_STATES = new Set([
   "DEPLOYING",
@@ -93,20 +94,8 @@ function DeployPipelineContent() {
       clearInterval(timer);
     };
   }, [deployment, isTerminal]);
-  const activeSandboxId =
-    deployment?.sandbox_id ||
-    (deployment?.deployment_handle?.container_id
-      ? `ctr-${deployment.deployment_handle.container_id}`
-      : undefined);
-  const detectedPort =
-    deployment?.last_test_result?.port ||
-    deployment?.deployment_handle?.port ||
-    (
-      deployment?.scan_report?.raw_analysis?.components as
-        | Array<{ port?: number }>
-        | undefined
-    )?.[0]?.port ||
-    null;
+  const activeSandboxId = sandboxIdFor(deployment) ?? undefined;
+  const detectedPort = portOf(deployment);
 
   const handleCancel = async () => {
     try {

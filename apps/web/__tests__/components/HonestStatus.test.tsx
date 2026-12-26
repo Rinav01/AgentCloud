@@ -5,6 +5,7 @@ import RepositoryScannerView from "../../components/scanner/RepositoryScannerVie
 import { deploymentsApi } from "../../lib/api/deploymentsApi";
 import { apiRequest } from "../../lib/api/client";
 import { projectsApi } from "../../lib/api/projectsApi";
+import { TestQueryProvider } from "../testUtils";
 
 // The UI must show only what the backend reported. Unknown values say so;
 // nothing claims success, a port, a framework or a save that didn't happen.
@@ -32,11 +33,11 @@ vi.mock("../../lib/api/deploymentsApi", () => ({
   },
 }));
 vi.mock("../../lib/api/projectsApi", () => ({ projectsApi: { getById: vi.fn() } }));
-vi.mock("../../lib/api/client", () => ({ apiRequest: vi.fn() }));
-
-vi.mock("../../lib/hooks/useDeploymentQueries", () => ({
-  useDeploymentQuery: () => ({ data: liveDeployment ?? undefined, isError: false, refetch: vi.fn() }),
+vi.mock("../../lib/api/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/api/client")>()),
+  apiRequest: vi.fn(),
 }));
+
 vi.mock("../../lib/hooks/useDeploymentStream", () => ({
   useDeploymentStream: () => ({ state: null, connectionStatus: "idle" }),
 }));
@@ -69,7 +70,9 @@ beforeEach(() => {
 describe("Live tab", () => {
   async function renderLive() {
     const { default: LivePage } = await import("../../app/(workspace)/projects/[id]/live/page");
-    render(<LivePage />);
+    vi.mocked(deploymentsApi.getDeployment).mockResolvedValue(liveDeployment as never);
+    render(<LivePage />, { wrapper: TestQueryProvider });
+    await screen.findAllByText(/org\/app/);
   }
 
   it("doesn't invent a health result, port or container when none was reported", async () => {
@@ -175,7 +178,7 @@ describe("Scanner with no detected components", () => {
 describe("Secrets & Settings", () => {
   async function renderSettings() {
     const { default: SettingsPage } = await import("../../app/(workspace)/projects/[id]/settings/page");
-    render(<SettingsPage />);
+    render(<SettingsPage />, { wrapper: TestQueryProvider });
   }
 
   beforeEach(() => {

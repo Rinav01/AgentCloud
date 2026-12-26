@@ -1,6 +1,7 @@
 "use client";
 
-import { Suspense, useEffect, useState, useRef } from "react";
+import { Suspense, useEffect, useMemo, useState, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
@@ -33,9 +34,13 @@ import BrandedLoader from "@/components/ui/BrandedLoader";
 import HelpTip from "@/components/ui/HelpTip";
 import { useToast } from "@/components/ui/ToastProvider";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
-import { projectsApi } from "@/lib/api/projectsApi";
 import { useDeploymentStream } from "@/lib/hooks/useDeploymentStream";
-import { useDeploymentQuery } from "@/lib/hooks/useDeploymentQueries";
+import {
+  deploymentKeys,
+  useDeploymentSecretsQuery,
+  useProjectRecord,
+} from "@/lib/hooks/useDeploymentQueries";
+import { deploymentFromProject } from "@/lib/deployment/projectRecord";
 import { describeDeploymentState } from "@/lib/deployment/stateCopy";
 import {
   getActiveRunStartMs,
@@ -45,14 +50,10 @@ import { recordRecentProject } from "@/lib/recentProjects";
 import { SlideBanner } from "@/lib/motion-engine";
 import {
   DeploymentRecord,
-  Project,
   RemediationJobResult,
-  SecretItemMeta,
 } from "@/lib/api/types";
 import { deployedBranchLabel, deployedCommit } from "@/lib/deployment/revision";
 import { formatDuration } from "@/lib/deployment/formatDuration";
-import { isMissingResource } from "@/lib/errors/isMissingResource";
-import { toFriendlyError } from "@/lib/errors/friendlyError";
 
 const ANSI_RE = /\x1b\[[0-9;]*[A-Za-z]/g;
 
@@ -71,18 +72,27 @@ function ProjectDetailContent() {
   const id = params?.id || "";
   const { toast } = useToast();
 
-  const [project, setProject] = useState<Project | null>(null);
-  const [deployment, setDeployment] = useState<DeploymentRecord | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [notFound, setNotFound] = useState(false);
-  // Set when loading failed for a reason other than "not found" (network, server error).
-  const [loadError, setLoadError] = useState<{ title: string; message: string } | null>(null);
-  const loadedOnceRef = useRef(false);
+  const queryClient = useQueryClient();
+  // One shared record for every tab: the deployment, or a plain project row if there is none.
+  // A load error is not "not found"; a failed refresh keeps the page and shows a toast.
+  const record = useProjectRecord(id, { notifyRefreshErrors: true });
+  const project = record.project;
+  const deployment = useMemo(
+    () => record.deployment ?? (record.project ? deploymentFromProject(record.project, id) : null),
+    [record.deployment, record.project, id]
+  );
+  const notFound = record.kind === "missing";
+  const loadError = record.loadError;
+  const [retrying, setRetrying] = useState(false);
+  const loading = record.isLoading || (retrying && !deployment);
+  // Optimistic updates go to the shared cache, so every tab sees them.
+  const patchDeployment = (patch: Partial<DeploymentRecord>) => {
+    queryClient.setQueryData<DeploymentRecord>(deploymentKeys.detail(id), (prev) =>
+      prev ? { ...prev, ...patch } : prev
+    );
+  };
+  const secretsQuery = useDeploymentSecretsQuery(id, { enabled: Boolean(deployment) });
   const [showScannerDetails, setShowScannerDetails] = useState(false);
-  const [missingSecretDetails, setMissingSecretDetails] = useState<
-    Array<{ key: string; description: string; where_to_get: string }>
-  >([]);
-  const [savedSecretItems, setSavedSecretItems] = useState<SecretItemMeta[]>([]);
   const [secretInputs, setSecretInputs] = useState<Record<string, string>>({});
   const [submittingSecrets, setSubmittingSecrets] = useState(false);
   const [secretsNotice, setSecretsNotice] = useState<string | null>(null);
@@ -99,7 +109,6 @@ function ProjectDetailContent() {
   const [externalDbUrl, setExternalDbUrl] = useState("");
   const [showFixDbPanel, setShowFixDbPanel] = useState(false);
   const [gateModalOpen, setGateModalOpen] = useState(false);
-  const isTerminalRef = useRef(false);
 
   const terminalStates = ["LIVE", "RUNNING", "FAILED", "CANCELLED", "STOPPED", "ERROR"];
   const {
@@ -117,119 +126,23 @@ function ProjectDetailContent() {
     streamConnected: streamConnectionStatus === "connected",
   });
 
-  const loadData = async () => {
-    if (!id || notFound) return;
-    // The first error that wasn't "not found". Only "not found" from both sources means the project is gone.
-    let unexpectedError: unknown = null;
-    try {
-      let liveDeployment: DeploymentRecord | null = null;
-      let deploymentFound = false;
-
-      try {
-        liveDeployment = await deploymentsApi.getDeployment(id);
-        if (liveDeployment && liveDeployment.id) {
-          deploymentFound = true;
-          const resolvedName =
-            liveDeployment.repository?.name ||
-            liveDeployment.repository?.full_name?.split("/")[1] ||
-            liveDeployment.slug ||
-            `Project ${liveDeployment.id.slice(0, 8)}`;
-          recordRecentProject(id, resolvedName);
-          setDeployment(liveDeployment);
-          setProject({
-            id: liveDeployment.id,
-            name: resolvedName,
-            description: `Cloud-native deployment for ${
-              liveDeployment.repository?.full_name || liveDeployment.slug || liveDeployment.id
-            }`,
-            status: (liveDeployment.state === "RUNNING" || liveDeployment.state === "LIVE"
-              ? "Deployed"
-              : liveDeployment.state === "STOPPED"
-                ? "Stopped"
-                : liveDeployment.state === "FAILED" || liveDeployment.state === "BLOCKED"
-                  ? "Failed"
-                  : "Processing") as Project["status"],
-            updated: "Just now",
-            repo: liveDeployment.repository?.full_name
-              ? `github.com/${liveDeployment.repository.full_name}`
-              : "",
-            url: liveDeployment.url,
-          });
-
-          // Check if deployment reached a terminal state
-          isTerminalRef.current = terminalStates.includes(liveDeployment.state);
-        }
-      } catch (err) {
-        // 404 means it isn't a deployment; try the project table next.
-        if (!isMissingResource(err)) unexpectedError = err;
-      }
-
-      if (!deploymentFound) {
-        try {
-          const p = await projectsApi.getById(id);
-          if (p && p.name) {
-            setProject(p);
-            setDeployment({
-              id,
-              repository: { full_name: p.repo || p.name },
-              state:
-                p.status === "Deployed"
-                  ? "RUNNING"
-                  : p.status === "Stopped"
-                    ? "STOPPED"
-                      : "QUEUED",
-                version: 1,
-                slug: p.name.toLowerCase().replace(/[^a-z0-9]/g, "-"),
-                url: "",
-              });
-              deploymentFound = true;
-            }
-          } catch (err) {
-            if (!isMissingResource(err) && !unexpectedError) unexpectedError = err;
-          }
-      }
-
-      if (deploymentFound) {
-        loadedOnceRef.current = true;
-        setLoadError(null);
-      } else if (unexpectedError) {
-        reportLoadFailure(unexpectedError);
-      } else {
-        setNotFound(true);
-        isTerminalRef.current = true;
-      }
-    } catch (err) {
-      reportLoadFailure(err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // A failed refresh keeps what's on screen and says so; a failed first load shows a retry card.
-  // Neither is reported as "not found".
-  const reportLoadFailure = (err: unknown) => {
-    const friendly = toFriendlyError(err);
-    if (loadedOnceRef.current) {
-      toast({ tone: "error", title: "Couldn't refresh this project", description: friendly.message });
-    } else {
-      setLoadError({ title: friendly.title, message: friendly.message });
-    }
+  // Reload the record and its secrets after an action.
+  const refresh = async () => {
+    await Promise.all([
+      record.refetch(),
+      queryClient.invalidateQueries({ queryKey: deploymentKeys.secrets(id) }),
+    ]);
   };
 
   useEffect(() => {
-    const initTimer = setTimeout(() => {
-      void loadData();
-    }, 0);
-    return () => clearTimeout(initTimer);
-  }, [id]);
+    if (record.kind === "deployment" && project?.name) recordRecentProject(id, project.name);
+  }, [id, record.kind, project?.name]);
 
   // Immediately refresh when SSE stream reports a new stage
+  // (the stream only patches the state; a new stage can bring new fields such as the scan report)
   useEffect(() => {
-    if (streamState && deployment && streamState !== deployment.state) {
-      const t = setTimeout(() => {
-        void loadData();
-      }, 0);
-      return () => clearTimeout(t);
+    if (streamState && deployment) {
+      void queryClient.invalidateQueries({ queryKey: deploymentKeys.detail(id) });
     }
   }, [streamState]);
 
@@ -251,30 +164,40 @@ function ProjectDetailContent() {
     };
   }, [deployment?.id, deployment?.state, deployment?.updated_at, deployment?.created_at]);
 
-  // Fetch secret requirements & masked saved items whenever deployment enters AWAITING_SECRETS or loads
+  // Secret requirements & masked saved items (shared with Settings), refreshed when the stage changes.
+  const savedSecretItems = useMemo(() => secretsQuery.data?.items || [], [secretsQuery.data]);
+  const missingSecretDetails = useMemo(() => {
+    const res = secretsQuery.data;
+    if (!res) return [];
+    return res.missing_details && res.missing_details.length > 0
+      ? res.missing_details
+      : (res.missing || []).map((k) => ({
+          key: k,
+          description: `Application environment secret required by this repository (${k}).`,
+          where_to_get: "Copy this value from your third-party provider dashboard.",
+        }));
+  }, [secretsQuery.data]);
+
+  // Warnings and the database choice start from the server's answer and can then change on this page.
+  useEffect(() => {
+    const res = secretsQuery.data;
+    if (!res) return;
+    const t = setTimeout(() => {
+      setLocalhostWarnings(res.warnings || []);
+      if (res.db_mode === "external" || res.db_mode === "provisioned" || res.db_mode === "none") {
+        setDbMode(res.db_mode);
+      }
+    }, 0);
+    return () => clearTimeout(t);
+  }, [secretsQuery.data]);
+
+  const prevStateRef = useRef<string | null>(null);
   useEffect(() => {
     if (!id || !deployment) return;
-    deploymentsApi
-      .getSecrets(id)
-      .then((res) => {
-        setSavedSecretItems(res.items || []);
-        const details =
-          res.missing_details && res.missing_details.length > 0
-            ? res.missing_details
-            : (res.missing || []).map((k) => ({
-                key: k,
-                description: `Application environment secret required by this repository (${k}).`,
-                where_to_get: "Copy this value from your third-party provider dashboard.",
-              }));
-        setMissingSecretDetails(details);
-        setLocalhostWarnings(res.warnings || []);
-        if (res.db_mode === "external" || res.db_mode === "provisioned" || res.db_mode === "none") {
-          setDbMode(res.db_mode);
-        }
-      })
-      .catch(() => {
-        // Non-blocking if auth not ready
-      });
+    if (prevStateRef.current !== null && prevStateRef.current !== deployment.state) {
+      void queryClient.invalidateQueries({ queryKey: deploymentKeys.secrets(id) });
+    }
+    prevStateRef.current = deployment.state;
 
     if (
       deployment.state === "FAILED" ||
@@ -291,20 +214,6 @@ function ProjectDetailContent() {
     }
   }, [id, deployment?.state]);
 
-  const { data: polledDeployment } = useDeploymentQuery(id, {
-    enabled: Boolean(id) && !notFound,
-    pollIntervalMs: 2500,
-  });
-
-  useEffect(() => {
-    if (!polledDeployment || notFound) return;
-    const t = setTimeout(() => {
-      setDeployment(polledDeployment);
-      isTerminalRef.current = terminalStates.includes(polledDeployment.state);
-    }, 0);
-    return () => clearTimeout(t);
-  }, [polledDeployment, notFound]);
-
   const submitSecretMap = async (payload: Record<string, string>) => {
     if (Object.keys(payload).length === 0) {
       setSecretsError("Please enter or import a value for at least one secret.");
@@ -320,14 +229,14 @@ function ProjectDetailContent() {
         setLocalhostWarnings(res.warnings);
       }
       if (res.state && res.state !== "AWAITING_SECRETS") {
-        setDeployment((prev) => (prev ? { ...prev, state: res.state as DeploymentRecord["state"] } : prev));
+        patchDeployment({ state: res.state as DeploymentRecord["state"] });
       }
       setSecretsNotice(
         res.missing && res.missing.length === 0
           ? "Secrets saved securely. The deployment is resuming."
           : `Saved ${Object.keys(payload).length} key(s). Still missing: ${res.missing.join(", ")}`
       );
-      await loadData();
+      await refresh();
     } catch (err: unknown) {
       setSecretsError(
         err instanceof Error ? err.message : "Failed to encrypt and save secrets."
@@ -376,17 +285,13 @@ function ProjectDetailContent() {
       setDbMode("none");
       const dbRes = await deploymentsApi.configureDatabase(id, "none");
       if (dbRes.scan_report) {
-        setDeployment((prev) =>
-          prev ? { ...prev, scan_report: dbRes.scan_report } : prev
-        );
+        patchDeployment({ scan_report: dbRes.scan_report });
       }
       if (dbRes.state && dbRes.state !== "AWAITING_SECRETS") {
-        setDeployment((prev) =>
-          prev ? { ...prev, state: dbRes.state as DeploymentRecord["state"] } : prev
-        );
+        patchDeployment({ state: dbRes.state as DeploymentRecord["state"] });
       }
       setSecretsNotice("Database skipped — continuing deployment without a database.");
-      await loadData();
+      await refresh();
     } catch (err: unknown) {
       setSecretsError(
         err instanceof Error ? err.message : "Failed to skip database configuration."
@@ -413,9 +318,7 @@ function ProjectDetailContent() {
       if (Object.keys(payload).length > 0) {
         const secRes = await deploymentsApi.submitSecrets(id, payload);
         if (secRes.scan_report) {
-          setDeployment((prev) =>
-            prev ? { ...prev, scan_report: secRes.scan_report } : prev
-          );
+          patchDeployment({ scan_report: secRes.scan_report });
         }
         if (secRes.warnings) setLocalhostWarnings(secRes.warnings);
       }
@@ -426,9 +329,7 @@ function ProjectDetailContent() {
           dbMode === "external" ? externalDbUrl.trim() || payload.DATABASE_URL : undefined
         );
         if (dbRes.state && dbRes.state !== "AWAITING_SECRETS") {
-          setDeployment((prev) =>
-            prev ? { ...prev, state: dbRes.state as DeploymentRecord["state"] } : prev
-          );
+          patchDeployment({ state: dbRes.state as DeploymentRecord["state"] });
         }
         setSecretsNotice(
           dbMode === "provisioned"
@@ -443,7 +344,7 @@ function ProjectDetailContent() {
         return;
       }
       setSecretInputs({});
-      await loadData();
+      await refresh();
     } catch (err: unknown) {
       setSecretsError(
         err instanceof Error ? err.message : "Failed to save database / secret configuration."
@@ -466,7 +367,7 @@ function ProjectDetailContent() {
         await deploymentsApi.retryFromLastGoodImage(id);
       }
       setShowFixDbPanel(false);
-      await loadData();
+      await refresh();
     } catch (err: unknown) {
       setSecretsError(
         err instanceof Error ? err.message : "Failed to apply database fix."
@@ -513,10 +414,13 @@ function ProjectDetailContent() {
             </p>
             <button
               type="button"
-              onClick={() => {
-                setLoadError(null);
-                setLoading(true);
-                void loadData();
+              onClick={async () => {
+                setRetrying(true);
+                try {
+                  await refresh();
+                } finally {
+                  setRetrying(false);
+                }
               }}
               className="mt-6 inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-xs font-semibold text-black hover:bg-zinc-200 cursor-pointer"
             >
@@ -557,7 +461,7 @@ function ProjectDetailContent() {
               project={project}
               deployment={deployment}
               overrideState={effectiveState}
-              onRefresh={loadData}
+              onRefresh={refresh}
             />
 
             <section className="space-y-6 py-6 pb-20">
@@ -647,8 +551,7 @@ function ProjectDetailContent() {
                   onRetry={async () => {
                     try {
                       await deploymentsApi.redeploy(id);
-                      isTerminalRef.current = false;
-                      await loadData();
+                      await refresh();
                     } catch (err) {
                       toast({ tone: "error", title: "Couldn't restart the deployment", description: err instanceof Error ? err.message : "Please try again." });
                     }
@@ -656,7 +559,7 @@ function ProjectDetailContent() {
                   onCancel={async () => {
                     try {
                       await deploymentsApi.cancel(id);
-                      await loadData();
+                      await refresh();
                     } catch (err) {
                       toast({ tone: "error", title: "Couldn't cancel the deployment", description: err instanceof Error ? err.message : "Please try again." });
                     }
@@ -829,14 +732,13 @@ function ProjectDetailContent() {
                   streamConnectionStatus={streamConnectionStatus}
                   onRemediationTriggered={() => {
                     reconnectStream();
-                    void loadData();
+                    void refresh();
                   }}
                   onRedeployTriggered={() => {
-                    isTerminalRef.current = false;
                     reconnectStream();
-                    void loadData();
+                    void refresh();
                   }}
-                  onActionComplete={loadData}
+                  onActionComplete={refresh}
                   onFixDatabase={
                     isDatabaseRelatedFailure ? () => setShowFixDbPanel(true) : undefined
                   }
@@ -894,7 +796,7 @@ function ProjectDetailContent() {
                           deploymentId={id}
                           deployment={deployment}
                           scanReport={deployment?.scan_report}
-                          onRefresh={loadData}
+                          onRefresh={refresh}
                         />
                       </div>
                     )}
@@ -904,7 +806,7 @@ function ProjectDetailContent() {
                   <FinalDeploymentView
                     deploymentId={id}
                     deployment={deployment}
-                    onRefresh={loadData}
+                    onRefresh={refresh}
                     variant="summary"
                   />
                 </>
@@ -914,7 +816,7 @@ function ProjectDetailContent() {
                   deploymentId={id}
                   deployment={deployment}
                   scanReport={deployment?.scan_report}
-                  onRefresh={loadData}
+                  onRefresh={refresh}
                   onOpenApprovalGate={() => setGateModalOpen(true)}
                 />
               )}
@@ -929,8 +831,8 @@ function ProjectDetailContent() {
               testsPassed={deployment?.last_test_result?.passed ?? null}
               blockingCount={deployment?.scan_report?.blocking_count ?? null}
               onClose={() => setGateModalOpen(false)}
-              onApproved={loadData}
-              onRejected={loadData}
+              onApproved={refresh}
+              onRejected={refresh}
             />
           </>
         )}

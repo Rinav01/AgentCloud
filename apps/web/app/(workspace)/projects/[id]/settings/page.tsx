@@ -1,6 +1,7 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -19,12 +20,14 @@ import SecretsTable, { SecretRow } from "@/components/settings/SecretsTable";
 import { apiRequest } from "@/lib/api/client";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
 import { projectsApi } from "@/lib/api/projectsApi";
-import { useDeploymentQuery } from "@/lib/hooks/useDeploymentQueries";
+import {
+  deploymentKeys,
+  useDeploymentSecretsQuery,
+  useProjectRecord,
+} from "@/lib/hooks/useDeploymentQueries";
 import { useDeploymentStream } from "@/lib/hooks/useDeploymentStream";
 import { resolveEffectiveDeploymentState } from "@/lib/deployment/deploymentStateModel";
 import BrandedLoader from "@/components/ui/BrandedLoader";
-import { Project, DeploymentRecord } from "@/lib/api/types";
-import { isMissingResource } from "@/lib/errors/isMissingResource";
 import { toFriendlyError } from "@/lib/errors/friendlyError";
 
 function ProjectSettingsContent() {
@@ -32,15 +35,17 @@ function ProjectSettingsContent() {
   const router = useRouter();
   const id = params?.id || "";
 
-  const [project, setProject] = useState<Project | null>(null);
-  const [deployment, setDeployment] = useState<DeploymentRecord | null>(null);
-  const [secretsList, setSecretsList] = useState<SecretRow[]>([]);
+  const queryClient = useQueryClient();
+  // The same shared record and secrets as the other tabs, so their counts can't disagree.
+  const record = useProjectRecord(id);
+  const { deployment, project } = record;
+  const secretsQuery = useDeploymentSecretsQuery(id);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [repoUrl, setRepoUrl] = useState("");
   // Only a real project row can be renamed (PATCH /api/projects/{id}); a
   // deployment's name comes from its repository and can't be saved.
-  const [hasProjectRow, setHasProjectRow] = useState(false);
+  const hasProjectRow = record.kind === "project";
   const [saveError, setSaveError] = useState<string | null>(null);
   const [confirmDeleteText, setConfirmDeleteText] = useState("");
   const [deleting, setDeleting] = useState(false);
@@ -61,160 +66,99 @@ function ProjectSettingsContent() {
   // Set when the app goes live while this page is open. Shown as a banner, not a redirect.
   const [wentLive, setWentLive] = useState(false);
   // Loading failures, shown instead of an empty page or an empty secrets list.
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [secretsLoadError, setSecretsLoadError] = useState<string | null>(null);
+  const loadError = record.loadError ? `${record.loadError.title}: ${record.loadError.message}` : null;
+  // A failed reload keeps the last list on screen and says it may be incomplete.
+  const secretsLoadError = secretsQuery.error ? toFriendlyError(secretsQuery.error).message : null;
 
-  const loadData = async () => {
-    let resolvedDeployment: DeploymentRecord | null = null;
-    let unexpectedError: unknown = null;
-    try {
-      resolvedDeployment = await deploymentsApi.getDeployment(id);
-      setDeployment(resolvedDeployment);
-    } catch (err) {
-      resolvedDeployment = null;
-      if (!isMissingResource(err)) unexpectedError = err;
-    }
+  // Fill the form from the record in the same render it arrives (so it's never briefly empty);
+  // never overwrite what the user has typed.
+  const [formSeededFrom, setFormSeededFrom] = useState<typeof project>(null);
+  if (project && project !== formSeededFrom) {
+    setFormSeededFrom(project);
+    setName((prev) => prev || project.name);
+    setDescription((prev) => prev || project.description);
+    setRepoUrl(project.repo);
+  }
 
-    let currentProject: Project | null = null;
-    if (!resolvedDeployment) {
-      try {
-        currentProject = await projectsApi.getById(id);
-        setHasProjectRow(true);
-        setProject(currentProject);
-        setName(currentProject.name);
-        setDescription(currentProject.description);
-        setRepoUrl(currentProject.repo);
-      } catch (err) {
-        if (!isMissingResource(err) && !unexpectedError) unexpectedError = err;
-      }
-    }
+  // Rebuilt on every successful load, even an identical one: the table resets its rows
+  // (e.g. brings back one it hid before a failed delete) when it gets a new list.
+  const secretsFetchedAt = secretsQuery.dataUpdatedAt;
+  const secretsList = useMemo<SecretRow[]>(() => {
+    const secData = secretsQuery.data;
+    if (!secData) return [];
+    const configuredKeys = secData?.keys || [];
+    const missingKeys = secData?.missing || [];
+    const itemsMap = new Map(
+      (secData?.items || []).map((item) => [item.key, item])
+    );
+    const missingMap = new Map(
+      (secData?.missing_details || []).map((item) => [item.key, item])
+    );
 
-    if (resolvedDeployment || currentProject) {
-      setLoadError(null);
-    } else if (unexpectedError) {
-      const friendly = toFriendlyError(unexpectedError);
-      setLoadError(`${friendly.title}: ${friendly.message}`);
-    }
-
-    const d = resolvedDeployment;
-    if (d) {
-      const repoName =
-        d.repository?.name ||
-        d.repository?.full_name?.split("/")[1] ||
-        d.slug ||
-        `Project ${d.id.slice(0, 8)}`;
-      const repoSlug = d.repository?.full_name
-        ? `github.com/${d.repository.full_name}`
-        : "";
-      const synProject: Project = {
-        id: d.id,
-        name: repoName,
-        description: `Cloud-native deployment for ${
-          d.repository?.full_name || d.slug || d.id
-        }`,
-        status: (d.state === "RUNNING" || d.state === "LIVE"
-          ? "Deployed"
-          : d.state === "STOPPED"
-            ? "Stopped"
-            : d.state === "FAILED" || d.state === "BLOCKED"
-              ? "Failed"
-              : "Processing") as Project["status"],
-        updated: "Just now",
-        repo: repoSlug,
-        url: d.url,
-      };
-      setProject(synProject);
-      setName((prev) => prev || synProject.name);
-      setDescription((prev) => prev || synProject.description);
-      setRepoUrl(synProject.repo);
-    }
-
-    try {
-      const secData = await deploymentsApi.getSecrets(id);
-      const configuredKeys = secData?.keys || [];
-      const missingKeys = secData?.missing || [];
-      const itemsMap = new Map(
-        (secData?.items || []).map((item) => [item.key, item])
-      );
-      const missingMap = new Map(
-        (secData?.missing_details || []).map((item) => [item.key, item])
-      );
-
-      const rows: SecretRow[] = [
-        ...missingKeys
-          .filter((m) => !configuredKeys.includes(m))
-          .map((m) => {
-            const detail = missingMap.get(m);
-            return {
-              key: m,
-              value: "Not configured (your code needs this)",
-              environments: ["Production"] as Array<"Production" | "Preview" | "Development">,
-              revealed: true,
-              description: detail?.description,
-              where_to_get: detail?.where_to_get,
-            };
-          }),
-        ...configuredKeys.map((k) => {
-          const item = itemsMap.get(k);
+    const rows: SecretRow[] = [
+      ...missingKeys
+        .filter((m) => !configuredKeys.includes(m))
+        .map((m) => {
+          const detail = missingMap.get(m);
           return {
-            key: k,
-            value: item?.masked_value || "••••••",
-            environments: ["Production", "Preview"] as Array<"Production" | "Preview" | "Development">,
-            revealed: false,
-            description: item?.description,
-            where_to_get: item?.where_to_get,
+            key: m,
+            value: "Not configured (your code needs this)",
+            environments: ["Production"] as Array<"Production" | "Preview" | "Development">,
+            revealed: true,
+            description: detail?.description,
+            where_to_get: detail?.where_to_get,
           };
         }),
-      ];
-      setSecretsList(rows);
-      setSecretsLoadError(null);
-    } catch (err) {
-      // Keep whatever list is on screen and say it couldn't be loaded; an empty
-      // list would read as "no secrets".
-      setSecretsLoadError(toFriendlyError(err).message);
-    }
+      ...configuredKeys.map((k) => {
+        const item = itemsMap.get(k);
+        return {
+          key: k,
+          value: item?.masked_value || "••••••",
+          environments: ["Production", "Preview"] as Array<"Production" | "Preview" | "Development">,
+          revealed: false,
+          description: item?.description,
+          where_to_get: item?.where_to_get,
+        };
+      }),
+    ];
+    return rows;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [secretsQuery.data, secretsFetchedAt]);
+
+  // Reload the record and its secrets after an action.
+  const refresh = async () => {
+    await Promise.all([
+      record.refetch(),
+      queryClient.invalidateQueries({ queryKey: deploymentKeys.secrets(id) }),
+    ]);
   };
 
-  useEffect(() => {
-    const initTimer = setTimeout(() => {
-      void loadData();
-    }, 0);
-    return () => {
-      clearTimeout(initTimer);
-    };
-  }, [id]);
-
-  const { data: polledDeployment } = useDeploymentQuery(id, {
-    pollIntervalMs: 3500,
-  });
-  const stream = useDeploymentStream(
-    id || null,
-    polledDeployment?.state || deployment?.state || "QUEUED"
-  );
+  const stream = useDeploymentStream(id || null, deployment?.state || "QUEUED");
   const effectiveState = resolveEffectiveDeploymentState({
-    queryState: polledDeployment?.state || deployment?.state,
+    queryState: deployment?.state,
     streamState: stream.state,
     streamConnected: stream.connectionStatus === "connected",
   });
 
+  // Compare with the state the shared record had before.
+  const currentState = deployment?.state;
   useEffect(() => {
-    if (!polledDeployment) return;
+    if (!currentState) return;
     const t = setTimeout(() => {
       const prev = prevStateRef.current;
-      prevStateRef.current = polledDeployment.state;
-      setDeployment(polledDeployment);
+      prevStateRef.current = currentState;
       if (
         prev &&
         prev !== "RUNNING" &&
         prev !== "LIVE" &&
-        (polledDeployment.state === "RUNNING" || polledDeployment.state === "LIVE")
+        (currentState === "RUNNING" || currentState === "LIVE")
       ) {
         // Don't pull the user away mid-edit; offer the way there instead.
         setWentLive(true);
       }
     }, 0);
     return () => clearTimeout(t);
-  }, [polledDeployment]);
+  }, [currentState]);
 
   const handleSaveGeneral = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -244,14 +188,14 @@ function ProjectSettingsContent() {
     setSecretsFeedback(null);
     try {
       await deploymentsApi.deleteSecret(id, key);
-      await loadData();
+      await refresh();
     } catch (err) {
       setSecretsFeedback({
         kind: "error",
         msg: `Couldn't delete ${key}: ${err instanceof Error ? err.message : "please try again."}`,
       });
       // The table hides the row optimistically; reload so it reappears.
-      await loadData();
+      await refresh();
     }
   };
 
@@ -259,7 +203,7 @@ function ProjectSettingsContent() {
     setSecretsFeedback(null);
     try {
       const res = await deploymentsApi.submitSecrets(id, secretsMap);
-      await loadData();
+      await refresh();
       const updated = await deploymentsApi.getDeployment(id).catch(() => null);
       const isLive =
         res?.state === "RUNNING" || res?.state === "LIVE" || updated?.state === "RUNNING" || updated?.state === "LIVE";
@@ -364,7 +308,7 @@ function ProjectSettingsContent() {
           project={project}
           deployment={deployment}
           overrideState={effectiveState}
-          onRefresh={loadData}
+          onRefresh={refresh}
         />
 
         <section className="max-w-5xl space-y-6 py-5 pb-20">
@@ -377,7 +321,7 @@ function ProjectSettingsContent() {
               <span>Couldn&apos;t load this project&apos;s settings. {loadError}</span>
               <button
                 type="button"
-                onClick={() => void loadData()}
+                onClick={() => void refresh()}
                 className="rounded-md border border-rose-400/40 px-3 py-1 text-xs font-medium hover:bg-rose-500/20 cursor-pointer"
               >
                 Try again
@@ -534,7 +478,7 @@ function ProjectSettingsContent() {
               </span>
               <button
                 type="button"
-                onClick={() => void loadData()}
+                onClick={() => void refresh()}
                 className="rounded-md border border-rose-400/40 px-3 py-1 font-medium hover:bg-rose-500/20 cursor-pointer"
               >
                 Try again

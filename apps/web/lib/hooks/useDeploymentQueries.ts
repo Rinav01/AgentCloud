@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useMemo, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api/client";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
@@ -10,6 +11,10 @@ import {
 import { projectsApi } from "@/lib/api/projectsApi";
 import { servicesApi } from "@/lib/api/servicesApi";
 import type { DeploymentRecord, DeploymentState, Project } from "@/lib/api/types";
+import { useToast } from "@/components/ui/ToastProvider";
+import { isMissingResource } from "@/lib/errors/isMissingResource";
+import { toFriendlyError } from "@/lib/errors/friendlyError";
+import { projectFromDeployment } from "@/lib/deployment/projectRecord";
 
 export const TERMINAL_DEPLOYMENT_STATES: ReadonlySet<DeploymentState> = new Set([
   "LIVE",
@@ -29,6 +34,7 @@ export function isTerminalDeploymentState(
 export const projectKeys = {
   all: ["projects"] as const,
   list: () => ["projects", "list"] as const,
+  detail: (id: string) => ["projects", "detail", id] as const,
   preferences: () => ["user", "preferences"] as const,
 };
 
@@ -80,6 +86,102 @@ export function useDeploymentQuery(
       }
       return pollMs;
     },
+  });
+}
+
+export type ProjectRecordKind = "loading" | "deployment" | "project" | "missing" | "error";
+
+/**
+ * The record behind a project page, loaded one way for every tab.
+ *
+ * Reads the deployment (shared cache, polled, patched by the live stream). Only
+ * when there is no deployment does it look for a plain project row. "Missing"
+ * means neither exists; any other failure is a load error with a retry, never
+ * "not found". Once something has loaded, a failed refresh keeps it on screen
+ * (and, with notifyRefreshErrors, says so once until the next good load).
+ */
+export function useProjectRecord(
+  id: string,
+  opts?: { enabled?: boolean; notifyRefreshErrors?: boolean }
+) {
+  const enabled = Boolean(id) && (opts?.enabled ?? true);
+  const deploymentQuery = useDeploymentQuery(id, { enabled });
+  const noDeployment = !deploymentQuery.data && deploymentQuery.isError;
+  const projectQuery = useQuery<Project>({
+    queryKey: projectKeys.detail(id),
+    enabled: enabled && noDeployment,
+    queryFn: ({ signal }) => projectsApi.getById(id, signal),
+  });
+
+  const deployment = deploymentQuery.data ?? null;
+  const projectRow = projectQuery.data ?? null;
+  const project = useMemo(
+    () => (deployment ? projectFromDeployment(deployment) : projectRow),
+    [deployment, projectRow]
+  );
+
+  let kind: ProjectRecordKind;
+  let loadError: { title: string; message: string } | null = null;
+  if (deployment) kind = "deployment";
+  else if (projectQuery.data) kind = "project";
+  else if (!deploymentQuery.isError || projectQuery.isPending) kind = "loading";
+  else {
+    const unexpected = [deploymentQuery.error, projectQuery.error].find(
+      (err) => err && !isMissingResource(err)
+    );
+    if (unexpected) {
+      kind = "error";
+      const friendly = toFriendlyError(unexpected);
+      loadError = { title: friendly.title, message: friendly.message };
+    } else {
+      kind = "missing";
+    }
+  }
+
+  const { toast } = useToast();
+  const notify = Boolean(opts?.notifyRefreshErrors);
+  const active = kind === "project" ? projectQuery : deploymentQuery;
+  // Has data, but the latest fetch failed.
+  const { isRefetchError, error: activeError } = active;
+  // Reported once per run of failures; a good load re-arms it.
+  const reportedRef = useRef(false);
+  useEffect(() => {
+    if (!isRefetchError) {
+      reportedRef.current = false;
+      return;
+    }
+    if (!notify || reportedRef.current) return;
+    reportedRef.current = true;
+    toast({
+      tone: "error",
+      title: "Couldn't refresh this project",
+      description: toFriendlyError(activeError).message,
+    });
+  }, [notify, isRefetchError, activeError, toast]);
+
+  const refetch = async () => {
+    await Promise.all([
+      deploymentQuery.refetch(),
+      kind === "project" ? projectQuery.refetch() : null,
+    ]);
+  };
+
+  return {
+    deployment,
+    project,
+    kind,
+    loadError,
+    isLoading: kind === "loading",
+    refetch,
+  };
+}
+
+/** Saved and missing secrets for a deployment, shared by every tab that shows them. */
+export function useDeploymentSecretsQuery(id: string, opts?: { enabled?: boolean }) {
+  return useQuery({
+    queryKey: deploymentKeys.secrets(id),
+    enabled: Boolean(id) && (opts?.enabled ?? true),
+    queryFn: ({ signal }) => deploymentsApi.getSecrets(id, signal),
   });
 }
 

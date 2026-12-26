@@ -24,6 +24,7 @@ import DeploymentStageCanvas from "@/components/deployment/DeploymentStageCanvas
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { deployedBranchLabel } from "@/lib/deployment/revision";
 import { formatDuration } from "@/lib/deployment/formatDuration";
+import { detectedPort as portOf } from "@/lib/deployment/projectRecord";
 
 export interface DeploymentProgressHeroProps {
   projectId: string;
@@ -95,11 +96,7 @@ export default function DeploymentProgressHero({
     deployment?.scan_report?.raw_analysis?.components?.[0];
   const detectedFramework =
     primaryComponent?.framework || primaryComponent?.language || null;
-  const detectedPort =
-    deployment?.last_test_result?.port ||
-    deployment?.deployment_handle?.port ||
-    primaryComponent?.port ||
-    null;
+  const detectedPort = portOf(deployment);
   const branch = deployedBranchLabel(deployment);
   const resolvedUrl = liveUrl || deployment?.url || null;
   const isLive = activeState === "LIVE" || activeState === "RUNNING";

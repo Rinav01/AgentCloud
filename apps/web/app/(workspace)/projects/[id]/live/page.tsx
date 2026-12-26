@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import {
@@ -21,15 +21,14 @@ import FinalDeploymentView from "@/components/deployment/FinalDeploymentView";
 import TechnicalDetailsDrawer from "@/components/ui/TechnicalDetailsDrawer";
 import WorkspaceCockpitSkeleton from "@/components/skeletons/WorkspaceCockpitSkeleton";
 import { ConfettiBurst } from "@/components/services/DeploymentOrchestrationView";
-import { useDeploymentQuery } from "@/lib/hooks/useDeploymentQueries";
+import { useProjectRecord } from "@/lib/hooks/useDeploymentQueries";
 import { useDeploymentStream } from "@/lib/hooks/useDeploymentStream";
 import { resolveEffectiveDeploymentState } from "@/lib/deployment/deploymentStateModel";
-import { projectsApi } from "@/lib/api/projectsApi";
 import { useToast } from "@/components/ui/ToastProvider";
-import { Project } from "@/lib/api/types";
 import { deployedBranchLabel } from "@/lib/deployment/revision";
 import { useCelebrateOnce } from "@/lib/deployment/useCelebrateOnce";
 import { describeDeploymentState } from "@/lib/deployment/stateCopy";
+import { detectedPort, sandboxIdFor } from "@/lib/deployment/projectRecord";
 
 // States where the new deployment has stopped without replacing the running version.
 const NOT_REPLACING_STATES = new Set(["FAILED", "ERROR", "BLOCKED", "CANCELLING", "CANCELLED", "STOPPED"]);
@@ -39,11 +38,12 @@ function LiveDeploymentConfirmationContent() {
   const id = params?.id || "";
   const { toast } = useToast();
 
-  const [project, setProject] = useState<Project | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const { data: deployment = null, isError: deploymentFailed, refetch } =
-    useDeploymentQuery(id);
+  const record = useProjectRecord(id);
+  const { deployment } = record;
+  // Only a plain project row (no deployment) fills in what the deployment would have.
+  const project = record.kind === "project" ? record.project : null;
   const stream = useDeploymentStream(id || null, deployment?.state || "QUEUED");
   const effectiveState = resolveEffectiveDeploymentState({
     queryState: deployment?.state,
@@ -61,23 +61,7 @@ function LiveDeploymentConfirmationContent() {
   // Celebrate the first time this deployment itself is seen live, never for an old version.
   const celebrate = useCelebrateOnce(id, Boolean(deployment) && isLiveNow);
 
-  useEffect(() => {
-    if (!id || !deploymentFailed || deployment) return;
-    let cancelled = false;
-    projectsApi
-      .getById(id)
-      .then((p) => {
-        if (!cancelled) setProject(p);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [id, deploymentFailed, deployment]);
-
-  const loadData = async () => {
-    await refetch();
-  };
+  const loadData = record.refetch;
 
   const appSlug =
     deployment?.slug ||
@@ -97,21 +81,8 @@ function LiveDeploymentConfirmationContent() {
 
   // Only show what the API reported. Unknown values say so instead of
   // pretending (no invented "HTTP 200 OK", port 3000 or container IDs).
-  const containerId =
-    deployment?.sandbox_id ||
-    (deployment?.deployment_handle?.container_id
-      ? `ctr-${deployment.deployment_handle.container_id}`
-      : null);
-
-  const activePort =
-    deployment?.last_test_result?.port ||
-    deployment?.deployment_handle?.port ||
-    (
-      deployment?.scan_report?.raw_analysis?.components as
-        | Array<{ port?: number }>
-        | undefined
-    )?.[0]?.port ||
-    null;
+  const containerId = sandboxIdFor(deployment);
+  const activePort = detectedPort(deployment);
 
   const probeStatus = deployment?.last_test_result?.probe_status || null;
   const probeLatencyMs = deployment?.last_test_result?.probe_latency_ms ?? null;

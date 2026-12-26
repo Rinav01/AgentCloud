@@ -6,6 +6,8 @@ import { useCelebrateOnce } from "../../lib/deployment/useCelebrateOnce";
 import { githubConnectionErrorMessage } from "../../lib/github/connectionErrors";
 import PipelineStatusStrip from "../../components/deployment/PipelineStatusStrip";
 import { deploymentsApi } from "../../lib/api/deploymentsApi";
+import { renderWithClient, TestQueryProvider } from "../testUtils";
+import { deploymentKeys } from "../../lib/hooks/useDeploymentQueries";
 
 // Clarity fixes from the project-flow UX audit (P1 #6, #8, #9, #10, #12, #14):
 // show the deployed branch, don't celebrate a failed deploy, celebrate once,
@@ -24,9 +26,9 @@ vi.mock("../../lib/api/deploymentsApi", () => ({
   deploymentsApi: { getDeployment: vi.fn(), getSecrets: vi.fn(), submitSecrets: vi.fn(), deleteSecret: vi.fn() },
 }));
 vi.mock("../../lib/api/projectsApi", () => ({ projectsApi: { getById: vi.fn() } }));
-vi.mock("../../lib/api/client", () => ({ apiRequest: vi.fn() }));
-vi.mock("../../lib/hooks/useDeploymentQueries", () => ({
-  useDeploymentQuery: () => ({ data: queryDeployment ?? undefined, isError: false, refetch: vi.fn() }),
+vi.mock("../../lib/api/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/api/client")>()),
+  apiRequest: vi.fn(),
 }));
 vi.mock("../../lib/hooks/useDeploymentStream", () => ({
   useDeploymentStream: () => ({ state: null, connectionStatus: "idle" }),
@@ -147,7 +149,10 @@ describe("Pipeline & Logs status strip", () => {
 describe("Live tab", () => {
   async function renderLive() {
     const { default: LivePage } = await import("../../app/(workspace)/projects/[id]/live/page");
-    return render(<LivePage />);
+    vi.mocked(deploymentsApi.getDeployment).mockResolvedValue(queryDeployment as never);
+    const view = render(<LivePage />, { wrapper: TestQueryProvider });
+    await screen.findAllByText(/org\/app/);
+    return view;
   }
 
   it("when the new deploy failed: says the previous version is still live, with no confetti or 'is live!'", async () => {
@@ -198,15 +203,22 @@ describe("Secrets & Settings", () => {
       version: 1,
       repository: { full_name: "org/app" },
     } as never);
-    queryDeployment = { id: "dep-1", state: "BUILDING", version: 1, repository: { full_name: "org/app" } };
     const { default: SettingsPage } = await import("../../app/(workspace)/projects/[id]/settings/page");
-    const view = render(<SettingsPage />);
+    const { client } = renderWithClient(<SettingsPage />);
+    await waitFor(() => expect(client.getQueryData(deploymentKeys.detail("dep-1"))).toBeTruthy());
     await act(async () => {
       await new Promise((r) => setTimeout(r, 5));
     });
 
-    queryDeployment = { id: "dep-1", state: "RUNNING", version: 2, repository: { full_name: "org/app" } };
-    view.rerender(<SettingsPage />);
+    // A poll (or the live stream) brings the new state into the shared record.
+    act(() => {
+      client.setQueryData(deploymentKeys.detail("dep-1"), {
+        id: "dep-1",
+        state: "RUNNING",
+        version: 2,
+        repository: { full_name: "org/app" },
+      });
+    });
 
     const banner = await screen.findByTestId("went-live-banner");
     expect(banner).toHaveTextContent("Your app is live.");

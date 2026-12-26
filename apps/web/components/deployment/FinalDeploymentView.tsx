@@ -41,6 +41,7 @@ import {
 import { deployedBranchLabel } from "@/lib/deployment/revision";
 import { useCelebrateOnce } from "@/lib/deployment/useCelebrateOnce";
 import { describeDeploymentState } from "@/lib/deployment/stateCopy";
+import { detectedPort } from "@/lib/deployment/projectRecord";
 
 interface FinalDeploymentViewProps {
   deploymentId: string;
@@ -354,14 +355,9 @@ export default function FinalDeploymentView({
     | undefined;
 
   const components = rawAnalysis?.components || [];
-  const primaryComp = components[0];
   const dbInfo = rawAnalysis?.database;
 
-  const activePort =
-    deployment?.last_test_result?.port ||
-    deployment?.deployment_handle?.port ||
-    primaryComp?.port ||
-    0;
+  const activePort = detectedPort(deployment) || 0;
 
   // Only what the health check reported; never a made-up "200 OK".
   const reportedProbe = deployment?.last_test_result?.probe_status;

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import GatekeeperModal from "../../components/deployment/GatekeeperModal";
 import { deploymentsApi } from "../../lib/api/deploymentsApi";
+import { TestQueryProvider } from "../testUtils";
 
 // Approval is a sign-off on one exact sealed build. These tests pin down that
 // no screen can approve a deployment without that build's digest.
@@ -30,11 +31,11 @@ vi.mock("../../lib/api/projectsApi", () => ({
   projectsApi: { getById: vi.fn().mockRejectedValue(new Error("not found")) },
 }));
 
-vi.mock("../../lib/api/client", () => ({ apiRequest: vi.fn() }));
-
-vi.mock("../../lib/hooks/useDeploymentQueries", () => ({
-  useDeploymentQuery: () => ({ data: undefined }),
+vi.mock("../../lib/api/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/api/client")>()),
+  apiRequest: vi.fn(),
 }));
+
 
 vi.mock("../../lib/hooks/useDeploymentStream", () => ({
   useDeploymentStream: () => ({ state: null, connectionStatus: "idle" }),
@@ -163,7 +164,7 @@ describe("Secrets & Settings page", () => {
     const { default: SettingsPage } = await import(
       "../../app/(workspace)/projects/[id]/settings/page"
     );
-    render(<SettingsPage />);
+    render(<SettingsPage />, { wrapper: TestQueryProvider });
     await waitFor(() => expect(deploymentsApi.getDeployment).toHaveBeenCalled());
   }
 
