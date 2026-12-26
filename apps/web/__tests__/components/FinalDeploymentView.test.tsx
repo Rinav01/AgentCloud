@@ -45,7 +45,7 @@ describe("FinalDeploymentView Component", () => {
     // Shown on the URL card and, with no health result to add, as-is in the live card's address bar.
     expect(screen.getAllByText("http://prod-service.apps.localhost:8080").length).toBeGreaterThan(0);
     expect(screen.getByText("agentcloud-app-test99")).toBeInTheDocument();
-    expect(screen.getByText(/HEALTHY/i)).toBeInTheDocument();
+    expect(screen.getByTestId("live-health-status")).toHaveTextContent("Healthy");
 
     const openLink = screen.getByRole("link", { name: /Open Application/i });
     expect(openLink).toHaveAttribute("href", "http://prod-service.apps.localhost:8080");
@@ -148,5 +148,44 @@ describe("FinalDeploymentView Component", () => {
     );
     expect(screen.queryByText(/200 OK/)).not.toBeInTheDocument();
     expect(screen.getByText("not reported")).toBeInTheDocument();
+  });
+
+  describe("health and usage are never made up (D1)", () => {
+    it("says No data yet for usage with no readings, not 0% with Normal load", () => {
+      render(<FinalDeploymentView deploymentId="dep-prod-1" deployment={mockDeployment} />);
+      expect(screen.getByTestId("live-cpu-usage")).toHaveTextContent("No data yet");
+      expect(screen.getByTestId("live-memory-usage")).toHaveTextContent("No data yet");
+      expect(screen.queryByText("Normal load")).not.toBeInTheDocument();
+      expect(screen.queryByText("Optimal memory ceiling")).not.toBeInTheDocument();
+      expect(screen.queryByText(/0 Restarts/)).not.toBeInTheDocument();
+    });
+
+    it("shows Unhealthy when the runtime says so", () => {
+      render(
+        <FinalDeploymentView
+          deploymentId="dep-prod-1"
+          deployment={{
+            ...mockDeployment,
+            deployment_handle: { ...mockDeployment.deployment_handle!, health_status: "UNHEALTHY" },
+          }}
+        />
+      );
+      expect(screen.getByTestId("live-health-status")).toHaveTextContent("Unhealthy");
+      expect(screen.getByText("Health check failing")).toBeInTheDocument();
+    });
+
+    it("does not invent a container ID", () => {
+      render(
+        <FinalDeploymentView
+          deploymentId="dep-prod-1"
+          deployment={{
+            ...mockDeployment,
+            deployment_handle: { ...mockDeployment.deployment_handle!, container_id: null },
+          }}
+        />
+      );
+      expect(screen.queryByText(/^agentcloud-prod-service$/)).not.toBeInTheDocument();
+      expect(screen.getByText("Not reported")).toBeInTheDocument();
+    });
   });
 });

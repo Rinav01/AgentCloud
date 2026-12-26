@@ -36,6 +36,7 @@ import RedeployProgressTracker from "@/components/remediation/RedeployProgressTr
 import RemediationProgressTracker from "@/components/remediation/RemediationProgressTracker";
 import RemediationLoopGraphic from "@/components/graphics/RemediationLoopGraphic";
 import { describeDeploymentState } from "@/lib/deployment/stateCopy";
+import { canSecretsHelp, missingModuleName } from "@/lib/deployment/failureKind";
 
 interface RemediationAgentViewProps {
   deploymentId: string;
@@ -386,6 +387,14 @@ export default function RemediationAgentView({
                   <p className="font-mono text-xs whitespace-pre-wrap text-rose-200/90">
                     {stripAnsi(errorMessage)}
                   </p>
+                  {missingModuleName(errorMessage) && (
+                    <p data-testid="missing-module-hint" className="text-xs text-zinc-300">
+                      Your app imports{" "}
+                      <code className="font-mono text-zinc-100">{missingModuleName(errorMessage)}</code>
+                      , but it isn&apos;t installed. Add it to your dependencies (for example
+                      requirements.txt or package.json), push the change, then retry.
+                    </p>
+                  )}
                 </div>
               )}
             </div>
@@ -402,6 +411,10 @@ export default function RemediationAgentView({
                 <span>Fix database</span>
               </button>
             )}
+            {canSecretsHelp({
+              failureClass: failureClass || attempts[attempts.length - 1]?.failure_class,
+              error: errorMessage,
+            }) && (
             <Link
               href={`/projects/${deploymentId}/settings`}
               data-testid="action-edit-secrets"
@@ -410,6 +423,7 @@ export default function RemediationAgentView({
               <KeyRound className="h-3.5 w-3.5 text-amber-300" />
               <span>Edit secrets</span>
             </Link>
+            )}
             <button
               type="button"
               data-testid="action-retry-deployment"

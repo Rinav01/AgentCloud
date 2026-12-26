@@ -42,6 +42,7 @@ import { deployedBranchLabel } from "@/lib/deployment/revision";
 import { useCelebrateOnce } from "@/lib/deployment/useCelebrateOnce";
 import { describeDeploymentState } from "@/lib/deployment/stateCopy";
 import { detectedPort } from "@/lib/deployment/projectRecord";
+import { cpuLabel, healthLabel, memoryLabel } from "@/lib/deployment/runtimeStats";
 
 interface FinalDeploymentViewProps {
   deploymentId: string;
@@ -98,11 +99,10 @@ export default function FinalDeploymentView({
   const appUrl = isLiveState ? deployment?.url || "" : "";
   const celebrate = useCelebrateOnce(deployment?.id || deploymentId, showLiveCard && isLiveState);
 
+  // Only an ID the runtime reported; never one derived from the project name.
   const containerId =
     deployment?.deployment_handle?.container_id ||
-    (isLiveState
-      ? `agentcloud-${deployment?.slug || deploymentId.slice(0, 8)}`
-      : "Pending allocation");
+    (isLiveState ? "Not reported" : "Pending allocation");
 
   const getStageIndex = (state?: DeploymentState): number => {
     switch (state) {
@@ -149,16 +149,17 @@ export default function FinalDeploymentView({
     shouldPollSandboxMetrics,
     { pollIntervalMs: 4000 }
   );
+  // null = no reading. Shown as "No data yet", never as 0% with "Normal load".
   const { liveCpu, liveMemMb } = useMemo(() => {
     const res = sandboxMetricsQuery.data;
     if (Array.isArray(res) && res.length > 0) {
       const latest = res[res.length - 1] as { cpu?: number; mem_mb?: number };
       return {
-        liveCpu: typeof latest.cpu === "number" ? latest.cpu : 0,
-        liveMemMb: typeof latest.mem_mb === "number" ? latest.mem_mb : 0,
+        liveCpu: typeof latest.cpu === "number" ? latest.cpu : null,
+        liveMemMb: typeof latest.mem_mb === "number" ? latest.mem_mb : null,
       };
     }
-    return { liveCpu: 0, liveMemMb: 0 };
+    return { liveCpu: null, liveMemMb: null };
   }, [sandboxMetricsQuery.data]);
   const runtimeLogs = useMemo(() => {
     const fallbackTime = "00:00:00";
@@ -366,6 +367,14 @@ export default function FinalDeploymentView({
   const probeLatencyMs =
     deployment?.last_test_result?.probe_latency_ms ?? null;
 
+  const health = healthLabel({
+    handleStatus: deployment?.deployment_handle?.health_status,
+    probeStatus,
+    isLive: isLiveState,
+  });
+  const cpu = cpuLabel(liveCpu);
+  const memory = memoryLabel(liveMemMb);
+
   const readinessScore = deployment?.scan_report
     ? deployment.scan_report.blocking_count === 0 &&
       deployment.scan_report.warning_count === 0
@@ -413,7 +422,9 @@ export default function FinalDeploymentView({
               ]
                 .filter(Boolean)
                 .join(" · ") ||
-              `Confidence: ${Math.round((comp.confidence || 0) * 100)}%`,
+              (typeof comp.confidence === "number" && comp.confidence > 0
+                ? `Confidence: ${Math.round(comp.confidence * 100)}%`
+                : "Detected from your code"),
             fillClass: "w-3/4",
           });
         });
@@ -584,7 +595,7 @@ export default function FinalDeploymentView({
       {showLiveCard && isLiveState && appUrl && (
         <VerifiedLiveAppCard
           url={appUrl}
-          displayUrl={probeStatus ? `${appUrl} (Health Verified)` : appUrl}
+          displayUrl={health.tone === "good" ? `${appUrl} (Health Verified)` : appUrl}
           repoName={deployment?.repository?.full_name || "Repository"}
           branch={deployedBranchLabel(deployment)}
           score={readinessScore}
@@ -628,7 +639,11 @@ export default function FinalDeploymentView({
                   {isRunning ? "Running" : describeDeploymentState(deployment?.state).badgeLabel}
                 </span>
                 <span className="rounded-full border border-zinc-800 bg-canvas px-2.5 py-0.5 font-mono text-xs text-zinc-400">
-                  {isLiveState ? "HTTP 2xx Health Verified" : "Awaiting Health Verification"}
+                  {health.tone === "good"
+                    ? "Health check passed"
+                    : health.tone === "bad"
+                      ? "Health check failing"
+                      : "Awaiting health check"}
                 </span>
               </div>
               {isLiveState && appUrl ? (
@@ -693,12 +708,17 @@ export default function FinalDeploymentView({
           <div className="rounded-md border border-zinc-800 bg-canvas p-4">
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Health Status</span>
-              <ShieldCheck className="h-4 w-4 text-emerald-400" />
+              <ShieldCheck
+                className={`h-4 w-4 ${health.tone === "good" ? "text-emerald-400" : health.tone === "bad" ? "text-rose-400" : "text-zinc-500"}`}
+              />
             </div>
-            <div className="mt-2 text-sm font-semibold text-emerald-400">
-              HEALTHY (0 Restarts)
+            <div
+              data-testid="live-health-status"
+              className={`mt-2 text-sm font-semibold ${health.tone === "good" ? "text-emerald-400" : health.tone === "bad" ? "text-rose-400" : "text-zinc-300"}`}
+            >
+              {health.title}
             </div>
-            <div className="mt-1 text-xs text-zinc-400">Traefik health checks active</div>
+            <div className="mt-1 text-xs text-zinc-400">{health.detail}</div>
           </div>
 
           <div className="rounded-md border border-zinc-800 bg-canvas p-4">
@@ -706,10 +726,10 @@ export default function FinalDeploymentView({
               <span>CPU Usage</span>
               <Cpu className="h-4 w-4 text-indigo-400" />
             </div>
-            <div className="mt-2 text-sm font-semibold text-zinc-100 tabular-nums">
-              {liveCpu.toFixed(1)}% / 1.0 vCPU
+            <div data-testid="live-cpu-usage" className="mt-2 text-sm font-semibold text-zinc-100 tabular-nums">
+              {cpu.value}
             </div>
-            <div className="mt-1 text-xs text-zinc-400">Normal load</div>
+            <div className="mt-1 text-xs text-zinc-400">{cpu.caption}</div>
           </div>
 
           <div className="rounded-md border border-zinc-800 bg-canvas p-4">
@@ -717,10 +737,10 @@ export default function FinalDeploymentView({
               <span>Memory Usage</span>
               <Activity className="h-4 w-4 text-blue-400" />
             </div>
-            <div className="mt-2 text-sm font-semibold text-zinc-100 tabular-nums">
-              {liveMemMb.toFixed(1)} MB / 512 MB
+            <div data-testid="live-memory-usage" className="mt-2 text-sm font-semibold text-zinc-100 tabular-nums">
+              {memory.value}
             </div>
-            <div className="mt-1 text-xs text-zinc-400">Optimal memory ceiling</div>
+            <div className="mt-1 text-xs text-zinc-400">{memory.caption}</div>
           </div>
         </div>
 

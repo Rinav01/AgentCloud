@@ -243,12 +243,10 @@ export default function GitDiffStudio({
         <div className="lg:col-span-9">
           {!activeFile ? (
             <div className="flex flex-col items-center justify-center p-16 text-center text-xs text-zinc-400">
-              <Check className="mb-2 h-7 w-7 text-emerald-400" />
-              <div className="text-sm font-semibold text-zinc-200">
-                Clean Build — No Code Changes Required
-              </div>
+              <FileCode className="mb-2 h-7 w-7 text-zinc-500" />
+              <div className="text-sm font-semibold text-zinc-200">No code changes</div>
               <p className="mt-1 text-zinc-400">
-                All pre-deployment verification gates passed without requiring code patches.
+                The AI hasn&apos;t changed any files in this deployment.
               </p>
             </div>
           ) : (

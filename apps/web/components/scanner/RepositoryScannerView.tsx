@@ -37,6 +37,11 @@ interface RepositoryScannerViewProps {
   onSecretsUpdated?: () => void;
   /** Opens the sign-off dialog. A deployment awaiting approval is never approved from here. */
   onOpenApprovalGate?: () => void;
+  /**
+   * Secrets still missing right now, from the secrets endpoint. The scan report is a
+   * snapshot from scan time, so this wins when given (it changes as secrets are saved).
+   */
+  missingSecrets?: string[];
 }
 
 export default function RepositoryScannerView({
@@ -46,6 +51,7 @@ export default function RepositoryScannerView({
   onRefresh,
   onSecretsUpdated,
   onOpenApprovalGate,
+  missingSecrets,
 }: RepositoryScannerViewProps) {
   const [filter, setFilter] = useState<"ALL" | "BLOCKER" | "WARNING" | "INFO">("ALL");
   const [selectedIssue, setSelectedIssue] = useState<ReadinessIssue | null>(null);
@@ -136,6 +142,25 @@ export default function RepositoryScannerView({
         10,
         Math.min(99, 100 - report.blocking_count * 25 - report.warning_count * 10)
       );
+
+  const isFailedRun = curState === "FAILED" || curState === "ERROR";
+  const scanEnv = report.raw_analysis?.environment;
+  const missingKeys: string[] =
+    missingSecrets ??
+    (scanEnv?.missing_secrets && scanEnv.missing_secrets.length > 0
+      ? scanEnv.missing_secrets
+      : scanEnv?.missing_variables || []);
+  const liveMissingCount = missingKeys.length;
+  const warningsText = `${report.warning_count} non-blocking warning${report.warning_count === 1 ? "" : "s"}`;
+  const readiness: { tone: "good" | "bad" | "wait"; title: string; detail: string } = isPendingScan
+    ? { tone: "wait", title: "Scan Queued", detail: "Waiting for the scan" }
+    : report.blocking_count > 0
+      ? { tone: "bad", title: `${report.blocking_count} Blockers`, detail: warningsText + " also found" }
+      : isFailedRun
+        ? { tone: "bad", title: "Scan passed, deploy failed", detail: "The code scan found no blockers, but the build or health check failed" }
+        : liveMissingCount > 0
+          ? { tone: "wait", title: "Waiting for secrets", detail: `${liveMissingCount} required secret${liveMissingCount === 1 ? "" : "s"} still missing` }
+          : { tone: "good", title: "Ready to Deploy", detail: `${warningsText} detected` };
 
   const analysisData: ScannerAnalysisResult = useMemo(() => {
     type ExtendedComp = NonNullable<
@@ -560,11 +585,6 @@ export default function RepositoryScannerView({
                 orm_display?: string;
               }
               | undefined;
-            const envMeta = report.raw_analysis?.environment;
-            const missingKeys =
-              envMeta?.missing_secrets && envMeta.missing_secrets.length > 0
-                ? envMeta.missing_secrets
-                : envMeta?.missing_variables || [];
             return (
               <>
                 <div className="rounded-md border border-zinc-800 bg-canvas p-4">
@@ -614,31 +634,30 @@ export default function RepositoryScannerView({
             );
           })()}
 
-          {/* Overall Readiness */}
+          {/* Overall Readiness: the scan's verdict, overridden by what happened since. */}
           <div className="rounded-md border border-zinc-800 bg-canvas p-4">
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Readiness State</span>
-              {report.blocking_count === 0 ? (
+              {readiness.tone === "good" ? (
                 <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-              ) : (
+              ) : readiness.tone === "bad" ? (
                 <ShieldAlert className="h-4 w-4 text-rose-400" />
+              ) : (
+                <ShieldAlert className="h-4 w-4 text-amber-400" />
               )}
             </div>
             <div
-              className={`mt-2 text-base font-semibold ${report.blocking_count === 0 ? "text-emerald-400" : "text-rose-400"
+              data-testid="scanner-readiness-state"
+              className={`mt-2 text-base font-semibold ${readiness.tone === "good"
+                ? "text-emerald-400"
+                : readiness.tone === "bad"
+                  ? "text-rose-400"
+                  : "text-amber-300"
                 }`}
             >
-              {isPendingScan
-                ? "Scan Queued"
-                : report.blocking_count === 0
-                  ? "Ready to Deploy"
-                  : `${report.blocking_count} Blockers`}
+              {readiness.title}
             </div>
-            <div className="mt-1 text-xs text-zinc-400">
-              {isPendingScan
-                ? "Waiting for the scan"
-                : `${report.warning_count} non-blocking warnings detected`}
-            </div>
+            <div className="mt-1 text-xs text-zinc-400">{readiness.detail}</div>
           </div>
         </div>
       </div>
@@ -660,10 +679,16 @@ export default function RepositoryScannerView({
               Deployment Readiness Score
             </h4>
           </div>
-          <ReadinessGauge
-            value={readinessScore}
-            ghost={null}
-          />
+          {isPendingScan ? (
+            <p data-testid="readiness-score-pending" className="py-10 text-center text-xs text-zinc-400">
+              The score appears when the scan finishes.
+            </p>
+          ) : (
+            <ReadinessGauge
+              value={readinessScore}
+              ghost={null}
+            />
+          )}
         </div>
 
         <div className="lg:col-span-8 rounded-xl border border-zinc-800 bg-surface p-5">

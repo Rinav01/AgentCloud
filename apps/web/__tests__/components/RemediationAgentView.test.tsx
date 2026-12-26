@@ -226,4 +226,44 @@ describe("RemediationAgentView Component", () => {
       expect(deploymentsApi.rerunRemediation).toHaveBeenCalledWith("dep-test");
     });
   });
+
+  describe("failure card actions (D1)", () => {
+    const STRIPE = "Container exited: ModuleNotFoundError: No module named 'stripe'";
+
+    it("for a missing package: names the package, no Fix database or Edit secrets", () => {
+      render(
+        <RemediationAgentView
+          deploymentId="dep-test"
+          pipelineState="FAILED"
+          failureClass="APP_RUNTIME_ERROR"
+          errorMessage={STRIPE}
+        />
+      );
+      expect(screen.getByTestId("missing-module-hint")).toHaveTextContent("stripe");
+      expect(screen.queryByTestId("action-edit-secrets")).not.toBeInTheDocument();
+      expect(screen.getByTestId("action-retry-deployment")).toBeInTheDocument();
+    });
+
+    it("for an unexplained failure: keeps Edit secrets and shows no package hint", () => {
+      render(
+        <RemediationAgentView
+          deploymentId="dep-test"
+          pipelineState="FAILED"
+          failureClass="APP_RUNTIME_ERROR"
+          errorMessage="Process exited with code 1"
+        />
+      );
+      expect(screen.getByTestId("action-edit-secrets")).toBeInTheDocument();
+      expect(screen.queryByTestId("missing-module-hint")).not.toBeInTheDocument();
+    });
+
+    it("never claims a clean build when no fix exists", () => {
+      render(
+        <RemediationAgentView deploymentId="dep-test" pipelineState="FAILED" errorMessage="boom" />
+      );
+      expect(screen.queryByText(/Clean Build/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/verification gates passed/i)).not.toBeInTheDocument();
+      expect(screen.getByText("No code changes")).toBeInTheDocument();
+    });
+  });
 });

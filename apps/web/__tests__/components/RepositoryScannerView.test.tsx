@@ -299,4 +299,68 @@ describe("RepositoryScannerView Component", () => {
     fireEvent.click(screen.getByRole("button", { name: /Re-Scan Repository/i }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't start a new scan");
   });
+
+  describe("cards follow the deployment, not only the scan (D1)", () => {
+    const cleanReport: ScanReport = {
+      ...mockReport,
+      blocking_count: 0,
+      warning_count: 2,
+      issues: [],
+      raw_analysis: {
+        ...mockReport.raw_analysis,
+        environment: { required_variables: [], missing_variables: [] },
+      },
+    };
+    const dep = (state: DeploymentRecord["state"]): DeploymentRecord => ({
+      id: "dep-1",
+      repository: { full_name: "test-org/fastapi-app" },
+      state,
+      version: 1,
+    });
+
+    it("shows secrets missing right now, even when the scan found none", () => {
+      render(
+        <RepositoryScannerView
+          deploymentId="dep-1"
+          deployment={dep("AWAITING_SECRETS")}
+          scanReport={cleanReport}
+          missingSecrets={["STRIPE_SECRET_KEY", "SMTP_PASSWORD"]}
+        />
+      );
+      expect(screen.getByText("2 Missing")).toBeInTheDocument();
+      expect(screen.queryByText("All Secrets Ready")).not.toBeInTheDocument();
+      expect(screen.getByTestId("scanner-readiness-state")).toHaveTextContent("Waiting for secrets");
+    });
+
+    it("does not say Ready to Deploy on a failed run", () => {
+      render(
+        <RepositoryScannerView
+          deploymentId="dep-1"
+          deployment={dep("FAILED")}
+          scanReport={cleanReport}
+          missingSecrets={[]}
+        />
+      );
+      expect(screen.getByTestId("scanner-readiness-state")).toHaveTextContent("Scan passed, deploy failed");
+      expect(screen.queryByText("Ready to Deploy")).not.toBeInTheDocument();
+    });
+
+    it("says Ready to Deploy when nothing blocks and nothing is missing", () => {
+      render(
+        <RepositoryScannerView
+          deploymentId="dep-1"
+          deployment={dep("CONFIGURATION_READY")}
+          scanReport={cleanReport}
+          missingSecrets={[]}
+        />
+      );
+      expect(screen.getByTestId("scanner-readiness-state")).toHaveTextContent("Ready to Deploy");
+    });
+
+    it("shows no readiness score before the scan has run", () => {
+      render(<RepositoryScannerView deploymentId="dep-1" deployment={dep("SCANNING")} scanReport={null} />);
+      expect(screen.getByTestId("readiness-score-pending")).toBeInTheDocument();
+      expect(screen.getByTestId("scanner-readiness-state")).toHaveTextContent("Scan Queued");
+    });
+  });
 });

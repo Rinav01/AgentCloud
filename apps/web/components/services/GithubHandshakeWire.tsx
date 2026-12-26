@@ -151,7 +151,7 @@ export function GithubHandshakeWire({
               ) : isConnected ? (
                 <>
                   <Unlink className="h-3.5 w-3.5 text-zinc-400" />
-                  Simulate Disconnect
+                  Disconnect GitHub
                 </>
               ) : (
                 <>
