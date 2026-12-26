@@ -79,6 +79,7 @@ export default function ScanSummary({
             onOpenApprovalGate={onOpenApprovalGate}
             missingSecrets={missingSecrets}
             hideBlockNotices
+            hideStateActions
           />
         </div>
       )}

@@ -20,6 +20,7 @@ import {
 } from "@/lib/deployment/stateCopy";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { formatDuration } from "@/lib/deployment/formatDuration";
+import { resolvePrimaryAction } from "@/lib/deployment/primaryAction";
 import { useCelebrateOnce } from "@/lib/deployment/useCelebrateOnce";
 import { ConfettiBurst } from "@/components/services/DeploymentOrchestrationView";
 
@@ -36,6 +37,8 @@ export interface DeploymentProgressHeroProps {
   onRetry?: () => void;
   onCancel?: () => Promise<void> | void;
   hideViewLogsAction?: boolean;
+  /** The sticky next-action bar is showing this state's primary action: don't repeat it. */
+  primaryActionInBar?: boolean;
 }
 
 const ACCENT_STYLES = {
@@ -80,6 +83,7 @@ export default function DeploymentProgressHero({
   onRetry,
   onCancel,
   hideViewLogsAction = false,
+  primaryActionInBar = false,
 }: DeploymentProgressHeroProps) {
   const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -118,7 +122,8 @@ export default function DeploymentProgressHero({
   };
 
   const renderPrimaryCta = () => {
-    const action = descriptor.primaryAction;
+    if (primaryActionInBar) return null;
+    const action = resolvePrimaryAction(activeState, deployment?.block_reason);
     if (!action) return null;
     if (action.kind === "view-logs" && hideViewLogsAction) return null;
 

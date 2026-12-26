@@ -1,13 +1,16 @@
 "use client";
 
-import { ArrowRight, FolderGit2, Layers } from "lucide-react";
-import { GithubHandshakeWire } from "@/components/services/GithubHandshakeWire";
+import { useState } from "react";
+import { ArrowRight, ChevronDown, ChevronUp, FolderGit2, Layers } from "lucide-react";
 import RepoPickerCard from "@/components/projects/new/RepoPickerCard";
-import { ArchitectureSelectorCard } from "@/components/projects/new/QuickStartPanels";
+import GithubConnectionDiagram from "@/components/projects/new/GithubConnectionDiagram";
 import type { GithubConnection } from "@/lib/projects/useGithubConnection";
 import type { WizardStepProps } from "./types";
 
-/** Step 1: connect GitHub, choose the layout, and pick (or paste) the repository. */
+/**
+ * Step 1: pick (or paste) the repository. The picker comes first; a separate frontend
+ * repository is an opt-in link below it, and the GitHub connection is explained on request.
+ */
 export default function RepositoryStep({
   state,
   view,
@@ -16,22 +19,10 @@ export default function RepositoryStep({
 }: WizardStepProps & { github: GithubConnection }) {
   const { archMode, branch, frontendBranch } = state;
   const { targetRepo, targetFrontendRepo } = view;
+  const [showHowItWorks, setShowHowItWorks] = useState(false);
+  const setArchMode = (value: "MONO" | "DUAL") => dispatch({ type: "set", field: "archMode", value });
   return (
     <div className="space-y-5">
-      <GithubHandshakeWire
-        compact
-        connected={github.isConnectedGithub}
-        githubLogin={github.githubLogin}
-        installationId={github.installationId}
-        onConnect={github.handleConnectGithub}
-        onDisconnect={github.handleDisconnect}
-      />
-
-      {/* Architecture Topology Selector */}
-      <ArchitectureSelectorCard
-        archMode={archMode}
-        onChangeMode={(value) => dispatch({ type: "set", field: "archMode", value })}
-      />
 
       {github.repoLoadError && (
         <div
@@ -110,11 +101,43 @@ export default function RepositoryStep({
         />
       )}
 
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs">
+        <button
+          type="button"
+          data-testid="toggle-separate-frontend"
+          onClick={() => setArchMode(archMode === "DUAL" ? "MONO" : "DUAL")}
+          className="inline-flex items-center gap-1.5 text-zinc-400 underline-offset-2 hover:text-zinc-100 hover:underline cursor-pointer"
+        >
+          <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+          {archMode === "DUAL"
+            ? "Use a single repository instead"
+            : "My frontend is in a separate repository"}
+        </button>
+        <button
+          type="button"
+          aria-expanded={showHowItWorks}
+          aria-controls="github-how-it-works"
+          onClick={() => setShowHowItWorks((v) => !v)}
+          className="inline-flex items-center gap-1 text-zinc-400 underline-offset-2 hover:text-zinc-100 hover:underline cursor-pointer"
+        >
+          How the GitHub connection works
+          {showHowItWorks ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+        </button>
+      </div>
+
+      {showHowItWorks && (
+        <div id="github-how-it-works" className="rounded-xl border border-zinc-800 bg-surface p-4">
+          <GithubConnectionDiagram phase={github.isConnectedGithub ? "connected" : "explain"} />
+        </div>
+      )}
+
       {/* Sticky-Friendly Step 1 Footer Bar */}
-      <div className="sticky bottom-3 z-20 flex flex-col gap-3 rounded-2xl border border-zinc-700/90 bg-surface/95 px-4 py-3.5 shadow-2xl backdrop-blur-md sm:static sm:flex-row sm:items-center sm:justify-between sm:px-5">
+      <div className="sticky bottom-3 z-20 flex flex-col gap-3 rounded-2xl border border-zinc-700/90 bg-surface/95 px-4 py-3.5 shadow-2xl backdrop-blur-md sm:static sm:flex-row sm:items-center sm:justify-between sm:px-5 lg:border-transparent lg:bg-transparent lg:px-0 lg:py-0 lg:shadow-none lg:backdrop-blur-none">
         <div className="space-y-1 font-mono text-xs text-zinc-400 min-w-0">
           {targetRepo ? (
-            <div className="flex flex-wrap items-center gap-2 text-zinc-200">
+            // On wide screens the live diagram beside the form shows this, so only "nothing
+            // selected yet" (which explains the disabled button) stays visible there.
+            <div className="flex flex-wrap items-center gap-2 text-zinc-200 lg:hidden">
               <FolderGit2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
               <span className="truncate">
                 {archMode === "DUAL" ? "Backend:" : "Selected:"}{" "}
@@ -130,7 +153,7 @@ export default function RepositoryStep({
             </span>
           )}
           {archMode === "DUAL" && (
-            <div className="flex flex-wrap items-center gap-2 text-zinc-300">
+            <div className={`flex flex-wrap items-center gap-2 text-zinc-300 ${targetFrontendRepo ? "lg:hidden" : ""}`}>
               <Layers className="h-3.5 w-3.5 shrink-0 text-blue-400" />
               {targetFrontendRepo ? (
                 <>

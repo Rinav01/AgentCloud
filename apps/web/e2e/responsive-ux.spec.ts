@@ -308,7 +308,9 @@ test.describe("Responsive Deployment Flow UX & Animated SVG Telemetry", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/projects/new", { waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: /Try Demo Repositories/i }).click();
-    await page.getByRole("button", { name: /Dual Repositories/i }).click();
+    // The separate-frontend choice is an opt-in link after the picker (declutter D4).
+    await page.getByRole("button", { name: /My frontend is in a separate repository/i }).click();
+    await expect(page.getByTestId("wizard-topology-blueprint")).toBeVisible();
     await page
       .getByRole("button", { name: /agentcloud\/demo-fastapi/i })
       .first()

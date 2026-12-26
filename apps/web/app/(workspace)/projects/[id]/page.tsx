@@ -32,6 +32,7 @@ import { useGuidedSecrets } from "@/lib/hooks/useGuidedSecrets";
 import { deploymentFromProject } from "@/lib/deployment/projectRecord";
 import { resolveEffectiveDeploymentState } from "@/lib/deployment/deploymentStateModel";
 import { useElapsedSeconds } from "@/lib/deployment/useElapsedSeconds";
+import { actionBarOwnsAction } from "@/lib/deployment/primaryAction";
 import { recordRecentProject } from "@/lib/recentProjects";
 import { DeploymentRecord } from "@/lib/api/types";
 import { deployedBranchLabel, deployedCommit } from "@/lib/deployment/revision";
@@ -83,6 +84,16 @@ function ProjectDetailContent() {
       record.refetch(),
       queryClient.invalidateQueries({ queryKey: deploymentKeys.secrets(id) }),
     ]);
+  };
+
+  // Retry is offered once per page (by the action bar or the state card), always doing the same thing.
+  const handleRetry = async () => {
+    try {
+      await deploymentsApi.redeploy(id);
+      await refresh();
+    } catch (err) {
+      toast({ tone: "error", title: "Couldn't restart the deployment", description: err instanceof Error ? err.message : "Please try again." });
+    }
   };
 
   const guided = useGuidedSecrets({
@@ -152,7 +163,9 @@ function ProjectDetailContent() {
               <NextActionBar
                 projectId={id}
                 deployment={deployment}
+                overrideState={effectiveState}
                 onOpenGateModal={() => setGateModalOpen(true)}
+                onRetry={handleRetry}
               />
 
               {/* State-Reactive Animated SVG Hero & Single Primary Next-Action Guide */}
@@ -169,14 +182,8 @@ function ProjectDetailContent() {
                       .getElementById("guided-secrets")
                       ?.scrollIntoView({ behavior: "smooth" });
                   }}
-                  onRetry={async () => {
-                    try {
-                      await deploymentsApi.redeploy(id);
-                      await refresh();
-                    } catch (err) {
-                      toast({ tone: "error", title: "Couldn't restart the deployment", description: err instanceof Error ? err.message : "Please try again." });
-                    }
-                  }}
+                  onRetry={handleRetry}
+                  primaryActionInBar={actionBarOwnsAction(effectiveState || deployment.state)}
                   onCancel={async () => {
                     try {
                       await deploymentsApi.cancel(id);

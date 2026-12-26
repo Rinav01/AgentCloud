@@ -45,6 +45,11 @@ interface RepositoryScannerViewProps {
   missingSecrets?: string[];
   /** Set when the caller already shows ScanBlockNotices above this view. */
   hideBlockNotices?: boolean;
+  /**
+   * Hide the state buttons (secrets, skip database, approve, retry) when the page's
+   * next-action bar and secrets form already offer them. Re-scan stays.
+   */
+  hideStateActions?: boolean;
 }
 
 export default function RepositoryScannerView({
@@ -56,6 +61,7 @@ export default function RepositoryScannerView({
   onOpenApprovalGate,
   missingSecrets,
   hideBlockNotices = false,
+  hideStateActions = false,
 }: RepositoryScannerViewProps) {
   const [filter, setFilter] = useState<"ALL" | "BLOCKER" | "WARNING" | "INFO">("ALL");
   const [selectedIssue, setSelectedIssue] = useState<ReadinessIssue | null>(null);
@@ -446,6 +452,7 @@ export default function RepositoryScannerView({
               <RefreshCw className={`h-3.5 w-3.5 ${isScanning ? "animate-spin text-emerald-400" : ""}`} />
               {isScanning ? "Scanning..." : "Re-Scan Repository"}
             </button>
+            {!hideStateActions && (
             <button
               onClick={() => setSecretDrawerOpen(true)}
               className="inline-flex items-center gap-2 rounded-md bg-zinc-100 px-4 py-2 text-xs font-semibold text-zinc-950 transition-[color,background-color,border-color,opacity,transform,box-shadow] hover:bg-white"
@@ -453,7 +460,8 @@ export default function RepositoryScannerView({
               <KeyRound className="h-3.5 w-3.5" />
               Manage Secrets
             </button>
-            {curState === "AWAITING_SECRETS" && (
+            )}
+            {!hideStateActions && curState === "AWAITING_SECRETS" && (
               <button
                 type="button"
                 data-testid="scanner-skip-db-btn"
@@ -465,7 +473,7 @@ export default function RepositoryScannerView({
                 {isSkippingDb ? "Skipping DB..." : "Skip DB & Continue"}
               </button>
             )}
-            {canContinueToDeployment && (
+            {!hideStateActions && canContinueToDeployment && (
               <button
                 type="button"
                 onClick={handleContinueToDeployment}

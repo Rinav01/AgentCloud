@@ -13,6 +13,7 @@ import BranchFoldersStep from "@/components/projects/new/steps/BranchFoldersStep
 import SafetyStep from "@/components/projects/new/steps/SafetyStep";
 import ReviewStep from "@/components/projects/new/steps/ReviewStep";
 import BrandedLoader from "@/components/ui/BrandedLoader";
+import HelpTip from "@/components/ui/HelpTip";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
 import { StepTransition } from "@/lib/motion-engine";
 import { clearWizardDraft } from "@/lib/projects/wizardDraft";
@@ -79,9 +80,17 @@ function NewProjectContent() {
           <h1 className="font-heading text-xl font-bold tracking-tight text-zinc-50 sm:text-2xl">
             Deploy a Git Repository
           </h1>
-          <p className="mt-1 max-w-2xl text-xs text-zinc-400 sm:text-sm">
-            Pick a repository. AgentCloud checks your code, test-builds it safely, fixes common startup problems, and confirms your app responds before it goes live..
-          </p>
+          <div className="mt-1 flex max-w-2xl items-start gap-2">
+            <p className="text-xs text-zinc-400 sm:text-sm">
+              Pick a repository. AgentCloud checks your code, test-builds it safely, fixes common startup problems, and confirms your app responds before it goes live.
+            </p>
+            <HelpTip
+              title="Deploying a student or hackathon repo?"
+              body="You can paste any public GitHub URL or pick a 1-click demo repository. If your project doesn't use a database, simply click 'Skip Database' after the scan step."
+              docsHref="/docs#deploy-repo"
+              docsLabel="Quickstart guide"
+            />
+          </div>
         </div>
 
         <WizardNotices

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { deploymentsApi } from "../../lib/api/deploymentsApi";
 import type { DeploymentRecord } from "../../lib/api/types";
 import { createTestQueryClient, renderWithClient } from "../testUtils";
@@ -18,6 +18,7 @@ vi.mock("../../lib/api/deploymentsApi", () => ({
     getDeployment: vi.fn(),
     getSecrets: vi.fn(),
     getRemediationResult: vi.fn(),
+    redeploy: vi.fn(),
   },
 }));
 vi.mock("../../lib/api/projectsApi", () => ({ projectsApi: { getById: vi.fn() } }));
@@ -99,13 +100,10 @@ describe("Overview after decluttering", () => {
     // A missing package: neither the database nor a secret can fix it.
     expect(within(card).queryByTestId("action-fix-database")).not.toBeInTheDocument();
     expect(within(card).queryByTestId("action-edit-secrets")).not.toBeInTheDocument();
-    // The error is shown once (in the state card), and the failure card adds no Retry of its own.
-    // (The sticky action bar's duplicate is handled in batch D3: one action per state.)
+    // The error is shown once (in the state card); Retry once, in the action bar (D3).
     expect(screen.getAllByText(/No module named 'stripe'/)).toHaveLength(1);
-    expect(within(card).queryByRole("button", { name: /Retry/i })).not.toBeInTheDocument();
-    expect(
-      within(screen.getByTestId("deployment-progress-hero")).getAllByRole("button", { name: /Retry Deployment/i })
-    ).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: /Retry Deployment/i })).toHaveLength(1);
+    expect(screen.getByTestId("next-action-button")).toHaveTextContent("Retry Deployment");
     expect(screen.queryByTestId("what-to-do-next-card")).not.toBeInTheDocument();
     expectNoExpertPanels();
   });
@@ -158,5 +156,60 @@ describe("Overview after decluttering", () => {
     expect(screen.queryByText("Live Production Deployment")).not.toBeInTheDocument();
     expect(screen.queryByText(/is live in production/i)).not.toBeInTheDocument();
     expectNoExpertPanels();
+  });
+
+  describe("one primary action per state (D3)", () => {
+    it("failed: the bar's Retry really retries (it used to open AI Fixes)", async () => {
+      vi.mocked(deploymentsApi.redeploy).mockResolvedValue({} as never);
+      await renderOverview(deployment({ state: "FAILED", error: "exited with code 1" }));
+      fireEvent.click(screen.getByTestId("next-action-button"));
+      await waitFor(() => expect(deploymentsApi.redeploy).toHaveBeenCalledWith("dep-1"));
+    });
+
+    it("awaiting sign-off: one Review & Approve button", async () => {
+      await renderOverview(deployment({ state: "AWAITING_APPROVAL" }));
+      expect(screen.getAllByRole("button", { name: /Review & Approve/i })).toHaveLength(1);
+    });
+
+    it("needs secrets: the bar points to the form; the hero adds no second button", async () => {
+      await renderOverview(deployment({ state: "AWAITING_SECRETS" }), {
+        keys: [],
+        missing: ["STRIPE_SECRET_KEY"],
+        items: [],
+      });
+      expect(screen.getAllByRole("button", { name: /Configure App Secrets/i })).toHaveLength(1);
+      expect(screen.getByTestId("next-action-button")).toHaveTextContent("Configure App Secrets");
+    });
+
+    it("blocked by a finding: offers a re-run, never an approval", async () => {
+      await renderOverview(deployment({ state: "BLOCKED", block_reason: "security_finding" }));
+      expect(screen.getByTestId("next-action-button")).toHaveTextContent("Re-run pipeline");
+      expect(screen.queryByRole("button", { name: /Approve/i })).not.toBeInTheDocument();
+    });
+
+    it("blocked awaiting sign-off: one approval button", async () => {
+      await renderOverview(deployment({ state: "BLOCKED", block_reason: "awaiting_signoff" }));
+      expect(screen.getAllByRole("button", { name: /Review & Approve/i })).toHaveLength(1);
+    });
+
+    it("while running, with no bar: the state card keeps its own action", async () => {
+      await renderOverview(deployment({ state: "BUILDING" }));
+      expect(screen.queryByTestId("next-action-button")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Cancel Run/i })).toBeInTheDocument();
+    });
+
+    it("the opened scan details add no state buttons of their own", async () => {
+      await renderOverview(deployment({ state: "AWAITING_SECRETS" }), {
+        keys: [],
+        missing: ["STRIPE_SECRET_KEY"],
+        items: [],
+      });
+      fireEvent.click(screen.getByRole("button", { name: /View scan details/i }));
+      expect(await screen.findByText("Repository Scanner")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Manage Secrets/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Provide Required Secrets/i })).not.toBeInTheDocument();
+      expect(screen.queryByTestId("scanner-skip-db-btn")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Re-Scan Repository/i })).toBeInTheDocument();
+    });
   });
 });
