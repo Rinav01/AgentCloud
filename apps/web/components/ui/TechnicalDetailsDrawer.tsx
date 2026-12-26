@@ -19,7 +19,7 @@ export interface TechnicalDetailsDrawerProps {
 }
 
 export default function TechnicalDetailsDrawer({
-  title = "Technical Telemetry & Stream Diagnostics",
+  title = "Technical details",
   streamStatus,
   streamError,
   onReconnectStream,
@@ -50,20 +50,17 @@ export default function TechnicalDetailsDrawer({
         <span className="flex items-center gap-2.5">
           <Cpu className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
           <span className="font-medium text-zinc-300">{title}</span>
-          {streamStatus && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-surface px-2 py-0.5 font-mono text-xs text-zinc-400">
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  isConnected ? "bg-emerald-400" : "bg-indigo-400"
-                }`}
-              />
-              <span>Live Stream: {streamStatus.toUpperCase()}</span>
+          {/* Only a broken stream is worth flagging while closed; the page refreshes on its own otherwise. */}
+          {statusNormalized === "error" && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs text-amber-200">
+              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+              <span>Live updates interrupted</span>
             </span>
           )}
         </span>
 
         <span className="inline-flex items-center gap-1 font-mono text-xs text-zinc-400">
-          <span>{open ? "Hide details" : "Inspect internals"}</span>
+          <span>{open ? "Hide" : "Show"}</span>
           {open ? (
             <ChevronUp className="h-3.5 w-3.5" />
           ) : (
@@ -83,7 +80,7 @@ export default function TechnicalDetailsDrawer({
                   }`}
                 />
                 <span className="text-zinc-300">
-                  SSE Stream: {(streamStatus || "idle").toUpperCase()}
+                  Live updates: {isConnected ? "connected" : statusNormalized === "error" ? "interrupted" : "not connected (the page refreshes on its own)"}
                 </span>
                 {streamError && (
                   <span className="text-rose-400">({streamError})</span>
@@ -97,7 +94,7 @@ export default function TechnicalDetailsDrawer({
                   className="inline-flex h-7 items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 font-mono text-xs text-zinc-300 transition-colors hover:border-zinc-700 hover:text-white cursor-pointer"
                 >
                   <RotateCw className="h-3 w-3" />
-                  <span>Reconnect SSE</span>
+                  <span>Reconnect</span>
                 </button>
               )}
             </div>

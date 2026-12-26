@@ -318,11 +318,8 @@ export function useDeploymentStream(
             return;
           }
           retryAttemptRef.current = 0;
+          // Connection state lives in connectionStatus, not in the build log.
           setConnectionStatus(deploymentId, "connected");
-          addLog(
-            `Connected to real-time deployment stream for ${deploymentId}`,
-            "INFO"
-          );
         };
 
         es.onmessage = (event) => {
@@ -364,7 +361,6 @@ export function useDeploymentStream(
     },
     [
       deploymentId,
-      addLog,
       closeActiveStream,
       handleSseMessage,
       setConnectionStatus,

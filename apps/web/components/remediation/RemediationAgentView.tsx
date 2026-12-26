@@ -223,6 +223,14 @@ export default function RemediationAgentView({
     attempts.length || 1
   );
   const isFailedState = pipelineState === "FAILED" || pipelineState === "ERROR";
+  // Before the first AI attempt there is nothing to show in the timeline, tool stream or diff:
+  // show the diagnosis and the button that starts a fix, and the rest once there is something.
+  const hasFixActivity =
+    attempts.length > 0 ||
+    changes.changes.length > 0 ||
+    toolCalls.length > 0 ||
+    liveProgress.isActive ||
+    redeployProgress.isActive;
   const canApproveOrReject = pipelineState === "AWAITING_APPROVAL";
   const canRunManualRemediation = [
     "FAILED",
@@ -470,7 +478,7 @@ export default function RemediationAgentView({
         }`}
       >
         <div className="grid grid-cols-1 items-center gap-4 lg:grid-cols-12">
-          <div className="space-y-3 lg:col-span-8">
+          <div className={`space-y-3 ${liveProgress.isActive ? "lg:col-span-8" : "lg:col-span-12"}`}>
             <div className="flex items-start gap-3">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-indigo-500/30 bg-indigo-500/10 text-indigo-400">
                 <Sparkles className="h-4 w-4" />
@@ -480,14 +488,19 @@ export default function RemediationAgentView({
                   <h2 className="text-[15px] font-semibold text-zinc-100">
                     Remediation Agent
                   </h2>
-                  <span className="rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 font-mono text-xs text-indigo-300">
-                    {displayAttempt <= 3
-                      ? `Attempt ${displayAttempt} of 3`
-                      : `${displayAttempt} Attempts`}
-                  </span>
-                  <span className="rounded-full border border-zinc-800 bg-zinc-950 px-2.5 py-0.5 font-mono text-xs text-zinc-400">
-                    {diffLineStats.insertions} insertions, {diffLineStats.deletions} deletions
-                  </span>
+                  {/* No attempt has run yet: "Attempt 1 of 3" and "0 insertions" would be untrue. */}
+                  {hasFixActivity && (
+                    <>
+                      <span className="rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 font-mono text-xs text-indigo-300">
+                        {displayAttempt <= 3
+                          ? `Attempt ${displayAttempt} of 3`
+                          : `${displayAttempt} Attempts`}
+                      </span>
+                      <span className="rounded-full border border-zinc-800 bg-zinc-950 px-2.5 py-0.5 font-mono text-xs text-zinc-400">
+                        {diffLineStats.insertions} insertions, {diffLineStats.deletions} deletions
+                      </span>
+                    </>
+                  )}
                 </div>
                 <p className="mt-1 text-xs leading-relaxed text-zinc-400">
                   When a build or health probe fails in the sandbox, our AI SWE agent diagnoses the root cause, applies a minimal Git patch, and re-verifies automatically.
@@ -557,11 +570,14 @@ export default function RemediationAgentView({
             </div>
           </div>
 
-          <div className="lg:col-span-4">
-            <div className="overflow-hidden rounded-xl border border-zinc-800/90 bg-canvas px-2 py-0.5">
-              <RemediationLoopGraphic active={liveProgress.isActive} />
+          {/* The fix animation shows while the AI is actually working, not as decoration. */}
+          {liveProgress.isActive && (
+            <div className="lg:col-span-4" data-testid="remediation-activity-graphic">
+              <div className="overflow-hidden rounded-xl border border-zinc-800/90 bg-canvas px-2 py-0.5">
+                <RemediationLoopGraphic active />
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         {actionNotice && (
@@ -604,6 +620,8 @@ export default function RemediationAgentView({
         />
       )}
 
+      {hasFixActivity && (
+      <>
       {/* 4-Stage Agent Reasoning Strip */}
       <div
         data-testid="agent-reasoning-flow"
@@ -921,6 +939,8 @@ export default function RemediationAgentView({
           />
         </div>
       </div>
+      </>
+      )}
 
       <ConfirmDialog
         isOpen={rejectDialogOpen}

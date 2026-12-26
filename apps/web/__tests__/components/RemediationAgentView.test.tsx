@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import RemediationAgentView from "../../components/remediation/RemediationAgentView";
+import GitDiffStudio from "../../components/remediation/GitDiffStudio";
 import { deploymentsApi } from "../../lib/api/deploymentsApi";
 import { RemediationChangesResponse, RemediationJobResult } from "../../lib/api/types";
 
@@ -263,7 +264,30 @@ describe("RemediationAgentView Component", () => {
       );
       expect(screen.queryByText(/Clean Build/i)).not.toBeInTheDocument();
       expect(screen.queryByText(/verification gates passed/i)).not.toBeInTheDocument();
-      expect(screen.getByText("No code changes")).toBeInTheDocument();
     });
+
+    it("before the first AI attempt: diagnosis and the fix button, no empty panels (D5)", () => {
+      render(
+        <RemediationAgentView deploymentId="dep-test" pipelineState="FAILED" errorMessage="boom" />
+      );
+      expect(screen.getByTestId("what-to-do-next-card")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Run remediation/i })).toBeInTheDocument();
+      expect(screen.queryByTestId("agent-reasoning-flow")).not.toBeInTheDocument();
+      expect(screen.queryByText(/No remediation runs recorded yet/i)).not.toBeInTheDocument();
+      expect(screen.queryByText("Agent Audit Stream")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Open Pull Request/i })).not.toBeInTheDocument();
+      // The fix animation runs only while the AI is working.
+      expect(screen.queryByTestId("remediation-activity-graphic")).not.toBeInTheDocument();
+      // No attempt has run, so no attempt counter or diff stats.
+      expect(screen.queryByText(/Attempt 1 of 3/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/insertions/)).not.toBeInTheDocument();
+    });
+  });
+
+  it("offers Open Pull Request only when there is a change to propose (D5)", () => {
+    const { rerender } = render(<GitDiffStudio changes={[]} onOpenPr={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: /Open Pull Request/i })).not.toBeInTheDocument();
+    rerender(<GitDiffStudio changes={mockChanges.changes} onOpenPr={vi.fn()} />);
+    expect(screen.getByRole("button", { name: /Open Pull Request/i })).toBeInTheDocument();
   });
 });

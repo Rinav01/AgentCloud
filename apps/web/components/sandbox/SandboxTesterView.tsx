@@ -40,6 +40,9 @@ interface SandboxTesterViewProps {
   onRerunTests?: () => void;
 }
 
+/** States in which the test sandbox is actually running. */
+const SANDBOX_ACTIVE_STATES = ["CLONING", "INSTALLING", "SCANNING", "REMEDIATING", "BUILDING", "TESTING", "RE_TESTING"];
+
 export default function SandboxTesterView({
   deploymentId,
   sandboxId,
@@ -403,35 +406,26 @@ export default function SandboxTesterView({
             <ProcessBubblesCard processes={liveProcesses} />
           </div>
         </>
-      ) : (
-        <div className="grid grid-cols-1 items-center gap-4 rounded-xl border border-zinc-800 bg-surface p-4 sm:grid-cols-12 sm:p-5">
+      ) : SANDBOX_ACTIVE_STATES.includes(pipelineState) ? (
+        // Shown while the sandbox is actually running: the picture is live activity, not decoration.
+        <div
+          data-testid="sandbox-activity-card"
+          className="grid grid-cols-1 items-center gap-4 rounded-xl border border-zinc-800 bg-surface p-4 sm:grid-cols-12 sm:p-5"
+        >
           <div className="sm:col-span-5">
             <div className="rounded-lg border border-zinc-800/80 bg-canvas px-2 py-1">
               <SandboxEnclaveGraphic />
             </div>
           </div>
           <div className="space-y-1.5 sm:col-span-7">
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-canvas px-2.5 py-0.5 font-mono text-xs text-zinc-300">
-              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-              <span>Ephemeral Enclave Lifecycle</span>
-            </div>
-            <h3 className="text-sm font-semibold text-zinc-100">
-              {["CLONING", "INSTALLING", "SCANNING", "REMEDIATING", "BUILDING", "TESTING"].includes(
-                pipelineState
-              )
-                ? "Streaming live container build & health probe telemetry"
-                : "Sandbox verified & automatically cleaned up"}
-            </h3>
+            <h3 className="text-sm font-semibold text-zinc-100">Building and testing in an isolated copy</h3>
             <p className="text-xs leading-relaxed text-zinc-400">
-              {["CLONING", "INSTALLING", "SCANNING", "REMEDIATING", "BUILDING", "TESTING"].includes(
-                pipelineState
-              )
-                ? "Your app builds in an isolated test environment with up to 512 MB of memory. Live output appears in the log below."
-                : "Once verification completes, temporary build sandboxes are torn down automatically while your verified image runs cleanly in production."}
+              Your app runs in a separate test environment with up to 512 MB of memory, away from anything
+              live. Its output appears in the log below.
             </p>
           </div>
         </div>
-      )}
+      ) : null}
 
       {/* Real-time ANSI Terminal */}
       <AnsiTerminal

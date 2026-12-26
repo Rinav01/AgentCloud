@@ -272,7 +272,7 @@ Each batch is one branch and keeps current behaviour except for what it removes.
 | **D2: Overview declutter** (done, branch `feat/d2-overview-declutter`) | Remove `MemoryPanel`, `PipelineActivityCard`, the full scanner (use `LiveScanSummary` in all states), the inline `RemediationAgentView` (replaced by a failure card), and the stage canvas and hero meter. | O1–O6, O8, O12–O14, O16, O18, O20 | Update the Overview page tests and `e2e/responsive-ux.spec.ts`. Re-run the capture script: target ≤ 4 cards and ≤ 1.3 screens in every state. |
 | **D3: One action per state** (done, branch `feat/d3-one-action`) | The action bar owns the primary action. Remove duplicate buttons from hero, scanner and failure card. | O5, O6, O8 | Test: exactly one primary button per state (query by role and name). |
 | **D4: Wizard step 1** (done, branch `feat/d4-wizard-step1`; diagrams kept by agreement, see note below) | Status line instead of the handshake card. Picker first. Remove the how-it-works strip and the topology picture. Layout choice after the repository. Fix the copy. | W1, W2, W4–W7, W9, W10 | Update the wizard e2e specs and `wizardState` tests only if the order of fields changes. Target: picker above the fold at 1440×900. |
-| **D5: Pipeline, Live, Fixes, Settings** | Pipeline: build log and runtime log, no live card. Live: one hero and one URL row. Fixes: empty panels hidden before the first attempt, PR button hidden. Settings: the vault hero becomes one line. | PL2–PL6, L2–L4, F2–F5, S1–S3 | Update the page tests. Re-run the capture: Live URL shown once, repository name ≤ 2 times. |
+| **D5: Pipeline, Live, Fixes, Settings** (done, branch `feat/d5-tabs`; see result below) | Pipeline: build log and runtime log, no live card. Live: one hero and one URL row. Fixes: empty panels hidden before the first attempt, PR button hidden. Settings: the vault hero becomes one line. | PL2–PL6, L2–L4, F2–F5, S1–S3 | Update the page tests. Re-run the capture: Live URL shown once, repository name ≤ 2 times. |
 | **D6: Technical** | The hydration error, the mobile popover, and the signup error display. | T1, O19, T7, T8 | e2e: no `pageerror` on any tab; no horizontal overflow at 390 px; unit tests for the client's error parsing. |
 | **D7 (optional): Three-step wizard** | Fold Safety into Review. | W11 | Wizard reducer tests (step indices), wizard e2e specs, the URL step param if one exists. |
 | **Later** | Move demo controls to an admin page; split the four big components along summary/details lines as each batch touches them. | T2, T4 | — |
@@ -290,6 +290,26 @@ Each batch is one branch and keeps current behaviour except for what it removes.
 On mobile, the longest Overview went from 5,850 px (failed) to 2,422 px (needs secrets). D3 fixed the sticky bar's "Retry Deployment", which used to navigate to AI Fixes instead of retrying.
 
 **D4 note: diagrams.** The live topology diagram stays beside the form: it reacts to each choice and its rows jump to steps. The GitHub connection diagram was rewritten in plain words and now appears while connecting, with the success notice, and behind "How the GitHub connection works", instead of as a permanent card. Rule for the remaining batches: keep a diagram that reacts to the user or shows something happening now; move one that only loops or repeats the page behind a link. Result: step 1 fits one desktop screen (1,487 → 900 px) with the picker at the top. Still open: in the two-repository diagram the backend node's label overflows its box.
+
+**D5 result (desktop 1440×900, same mocks):**
+
+| Tab, state | Height before → after | Cards | Controls | Live URL shown | Repo name shown |
+|---|---|---|---|---|---|
+| Pipeline, live | 1,822 → 1,078 px | 4 → 3 | 27 → 21 | 3 → 1 | 9 → 5 |
+| AI Fixes, failed (no attempt yet) | 1,357 → 900 px | 10 → 3 | 19 → 13 | — | 3 → 3 |
+| Settings, live | 1,530 → 1,326 px | 6 → 6 | 29 → 26 | — | 3 → 5 |
+| Live App | 1,757 → 1,097 px | 5 → 3 | 30 → 18 | 3 → 1 | 9 → 5 |
+| Live App, previous version still live | 1,823 → 1,159 px | 5 → 3 | 29 → 19 | 1 → 1 | 6 → 5 |
+
+On mobile, Pipeline (live) went from 3,139 to 1,518 px and Live from 2,938 to 1,892 px.
+
+- **Pipeline:** the build log and the app's runtime log now live here. There's no live card, and "All stages passed" replaces "7/7 stages verified". The connection notice is gone from the build log; "Technical details" sits below the logs and shows a badge only when live updates fail.
+- **Live:** one hero, one address row with Copy, health and usage, and Stop / Redeploy. The caption no longer offers a rollback it doesn't do. The log is linked to Pipeline & Logs.
+- **AI Fixes:** before the first attempt, only the diagnosis and the fix button show. The timeline, audit stream and diff appear once there is activity, and "Open Pull Request" appears only when there is a change. The "Attempt 1 of 3" and "0 insertions, 0 deletions" chips no longer appear before any attempt has run. The diagnosis now appears once (F5).
+- **Settings:** the header is one line. The "View Live Link Confirmation" / "Continue to Deploy Pipeline" button is gone, and so is any way to approve or start a deployment from Settings. Read-only name and repository are plain text. "Danger zone" is in sentence case.
+- **Diagrams (rule from D4):** kept where they react or show activity. The sandbox picture shows only while a build or test runs. The AI-fix loop shows only while a fix runs. The vault shows only while secrets are missing, with its "N needed" count. The Live latency diagram stays, because it shows the real port and response time.
+- **Targets:** the Live URL target (once) is met. The repository-name target (≤ 2) is not: 4 of the 5 are in the shared header and top bar, which no batch has slimmed yet. On Settings the count rose from 3 to 5 because the read-only repository is now text the capture can count, where before it sat in an input.
+- **Noted for D6:** small headings in the heading font look tightly spaced in headless Chromium (global `letter-spacing: -0.02em` on `h1–h6`). `e2e/agentcloud.spec.ts:78` still expects "PROJECTS & DEPLOYMENTS", which has been gone since `60ba99c`.
 
 **Recommended order:** D1 first, because it is small and stops the page from contradicting itself. Then D2, which has the biggest visible effect. Then D3, D4, D5, D6. Re-run the capture script after each batch, so the numbers in §1 become the before/after record.
 

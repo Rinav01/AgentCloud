@@ -187,6 +187,13 @@ describe("Redesign Real-World UI Primitives", () => {
         pipelineState="AWAITING_APPROVAL"
         failureClass="PORT_BIND_ERROR"
         errorMessage="Container bound to 127.0.0.1 instead of 0.0.0.0"
+        // The strip shows once there is an AI attempt to summarise.
+        remediationChanges={{
+          deployment_id: "dep-agent-1",
+          state: "AWAITING_APPROVAL",
+          summary: { files_added: 0, files_modified: 1, files_deleted: 0, total_insertions: 1, total_deletions: 1 },
+          changes: [{ file_path: "main.py", change_type: "modified", insertions: 1, deletions: 1, diff: "-a\n+b" }],
+        }}
       />
     );
 

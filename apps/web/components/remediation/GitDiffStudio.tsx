@@ -174,7 +174,7 @@ export default function GitDiffStudio({
             <span>Download .patch</span>
           </button>
 
-          {onOpenPr && (
+          {onOpenPr && changes.length > 0 && (
             <button
               type="button"
               onClick={onOpenPr}

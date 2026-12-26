@@ -5,20 +5,16 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import {
   CheckCircle2,
-  ExternalLink,
   Copy,
   Check,
   Globe,
   Activity,
   GitBranch,
-  Terminal,
-  Settings,
 } from "lucide-react";
 import AppShell from "@/components/layout/AppShell";
 import ProjectWorkspaceHeader from "@/components/deployment/ProjectWorkspaceHeader";
 import DeploymentStageCanvas from "@/components/deployment/DeploymentStageCanvas";
 import FinalDeploymentView from "@/components/deployment/FinalDeploymentView";
-import TechnicalDetailsDrawer from "@/components/ui/TechnicalDetailsDrawer";
 import WorkspaceCockpitSkeleton from "@/components/skeletons/WorkspaceCockpitSkeleton";
 import { ConfettiBurst } from "@/components/services/DeploymentOrchestrationView";
 import { useProjectRecord } from "@/lib/hooks/useDeploymentQueries";
@@ -28,7 +24,7 @@ import { useToast } from "@/components/ui/ToastProvider";
 import { deployedBranchLabel } from "@/lib/deployment/revision";
 import { useCelebrateOnce } from "@/lib/deployment/useCelebrateOnce";
 import { describeDeploymentState } from "@/lib/deployment/stateCopy";
-import { detectedPort, sandboxIdFor } from "@/lib/deployment/projectRecord";
+import { detectedPort } from "@/lib/deployment/projectRecord";
 
 // States where the new deployment has stopped without replacing the running version.
 const NOT_REPLACING_STATES = new Set(["FAILED", "ERROR", "BLOCKED", "CANCELLING", "CANCELLED", "STOPPED"]);
@@ -81,7 +77,6 @@ function LiveDeploymentConfirmationContent() {
 
   // Only show what the API reported. Unknown values say so instead of
   // pretending (no invented "HTTP 200 OK", port 3000 or container IDs).
-  const containerId = sandboxIdFor(deployment);
   const activePort = detectedPort(deployment);
 
   const probeStatus = deployment?.last_test_result?.probe_status || null;
@@ -197,22 +192,6 @@ function LiveDeploymentConfirmationContent() {
                     </div>
                     )}
 
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <Link
-                        href={`/projects/${id}/settings`}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-zinc-800 bg-canvas px-3.5 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:text-white"
-                      >
-                        <Settings className="h-3.5 w-3.5" />
-                        <span>Secrets &amp; Settings</span>
-                      </Link>
-                      <Link
-                        href={`/projects/${id}/deploy`}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-zinc-800 bg-canvas px-3.5 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:text-white"
-                      >
-                        <Terminal className="h-3.5 w-3.5" />
-                        <span>Pipeline &amp; Logs</span>
-                      </Link>
-                    </div>
                   </div>
 
                   {/* Animated SVG Live Edge Ingress Schematic */}
@@ -268,38 +247,30 @@ function LiveDeploymentConfirmationContent() {
                             </>
                           )}
                         </button>
-
-                        <a
-                          href={liveUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-emerald-400 px-5 text-xs font-semibold text-zinc-950 shadow-lg shadow-emerald-500/20 transition-[color,background-color,transform] duration-150 hover:bg-emerald-300 active:scale-[0.97] sm:text-sm"
-                        >
-                          <span>Open Live Application</span>
-                          <ExternalLink className="h-4 w-4" />
-                        </a>
                       </div>
                     </div>
                   </div>
                 )}
               </div>
 
-              <TechnicalDetailsDrawer
-                title="Technical details"
-                items={[
-                  { label: "Deployment ID", value: id },
-                  { label: "Runtime Container", value: containerId || "Not reported" },
-                  { label: "Internal Port", value: activePort ? `:${activePort}` : "Not reported" },
-                  { label: "Health Probe", value: healthLabel },
-                ]}
-              />
-
+              {/* Health, usage and Stop/Redeploy. The address is above; logs are on Pipeline & Logs. */}
               <FinalDeploymentView
                 deploymentId={id}
                 deployment={deployment}
                 onRefresh={loadData}
                 showLiveCard={false}
+                variant="runtime"
               />
+              <p data-testid="live-logs-link" className="text-xs text-zinc-400">
+                The app&apos;s log is on{" "}
+                <Link
+                  href={`/projects/${id}/deploy`}
+                  className="text-zinc-200 underline underline-offset-4 hover:text-white"
+                >
+                  Pipeline &amp; Logs
+                </Link>
+                .
+              </p>
             </>
           ) : (
             <FinalDeploymentView

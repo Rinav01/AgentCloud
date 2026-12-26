@@ -46,7 +46,10 @@ vi.mock("../../components/layout/AppShell", () => ({
   default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 vi.mock("../../components/deployment/ProjectWorkspaceHeader", () => ({ default: () => null }));
-vi.mock("../../components/deployment/DeploymentStageCanvas", () => ({ default: () => null }));
+// The Live tab's diagram shows the port; render what it is given, to check nothing is invented.
+vi.mock("../../components/deployment/DeploymentStageCanvas", () => ({
+  default: ({ port }: { port?: number | null }) => <p data-testid="canvas-port">{port ? `:${port}` : "no port"}</p>,
+}));
 vi.mock("../../components/deployment/FinalDeploymentView", () => ({ default: () => null }));
 vi.mock("../../components/services/DeploymentOrchestrationView", () => ({ ConfettiBurst: () => null }));
 vi.mock("../../components/ui/TechnicalDetailsDrawer", () => ({
@@ -89,7 +92,9 @@ describe("Live tab", () => {
     expect(screen.queryByText(/HTTP 200 OK/)).not.toBeInTheDocument();
     expect(screen.queryByText(/HEALTH VERIFIED/)).not.toBeInTheDocument();
     expect(screen.getAllByText("Health check not reported").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Not reported")).toHaveLength(2); // container and port
+    // No port reported: the diagram gets none (no made-up :3000). The container ID is
+    // covered by FinalDeploymentView's tests ("Not reported").
+    expect(screen.getByTestId("canvas-port")).toHaveTextContent("no port");
     expect(screen.queryByText(":3000")).not.toBeInTheDocument();
   });
 
@@ -107,7 +112,7 @@ describe("Live tab", () => {
 
     expect(screen.getByText(/HEALTH VERIFIED/)).toBeInTheDocument();
     expect(screen.getAllByText("HTTP 200 OK (42ms)").length).toBeGreaterThan(0);
-    expect(screen.getByText(":8080")).toBeInTheDocument();
+    expect(screen.getByTestId("canvas-port")).toHaveTextContent(":8080");
   });
 
   it("says so when copying the link fails", async () => {
@@ -202,6 +207,10 @@ describe("Secrets & Settings", () => {
       expect(screen.getByTestId("deployment-rules")).toHaveTextContent("Manual sign-off before going liveOn")
     );
     expect(screen.getByTestId("name-not-editable")).toBeInTheDocument();
+    // Read-only facts are text, not inputs that look editable (D5).
+    expect(screen.getByTestId("general-readonly")).toHaveTextContent("org/app");
+    expect(document.getElementById("settings-name")).toBeNull();
+    expect(document.getElementById("settings-repo")).toBeNull();
     expect(screen.queryByRole("button", { name: /Save Changes/i })).not.toBeInTheDocument();
     expect(screen.getByTestId("deployment-rules")).toHaveTextContent("Not available yet");
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();

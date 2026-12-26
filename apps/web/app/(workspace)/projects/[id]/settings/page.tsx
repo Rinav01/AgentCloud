@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import Link from "next/link";
 import AppShell from "@/components/layout/AppShell";
 import ProjectWorkspaceHeader from "@/components/deployment/ProjectWorkspaceHeader";
@@ -26,7 +26,6 @@ import { toFriendlyError } from "@/lib/errors/friendlyError";
 
 function ProjectSettingsContent() {
   const params = useParams<{ id: string }>();
-  const router = useRouter();
   const id = params?.id || "";
 
   const queryClient = useQueryClient();
@@ -37,7 +36,6 @@ function ProjectSettingsContent() {
   // Only a real project row can be renamed (PATCH /api/projects/{id}); a
   // deployment's name comes from its repository and can't be saved.
   const hasProjectRow = record.kind === "project";
-  const [deploying, setDeploying] = useState(false);
   const [secretsFeedback, setSecretsFeedback] = useState<SecretsFeedback | null>(null);
   const prevStateRef = useRef<string | null>(null);
   // Set when the app goes live while this page is open. Shown as a banner, not a redirect.
@@ -143,13 +141,6 @@ function ProjectSettingsContent() {
 
   // Navigation only. Approving a deployment must go through the sign-off
   // dialog (GatekeeperModal), which shows the build digest being approved.
-  const handleDeployAndConfirm = () => {
-    setDeploying(true);
-    const isAlreadyLive =
-      deployment?.state === "RUNNING" || deployment?.state === "LIVE";
-    router.push(isAlreadyLive ? `/projects/${id}/live` : `/projects/${id}/deploy`);
-  };
-
   const missingDbSecret = secretsList.find(
     (s) =>
       isMissingRow(s) &&
@@ -202,8 +193,6 @@ function ProjectSettingsContent() {
           )}
           <SecretsVaultHero
             state={deployment?.state}
-            routing={deploying}
-            onContinue={handleDeployAndConfirm}
             missingSecretsCount={secretsList.filter(isMissingRow).length}
           />
 

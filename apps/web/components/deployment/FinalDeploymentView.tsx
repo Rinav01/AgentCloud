@@ -50,8 +50,14 @@ interface FinalDeploymentViewProps {
   onRefresh?: () => void;
   /** Set false where the page already shows its own live card (the Live tab). */
   showLiveCard?: boolean;
-  /** "summary" shows only the live card and links (Overview); "full" adds pipeline, controls and logs. */
-  variant?: "full" | "summary";
+  /**
+   * What to show. Each tab owns one job, so each shows only its part:
+   * - "full": everything (pipeline history, live card, runtime card, runtime log).
+   * - "pipeline": pipeline history and the runtime log (Pipeline & Logs tab).
+   * - "runtime": health, usage and Stop/Redeploy, without a second title or address (Live tab).
+   * - "summary": only the live card and links.
+   */
+  variant?: "full" | "summary" | "pipeline" | "runtime";
 }
 
 export default function FinalDeploymentView({
@@ -62,6 +68,12 @@ export default function FinalDeploymentView({
   variant = "full",
 }: FinalDeploymentViewProps) {
   const isSummary = variant === "summary";
+  const showPipelineHistory = variant === "full" || variant === "pipeline";
+  const showRuntimeCard = variant === "full" || variant === "runtime";
+  // The runtime card's own title, address and Open button; the Live tab's hero already has them.
+  const showRuntimeHeader = variant === "full";
+  const showRuntimeLog = variant === "full" || variant === "pipeline";
+  const showLive = showLiveCard && (variant === "full" || variant === "summary");
   const isLiveState =
     deployment?.state === "RUNNING" || deployment?.state === "LIVE";
   const [copiedUrl, setCopiedUrl] = useState(false);
@@ -76,9 +88,9 @@ export default function FinalDeploymentView({
 
   const logsQuery = useDeploymentLogsQuery(deploymentId, {
     tail: 500,
-    // Summary mode shows no logs, so don't fetch them.
-    enabled: Boolean(deploymentId) && !isSummary,
-    pollIntervalMs: streamActive && !isSummary ? 5000 : false,
+    // Variants without the runtime log don't fetch it.
+    enabled: Boolean(deploymentId) && showRuntimeLog,
+    pollIntervalMs: streamActive && showRuntimeLog ? 5000 : false,
   });
   const fetchedLogsText = typeof logsQuery.data === "string" ? logsQuery.data : "";
 
@@ -97,7 +109,7 @@ export default function FinalDeploymentView({
     deploymentId.slice(0, 8);
 
   const appUrl = isLiveState ? deployment?.url || "" : "";
-  const celebrate = useCelebrateOnce(deployment?.id || deploymentId, showLiveCard && isLiveState);
+  const celebrate = useCelebrateOnce(deployment?.id || deploymentId, showLive && isLiveState);
 
   // Only an ID the runtime reported; never one derived from the project name.
   const containerId =
@@ -484,7 +496,7 @@ export default function FinalDeploymentView({
   return (
     <div className="space-y-6">
       {/* For deployed projects: Pipeline Rail & Waterfall is collapsed behind a separate button */}
-      {!isSummary && (isDeployedState ? (
+      {showPipelineHistory && (isDeployedState ? (
         <div className="rounded-xl border border-line bg-surface overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-zinc-950/40">
             <div className="flex items-center gap-3">
@@ -496,7 +508,7 @@ export default function FinalDeploymentView({
                   Deployment Pipeline Completed
                 </h4>
                 <p className="text-xs font-mono text-zinc-400">
-                  7/7 stages verified · Readiness {readinessScore}/100 · {activePort ? `Port ${activePort}` : "Port not reported"}
+                  All stages passed · Readiness {readinessScore}/100 · {activePort ? `Port ${activePort}` : "Port not reported"}
                 </p>
               </div>
             </div>
@@ -592,7 +604,7 @@ export default function FinalDeploymentView({
       ))}
 
       {/* Verified Live Application Card (only when health check passed / LIVE) */}
-      {showLiveCard && isLiveState && appUrl && (
+      {showLive && isLiveState && appUrl && (
         <VerifiedLiveAppCard
           url={appUrl}
           displayUrl={health.tone === "good" ? `${appUrl} (Health Verified)` : appUrl}
@@ -622,8 +634,9 @@ export default function FinalDeploymentView({
       )}
 
       {/* Production Live URL Card */}
-      {!isSummary && (
-      <div className="relative overflow-hidden rounded-xl border border-zinc-800 bg-surface p-4 sm:p-6">
+      {showRuntimeCard && (
+      <div data-testid="runtime-card" className="relative overflow-hidden rounded-xl border border-zinc-800 bg-surface p-4 sm:p-6">
+        {showRuntimeHeader && (
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-start gap-3 min-w-0">
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
@@ -681,6 +694,7 @@ export default function FinalDeploymentView({
             </div>
           )}
         </div>
+        )}
         {actionFeedback && (
           <div className="mt-4 rounded-md border border-zinc-700 bg-zinc-900/70 px-3 py-2 text-xs font-mono text-zinc-200">
             {actionFeedback}
@@ -688,7 +702,7 @@ export default function FinalDeploymentView({
         )}
 
         {/* Telemetry Metrics Grid */}
-        <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className={`${showRuntimeHeader ? "mt-6" : ""} grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4`}>
           <div className="rounded-md border border-zinc-800 bg-canvas p-4">
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Container ID</span>
@@ -747,7 +761,7 @@ export default function FinalDeploymentView({
         {/* Operational Controls Bar */}
         <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-zinc-800 pt-4">
           <div className="text-xs text-zinc-400">
-            Lifecycle operations: manage runtime state, redeploy from Git SHA, or rollback.
+            Stop the app, or redeploy the latest version of your code.
           </div>
 
           <div className="flex items-center gap-3">
@@ -777,7 +791,7 @@ export default function FinalDeploymentView({
       )}
 
       {/* Streaming Runtime Logs Viewer */}
-      {!isSummary && (
+      {showRuntimeLog && (
       <div className="overflow-hidden rounded-xl border border-line bg-canvas">
         <div className="flex flex-col gap-3 border-b border-line bg-surface px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">

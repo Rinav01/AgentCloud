@@ -168,24 +168,17 @@ describe("Secrets & Settings page", () => {
     await waitFor(() => expect(deploymentsApi.getDeployment).toHaveBeenCalled());
   }
 
-  it("never approves or starts a deployment awaiting sign-off; it opens the pipeline page", async () => {
-    deploymentState = "AWAITING_APPROVAL";
-    await renderSettings();
+  // Settings used to carry a "Continue to Deploy Pipeline" button; it's gone (declutter D5).
+  // The safety property stays: nothing on Settings approves or starts a deployment.
+  for (const state of ["AWAITING_APPROVAL", "RUNNING"]) {
+    it(`offers no way to approve or start a deployment (${state})`, async () => {
+      deploymentState = state;
+      await renderSettings();
+      await screen.findByTestId("secrets-vault-hero");
 
-    fireEvent.click(await screen.findByRole("button", { name: /Continue to Deploy Pipeline/i }));
-
-    expect(push).toHaveBeenCalledWith("/projects/dep-1/deploy");
-    expect(deploymentsApi.approve).not.toHaveBeenCalled();
-    expect(deploymentsApi.start).not.toHaveBeenCalled();
-  });
-
-  it("goes to the live page when the app is already running", async () => {
-    deploymentState = "RUNNING";
-    await renderSettings();
-
-    fireEvent.click(await screen.findByRole("button", { name: /View Live Link Confirmation/i }));
-
-    expect(push).toHaveBeenCalledWith("/projects/dep-1/live");
-    expect(deploymentsApi.approve).not.toHaveBeenCalled();
-  });
+      expect(screen.queryByRole("button", { name: /approve|continue to deploy|start/i })).not.toBeInTheDocument();
+      expect(deploymentsApi.approve).not.toHaveBeenCalled();
+      expect(deploymentsApi.start).not.toHaveBeenCalled();
+    });
+  }
 });

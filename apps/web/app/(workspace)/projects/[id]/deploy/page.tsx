@@ -153,31 +153,14 @@ function DeployPipelineContent() {
             onCancel={handleCancel}
           />
 
-          {/* Progressive Disclosure for Low-Level SSE, Container & Port Telemetry */}
-          <TechnicalDetailsDrawer
-            streamStatus={connectionStatus}
-            streamError={streamError}
-            onReconnectStream={reconnect}
-            items={[
-              { label: "Deployment ID", value: id },
-              { label: "Pipeline State", value: currentState },
-              {
-                label: "Sandbox / Container",
-                value: activeSandboxId || "Allocating...",
-              },
-              {
-                label: "Target Port",
-                value: detectedPort ? `:${detectedPort}` : "Auto-detect",
-              },
-            ]}
-          />
-
           {isPostDeploy ? (
             <>
+              {/* Logs only: the live address, health and Stop/Redeploy are on the Live tab. */}
               <FinalDeploymentView
                 deploymentId={id}
                 deployment={deployment}
                 onRefresh={loadDeployment}
+                variant="pipeline"
               />
               <div className="flex justify-end">
                 <button
@@ -213,6 +196,26 @@ function DeployPipelineContent() {
               onRerunTests={loadDeployment}
             />
           )}
+
+          {/* Technical details, under the logs: for people who look for them */}
+          <TechnicalDetailsDrawer
+            streamStatus={connectionStatus}
+            streamError={streamError}
+            onReconnectStream={reconnect}
+            items={[
+              { label: "Deployment ID", value: id },
+              { label: "Pipeline State", value: currentState },
+              {
+                label: "Sandbox / Container",
+                value: activeSandboxId || "Allocating...",
+              },
+              {
+                label: "Target Port",
+                value: detectedPort ? `:${detectedPort}` : "Auto-detect",
+              },
+            ]}
+          />
+
         </section>
       </div>
 

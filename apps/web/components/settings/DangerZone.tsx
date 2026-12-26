@@ -45,7 +45,7 @@ export default function DangerZone({
 
   return (
     <div className="rounded-xl border border-rose-500/30 bg-rose-950/10 p-5">
-      <h3 className="text-sm font-semibold text-rose-300">Danger Zone</h3>
+      <h3 className="text-sm font-semibold text-rose-300">Danger zone</h3>
       <p className="mt-1 text-xs text-zinc-400">
         This permanently stops your app, removes its web address and deletes its history. Type{" "}
         <code className="break-all font-mono text-zinc-200">{projectId}</code> below to confirm.

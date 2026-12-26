@@ -65,7 +65,9 @@ describe("useDeploymentStream Hook (useDeploymentStream.ts)", () => {
     });
 
     expect(result.current.connectionStatus).toBe("connected");
-    expect(result.current.logs.length).toBeGreaterThan(0);
+    // Connecting is tracked in connectionStatus; it no longer writes a line into the build log.
+    expect(result.current.logs.map((l) => l.message).join("\n")).not.toMatch(/Connected to real-time/);
+    expect(result.current.rawLogs.join("\n")).not.toMatch(/Connected to real-time/);
   });
 
   it("should update state on STATE_CHANGED event", async () => {

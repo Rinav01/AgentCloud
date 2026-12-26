@@ -121,13 +121,13 @@ describe("Deployment UX Upgrade — State Intelligence, SVG Scenes & Responsive 
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: /Technical Telemetry & Stream Diagnostics/i,
+        name: /Technical details/i,
       })
     );
     expect(screen.getByText("sbx-cnt-777")).toBeInTheDocument();
     expect(screen.getByText(":8000")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Reconnect SSE/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Reconnect$/i }));
     expect(onReconnect).toHaveBeenCalledTimes(1);
   });
 

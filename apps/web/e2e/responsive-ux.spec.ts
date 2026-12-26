@@ -390,9 +390,10 @@ test.describe("Responsive Deployment Flow UX & Animated SVG Telemetry", () => {
     await page.goto(`/projects/${depId}/settings`, {
       waitUntil: "networkidle",
     });
-    await expect(
-      page.getByTestId("stage-canvas-secrets-vault")
-    ).toBeVisible();
+    // Nothing is missing in this mock, so the vault picture (which shows "N needed")
+    // stays hidden and the header is one line (declutter D5).
+    await expect(page.getByTestId("secrets-vault-hero")).toBeVisible();
+    await expect(page.getByTestId("stage-canvas-secrets-vault")).toHaveCount(0);
     await expect(page.getByText("••••5432")).toBeVisible();
     await page.screenshot({
       path: path.join(ARTIFACT_SCREENSHOT_DIR, "09-secrets-vault-desktop.png"),
