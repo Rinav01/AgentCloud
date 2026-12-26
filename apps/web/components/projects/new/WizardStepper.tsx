@@ -4,7 +4,7 @@ import React from "react";
 import { CheckCircle2 } from "lucide-react";
 
 export interface WizardStepItem {
-  id: 1 | 2 | 3 | 4;
+  id: 1 | 2 | 3;
   shortTitle: string;
   subtitle: string;
 }
@@ -22,22 +22,17 @@ export const WIZARD_STEPS: WizardStepItem[] = [
   },
   {
     id: 3,
-    shortTitle: "3. Safety",
-    subtitle: "Sign-off before going live",
-  },
-  {
-    id: 4,
-    shortTitle: "4. Review & Launch",
-    subtitle: "Confirm & start scan",
+    shortTitle: "3. Review & Launch",
+    subtitle: "Sign-off choice & start",
   },
 ];
 
 interface WizardStepperProps {
-  step: 1 | 2 | 3 | 4;
+  step: 1 | 2 | 3;
   canContinueStep1: boolean;
-  /** Step 2 is valid; steps 3 and 4 can't be reached until it is. */
+  /** Step 2 is valid; step 3 can't be reached until it is. */
   canContinueStep2?: boolean;
-  onSelectStep: (step: 1 | 2 | 3 | 4) => void;
+  onSelectStep: (step: 1 | 2 | 3) => void;
 }
 
 export default function WizardStepper({
@@ -47,11 +42,11 @@ export default function WizardStepper({
   onSelectStep,
 }: WizardStepperProps) {
   const currentMeta = WIZARD_STEPS[step - 1];
-  const pct = (step / 4) * 100;
+  const pct = (step / WIZARD_STEPS.length) * 100;
   const circumference = 2 * Math.PI * 15;
   const dashOffset = circumference - (pct / 100) * circumference;
 
-  const canReach = (target: 1 | 2 | 3 | 4) =>
+  const canReach = (target: 1 | 2 | 3) =>
     target <= step || (canContinueStep1 && (target === 2 || canContinueStep2));
 
   return (
@@ -83,7 +78,7 @@ export default function WizardStepper({
               />
             </svg>
             <span className="absolute font-mono text-xs font-bold text-zinc-100">
-              {step}/4
+              {step}/{WIZARD_STEPS.length}
             </span>
           </div>
           <div>
@@ -119,8 +114,8 @@ export default function WizardStepper({
         </div>
       </div>
 
-      {/* Tablet & Desktop 4-Step Connected Stepper */}
-      <div className="hidden grid-cols-4 gap-2 sm:grid">
+      {/* Tablet & Desktop Connected Stepper */}
+      <div className="hidden grid-cols-3 gap-2 sm:grid">
         {WIZARD_STEPS.map((s) => {
           const isCompleted = step > s.id;
           const isCurrent = step === s.id;

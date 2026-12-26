@@ -6,7 +6,7 @@ import { CheckCircle2, GitBranch, Layers, ShieldCheck } from "lucide-react";
 import { useMotionEngine } from "@/lib/motion-engine";
 
 export interface WizardTopologySvgProps {
-  step: 1 | 2 | 3 | 4;
+  step: 1 | 2 | 3;
   archMode: "MONO" | "DUAL";
   targetRepo?: string;
   targetFrontendRepo?: string;
@@ -15,7 +15,7 @@ export interface WizardTopologySvgProps {
   /** The stack is always auto-detected now; kept optional for the diagram label. */
   frameworkPreset?: string;
   requireManualGate: boolean;
-  onJumpStep?: (step: 1 | 2 | 3 | 4) => void;
+  onJumpStep?: (step: 1 | 2 | 3) => void;
   canAdvanceFromStep1?: boolean;
 }
 
@@ -286,7 +286,7 @@ export default function WizardTopologySvg({
 
           {/* Live Production Ingress Node */}
           <g transform="translate(302, 93)">
-            {!prefersReduced && step === 4 && (
+            {!prefersReduced && step === 3 && (
               <motion.circle
                 r="24"
                 stroke="#34d399"

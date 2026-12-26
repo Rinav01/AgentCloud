@@ -6,7 +6,7 @@ import { parseGitHubRepoInput } from "@/lib/githubUrl";
 import { loadWizardDraft, saveWizardDraft, type WizardDraft } from "@/lib/projects/wizardDraft";
 import { validateBranch, validateManualRepo, validateRepoFolder } from "@/lib/projects/wizardValidation";
 
-export type WizardStep = 1 | 2 | 3 | 4;
+export type WizardStep = 1 | 2 | 3;
 export type Step2Field = "branch" | "frontendBranch" | "rootDir" | "backendDir" | "frontendDir";
 
 /** Everything the deploy wizard's form holds. The persisted part is exactly the draft. */
@@ -40,7 +40,7 @@ export const initialWizardState: WizardState = {
   backendDir: "",
   frontendDir: "",
   step2Attempted: false,
-  // Step 3: launch safety. (The project name comes from the repository, and the
+  // Step 3 (Review): launch safety. (The project name comes from the repository, and the
   // stack is always auto-detected: the backend has no name or preset to set.)
   requireManualGate: true,
 };

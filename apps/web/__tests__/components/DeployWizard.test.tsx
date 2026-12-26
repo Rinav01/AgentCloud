@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { deploymentsApi } from "../../lib/api/deploymentsApi";
 import {
   validateBranch,
@@ -103,7 +103,7 @@ describe("deploy wizard", () => {
     expect(screen.queryByText(/Short Description/i)).not.toBeInTheDocument();
     expect(screen.queryByPlaceholderText("my-service")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /^Continue$/ }));
-    expect(screen.getByRole("heading", { name: /Launch Safety/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Ready to Launch Deployment/i })).toBeInTheDocument();
     expect(screen.queryByText(/Python \/ FastAPI/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Custom Dockerfile/)).not.toBeInTheDocument();
   });
@@ -129,16 +129,15 @@ describe("deploy wizard", () => {
     fireEvent.change(branch, { target: { value: "main" } });
     fireEvent.change(screen.getByLabelText(/Root Directory/i), { target: { value: "./" } });
     fireEvent.click(screen.getByRole("button", { name: /^Continue$/ }));
-    expect(screen.getByRole("heading", { name: /Launch Safety/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Ready to Launch Deployment/i })).toBeInTheDocument();
   });
 
-  it("step 4: names the project after the repo and shows launch errors next to the button", async () => {
+  it("step 3: names the project after the repo and shows launch errors next to the button", async () => {
     vi.mocked(deploymentsApi.orchestrate).mockRejectedValue(new Error("Repository not accessible"));
     await renderWizard();
     typeRepo("https://github.com/octo/shop-api");
     fireEvent.click(screen.getByRole("button", { name: /^Continue$/ }));
     fireEvent.click(screen.getByRole("button", { name: /^Continue$/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Review Configuration/i }));
 
     expect(screen.getByText("(from the repository)").parentElement).toHaveTextContent(
       "shop-api(from the repository)"
@@ -152,5 +151,21 @@ describe("deploy wizard", () => {
     const body = vi.mocked(deploymentsApi.orchestrate).mock.calls[0][0];
     expect(body.repository.full_name).toBe("octo/shop-api");
     expect(body.target_revision).toBe(undefined); // "main" default isn't forced on a pasted URL
+  });
+
+  it("step 3: the sign-off choice made on Review is what gets sent (D7)", async () => {
+    vi.mocked(deploymentsApi.orchestrate).mockResolvedValue({ deployment_id: "dep-7" } as never);
+    await renderWizard();
+    typeRepo("octo/app");
+    fireEvent.click(screen.getByRole("button", { name: /^Continue$/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Continue$/ }));
+
+    const toggle = screen.getByRole("checkbox", { name: /Ask me to approve before it goes live/i });
+    expect(toggle).toBeChecked(); // on by default
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole("button", { name: /Start deployment/i }));
+
+    await waitFor(() => expect(deploymentsApi.orchestrate).toHaveBeenCalled());
+    expect(vi.mocked(deploymentsApi.orchestrate).mock.calls[0][0]).toMatchObject({ require_manual_approval: false });
   });
 });

@@ -136,7 +136,6 @@ describe("wizard with the branch picker", () => {
     fireEvent.change(select, { target: { value: "feature/login" } });
 
     fireEvent.click(screen.getByRole("button", { name: /^Continue$/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /Review Configuration/i }));
     fireEvent.click(await screen.findByRole("button", { name: "Start deployment" }));
 
     await waitFor(() => expect(deploymentsApi.orchestrate).toHaveBeenCalled());

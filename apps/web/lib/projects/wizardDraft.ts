@@ -9,7 +9,7 @@ import type { RepositoryOption } from "@/lib/api/types";
 export const WIZARD_DRAFT_KEY = "agentcloud_wizard_draft";
 
 export interface WizardDraft {
-  step: 1 | 2 | 3 | 4;
+  step: 1 | 2 | 3;
   archMode: "MONO" | "DUAL";
   inputMode: "SELECT" | "MANUAL";
   manualRepoUrl: string;
@@ -51,7 +51,9 @@ export function loadWizardDraft(): WizardDraft | null {
   }
   if (!raw || typeof raw !== "object") return null;
   const d = raw as Record<string, unknown>;
-  const step = d.step === 2 || d.step === 3 || d.step === 4 ? d.step : 1;
+  // Review is step 3. A draft saved by the four-step wizard may say 3 (the old Safety
+  // step, now part of Review) or 4 (the old Review): both open Review.
+  const step = d.step === 2 ? 2 : d.step === 3 || d.step === 4 ? 3 : 1;
   const strings = ["manualRepoUrl", "manualFrontendUrl", "branch", "frontendBranch", "rootDir", "backendDir", "frontendDir"];
   if (!strings.every((k) => str(d[k]))) return null;
   return {
