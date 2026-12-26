@@ -49,9 +49,9 @@ vi.mock("../../components/layout/AppShell", () => ({
 }));
 vi.mock("../../components/deployment/ProjectWorkspaceHeader", () => ({ default: () => null }));
 // Each tab shows its missing-secrets count through one of these.
-vi.mock("../../components/deployment/DeploymentProgressHero", () => ({
-  default: ({ missingSecretsCount }: { missingSecretsCount?: number }) => (
-    <p data-testid="overview-missing-count">{missingSecretsCount}</p>
+vi.mock("../../components/deployment/overview/ScanSummary", () => ({
+  default: ({ missingSecrets }: { missingSecrets?: string[] }) => (
+    <p data-testid="overview-missing-count">{missingSecrets?.length}</p>
   ),
 }));
 vi.mock("../../components/deployment/DeploymentStageCanvas", () => ({

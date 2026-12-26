@@ -56,7 +56,7 @@ describe("Deployment UX Upgrade — State Intelligence, SVG Scenes & Responsive 
     expect(failed.primaryAction?.kind).toBe("retry");
   });
 
-  it("renders DeploymentProgressHero with state-reactive SVG canvas and primary gate action", () => {
+  it("renders DeploymentProgressHero with its primary gate action and no second progress display", () => {
     const onOpenGate = vi.fn();
     render(
       <DeploymentProgressHero
@@ -72,9 +72,9 @@ describe("Deployment UX Upgrade — State Intelligence, SVG Scenes & Responsive 
     ).toBeInTheDocument();
     // State changes are announced through a dedicated status region, not the whole (ticking) card.
     expect(screen.getByTestId("hero-status-announcer")).toHaveTextContent(/Ready to launch/i);
-    expect(
-      screen.getByTestId("stage-canvas-gatekeeper-seal")
-    ).toBeInTheDocument();
+    // The header's stage cards are the one progress display: no picture, no % meter here.
+    expect(screen.queryByTestId("stage-canvas-gatekeeper-seal")).not.toBeInTheDocument();
+    expect(screen.queryByText(/%$/)).not.toBeInTheDocument();
 
     const cta = screen.getByRole("button", {
       name: /Review & Approve Deploy/i,
@@ -92,10 +92,6 @@ describe("Deployment UX Upgrade — State Intelligence, SVG Scenes & Responsive 
         onCancel={onCancel}
       />
     );
-
-    expect(
-      screen.getByTestId("stage-canvas-sandbox-enclave")
-    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Cancel Run/i }));
     expect(

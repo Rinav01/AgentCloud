@@ -7,10 +7,6 @@ import AppShell from "@/components/layout/AppShell";
 import ProjectWorkspaceHeader from "@/components/deployment/ProjectWorkspaceHeader";
 import DeploymentProgressHero from "@/components/deployment/DeploymentProgressHero";
 import GatekeeperModal from "@/components/deployment/GatekeeperModal";
-import RepositoryScannerView from "@/components/scanner/RepositoryScannerView";
-import RemediationAgentView from "@/components/remediation/RemediationAgentView";
-import MemoryPanel from "@/components/remediation/MemoryPanel";
-import FinalDeploymentView from "@/components/deployment/FinalDeploymentView";
 import { DeploymentSecretsGate } from "@/components/deployment/DeploymentSecretsGate";
 import {
   ProjectLoadError,
@@ -18,9 +14,10 @@ import {
   SessionClosedBanner,
 } from "@/components/deployment/overview/ProjectLoadStates";
 import NextActionBar from "@/components/deployment/overview/NextActionBar";
-import PipelineActivityCard from "@/components/deployment/overview/PipelineActivityCard";
 import DatabaseFixPanel from "@/components/deployment/overview/DatabaseFixPanel";
-import LiveScanSummary from "@/components/deployment/overview/LiveScanSummary";
+import FailureNextSteps from "@/components/deployment/overview/FailureNextSteps";
+import LocalhostUrlWarning from "@/components/deployment/overview/LocalhostUrlWarning";
+import ScanSummary from "@/components/deployment/overview/ScanSummary";
 import WorkspaceCockpitSkeleton from "@/components/skeletons/WorkspaceCockpitSkeleton";
 import BrandedLoader from "@/components/ui/BrandedLoader";
 import { useToast } from "@/components/ui/ToastProvider";
@@ -36,7 +33,7 @@ import { deploymentFromProject } from "@/lib/deployment/projectRecord";
 import { resolveEffectiveDeploymentState } from "@/lib/deployment/deploymentStateModel";
 import { useElapsedSeconds } from "@/lib/deployment/useElapsedSeconds";
 import { recordRecentProject } from "@/lib/recentProjects";
-import { DeploymentRecord, RemediationJobResult } from "@/lib/api/types";
+import { DeploymentRecord } from "@/lib/api/types";
 import { deployedBranchLabel, deployedCommit } from "@/lib/deployment/revision";
 
 function ProjectDetailContent() {
@@ -64,18 +61,14 @@ function ProjectDetailContent() {
     );
   };
   const secretsQuery = useDeploymentSecretsQuery(id, { enabled: Boolean(deployment) });
-  const [remediationResult, setRemediationResult] = useState<RemediationJobResult | null>(null);
   const [gateModalOpen, setGateModalOpen] = useState(false);
 
   const terminalStates = ["LIVE", "RUNNING", "FAILED", "CANCELLED", "STOPPED", "ERROR"];
   const elapsedSeconds = useElapsedSeconds(deployment, terminalStates);
   const {
-    logs: streamLogLines,
-    rawLogs: streamLogs,
     state: streamState,
     connectionStatus: streamConnectionStatus,
     sessionClosed,
-    reconnect: reconnectStream,
   } = useDeploymentStream(deployment && !notFound ? id : null, deployment?.state || "QUEUED");
 
   const effectiveState = resolveEffectiveDeploymentState({
@@ -120,20 +113,6 @@ function ProjectDetailContent() {
       void queryClient.invalidateQueries({ queryKey: deploymentKeys.secrets(id) });
     }
     prevStateRef.current = deployment.state;
-
-    if (
-      deployment.state === "FAILED" ||
-      deployment.state === "ERROR" ||
-      deployment.state === "REMEDIATING" ||
-      deployment.state === "REMEDIATION_REQUIRED" ||
-      deployment.state === "LIVE" ||
-      deployment.state === "RUNNING"
-    ) {
-      deploymentsApi
-        .getRemediationResult(id)
-        .then((res) => setRemediationResult(res))
-        .catch(() => {});
-    }
   }, [id, deployment?.state]);
 
   return (
@@ -184,7 +163,6 @@ function ProjectDetailContent() {
                   overrideState={effectiveState}
                   elapsedSeconds={elapsedSeconds}
                   liveUrl={deployment.url || project?.url || null}
-                  missingSecretsCount={guided.visibleMissingSecrets.length}
                   onOpenGateModal={() => setGateModalOpen(true)}
                   onConfigureSecretsClick={() => {
                     document
@@ -210,16 +188,7 @@ function ProjectDetailContent() {
                 />
               )}
 
-              {deployment && (
-                <PipelineActivityCard
-                  projectId={id}
-                  state={deployment.state}
-                  terminalStates={terminalStates}
-                  streamLogs={streamLogs}
-                  elapsedSeconds={elapsedSeconds}
-                  localhostWarnings={guided.localhostWarnings}
-                />
-              )}
+              <LocalhostUrlWarning warnings={guided.localhostWarnings} />
 
               {/* Guided Inline Configure Secrets Card when AWAITING_SECRETS */}
               {deployment?.state === "AWAITING_SECRETS" && (
@@ -260,58 +229,23 @@ function ProjectDetailContent() {
                 />
               )}
 
-              {/* Auto-Remediation & Failure Diagnosis inline when FAILED / ERROR / REMEDIATING */}
-              {(deployment?.state === "FAILED" ||
-                deployment?.state === "ERROR" ||
-                deployment?.state === "REMEDIATING" ||
-                deployment?.state === "REMEDIATION_REQUIRED") && (
-                <RemediationAgentView
-                  deploymentId={id}
-                  pipelineState={deployment.state}
+              {/* After a failure: what else can help. The AI-fix workspace itself is on AI Fixes. */}
+              {(deployment?.state === "FAILED" || deployment?.state === "ERROR") && (
+                <FailureNextSteps
+                  projectId={id}
                   failureClass={deployment.failure_class}
-                  errorMessage={deployment.error}
-                  warnings={deployment.warnings}
-                  hasGoodImage={deployment.has_good_image}
-                  artifactHash={deployment.approved_artifact_hash}
-                  remediationResult={remediationResult}
-                  liveLogs={streamLogLines}
-                  streamConnectionStatus={streamConnectionStatus}
-                  onRemediationTriggered={() => {
-                    reconnectStream();
-                    void refresh();
-                  }}
-                  onRedeployTriggered={() => {
-                    reconnectStream();
-                    void refresh();
-                  }}
-                  onActionComplete={refresh}
+                  error={deployment.error}
                   onFixDatabase={
                     guided.isDatabaseRelatedFailure ? () => guided.setShowFixDbPanel(true) : undefined
                   }
                 />
               )}
 
-              <MemoryPanel projectId={id} />
-
-              {/* If project is successfully deployed (RUNNING / LIVE): Display Observability & Metrics first */}
-              {deployment?.state === "RUNNING" || deployment?.state === "LIVE" ? (
-                <>
-                  <LiveScanSummary projectId={id} deployment={deployment} onRefresh={refresh} />
-
-                  {/* Live status and the way to the app. Logs and runtime controls are on Pipeline & Logs. */}
-                  <FinalDeploymentView
-                    deploymentId={id}
-                    deployment={deployment}
-                    onRefresh={refresh}
-                    variant="summary"
-                  />
-                </>
-              ) : (
-                /* Project is not yet deployed: Display Setup / Repository Scanner view */
-                <RepositoryScannerView
-                  deploymentId={id}
+              {/* The code scan in one line; the full scanner opens from here. */}
+              {deployment && (
+                <ScanSummary
+                  projectId={id}
                   deployment={deployment}
-                  scanReport={deployment?.scan_report}
                   onRefresh={refresh}
                   onOpenApprovalGate={() => setGateModalOpen(true)}
                   missingSecrets={

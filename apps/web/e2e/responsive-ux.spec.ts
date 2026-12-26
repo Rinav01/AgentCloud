@@ -329,15 +329,14 @@ test.describe("Responsive Deployment Flow UX & Animated SVG Telemetry", () => {
       fullPage: false,
     });
 
-    // 3. BUILDING state. Overview owns status and the next action (hero + sandbox SVG);
-    // Pipeline & Logs owns logs (one-line status strip + technical drawer).
+    // 3. BUILDING state. Overview owns status and the next action (state card + one-line scan
+    // summary, no stage picture); Pipeline & Logs owns logs (status strip + technical drawer).
     currentState = "BUILDING";
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/projects/${depId}`, { waitUntil: "networkidle" });
     await expect(page.getByTestId("deployment-progress-hero")).toBeVisible();
-    await expect(
-      page.getByTestId("stage-canvas-sandbox-enclave")
-    ).toBeVisible();
+    await expect(page.getByTestId("scan-summary")).toBeVisible();
+    await expect(page.locator('[data-testid^="stage-canvas-"]')).toHaveCount(0);
     await page.goto(`/projects/${depId}/deploy`, { waitUntil: "networkidle" });
     await expect(page.getByTestId("pipeline-status-strip")).toBeVisible();
     await expect(page.getByTestId("deployment-progress-hero")).toHaveCount(0);

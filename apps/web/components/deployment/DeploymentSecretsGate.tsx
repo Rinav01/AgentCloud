@@ -77,7 +77,7 @@ export function DeploymentSecretsGate({
         <div>
           <div className="inline-flex items-center gap-2 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 text-xs font-mono text-indigo-300 mb-2">
             <KeyRound className="h-3 w-3" />
-            Step 4 of 7 · Configure Your App Secrets
+            Configure your app secrets
           </div>
           <h3 className="text-lg font-semibold text-zinc-100">
             Enter Required Application Secrets
