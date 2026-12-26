@@ -103,9 +103,11 @@ test.describe("AgentCloud YC Demo End-to-End Flow", () => {
     await expect(continueBtn).toBeEnabled();
     await continueBtn.click();
 
-    // Step 2 -> Step 3 -> Step 4
+    // Step 2 -> Step 3 (Review, with the sign-off choice)
     await page.getByRole("button", { name: /^Continue$/i }).click();
-    await page.getByRole("button", { name: /Review Configuration/i }).click();
+    await expect(
+      page.getByRole("checkbox", { name: /Ask me to approve before it goes live/i })
+    ).toBeVisible();
     await page
       .getByRole("button", { name: /Start deployment/i })
       .click();
@@ -182,7 +184,6 @@ test.describe("AgentCloud YC Demo End-to-End Flow", () => {
     await page.getByRole("button", { name: /agentcloud\/demo-broken/i }).click();
     await page.getByRole("button", { name: /^Continue$/i }).click();
     await page.getByRole("button", { name: /^Continue$/i }).click();
-    await page.getByRole("button", { name: /Review Configuration/i }).click();
     await page
       .getByRole("button", { name: /Start deployment/i })
       .click();

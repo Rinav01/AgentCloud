@@ -10,7 +10,6 @@ import WizardTopologySvg from "@/components/projects/new/WizardTopologySvg";
 import WizardNotices from "@/components/projects/new/WizardNotices";
 import RepositoryStep from "@/components/projects/new/steps/RepositoryStep";
 import BranchFoldersStep from "@/components/projects/new/steps/BranchFoldersStep";
-import SafetyStep from "@/components/projects/new/steps/SafetyStep";
 import ReviewStep from "@/components/projects/new/steps/ReviewStep";
 import BrandedLoader from "@/components/ui/BrandedLoader";
 import HelpTip from "@/components/ui/HelpTip";
@@ -98,7 +97,7 @@ function NewProjectContent() {
           showTransfer={searchParams.get("reason") === "github_already_linked"}
         />
 
-        {/* Responsive 4-Step Progress Bar */}
+        {/* Responsive Step Progress Bar */}
         <WizardStepper
           step={step}
           canContinueStep1={view.canContinueStep1}
@@ -124,8 +123,7 @@ function NewProjectContent() {
                 installationId={github.installationId}
               />
             )}
-            {step === 3 && <SafetyStep state={state} dispatch={dispatch} />}
-            {step === 4 && (
+            {step === 3 && (
               <ReviewStep
                 state={state}
                 view={view}

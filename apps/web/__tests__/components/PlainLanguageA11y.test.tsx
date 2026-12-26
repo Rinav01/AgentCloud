@@ -93,16 +93,32 @@ describe("wizard draft", () => {
     const { default: NewProjectPage } = await import("../../app/(workspace)/projects/new/page");
     render(<NewProjectPage />, { wrapper: TestQueryProvider });
 
-    // Step 3 with sign-off off, as saved.
+    // Step 3 (Review) with sign-off off, as saved. Sign-off is on the Review step (D7).
     const toggle = await screen.findByRole("checkbox", { name: /Ask me to approve before it goes live/i });
     expect(toggle).not.toBeChecked();
 
-    fireEvent.click(screen.getByRole("button", { name: /Review Configuration/i }));
     // The one "what happens" panel matches the setting and names the real button.
     expect(screen.getByText(/What happens when you click Start deployment/i)).toBeInTheDocument();
     expect(screen.getByText(/It goes live as soon as the tests pass/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start deployment" })).toBeInTheDocument();
     expect(screen.getAllByText(/What happens when you click/i)).toHaveLength(1);
+
+    // Turning sign-off on updates the panel in place, on the same step.
+    fireEvent.click(toggle);
+    expect(toggle).toBeChecked();
+    expect(screen.getByText(/It waits for you to approve before going live/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Review Configuration/i })).not.toBeInTheDocument();
+  });
+
+  it("opens a draft saved by the old four-step wizard on Review (D7)", () => {
+    for (const old of [3, 4]) {
+      window.sessionStorage.setItem("agentcloud_wizard_draft", JSON.stringify({ ...draft, step: old }));
+      expect(loadWizardDraft()?.step).toBe(3);
+    }
+    window.sessionStorage.setItem("agentcloud_wizard_draft", JSON.stringify({ ...draft, step: 2 }));
+    expect(loadWizardDraft()?.step).toBe(2);
+    window.sessionStorage.setItem("agentcloud_wizard_draft", JSON.stringify({ ...draft, step: 9 }));
+    expect(loadWizardDraft()?.step).toBe(1);
   });
 });
 

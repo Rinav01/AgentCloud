@@ -274,7 +274,7 @@ Each batch is one branch and keeps current behaviour except for what it removes.
 | **D4: Wizard step 1** (done, branch `feat/d4-wizard-step1`; diagrams kept by agreement, see note below) | Status line instead of the handshake card. Picker first. Remove the how-it-works strip and the topology picture. Layout choice after the repository. Fix the copy. | W1, W2, W4–W7, W9, W10 | Update the wizard e2e specs and `wizardState` tests only if the order of fields changes. Target: picker above the fold at 1440×900. |
 | **D5: Pipeline, Live, Fixes, Settings** (done, branch `feat/d5-tabs`; see result below) | Pipeline: build log and runtime log, no live card. Live: one hero and one URL row. Fixes: empty panels hidden before the first attempt, PR button hidden. Settings: the vault hero becomes one line. | PL2–PL6, L2–L4, F2–F5, S1–S3 | Update the page tests. Re-run the capture: Live URL shown once, repository name ≤ 2 times. |
 | **D6: Technical** (done, branch `feat/d6-technical`; see result below) | The hydration error, the mobile popover, and the signup error display. | T1, O19, T7, T8 | e2e: no `pageerror` on any tab; no horizontal overflow at 390 px; unit tests for the client's error parsing. |
-| **D7 (optional): Three-step wizard** | Fold Safety into Review. | W11 | Wizard reducer tests (step indices), wizard e2e specs, the URL step param if one exists. |
+| **D7 (optional): Three-step wizard** (done, branch `feat/d7-three-step-wizard`; see result below) | Fold Safety into Review. | W11 | Wizard reducer tests (step indices), wizard e2e specs, the URL step param if one exists. |
 | **Later** | Move demo controls to an admin page; split the four big components along summary/details lines as each batch touches them. | T2, T4 | — |
 
 **D2 result (re-captured with the same mocks, desktop 1440×900):**
@@ -319,6 +319,8 @@ On mobile, Pipeline (live) went from 3,139 to 1,518 px and Live from 2,938 to 1,
 - **T8, "[object Object]":** a FastAPI 422 list becomes readable text, e.g. "password: String should have at least 8 characters". Object-shaped details with a `message` are handled too.
 - **Also:** `e2e/agentcloud.spec.ts` looked for "PROJECTS & DEPLOYMENTS", which is gone. It now checks for the "Projects" heading.
 - **Not changed:** small headings in the heading font look tightly kerned in headless Chromium screenshots. The CSS is only `letter-spacing: -0.02em`, so this is probably font rendering in the headless browser. It needs a look in a normal browser before any change.
+
+**D7 result:** the wizard has three steps: Choose repo, Branch & folders, Review & launch. The sign-off checkbox ("Ask me to approve before it goes live", on by default) moved from its own Safety step into Review, between the summary and "What happens", and changing it updates step 4 of that list in place. `SafetyStep.tsx` is deleted. A draft saved by the four-step wizard at step 3 or 4 opens on Review; this was checked in the browser with both. Review is 968 px tall at desktop size (960 before) and has no horizontal overflow at 390 px, and the flow is one click and one screen shorter. Tests cover the toggle reaching the request (`require_manual_approval`) and the draft mapping. Both e2e flows in `agentcloud.spec.ts` no longer click "Review Configuration".
 
 **Recommended order:** D1 first, because it is small and stops the page from contradicting itself. Then D2, which has the biggest visible effect. Then D3, D4, D5, D6. Re-run the capture script after each batch, so the numbers in §1 become the before/after record.
 

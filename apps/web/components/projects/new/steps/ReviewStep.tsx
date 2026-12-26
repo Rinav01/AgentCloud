@@ -1,9 +1,12 @@
 "use client";
 
-import { AlertCircle, ArrowLeft, ArrowRight } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowRight, ShieldCheck } from "lucide-react";
 import type { WizardStepProps } from "./types";
 
-/** Step 4: everything chosen, what happens next, and the button that starts the deployment. */
+/**
+ * Step 3: everything chosen, the sign-off choice, what happens next, and the button
+ * that starts the deployment. (Sign-off had a step of its own until declutter D7.)
+ */
 export default function ReviewStep({
   state,
   view,
@@ -86,15 +89,29 @@ export default function ReviewStep({
           <span className="text-zinc-400">Stack</span>
           <span className="text-zinc-200">Detected automatically during the scan</span>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-          <span className="text-zinc-400">Launch Policy</span>
-          <span className="font-mono text-emerald-400">
-            {requireManualGate
-              ? "Manual Sign-Off Gate"
-              : "Auto-Deploy After Health Check"}
-          </span>
-        </div>
       </div>
+
+      <label
+        data-testid="review-signoff-toggle"
+        className="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-zinc-800 bg-canvas p-4"
+      >
+        <span className="flex items-start gap-2.5 text-xs">
+          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-indigo-400" aria-hidden="true" />
+          <span>
+            <strong className="block font-semibold text-zinc-200">Ask me to approve before it goes live</strong>
+            <span className="mt-0.5 block leading-relaxed text-zinc-400">
+              AgentCloud pauses after the sandbox tests so you can review any AI changes and approve this exact
+              build. Turn it off to go live as soon as the tests pass.
+            </span>
+          </span>
+        </span>
+        <input
+          type="checkbox"
+          checked={requireManualGate}
+          onChange={(e) => dispatch({ type: "set", field: "requireManualGate", value: e.target.checked })}
+          className="mt-1 h-4 w-4 shrink-0 accent-emerald-400"
+        />
+      </label>
 
       {/* Plain-language What Happens Next Summary */}
       <div className="rounded-xl border border-indigo-500/25 bg-indigo-950/15 p-3.5 text-xs text-zinc-300">
@@ -126,7 +143,7 @@ export default function ReviewStep({
       <div className="flex flex-col-reverse gap-2.5 border-t border-zinc-800 pt-4 sm:flex-row sm:items-center sm:justify-between">
         <button
           type="button"
-          onClick={() => dispatch({ type: "goToStep", step: 3 })}
+          onClick={() => dispatch({ type: "goToStep", step: 2 })}
           className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3.5 text-xs text-zinc-300 transition-colors hover:text-white cursor-pointer"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
