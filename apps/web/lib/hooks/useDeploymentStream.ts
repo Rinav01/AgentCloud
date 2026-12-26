@@ -45,10 +45,12 @@ export function useDeploymentStream(
     queryClientRef.current = queryClient;
   }, [queryClient]);
 
+  // Same value on the server and in the browser: it feeds the status shown on the
+  // first render, and a `typeof window` check here made the server say "disconnected"
+  // where the browser said "connecting" (hydration error on Pipeline & Logs, audit T1).
+  // It is otherwise only read in effects, which never run on the server.
   const shouldAutoConnect =
-    Boolean(deploymentId) &&
-    typeof window !== "undefined" &&
-    !isTerminalDeploymentState(initialState);
+    Boolean(deploymentId) && !isTerminalDeploymentState(initialState);
 
   const entry = useDeploymentStreamStore((s) =>
     deploymentId ? s.streams[deploymentId] : undefined

@@ -21,7 +21,25 @@ export default function HelpTip({
   align = "left",
 }: HelpTipProps) {
   const [open, setOpen] = useState(false);
+  // Horizontal correction so the popover stays on screen when its icon is near an
+  // edge (it hung past the right edge of a phone in the next-action bar, audit O19).
+  const [shift, setShift] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
+
+  const POPOVER_WIDTH = 288; // w-72
+  const EDGE_MARGIN = 8;
+
+  const toggle = () => {
+    if (!open && rootRef.current) {
+      const anchor = rootRef.current.getBoundingClientRect();
+      const width = Math.min(POPOVER_WIDTH, window.innerWidth - 2 * EDGE_MARGIN);
+      const naturalLeft = align === "right" ? anchor.right - width : anchor.left;
+      const maxLeft = window.innerWidth - EDGE_MARGIN - width;
+      const left = Math.max(EDGE_MARGIN, Math.min(naturalLeft, maxLeft));
+      setShift(Math.round(left - naturalLeft));
+    }
+    setOpen((v) => !v);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -45,7 +63,7 @@ export default function HelpTip({
     <div ref={rootRef} className="relative inline-flex items-center">
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={toggle}
         aria-expanded={open}
         aria-label={`Help: ${title}`}
         className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-zinc-700 bg-zinc-900 text-zinc-400 transition-colors hover:border-indigo-500/50 hover:text-indigo-300 cursor-pointer"
@@ -57,7 +75,8 @@ export default function HelpTip({
         isOpen={open}
         role="dialog"
         aria-label={title}
-        className={`absolute top-7 z-50 w-72 rounded-xl border border-zinc-700 bg-raised p-3.5 text-left shadow-2xl ${
+        style={shift ? (align === "right" ? { right: -shift } : { left: shift }) : undefined}
+        className={`absolute top-7 z-50 w-72 max-w-[calc(100vw-16px)] rounded-xl border border-zinc-700 bg-raised p-3.5 text-left shadow-2xl ${
           align === "right" ? "right-0 origin-top-right" : "left-0 origin-top-left"
         }`}
       >

@@ -75,7 +75,7 @@ test.describe("AgentCloud YC Demo End-to-End Flow", () => {
     await page.getByRole("button", { name: /Create Account/i }).click();
 
     await page.waitForURL(/\/projects/, { timeout: 20_000 });
-    await expect(page.getByText(/PROJECTS & DEPLOYMENTS/i)).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible();
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, "02-dashboard.png"),
       fullPage: false,

@@ -64,6 +64,36 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * The readable message in an error body. FastAPI sends `detail` as a string, or for
+ * validation errors (422) as a list of `{loc, msg}`; String() of that list was "[object Object]".
+ */
+export function errorDetailMessage(body: unknown): string | undefined {
+  if (typeof body !== "object" || body === null || !("detail" in body)) return undefined;
+  const detail = (body as { detail: unknown }).detail;
+  if (typeof detail === "string") return detail || undefined;
+  if (Array.isArray(detail)) {
+    const parts = detail
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (typeof item !== "object" || item === null) return "";
+        const { msg, loc } = item as { msg?: unknown; loc?: unknown };
+        if (typeof msg !== "string" || !msg) return "";
+        // Pydantic prefixes custom validator messages with "Value error, ".
+        const text = msg.replace(/^Value error, /, "");
+        const field = Array.isArray(loc) ? loc.filter((p) => p !== "body").at(-1) : undefined;
+        return typeof field === "string" && field ? `${field.replace(/_/g, " ")}: ${text}` : text;
+      })
+      .filter(Boolean);
+    return parts.length ? parts.join("; ") : undefined;
+  }
+  if (typeof detail === "object" && detail !== null) {
+    const msg = (detail as { message?: unknown }).message;
+    if (typeof msg === "string" && msg) return msg;
+  }
+  return undefined;
+}
+
 function buildUrl(endpoint: string): string {
   const cleanEndpoint = endpoint.startsWith("/") ? endpoint : `/${endpoint}`;
   return BASE_URL ? `${BASE_URL.replace(/\/$/, "")}${cleanEndpoint}` : cleanEndpoint;
@@ -189,17 +219,19 @@ export async function apiRequest<T>(
         }
       }
 
-      let errorBody: unknown;
-      try {
-        errorBody = await res.json();
-      } catch {
-        errorBody = await res.text();
+      // Read the body once: a second read (json() failing, then text()) throws
+      // "body stream already read" and that message replaced the real error.
+      const raw = await res.text().catch(() => "");
+      let errorBody: unknown = raw;
+      if (raw) {
+        try {
+          errorBody = JSON.parse(raw);
+        } catch {
+          // Not JSON (an HTML error page, plain text): keep the text as the body.
+        }
       }
 
-      const message =
-        typeof errorBody === "object" && errorBody !== null && "detail" in errorBody
-          ? String((errorBody as { detail: unknown }).detail)
-          : `Request failed with status ${res.status}`;
+      const message = errorDetailMessage(errorBody) ?? `Request failed with status ${res.status}`;
 
       throw new ApiError(message, res.status, errorBody);
     }

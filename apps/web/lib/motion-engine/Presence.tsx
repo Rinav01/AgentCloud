@@ -201,6 +201,8 @@ export interface PopoverSurfaceProps {
   className: string;
   role?: React.AriaRole;
   "aria-label"?: string;
+  /** Position only (left/right); transforms belong to the animation. */
+  style?: React.CSSProperties;
   children: React.ReactNode;
 }
 
@@ -209,6 +211,7 @@ export function PopoverSurface({
   className,
   role,
   "aria-label": ariaLabel,
+  style,
   children,
 }: PopoverSurfaceProps) {
   const { reducedMotion } = useMotionEngine();
@@ -265,6 +268,7 @@ export function PopoverSurface({
       ref={elRef}
       role={role}
       aria-label={ariaLabel}
+      style={style}
       className={`${className} ${phase === "exiting" ? "pointer-events-none" : ""}`}
     >
       {children}

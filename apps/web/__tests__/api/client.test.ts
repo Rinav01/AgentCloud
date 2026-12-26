@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import {
   apiRequest,
   ApiError,
+  errorDetailMessage,
   API_BASE_URL,
   AUTH_UNAUTHORIZED_EVENT,
 } from "../../lib/api/client";
@@ -75,11 +76,7 @@ describe("API Client (client.ts)", () => {
   });
 
   it("should throw ApiError with detail message on HTTP failure", async () => {
-    global.fetch = vi.fn().mockResolvedValue({
-      ok: false,
-      status: 404,
-      json: async () => ({ detail: "Deployment resource not found" }),
-    });
+    global.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: "Deployment resource not found" }), { status: 404 }));
 
     await expect(apiRequest("/deployments/non-existent")).rejects.toThrow("Deployment resource not found");
   });
@@ -132,15 +129,47 @@ describe("API Client (client.ts)", () => {
   it("should dispatch AUTH_UNAUTHORIZED_EVENT on 401 for protected endpoints", async () => {
     const onUnauthorized = vi.fn();
     window.addEventListener(AUTH_UNAUTHORIZED_EVENT, onUnauthorized);
-    global.fetch = vi.fn().mockResolvedValue({
-      ok: false,
-      status: 401,
-      json: async () => ({ detail: "Session expired" }),
-    });
+    global.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: "Session expired" }), { status: 401 }));
 
     await expect(apiRequest("/api/projects")).rejects.toThrow("Session expired");
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
     window.removeEventListener(AUTH_UNAUTHORIZED_EVENT, onUnauthorized);
   });
-});
 
+  describe("error bodies (D6)", () => {
+    it("reads the body once: a non-JSON error page gives the status, not 'body stream already read'", async () => {
+      global.fetch = vi.fn().mockResolvedValue(new Response("<html>Bad gateway</html>", { status: 502 }));
+      const err = (await apiRequest("/x").catch((e: unknown) => e)) as ApiError;
+      expect(err).toBeInstanceOf(ApiError);
+      expect(err.message).toBe("Request failed with status 502");
+      expect(err.data).toBe("<html>Bad gateway</html>");
+    });
+
+    it("turns a FastAPI 422 list into readable text instead of [object Object]", async () => {
+      const body = {
+        detail: [
+          { loc: ["body", "password"], msg: "String should have at least 8 characters", type: "string_too_short" },
+          { loc: ["body", "email"], msg: "value is not a valid email address", type: "value_error" },
+        ],
+      };
+      global.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 422 }));
+      const err = (await apiRequest("/api/auth/register").catch((e: unknown) => e)) as ApiError;
+      expect(err.message).toBe(
+        "password: String should have at least 8 characters; email: value is not a valid email address"
+      );
+      expect(err.message).not.toContain("[object Object]");
+    });
+  });
+
+  describe("errorDetailMessage", () => {
+    it("handles string, list, object and missing details", () => {
+      expect(errorDetailMessage({ detail: "Nope" })).toBe("Nope");
+      expect(errorDetailMessage({ detail: [{ loc: ["body", "user_name"], msg: "Value error, taken" }] })).toBe("user name: taken");
+      expect(errorDetailMessage({ detail: { message: "Rate limited", code: "x" } })).toBe("Rate limited");
+      expect(errorDetailMessage({ detail: [{}] })).toBeUndefined();
+      expect(errorDetailMessage({ detail: "" })).toBeUndefined();
+      expect(errorDetailMessage("plain text")).toBeUndefined();
+      expect(errorDetailMessage(null)).toBeUndefined();
+    });
+  });
+});

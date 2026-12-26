@@ -273,7 +273,7 @@ Each batch is one branch and keeps current behaviour except for what it removes.
 | **D3: One action per state** (done, branch `feat/d3-one-action`) | The action bar owns the primary action. Remove duplicate buttons from hero, scanner and failure card. | O5, O6, O8 | Test: exactly one primary button per state (query by role and name). |
 | **D4: Wizard step 1** (done, branch `feat/d4-wizard-step1`; diagrams kept by agreement, see note below) | Status line instead of the handshake card. Picker first. Remove the how-it-works strip and the topology picture. Layout choice after the repository. Fix the copy. | W1, W2, W4–W7, W9, W10 | Update the wizard e2e specs and `wizardState` tests only if the order of fields changes. Target: picker above the fold at 1440×900. |
 | **D5: Pipeline, Live, Fixes, Settings** (done, branch `feat/d5-tabs`; see result below) | Pipeline: build log and runtime log, no live card. Live: one hero and one URL row. Fixes: empty panels hidden before the first attempt, PR button hidden. Settings: the vault hero becomes one line. | PL2–PL6, L2–L4, F2–F5, S1–S3 | Update the page tests. Re-run the capture: Live URL shown once, repository name ≤ 2 times. |
-| **D6: Technical** | The hydration error, the mobile popover, and the signup error display. | T1, O19, T7, T8 | e2e: no `pageerror` on any tab; no horizontal overflow at 390 px; unit tests for the client's error parsing. |
+| **D6: Technical** (done, branch `feat/d6-technical`; see result below) | The hydration error, the mobile popover, and the signup error display. | T1, O19, T7, T8 | e2e: no `pageerror` on any tab; no horizontal overflow at 390 px; unit tests for the client's error parsing. |
 | **D7 (optional): Three-step wizard** | Fold Safety into Review. | W11 | Wizard reducer tests (step indices), wizard e2e specs, the URL step param if one exists. |
 | **Later** | Move demo controls to an admin page; split the four big components along summary/details lines as each batch touches them. | T2, T4 | — |
 
@@ -310,6 +310,15 @@ On mobile, Pipeline (live) went from 3,139 to 1,518 px and Live from 2,938 to 1,
 - **Diagrams (rule from D4):** kept where they react or show activity. The sandbox picture shows only while a build or test runs. The AI-fix loop shows only while a fix runs. The vault shows only while secrets are missing, with its "N needed" count. The Live latency diagram stays, because it shows the real port and response time.
 - **Targets:** the Live URL target (once) is met. The repository-name target (≤ 2) is not: 4 of the 5 are in the shared header and top bar, which no batch has slimmed yet. On Settings the count rose from 3 to 5 because the read-only repository is now text the capture can count, where before it sat in an input.
 - **Noted for D6:** small headings in the heading font look tightly spaced in headless Chromium (global `letter-spacing: -0.02em` on `h1–h6`). `e2e/agentcloud.spec.ts:78` still expects "PROJECTS & DEPLOYMENTS", which has been gone since `60ba99c`.
+
+**D6 result:**
+
+- **T1 / PL1, hydration error:** found. `useDeploymentStream` built its first-render connection status from a `typeof window` check, so the server rendered "disconnected" and the browser "connecting". Before D5 the drawer's collapsed badge printed that status ("Live Stream: …"), and React threw. D5 moved the text inside the drawer, which hid the error (24 loads of Pipeline & Logs in a row, no error) without fixing it. The check is gone, and a test renders the hook on the server and in the browser and compares the two. `e2e/responsive-ux.spec.ts` now fails on any `pageerror` across the whole flow.
+- **O19, popover on a phone:** `HelpTip` (used by all three help tips) moves its popover back on screen when it opens. In the browser at 390 px it now spans 94–382 px in all three paused states, with no horizontal overflow. Desktop placement is unchanged.
+- **T7, "body stream already read":** the API client reads an error body once (`text()`, then `JSON.parse`). A non-JSON error page now gives "Request failed with status 502" instead of that message.
+- **T8, "[object Object]":** a FastAPI 422 list becomes readable text, e.g. "password: String should have at least 8 characters". Object-shaped details with a `message` are handled too.
+- **Also:** `e2e/agentcloud.spec.ts` looked for "PROJECTS & DEPLOYMENTS", which is gone. It now checks for the "Projects" heading.
+- **Not changed:** small headings in the heading font look tightly kerned in headless Chromium screenshots. The CSS is only `letter-spacing: -0.02em`, so this is probably font rendering in the headless browser. It needs a look in a normal browser before any change.
 
 **Recommended order:** D1 first, because it is small and stops the page from contradicting itself. Then D2, which has the biggest visible effect. Then D3, D4, D5, D6. Re-run the capture script after each batch, so the numbers in §1 become the before/after record.
 

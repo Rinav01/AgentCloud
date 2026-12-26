@@ -16,6 +16,9 @@ test.describe("Responsive Deployment Flow UX & Animated SVG Telemetry", () => {
   }) => {
     const depId = "dep-ux-showcase-01";
     let currentState = "BUILDING";
+    // Uncaught errors on any page, including React hydration errors (audit T1).
+    const pageErrors: string[] = [];
+    page.on("pageerror", (err) => pageErrors.push(`${page.url()}: ${err.message}`));
 
     // Intercept client API calls for deterministic multi-stage UX & responsive verification
     await page.route("**/api/projects", async (route) => {
@@ -436,5 +439,7 @@ test.describe("Responsive Deployment Flow UX & Animated SVG Telemetry", () => {
       path: path.join(ARTIFACT_SCREENSHOT_DIR, "12-live-ingress-mobile.png"),
       fullPage: false,
     });
+
+    expect(pageErrors).toEqual([]);
   });
 });
