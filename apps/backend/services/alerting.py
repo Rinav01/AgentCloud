@@ -70,16 +70,21 @@ def send_webhook_alert(webhook_url: str, title: str, message: str, details: dict
     except ValueError as exc:
         logger.warning("Blocked unsafe alert webhook URL: %s", exc)
         return False
+    text = f"[AgentCloud Alert] {title}: {message}"
     payload = {
-        "text": f"[AgentCloud Alert] {title}: {message}",
+        "text": text,
         "title": title,
         "message": message,
         "details": details or {},
     }
+    host = (urlparse(safe_url).hostname or "").lower()
+    if host in {"discord.com", "discordapp.com"} or host.endswith(".discord.com"):
+        payload = {"content": text[:1900], "allowed_mentions": {"parse": []}}
     req = Request(
         safe_url,
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        # Discord refuses Python's default User-Agent.
+        headers={"Content-Type": "application/json", "User-Agent": "AgentCloud-Alerts/1.0"},
         method="POST",
     )
     try:

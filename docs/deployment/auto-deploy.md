@@ -56,6 +56,32 @@ Make sure the services keep running when nobody is logged in. This is needed onc
 sudo loginctl enable-linger mldom
 ```
 
+## Getting a message about each deploy
+
+The server can post to Slack or Discord, or send an email, when a deploy:
+
+- **finished**;
+- **failed**, and the old version was restored;
+- **failed, and so did the rollback** (the site may be down);
+- **is blocked**, for example by edited files on the server. You get this once per problem, not every 5 minutes.
+
+A failed CI run isn't reported here, because GitHub already emails you about it.
+
+To set it up, open the settings file on the server (`.env.prod` if it exists, otherwise `.env`) and fill in one or both:
+
+| Setting | Value |
+|---|---|
+| `ALERT_WEBHOOK_URL` | A Slack or Discord webhook address. Anyone who has it can post to your channel, so keep it secret. |
+| `ALERT_EMAIL_TO`, `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | The address to notify, and the mail server to send from |
+
+Then send yourself a test message:
+
+```bash
+make deploy-alert-test
+```
+
+These settings also turn on alerts about unhealthy apps, after the next backend restart.
+
 ## Everyday commands
 
 | I want to… | Command |
@@ -64,6 +90,7 @@ sudo loginctl enable-linger mldom
 | Deploy now, instead of waiting up to 5 minutes | `make deploy` |
 | Deploy even though a user's build is running (it will be interrupted) | `scripts/deploy-production.sh --no-wait` |
 | Watch a deploy happen | `journalctl --user -u agentcloud-deploy -f` |
+| Send a test alert | `make deploy-alert-test` |
 | Read the history of all deploys | `less ~/.local/state/agentcloud/deploy.log` |
 | See when the next check is | `systemctl --user list-timers agentcloud-deploy.timer` |
 | Pause automatic deploys | `systemctl --user stop agentcloud-deploy.timer` |
