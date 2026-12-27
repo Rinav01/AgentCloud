@@ -114,8 +114,9 @@ def _resolve_jwt_session(token: str) -> SessionRecord | None:
             try:
                 conn_inst = s.execute(
                     select(GitHubConnection.installation_id)
-                    .where(GitHubConnection.user_id == user.id)
+                    .where(GitHubConnection.user_id == user.id, GitHubConnection.is_active.is_(True))
                     .order_by(GitHubConnection.created_at.desc())
+                    .limit(1)
                 ).scalar_one_or_none()
                 if conn_inst:
                     inst_id = int(conn_inst)
@@ -182,6 +183,7 @@ def _resolve_session_from_token(token: str, sessions) -> SessionRecord | None:
                                         GitHubConnection.is_active.is_(True),
                                     )
                                     .order_by(GitHubConnection.created_at.desc())
+                                    .limit(1)
                                 ).scalar_one_or_none()
                                 if conn_inst:
                                     session.installation_id = int(conn_inst)

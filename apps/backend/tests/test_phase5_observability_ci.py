@@ -128,6 +128,10 @@ def test_sandbox_metrics_get_is_read_only_and_scheduled_sweep_evaluates(monkeypa
         def list_by_state(self, states):
             return [dep] if dep.state in states else []
 
+    class FakeTester:
+        def app_metrics_history(self, target_id, repo_name=None, limit=50):
+            return [{"cpu": 92.0, "mem_mb": 120.0, "mem_limit_mb": 1024.0, "pids": 5}]
+
     eval_calls: list[str] = []
     monkeypatch.setattr(sandbox_routes, "_global_sandbox_manager", None)
     monkeypatch.setattr(sandbox_routes, "durable_deployment_store", FakeStore())
@@ -141,10 +145,6 @@ def test_sandbox_metrics_get_is_read_only_and_scheduled_sweep_evaluates(monkeypa
         "evaluate_and_record_sample",
         lambda target_id, *a, **kw: eval_calls.append(target_id) or [],
     )
-    monkeypatch.setattr(
-        "live_container_inspector.get_live_metrics_history",
-        lambda *_a, **_kw: [{"cpu_percent": 92.0, "memory_mb": 120.0, "pids": 5}],
-    )
 
     app.dependency_overrides[sandbox_routes.resolve_deployment] = lambda: dep
     try:
@@ -155,7 +155,7 @@ def test_sandbox_metrics_get_is_read_only_and_scheduled_sweep_evaluates(monkeypa
     finally:
         app.dependency_overrides.clear()
 
-    sweep = alerting.run_scheduled_alert_sweep(deployment_store=FakeStore(), docker_tester=object())
+    sweep = alerting.run_scheduled_alert_sweep(deployment_store=FakeStore(), docker_tester=FakeTester())
     assert sweep["checked"] == 1
     assert eval_calls == [dep.id]
 

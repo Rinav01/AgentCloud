@@ -294,6 +294,9 @@ def _remove_quietly(obj: Any) -> None:
         pass
 
 
+_MIGRATE_SKIPPED = "AGENTCLOUD_MIGRATION_SKIPPED"
+
+
 def _db_short_id(deployment_id: str) -> str:
     cleaned = re.sub(r"[^a-z0-9]", "", (deployment_id or "").lower())
     return cleaned[:16] or uuid.uuid4().hex[:12]
@@ -320,7 +323,64 @@ class DatabaseProvisioner:
             instance.scoped(f"agc-pgdata-{short}"),
         )
 
+    @staticmethod
+    def _container_password(container: Any) -> str:
+        """Read the password a running database container was started with."""
+        env = ((getattr(container, "attrs", None) or {}).get("Config") or {}).get("Env")
+        for item in env if isinstance(env, list) else []:
+            key, _, value = str(item).partition("=")
+            if key == "POSTGRES_PASSWORD":
+                return value
+        return ""
+
+    def _wait_ready(self, container: Any, user: str, db: str, timeout: float = 35.0) -> str | None:
+        """Return None once Postgres accepts connections, else the last error."""
+        deadline = time.monotonic() + timeout
+        last_err = ""
+        while time.monotonic() < deadline:
+            try:
+                res = container.exec_run(["pg_isready", "-U", user, "-d", db])
+                if res.exit_code == 0:
+                    return None
+                last_err = (res.output or b"").decode("utf-8", errors="replace").strip()
+            except Exception as exc:
+                last_err = str(exc)
+            time.sleep(0.5)
+        return last_err or "timeout"
+
+    def _set_password(self, container: Any, user: str, db: str, password: str, timeout: float = 15.0) -> str | None:
+        """Postgres ignores POSTGRES_PASSWORD on an initialised volume, so set it explicitly."""
+        deadline = time.monotonic() + timeout
+        while True:
+            res = container.exec_run(
+                ["psql", "-U", user, "-d", db, "-v", "ON_ERROR_STOP=1", "-c", f"ALTER USER {user} PASSWORD '{password}'"]
+            )
+            if res.exit_code == 0:
+                return None
+            if time.monotonic() >= deadline:
+                detail = (res.output or b"").decode("utf-8", errors="replace").strip()
+                return detail.replace(password, "***") or "ALTER USER failed"
+            time.sleep(0.5)
+
+    def _connection_info(
+        self, container_name: str, network_name: str, volume_name: str, user: str, password: str, db: str, *, created: bool
+    ) -> dict[str, Any]:
+        database_url = f"postgresql://{user}:{password}@{container_name}:5432/{db}"
+        return {
+            "container_name": container_name,
+            "network_name": network_name,
+            "volume_name": volume_name,
+            "database_url": database_url,
+            "masked_url": mask_url_password(database_url),
+            "created": created,
+        }
+
     def provision(self, deployment_id: str, db_name: str = "app") -> dict[str, Any]:
+        """Create the deployment's database, or reattach to the one it already has.
+
+        Safe to call on every deploy: a healthy database keeps running with the same password (the
+        live app may still be using it), and a volume that existed beforehand is never removed.
+        """
         safe_db = re.sub(r"[^a-zA-Z0-9_]", "_", db_name or "app")[:32] or "app"
         container_name, network_name, volume_name = self.resource_names(deployment_id)
         password = secrets.token_hex(16)
@@ -341,15 +401,32 @@ class DatabaseProvisioner:
                 labels={**labels, LABEL_KIND: "db-net"},
             )
 
-        # Clean any stale DB container from an earlier aborted run with same deployment_id
-        try:
-            self.client.containers.get(container_name).remove(force=True)
-        except Exception:
-            pass
-
         try:
             self.client.volumes.get(volume_name)
+            volume_existed = True
         except Exception:
+            volume_existed = False
+
+        try:
+            existing = self.client.containers.get(container_name)
+        except Exception:
+            existing = None
+        if existing is not None:
+            current_password = self._container_password(existing) if volume_existed else ""
+            if current_password:
+                try:
+                    if existing.status != "running":
+                        existing.start()
+                    if self._wait_ready(existing, user, safe_db) is None:
+                        logger.info("reusing provisioned postgres container", extra={"deployment_id": deployment_id})
+                        return self._connection_info(
+                            container_name, net.name, volume_name, user, current_password, safe_db, created=False
+                        )
+                except Exception as exc:
+                    logger.warning("existing database container unusable; recreating it: %s", exc)
+            _remove_quietly(existing)
+
+        if not volume_existed:
             self.client.volumes.create(name=volume_name, labels=labels)
 
         container = self.client.containers.run(
@@ -374,34 +451,25 @@ class DatabaseProvisioner:
             labels=labels,
         )
 
-        deadline = time.monotonic() + 35.0
-        ready = False
-        last_err = ""
-        while time.monotonic() < deadline:
-            try:
-                res = container.exec_run(["pg_isready", "-U", user, "-d", safe_db])
-                if res.exit_code == 0:
-                    ready = True
-                    break
-                last_err = (res.output or b"").decode("utf-8", errors="replace").strip()
-            except Exception as exc:
-                last_err = str(exc)
-            time.sleep(0.5)
+        error = self._wait_ready(container, user, safe_db)
+        if error is None and volume_existed:
+            error = self._set_password(container, user, safe_db, password)
+        if error is not None:
+            if volume_existed:
+                # The volume holds the user's data: drop only the container we just started.
+                _remove_quietly(container)
+            else:
+                self.cleanup(deployment_id)
+            raise RuntimeError(f"Provisioned Postgres did not become ready: {error}")
 
-        if not ready:
-            self.cleanup(deployment_id)
-            raise RuntimeError(f"Provisioned Postgres failed pg_isready check: {last_err or 'timeout'}")
-
-        database_url = f"postgresql://{user}:{password}@{container_name}:5432/{safe_db}"
-        masked_url = mask_url_password(database_url)
-        logger.info("provisioned postgres container", extra={"deployment_id": deployment_id, "db_url": masked_url})
-        return {
-            "container_name": container_name,
-            "network_name": net.name,
-            "volume_name": volume_name,
-            "database_url": database_url,
-            "masked_url": masked_url,
-        }
+        info = self._connection_info(
+            container_name, net.name, volume_name, user, password, safe_db, created=not volume_existed
+        )
+        logger.info(
+            "provisioned postgres container",
+            extra={"deployment_id": deployment_id, "db_url": info["masked_url"], "db_created": info["created"]},
+        )
+        return info
 
     def migrate(
         self,
@@ -411,7 +479,9 @@ class DatabaseProvisioner:
         database_url: str,
         db_network: str | None = None,
         seed_command: str | None = None,
+        run_seed: bool = True,
     ) -> dict[str, Any]:
+        """Apply the app's Prisma schema. Never discards data: a destructive change fails instead."""
         started = time.monotonic()
         clean_db_url = _strip_surrounding_quotes(database_url)
         runtime_env, _, _ = rewrite_container_urls(
@@ -422,9 +492,17 @@ class DatabaseProvisioner:
         runtime_env = _apply_node_network_defaults(runtime_env)
         run_net = db_network or self.settings.apps_network
         script = (
-            "if [ -d prisma ] || [ -f prisma/schema.prisma ]; then "
-            "  if npx --no-install prisma migrate deploy; then :; "
-            "  else npx --no-install prisma db push --accept-data-loss; fi; "
+            'if [ -n "$(ls prisma/*.prisma prisma/schema/*.prisma 2>/dev/null)" ]; then '
+            "  if ! npx --no-install prisma --version >/dev/null 2>&1; then "
+            f"    echo '{_MIGRATE_SKIPPED}: the Prisma CLI is not in this image'; exit 0; "
+            "  fi; "
+            "  if ls prisma/migrations/*/migration.sql >/dev/null 2>&1; then "
+            "    npx --no-install prisma migrate deploy || exit 1; "
+            "  else "
+            "    skip_generate=''; "
+            "    if npx --no-install prisma db push --help 2>&1 | grep -q -e --skip-generate; then skip_generate=--skip-generate; fi; "
+            "    npx --no-install prisma db push $skip_generate || exit 1; "
+            "  fi; "
             "fi"
         )
         if seed_command:
@@ -435,8 +513,9 @@ class DatabaseProvisioner:
             if not seed_tokens or seed_tokens[0] not in _allowed_seed_bins:
                 raise ValueError("seed_command executable is not permitted")
             safe_seed = shlex.join(seed_tokens)
-            script += f" && ({safe_seed} || true)"
-        else:
+            if run_seed:
+                script += f" && ({safe_seed} || true)"
+        elif run_seed:
             script += (
                 " && if [ -f prisma/seed.ts ] || [ -f prisma/seed.js ] || [ -f prisma/seed.mjs ]; then "
                 "  (npx --no-install prisma db seed || node prisma/seed.js || true); "
@@ -472,7 +551,12 @@ class DatabaseProvisioner:
             exit_code = int((result or {}).get("StatusCode", 1))
             output = cnt.logs(stdout=True, stderr=True).decode("utf-8", errors="replace")[-10_000:]
         except Exception as exc:
-            output = f"{output}\nMigration failed: {exc}".strip()
+            if cnt is None and re.search(r'exec: "sh"|"sh": executable file not found', str(exc)):
+                # Distroless images have no shell, so there is no Prisma CLI to run either.
+                exit_code = 0
+                output = f"{_MIGRATE_SKIPPED}: this image has no shell"
+            else:
+                output = f"{output}\nMigration failed: {exc}".strip()
         finally:
             _remove_quietly(cnt)
 
@@ -485,13 +569,15 @@ class DatabaseProvisioner:
             except Exception:
                 pass
         return {
-            "migrated": exit_code == 0,
+            "migrated": exit_code == 0 and _MIGRATE_SKIPPED not in output,
+            "skipped": exit_code == 0 and _MIGRATE_SKIPPED in output,
             "exit_code": exit_code,
             "output": output,
             "duration": round(time.monotonic() - started, 2),
         }
 
     def cleanup(self, deployment_id: str) -> dict[str, Any]:
+        """Permanently delete the database, data included. Only for deleting a deployment."""
         container_name, network_name, volume_name = self.resource_names(deployment_id)
         removed_container = removed_volume = removed_network = False
         try:
@@ -1281,15 +1367,14 @@ class AppDeployer:
             logger.debug("Tenant network GC skipped for %s: %s", network_name, exc)
 
     def remove(self, slug: str, remove_image: bool = True) -> dict[str, Any]:
+        """Remove the app container. Its database is left alone; see ``DatabaseProvisioner.cleanup``."""
         validate_slug(slug)
         image = None
-        dep_id = ""
         tenant_nets: list[str] = []
         try:
             container = self._get(slug)
             attrs = getattr(container, "attrs", None) or {}
             image = attrs.get("Config", {}).get("Image")
-            dep_id = (container.labels or {}).get(LABEL_DEPLOYMENT, "")
             nets = (attrs.get("NetworkSettings", {}) or {}).get("Networks") or {}
             tenant_nets = [n for n in nets if n.startswith(instance.tenant_network_prefix())]
         except LookupError:
@@ -1298,11 +1383,6 @@ class AppDeployer:
         self._sync_app_router("delete", slug)
         for net_name in tenant_nets:
             self._cleanup_tenant_network_if_unused(net_name)
-        if dep_id:
-            try:
-                DatabaseProvisioner(self._client_provider, self.settings).cleanup(dep_id)
-            except Exception:
-                pass
         if remove_image and image and image.startswith("agentcloud/app-"):
             try:
                 self.client.images.remove(image, force=True)

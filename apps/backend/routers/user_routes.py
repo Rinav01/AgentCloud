@@ -72,6 +72,8 @@ async def update_my_profile(
                 detail="A user with this email already exists",
             )
         current_user.email = user_update.email
+        # A verified email is enough to link a GitHub login, so a new address has to be proven again.
+        current_user.email_verified = False
 
     if user_update.username is not None and user_update.username != current_user.username:
         existing_username = await db.execute(
@@ -103,17 +105,13 @@ async def update_my_profile(
         owner_key = f"user:{current_user.id}"
         try:
             try:
-                from apps.backend.dependencies import get_deployment_store, get_session_store
+                from apps.backend.dependencies import get_session_store
                 from apps.backend.session_auth import set_session_cookies
                 from apps.backend.session_lifecycle import session_lifecycle
-                from apps.backend.deployment_events import event_broker
-                from apps.backend.deployment_routes import deployment_store
             except ImportError:
-                from dependencies import get_deployment_store, get_session_store
+                from dependencies import get_session_store
                 from session_auth import set_session_cookies
                 from session_lifecycle import session_lifecycle
-                from deployment_events import event_broker
-                from deployment_routes import deployment_store
 
             sessions = get_session_store()
             if hasattr(sessions, "revoke_all_for_owner"):
@@ -128,9 +126,6 @@ async def update_my_profile(
                 owner_key,
                 sid=rec.id,
                 session_store=sessions,
-                deployment_store=deployment_store,
-                sql_store=get_deployment_store(),
-                event_broker=event_broker,
             )
             set_session_cookies(response, new_token)
         except Exception:

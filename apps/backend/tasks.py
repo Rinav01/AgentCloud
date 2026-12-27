@@ -157,15 +157,23 @@ def reconcile_apps():
     report = {"removed_orphans": [], "marked_stopped": [], "marked_error": []}
 
     apps = {a["slug"]: a for a in client.list_apps() if a.get("slug")}
-    known = {d.slug: d for d in store.list_by_state(set(DeploymentState)) if d.slug}
+    known = {d.id: d for d in store.list_by_state(set(DeploymentState))}
+    known_slugs = {d.slug for d in known.values() if d.slug}
 
-    for slug in apps:
-        if slug not in known:
+    # Match on deployment id first: a monorepo backend, or an app whose slug changed, runs under a
+    # slug the database does not list.
+    primary_by_id: dict[str, dict] = {}
+    for slug, app in apps.items():
+        owner = known.get(str(app.get("deployment_id") or ""))
+        if owner is not None:
+            if slug != (owner.deployment_result or {}).get("backend_slug"):
+                primary_by_id[owner.id] = app
+        elif slug not in known_slugs:
             client.remove_app(slug)
             report["removed_orphans"].append(slug)
 
     for deployment in store.list_by_state({DeploymentState.RUNNING, DeploymentState.LIVE}):
-        app = apps.get(deployment.slug)
+        app = apps.get(deployment.slug) or primary_by_id.get(deployment.id)
         if app is None or app.get("status") not in {"running", "restarting"}:
             store.transition(deployment.id, DeploymentState.STOPPED, error="App container is not running")
             report["marked_stopped"].append(deployment.id)
@@ -206,7 +214,7 @@ def evaluate_runtime_alerts():
         from apps.backend.services.alerting import run_scheduled_alert_sweep
 
     try:
-        with _deployment_lock("alert-sweep", ttl_seconds=55):
+        with _deployment_lock("alert-sweep", timeout=55):
             return run_scheduled_alert_sweep()
     except _DeploymentLockBusy:
         return {"checked": 0, "alerts_emitted": 0, "errors": 0, "skipped": True}

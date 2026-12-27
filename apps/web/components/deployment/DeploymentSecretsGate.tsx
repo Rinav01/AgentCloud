@@ -160,7 +160,7 @@ export function DeploymentSecretsGate({
                 key={item.key}
                 className="rounded border border-emerald-500/25 bg-canvas px-2.5 py-1 font-mono text-xs text-zinc-200"
               >
-                {item.key}: <span className="text-emerald-300">{item.masked_value}</span>
+                {item.key}: <span className={item.unreadable ? "text-amber-300" : "text-emerald-300"}>{item.masked_value}</span>
               </span>
             ))}
           </div>

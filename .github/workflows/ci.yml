@@ -43,6 +43,7 @@ jobs:
             cat .env.example ".env.$1.example" | sed \
               -e 's/^DOCKER_TESTER_TOKEN=.*/DOCKER_TESTER_TOKEN=ci-token/' \
               -e 's/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=ci/' \
+              -e 's/^REDIS_PASSWORD=.*/REDIS_PASSWORD=ci/' \
               -e 's/^ACME_EMAIL=.*/ACME_EMAIL=ci@example.com/' \
               -e 's/^PLATFORM_DOMAIN=.*/PLATFORM_DOMAIN=ci.example.com/' \
               -e 's/^APPS_DOMAIN=.*/APPS_DOMAIN=apps.ci.example.com/' \

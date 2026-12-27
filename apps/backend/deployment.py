@@ -962,6 +962,7 @@ class DeploymentOrchestrator:
             return bool(db_info.get("detected"))
 
         migrated_image: str | None = None
+        db_ready = False
 
         while True:
             dep_now = self.store.get(deployment_id)
@@ -1333,12 +1334,16 @@ class DeploymentOrchestrator:
                 if ctx_hash_fn is not None and deployment.sandbox_id:
                     last_context_hash = await ctx_hash_fn(deployment)
 
-            # Fix 2a: Provision Postgres container & run Prisma migrations/seed if selected
+            # Fix 2a: Provision (or reattach to) the Postgres container & run Prisma migrations if selected
             dep_for_db = self.store.get(deployment_id)
             if _should_provision_db(dep_for_db) and provision_db_fn is not None:
-                if not getattr(dep_for_db, "db_config", None):
+                if not db_ready:
+                    prev_config = getattr(dep_for_db, "db_config", None) or {}
                     db_info = await provision_db_fn(dep_for_db)
                     self.secrets.set_many(deployment_id, {"DATABASE_URL": db_info["database_url"]})
+                    # Seed once per database. A database that already existed is only seeded if an
+                    # earlier run recorded that it never got that far.
+                    seeded = False if db_info.get("created", True) else bool(prev_config.get("seeded", True))
                     dep_for_db = self.store.update(
                         deployment_id,
                         deployment_result=_merge_deploy(
@@ -1349,19 +1354,46 @@ class DeploymentOrchestrator:
                                 "network_name": db_info["network_name"],
                                 "volume_name": db_info["volume_name"],
                                 "masked_url": db_info["masked_url"],
+                                "seeded": seeded,
                             },
                         ),
                     )
+                    db_ready = True
                 if migrate_db_fn is not None and build.get("image") and migrated_image != build.get("image"):
                     db_url = self.secrets.get_all(deployment_id).get("DATABASE_URL", "")
                     if db_url:
-                        await migrate_db_fn(
+                        db_config = dict(dep_for_db.db_config or {})
+                        migration = await migrate_db_fn(
                             dep_for_db,
                             build["image"],
                             db_url,
-                            (dep_for_db.db_config or {}).get("network_name"),
+                            db_config.get("network_name"),
+                            run_seed=not db_config.get("seeded"),
                         )
+                        if not (migration.get("migrated") or migration.get("skipped")):
+                            detail = next(
+                                (ln.strip() for ln in reversed((migration.get("output") or "").splitlines()) if ln.strip()),
+                                "no output",
+                            )
+                            _emit(
+                                "[PIPELINE] Database migration failed; stopping before the new version goes live. "
+                                "No data-loss changes were forced.",
+                                level="ERROR",
+                            )
+                            failed = self.store.transition(
+                                deployment_id,
+                                S.FAILED,
+                                build_result=_merge_build(build),
+                                error=f"Database migration failed: {detail[:300]}",
+                            )
+                            await self._cleanup(deployment_id)
+                            return failed
                         migrated_image = build.get("image")
+                        if migration.get("migrated") and not db_config.get("seeded"):
+                            dep_for_db = self.store.update(
+                                deployment_id,
+                                deployment_result=_merge_deploy(None, config={**db_config, "seeded": True}),
+                            )
 
             dep_testing = self.store.get(deployment_id)
             if dep_testing and dep_testing.state != S.TESTING:
@@ -1739,7 +1771,11 @@ class DeploymentOrchestrator:
 
     async def prepare_redeploy(self, deployment_id: str) -> Deployment:
         """Reset to REPOSITORIES_UPLOADED; the next ``run`` clones the latest commit."""
-        self._require_state(deployment_id, set(REDEPLOYABLE_STATES))
+        deployment = self._require_state(deployment_id, set(REDEPLOYABLE_STATES))
+        # The database outlives a single revision: forgetting its settings would detach the app from its data.
+        db_meta = {
+            key: value for key, value in (("mode", deployment.db_mode), ("config", deployment.db_config)) if value
+        }
         await self._cleanup(deployment_id)
         return self.store.transition(
             deployment_id,
@@ -1749,7 +1785,7 @@ class DeploymentOrchestrator:
             primary_component=None,
             build_result=None,
             test_result=None,
-            deployment_result=None,
+            deployment_result={"_db": db_meta} if db_meta else None,
             remediation_status=None,
             sandbox_id=None,
             commit_sha=None,

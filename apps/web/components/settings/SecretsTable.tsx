@@ -45,17 +45,29 @@ export function parseDotEnvText(raw: string): Record<string, string> {
   return parsed;
 }
 
+/** Asks browsers and password managers not to fill a saved login into a secrets field. */
+export const NO_LOGIN_AUTOFILL = {
+  "data-1p-ignore": "true",
+  "data-lpignore": "true",
+  "data-bwignore": "true",
+  "data-form-type": "other",
+} as const;
+
 export interface SecretRow {
   key: string;
   value: string;
   environments: Array<"Production" | "Preview" | "Development">;
   revealed?: boolean;
+  /** Saved, but the server can't decrypt it. */
+  unreadable?: boolean;
   description?: string;
   where_to_get?: string;
 }
 
 interface SecretsTableProps {
   initialSecrets?: SecretRow[];
+  /** The list couldn't be loaded, so having no rows doesn't mean there are no secrets. */
+  loadFailed?: boolean;
   onSaveSecrets?: (secrets: Record<string, string>) => Promise<void> | void;
   onDeleteSecret?: (key: string) => Promise<void> | void;
 }
@@ -71,6 +83,7 @@ const DEFAULT_SECRETS: SecretRow[] = [];
 
 export default function SecretsTable({
   initialSecrets = DEFAULT_SECRETS,
+  loadFailed = false,
   onSaveSecrets,
   onDeleteSecret,
 }: SecretsTableProps) {
@@ -184,7 +197,7 @@ export default function SecretsTable({
     if (!val) return;
     setSecrets((prev) =>
       prev.map((s) =>
-        s.key === key ? { ...s, value: maskSecretDisplay(val), revealed: false } : s
+        s.key === key ? { ...s, value: maskSecretDisplay(val), revealed: false, unreadable: false } : s
       )
     );
     setEditingKey(null);
@@ -311,6 +324,9 @@ export default function SecretsTable({
             <input
               id="secrets-new-key"
               type="text"
+              name="env-variable-name"
+              autoComplete="off"
+              {...NO_LOGIN_AUTOFILL}
               value={newKey}
               onChange={(e) => setNewKey(e.target.value.toUpperCase())}
               placeholder="e.g. STRIPE_SECRET_KEY"
@@ -325,6 +341,9 @@ export default function SecretsTable({
             <input
               id="secrets-new-value"
               type="password"
+              name="env-variable-value"
+              autoComplete="new-password"
+              {...NO_LOGIN_AUTOFILL}
               value={newVal}
               onChange={(e) => setNewVal(e.target.value)}
               placeholder="Secret value..."
@@ -374,11 +393,14 @@ export default function SecretsTable({
       <div className="divide-y divide-zinc-800/80">
         {secrets.length === 0 ? (
           <div className="py-10 text-center text-xs text-zinc-400">
-            No environment variables configured yet.
+            {loadFailed
+              ? "Your saved variables couldn't be loaded, so they aren't shown here."
+              : "No environment variables configured yet."}
           </div>
         ) : (
           secrets.map((secret) => {
             const isMissing = secret.value.startsWith("Not configured");
+            const needsValue = isMissing || Boolean(secret.unreadable);
             const isEditing = editingKey === secret.key;
             return (
               <div
@@ -390,7 +412,7 @@ export default function SecretsTable({
                     <span className="flex min-w-0 items-center gap-2.5">
                       <Lock
                         className={`h-3.5 w-3.5 shrink-0 ${
-                          isMissing ? "text-amber-400" : "text-emerald-500"
+                          needsValue ? "text-amber-400" : "text-emerald-500"
                         }`}
                       />
                       <span className="truncate font-mono font-semibold text-zinc-100">
@@ -414,11 +436,15 @@ export default function SecretsTable({
                   {/* Masked Value (never shows raw secret after saving) */}
                   <div
                     className={`flex flex-1 items-center gap-2 font-mono text-xs ${
-                      isMissing ? "text-amber-300" : "text-zinc-400"
+                      needsValue ? "text-amber-300" : "text-zinc-400"
                     }`}
                   >
                     <span className="max-w-full truncate sm:max-w-[260px]">
-                      {isMissing ? secret.value : maskSecretDisplay(secret.value)}
+                      {secret.unreadable
+                        ? "Can't be read. Enter it again."
+                        : isMissing
+                        ? secret.value
+                        : maskSecretDisplay(secret.value)}
                     </span>
                   </div>
 
@@ -480,6 +506,8 @@ export default function SecretsTable({
                     <input
                       aria-label="New value"
                       type="password"
+                      autoComplete="new-password"
+                      {...NO_LOGIN_AUTOFILL}
                       value={editingVal}
                       onChange={(e) => setEditingVal(e.target.value)}
                       placeholder={`Enter new value for ${secret.key}...`}

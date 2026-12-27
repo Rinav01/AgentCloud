@@ -26,6 +26,7 @@ export default function SecretsSection({
   onSaveSecrets: (secrets: Record<string, string>) => Promise<void>;
   onDeleteSecret: (key: string) => Promise<void>;
 }) {
+  const unreadableCount = rows.filter((row) => row.unreadable).length;
   return (
     <>
       {feedback && (
@@ -71,9 +72,22 @@ export default function SecretsSection({
         </div>
       )}
 
+      {unreadableCount > 0 && (
+        <div
+          role="alert"
+          data-testid="secrets-unreadable"
+          className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs text-rose-200"
+        >
+          {unreadableCount === 1 ? "1 saved secret can't be read." : `${unreadableCount} saved secrets can't be read.`}{" "}
+          The platform&apos;s encryption key may have changed. Enter the values again with Replace or Paste .env
+          before you redeploy. If your app is running now, it keeps the values it started with.
+        </div>
+      )}
+
       {/* Secrets Vault Table */}
       <SecretsTable
         initialSecrets={rows}
+        loadFailed={Boolean(loadError)}
         onSaveSecrets={onSaveSecrets}
         onDeleteSecret={onDeleteSecret}
       />

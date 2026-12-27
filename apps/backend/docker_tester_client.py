@@ -210,6 +210,7 @@ class DockerTesterClient:
         *,
         db_network: str | None = None,
         seed_command: str | None = None,
+        run_seed: bool = False,
     ) -> dict[str, Any]:
         return self._request(
             "POST",
@@ -220,6 +221,7 @@ class DockerTesterClient:
                 "database_url": database_url,
                 "db_network": db_network,
                 "seed_command": seed_command,
+                "run_seed": run_seed,
             },
             timeout=300,
         )
