@@ -17,7 +17,8 @@ __pycache__/
 .env
 .env.*
 !.env.example
-!.env.development.example
+!.env.dev.example
+!.env.prod.example
 *.pem
 
 # Node / Frontend build outputs
@@ -30,6 +31,7 @@ build/
 dist/
 next-env.d.ts
 .turbo/
+
 
 # Local state
 *.db
@@ -47,3 +49,6 @@ repomix-output.*
 repomix-*.xml
 repomix-*.md
 repomix-*.txt
+
+# Audit screenshots (local only)
+docs/audits/2026-12-26-flow-declutter/

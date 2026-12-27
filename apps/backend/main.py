@@ -6,9 +6,10 @@ import secrets
 import sys
 import uuid
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi import Path as PathParam
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
@@ -30,6 +31,7 @@ from github_auth import (
     get_installation_repositories,
     get_installation_repository,
     get_installation_token,
+    get_repository_branches,
     get_user_installation_ids,
 )
 from rate_limit import rate_limited, rate_limited_ip
@@ -289,7 +291,9 @@ async def _validate_startup_config():
                 periodic_runtime_reconcile_loop,
                 recover_interrupted_in_flight_deployments_async,
             )
+            from services.alerting import periodic_alert_loop
         except ImportError:
+            from apps.backend.services.alerting import periodic_alert_loop
             from apps.backend.services.runtime_reconciler import (
                 periodic_runtime_reconcile_loop,
                 recover_interrupted_in_flight_deployments_async,
@@ -297,6 +301,7 @@ async def _validate_startup_config():
 
         asyncio.create_task(recover_interrupted_in_flight_deployments_async())
         asyncio.create_task(periodic_runtime_reconcile_loop(60))
+        asyncio.create_task(periodic_alert_loop())
 
 
 @app.exception_handler(Exception)
@@ -398,8 +403,24 @@ def readyz():
 # GitHub connection (App installation + user authorization)
 # ---------------------------------------------------------------------------
 
+GITHUB_SETUP_RETURN_PATH = "/projects/new"
+
+
+def _github_setup_return_url() -> str:
+    """Where the GitHub App flow returns: the deploy page, which reads ``login_code`` / ``reason``.
+
+    ``FRONTEND_URL`` is documented as the site origin, so a bare origin gets ``/projects/new``;
+    an explicit path (older configs) is kept as is.
+    """
+    frontend_url = (os.getenv("FRONTEND_URL") or settings.FRONTEND_URL or "http://localhost:3000").strip()
+    parts = urlsplit(frontend_url)
+    if parts.scheme and parts.netloc and parts.path in ("", "/") and not parts.query:
+        return f"{parts.scheme}://{parts.netloc}{GITHUB_SETUP_RETURN_PATH}"
+    return frontend_url
+
+
 def _frontend_redirect(**params: str) -> RedirectResponse:
-    frontend_url = os.getenv("FRONTEND_URL") or settings.FRONTEND_URL or "http://localhost:3000/projects/new"
+    frontend_url = _github_setup_return_url()
     separator = "&" if "?" in frontend_url else "?"
     response = RedirectResponse(url=f"{frontend_url}{separator}{urlencode(params)}", status_code=302)
     response.delete_cookie(STATE_COOKIE)
@@ -600,7 +621,6 @@ def create_session(
     body: LoginCodeExchange,
     response: Response,
     sessions=Depends(get_session_store),
-    sql_store=Depends(get_deployment_store),
 ):
     redeemed = sessions.redeem_login_code(body.login_code)
     if redeemed is None:
@@ -608,16 +628,11 @@ def create_session(
     token, record = redeemed
     try:
         from session_lifecycle import session_lifecycle
-        from deployment_events import event_broker
-        from deployment_routes import deployment_store
 
         session_lifecycle.register_new_session(
             record.owner_key,
             sid=record.id,
             session_store=sessions,
-            deployment_store=deployment_store,
-            sql_store=sql_store,
-            event_broker=event_broker,
         )
     except Exception:
         pass
@@ -638,12 +653,9 @@ def start_fresh_session(
     response: Response,
     session: SessionRecord = Depends(get_current_session),
     sessions=Depends(get_session_store),
-    sql_store=Depends(get_deployment_store),
 ):
-    """Close previous active sessions for the user, cancel running jobs/streams, and issue a rotated session cookie."""
+    """Close the user's previous sessions and issue a rotated session cookie. Deployments are unaffected."""
     from session_lifecycle import session_lifecycle
-    from deployment_events import event_broker
-    from deployment_routes import deployment_store
 
     if hasattr(sessions, "revoke_all_for_owner"):
         sessions.revoke_all_for_owner(session.owner_key)
@@ -659,9 +671,6 @@ def start_fresh_session(
         session.owner_key,
         sid=rec.id,
         session_store=sessions,
-        deployment_store=deployment_store,
-        sql_store=sql_store,
-        event_broker=event_broker,
     )
     set_session_cookies(response, fresh_token)
     return {**summary, "session_id": rec.id, "access_token": fresh_token, "token_type": "bearer"}
@@ -724,6 +733,33 @@ async def github_repositories(session: SessionRecord = Depends(get_current_sessi
         logger.warning("Repository discovery unavailable for installation %s", session.installation_id)
         return {"repositories": [], "connected": False}
     return {"repositories": [format_repository(repo) for repo in repositories], "connected": True}
+
+
+@app.get("/github/repositories/{repository_id}/branches")
+async def github_repository_branches(
+    repository_id: int = PathParam(..., gt=0),
+    session: SessionRecord = Depends(get_current_session),
+):
+    """Branches of one repository from the session's installation, default branch first.
+
+    Only repositories the installation can see are listed (404 otherwise), so a
+    user can't read branches of repositories they can't deploy.
+    """
+    if not session.installation_id or session.installation_id <= 0:
+        return {"branches": [], "default_branch": None, "truncated": False, "connected": False}
+    try:
+        repo = await get_installation_repository(session.installation_id, repository_id)
+        if not repo:
+            raise HTTPException(status_code=404, detail="This repository isn't available through your GitHub connection")
+        names, truncated = await get_repository_branches(session.installation_id, repo["full_name"])
+    except HTTPException:
+        raise
+    except GitHubError:
+        logger.warning("Branch listing unavailable for installation %s", session.installation_id)
+        raise HTTPException(status_code=502, detail="Couldn't load branches from GitHub. Please try again.")
+    default = repo.get("default_branch")
+    branches = ([default] if default else []) + [n for n in names if n != default]
+    return {"branches": branches, "default_branch": default, "truncated": truncated, "connected": True}
 
 
 @app.get("/github/token")

@@ -65,7 +65,9 @@ describe("useDeploymentStream Hook (useDeploymentStream.ts)", () => {
     });
 
     expect(result.current.connectionStatus).toBe("connected");
-    expect(result.current.logs.length).toBeGreaterThan(0);
+    // Connecting is tracked in connectionStatus; it no longer writes a line into the build log.
+    expect(result.current.logs.map((l) => l.message).join("\n")).not.toMatch(/Connected to real-time/);
+    expect(result.current.rawLogs.join("\n")).not.toMatch(/Connected to real-time/);
   });
 
   it("should update state on STATE_CHANGED event", async () => {
@@ -226,5 +228,15 @@ describe("useDeploymentStream Hook (useDeploymentStream.ts)", () => {
     expect(MockEventSource.instances.length).toBe(0);
     expect(result.current.connectionStatus).toBe("disconnected");
   });
-});
 
+  it("first render matches the server's status, before any effect runs (audit T1)", () => {
+    // renderHook's result after mount includes effects; read the very first render instead.
+    const seen: string[] = [];
+    renderHook(() => {
+      const r = useDeploymentStream("dep-first-render", "TESTING");
+      seen.push(r.connectionStatus);
+      return r;
+    });
+    expect(seen[0]).toBe("connecting");
+  });
+});

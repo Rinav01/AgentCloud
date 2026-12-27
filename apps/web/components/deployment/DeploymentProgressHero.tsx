@@ -12,16 +12,17 @@ import {
   Clock,
   XCircle,
   CheckCircle2,
-  GitBranch,
-  Cpu,
 } from "lucide-react";
 import { DeploymentRecord, DeploymentState } from "@/lib/api/types";
 import {
   describeDeploymentState,
   PrimaryActionKind,
 } from "@/lib/deployment/stateCopy";
-import DeploymentStageCanvas from "@/components/deployment/DeploymentStageCanvas";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import { formatDuration } from "@/lib/deployment/formatDuration";
+import { resolvePrimaryAction } from "@/lib/deployment/primaryAction";
+import { useCelebrateOnce } from "@/lib/deployment/useCelebrateOnce";
+import { ConfettiBurst } from "@/components/services/DeploymentOrchestrationView";
 
 export interface DeploymentProgressHeroProps {
   projectId: string;
@@ -29,12 +30,15 @@ export interface DeploymentProgressHeroProps {
   overrideState?: DeploymentState;
   elapsedSeconds?: number;
   liveUrl?: string | null;
+  /** Unused since the stage picture was removed; kept so callers needn't change. */
   missingSecretsCount?: number;
   onOpenGateModal?: () => void;
   onConfigureSecretsClick?: () => void;
   onRetry?: () => void;
   onCancel?: () => Promise<void> | void;
   hideViewLogsAction?: boolean;
+  /** The sticky next-action bar is showing this state's primary action: don't repeat it. */
+  primaryActionInBar?: boolean;
 }
 
 const ACCENT_STYLES = {
@@ -74,12 +78,12 @@ export default function DeploymentProgressHero({
   overrideState,
   elapsedSeconds,
   liveUrl,
-  missingSecretsCount = 0,
   onOpenGateModal,
   onConfigureSecretsClick,
   onRetry,
   onCancel,
   hideViewLogsAction = false,
+  primaryActionInBar = false,
 }: DeploymentProgressHeroProps) {
   const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -89,37 +93,16 @@ export default function DeploymentProgressHero({
   const descriptor = describeDeploymentState(activeState);
   const palette = ACCENT_STYLES[descriptor.accent];
 
-  const primaryComponent =
-    deployment?.scan_report?.raw_analysis?.components?.[0];
-  const detectedFramework =
-    primaryComponent?.framework || primaryComponent?.language || null;
-  const detectedPort =
-    deployment?.last_test_result?.port ||
-    deployment?.deployment_handle?.port ||
-    primaryComponent?.port ||
-    null;
-  const branch = deployment?.repository?.default_branch || "main";
   const resolvedUrl = liveUrl || deployment?.url || null;
   const isLive = activeState === "LIVE" || activeState === "RUNNING";
+  // First time this browser sees the deployment live (shared with the Live tab).
+  const celebrate = useCelebrateOnce(deployment?.id || projectId, isLive);
   const canCancel =
     Boolean(onCancel) &&
     !descriptor.isTerminal &&
     activeState !== "CANCELLING";
 
-  const attemptCount =
-    deployment?.remediation_timeline?.length ||
-    deployment?.remediation_history?.length ||
-    1;
-
-  const formatElapsed = (sec?: number) => {
-    if (sec == null || sec < 0) return null;
-    if (sec < 60) return `${sec}s`;
-    const mins = Math.floor(sec / 60);
-    const rem = sec % 60;
-    return `${mins}m ${rem}s`;
-  };
-
-  const elapsedLabel = formatElapsed(elapsedSeconds);
+  const elapsedLabel = formatDuration(elapsedSeconds);
 
   const renderActionIcon = (kind: PrimaryActionKind) => {
     switch (kind) {
@@ -139,25 +122,15 @@ export default function DeploymentProgressHero({
   };
 
   const renderPrimaryCta = () => {
-    const action = descriptor.primaryAction;
+    if (primaryActionInBar) return null;
+    const action = resolvePrimaryAction(activeState, deployment?.block_reason);
     if (!action) return null;
     if (action.kind === "view-logs" && hideViewLogsAction) return null;
 
     const btnClass = `inline-flex min-h-9 items-center justify-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-[color,background-color,transform] duration-150 active:scale-[0.97] cursor-pointer ${palette.cta}`;
 
-    if (action.kind === "open-live" && resolvedUrl) {
-      return (
-        <a
-          href={resolvedUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={btnClass}
-        >
-          <span>{action.label}</span>
-          {renderActionIcon(action.kind)}
-        </a>
-      );
-    }
+    // The header owns "Open Live App"; the hero shows the address instead (see below).
+    if (action.kind === "open-live") return null;
 
     if (action.kind === "review-gate" && onOpenGateModal) {
       return (
@@ -228,17 +201,20 @@ export default function DeploymentProgressHero({
     <>
       <section
         data-testid="deployment-progress-hero"
-        aria-live="polite"
-        className={`relative overflow-hidden rounded-2xl border bg-[#111216] p-4 sm:p-6 shadow-xl ${palette.border}`}
+        className={`relative overflow-hidden rounded-2xl border bg-surface p-4 sm:p-6 shadow-xl ${palette.border}`}
       >
-        <div className="grid grid-cols-1 items-center gap-5 lg:grid-cols-12 lg:gap-6">
-          {/* Left Narrative, Progress Bar & Next-Step Actions */}
-          <div className="space-y-4 lg:col-span-7">
+        <ConfettiBurst active={celebrate} />
+        {/* Announces state changes only. The whole card isn't live: its timer ticks every second. */}
+        <p role="status" className="sr-only" data-testid="hero-status-announcer">
+          {descriptor.headline}
+        </p>
+        <div>
+          <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2">
               <span
-                className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 font-mono text-[11px] font-semibold ${palette.pill}`}
+                className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 font-mono text-xs font-semibold ${palette.pill}`}
               >
-                <span
+                <span aria-hidden="true"
                   className={`h-2 w-2 rounded-full ${palette.dot} ${
                     descriptor.isTerminal ? "" : "animate-pulse"
                   }`}
@@ -247,16 +223,16 @@ export default function DeploymentProgressHero({
               </span>
 
               {elapsedLabel && !isLive && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-[#09090b] px-2.5 py-1 font-mono text-[11px] text-zinc-400">
-                  <Clock className="h-3 w-3 text-zinc-500" />
+                <span className="inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-canvas px-2.5 py-1 font-mono text-xs text-zinc-400">
+                  <Clock className="h-3 w-3 text-zinc-400" />
                   <span>{elapsedLabel}</span>
                 </span>
               )}
 
               {isLive && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-mono text-[11px] text-emerald-300">
+                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-mono text-xs text-emerald-300">
                   <CheckCircle2 className="h-3 w-3 text-emerald-400" />
-                  <span>HTTP 2xx Healthy</span>
+                  <span>{deployment?.last_test_result?.probe_status ? "Health check passed" : "Live"}</span>
                 </span>
               )}
             </div>
@@ -280,19 +256,19 @@ export default function DeploymentProgressHero({
                 )}
             </div>
 
-            {/* Smooth Progress Meter */}
-            <div className="space-y-1.5 pt-0.5">
-              <div className="flex items-center justify-between font-mono text-[11px] text-zinc-400">
-                <span>{descriptor.stepLabel}</span>
-                <span className="text-zinc-200">{descriptor.progressPct}%</span>
-              </div>
-              <div className="h-2 w-full overflow-hidden rounded-full border border-zinc-800 bg-[#09090b]">
-                <div
-                  className={`h-full rounded-full transition-[width] duration-700 ease-out ${palette.bar}`}
-                  style={{ width: `${descriptor.progressPct}%` }}
-                />
-              </div>
-            </div>
+            {isLive && resolvedUrl && (
+              <p data-testid="hero-live-url" className="text-sm text-zinc-300">
+                Live at{" "}
+                <a
+                  href={resolvedUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-mono text-emerald-300 underline-offset-2 hover:underline"
+                >
+                  {resolvedUrl.replace(/^https?:\/\//, "")}
+                </a>
+              </p>
+            )}
 
             {/* Primary CTA & Contextual Quick Navigation */}
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
@@ -301,9 +277,9 @@ export default function DeploymentProgressHero({
               {isLive && resolvedUrl && (
                 <Link
                   href={`/projects/${projectId}/live`}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#09090b] px-3.5 py-2 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:text-white"
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-800 bg-canvas px-3.5 py-2 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:text-white"
                 >
-                  <span>Live Endpoint Details</span>
+                  <span>Live app details</span>
                 </Link>
               )}
 
@@ -323,7 +299,7 @@ export default function DeploymentProgressHero({
                 <button
                   type="button"
                   onClick={() => setConfirmCancelOpen(true)}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#09090b] px-3 py-2 text-xs font-medium text-zinc-400 transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300 cursor-pointer"
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-800 bg-canvas px-3 py-2 text-xs font-medium text-zinc-400 transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300 cursor-pointer"
                 >
                   <XCircle className="h-3.5 w-3.5" />
                   <span>Cancel Run</span>
@@ -332,34 +308,6 @@ export default function DeploymentProgressHero({
             </div>
           </div>
 
-          {/* Right Bespoke State-Reactive SVG Stage Canvas */}
-          <div className="space-y-2 lg:col-span-5">
-            <DeploymentStageCanvas
-              scene={descriptor.scene}
-              state={activeState}
-              framework={detectedFramework}
-              port={detectedPort}
-              attempt={attemptCount}
-              maxAttempts={3}
-              probeLatencyMs={deployment?.last_test_result?.probe_latency_ms}
-              missingSecretsCount={missingSecretsCount}
-            />
-
-            {/* Compact Context Metadata Bar below SVG */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-[#09090b]/80 px-3 py-1.5 font-mono text-[11px] text-zinc-400">
-              <span className="inline-flex items-center gap-1.5 truncate">
-                <Cpu className="h-3 w-3 text-zinc-500 shrink-0" />
-                <span className="truncate">
-                  {detectedFramework || "Auto-Detect Stack"}
-                  {detectedPort ? ` · :${detectedPort}` : ""}
-                </span>
-              </span>
-              <span className="inline-flex items-center gap-1 text-zinc-500">
-                <GitBranch className="h-3 w-3" />
-                <span>{branch}</span>
-              </span>
-            </div>
-          </div>
         </div>
       </section>
 

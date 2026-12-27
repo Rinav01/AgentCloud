@@ -104,7 +104,7 @@ export default function ConfirmDialog({
       aria-labelledby="confirm-dialog-title"
       aria-describedby="confirm-dialog-desc"
       backdropClassName="fixed inset-0 z-50 flex justify-center bg-black/80 p-4"
-      panelClassName="w-full max-w-md overflow-hidden rounded-2xl border border-zinc-700 bg-[#141418] shadow-2xl"
+      panelClassName="w-full max-w-md overflow-hidden rounded-2xl border border-zinc-700 bg-raised shadow-2xl"
     >
       <div className="flex items-start justify-between gap-3 border-b border-zinc-800 px-5 py-4">
           <div className="flex items-center gap-2.5">
@@ -154,7 +154,7 @@ export default function ConfirmDialog({
                 value={typedConfirm}
                 onChange={(e) => setTypedConfirm(e.target.value)}
                 placeholder={requireText}
-                className="h-9 w-full rounded-lg border border-zinc-700 bg-[#09090b] px-3 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-rose-500/50 focus:outline-none"
+                className="h-9 w-full rounded-lg border border-zinc-700 bg-canvas px-3 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-rose-500/50 focus:outline-none"
               />
             </div>
           )}
@@ -168,7 +168,7 @@ export default function ConfirmDialog({
           )}
         </div>
 
-        <div className="flex flex-col-reverse gap-2 border-t border-zinc-800 bg-[#101014] px-5 py-3 sm:flex-row sm:justify-end">
+        <div className="flex flex-col-reverse gap-2 border-t border-zinc-800 bg-surface px-5 py-3 sm:flex-row sm:justify-end">
           <button
             type="button"
             disabled={busy}

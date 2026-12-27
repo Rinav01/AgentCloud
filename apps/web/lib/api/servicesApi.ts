@@ -7,6 +7,14 @@ import type {
 } from '@/lib/services/serviceSimStore';
 import type { ProcessBubbleInput } from '@/lib/services/svgChartUtils';
 
+export interface RepositoryBranches {
+  branches: string[];
+  default_branch: string | null;
+  /** True when the repository has more branches than were listed. */
+  truncated: boolean;
+  connected: boolean;
+}
+
 /**
  * Full API client mapping all 5 backend services in `apps/backend/`:
  *  1. GitHub App Auth (`/github/*`, `/auth/*`)
@@ -55,6 +63,10 @@ export const servicesApi = {
 
   getGithubTokenStatus: () =>
     apiRequest<{ expires_at: string; token_generated: boolean }>('/github/token'),
+
+  /** Branches of one repository from the GitHub App installation, default branch first. */
+  listRepositoryBranches: (repositoryId: number, signal?: AbortSignal) =>
+    apiRequest<RepositoryBranches>(`/github/repositories/${repositoryId}/branches`, { signal }),
 
   listGithubRepositories: async (): Promise<DemoRepoItem[]> => {
     try {

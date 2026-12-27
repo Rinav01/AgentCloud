@@ -95,6 +95,18 @@ describe("Auth API (authApi.ts)", () => {
     expect(authApi.isAuthenticated()).toBe(true);
   });
 
+  it("requestPasswordReset() reports a failure instead of claiming an email was sent", async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 503,
+      headers: new Headers({ "content-type": "application/json" }),
+      json: async () => ({ detail: "Password reset by email isn't available on this server." }),
+      text: async () => JSON.stringify({ detail: "Password reset by email isn't available on this server." }),
+    });
+
+    await expect(authApi.requestPasswordReset("user@example.com")).rejects.toThrow(/isn't available/);
+  });
+
   it("requestPasswordReset() sends email to /api/auth/forgot-password", async () => {
     const mockResponse = {
       message: "If an account is associated with user@example.com, password reset instructions have been sent.",

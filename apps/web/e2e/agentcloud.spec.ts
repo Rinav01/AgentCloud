@@ -57,7 +57,7 @@ test.describe("AgentCloud YC Demo End-to-End Flow", () => {
     // 1. Landing Page
     await page.goto("/", { waitUntil: "networkidle" });
     await expect(
-      page.getByRole("link", { name: /Deploy your first repo/i }).first()
+      page.getByRole("link", { name: /Deploy a repository/i }).first()
     ).toBeVisible();
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, "01-landing.png"),
@@ -75,7 +75,7 @@ test.describe("AgentCloud YC Demo End-to-End Flow", () => {
     await page.getByRole("button", { name: /Create Account/i }).click();
 
     await page.waitForURL(/\/projects/, { timeout: 20_000 });
-    await expect(page.getByText(/PROJECTS & DEPLOYMENTS/i)).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible();
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, "02-dashboard.png"),
       fullPage: false,
@@ -103,11 +103,13 @@ test.describe("AgentCloud YC Demo End-to-End Flow", () => {
     await expect(continueBtn).toBeEnabled();
     await continueBtn.click();
 
-    // Step 2 -> Step 3 -> Step 4
+    // Step 2 -> Step 3 (Review, with the sign-off choice)
     await page.getByRole("button", { name: /^Continue$/i }).click();
-    await page.getByRole("button", { name: /Review Configuration/i }).click();
+    await expect(
+      page.getByRole("checkbox", { name: /Ask me to approve before it goes live/i })
+    ).toBeVisible();
     await page
-      .getByRole("button", { name: /Initialize & Scan Repository/i })
+      .getByRole("button", { name: /Start deployment/i })
       .click();
 
     await page.waitForURL(/\/projects\/[0-9a-f-]+/i, { timeout: 20_000 });
@@ -182,9 +184,8 @@ test.describe("AgentCloud YC Demo End-to-End Flow", () => {
     await page.getByRole("button", { name: /agentcloud\/demo-broken/i }).click();
     await page.getByRole("button", { name: /^Continue$/i }).click();
     await page.getByRole("button", { name: /^Continue$/i }).click();
-    await page.getByRole("button", { name: /Review Configuration/i }).click();
     await page
-      .getByRole("button", { name: /Initialize & Scan Repository/i })
+      .getByRole("button", { name: /Start deployment/i })
       .click();
 
     await page.waitForURL(/\/projects\/[0-9a-f-]+/i, { timeout: 20_000 });

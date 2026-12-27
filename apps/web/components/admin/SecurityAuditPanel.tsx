@@ -151,7 +151,7 @@ export default function SecurityAuditPanel() {
       <div
         className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 ${
           verifyResult === null
-            ? "border-zinc-800 bg-[#121215]"
+            ? "border-zinc-800 bg-surface"
             : verifyResult.intact
             ? "border-emerald-500/30 bg-emerald-500/5"
             : "border-rose-500/40 bg-rose-500/10"
@@ -192,7 +192,7 @@ export default function SecurityAuditPanel() {
             type="button"
             onClick={exportCsv}
             disabled={events.length === 0}
-            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-zinc-800 bg-[#121215] px-2.5 text-xs text-zinc-300 hover:border-zinc-700 hover:text-white disabled:opacity-50 cursor-pointer"
+            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-zinc-800 bg-surface px-2.5 text-xs text-zinc-300 hover:border-zinc-700 hover:text-white disabled:opacity-50 cursor-pointer"
           >
             <Download className="h-3.5 w-3.5" />
             <span>Export CSV</span>
@@ -201,7 +201,7 @@ export default function SecurityAuditPanel() {
             type="button"
             onClick={loadEvents}
             disabled={loading}
-            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-zinc-800 bg-[#121215] px-2.5 text-xs text-zinc-300 hover:border-zinc-700 hover:text-white disabled:opacity-50"
+            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-zinc-800 bg-surface px-2.5 text-xs text-zinc-300 hover:border-zinc-700 hover:text-white disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
             <span>Refresh</span>
@@ -216,7 +216,7 @@ export default function SecurityAuditPanel() {
             aria-label="Filter by policy decision"
             value={decisionFilter}
             onChange={(e) => setDecisionFilter(e.target.value)}
-            className="h-8 rounded-md border border-zinc-800 bg-[#121215] px-2.5 text-xs text-zinc-200 focus:outline-none"
+            className="h-8 rounded-md border border-zinc-800 bg-surface px-2.5 text-xs text-zinc-200 focus:outline-none"
           >
             <option value="">All Decisions</option>
             <option value="ALLOW">ALLOW</option>
@@ -231,7 +231,7 @@ export default function SecurityAuditPanel() {
               value={actionFilter}
               onChange={(e) => setActionFilter(e.target.value)}
               placeholder="Filter by action (e.g. approve)..."
-              className="h-8 w-full rounded-md border border-zinc-800 bg-[#121215] pl-8 pr-2.5 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none"
+              className="h-8 w-full rounded-md border border-zinc-800 bg-surface pl-8 pr-2.5 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none"
             />
           </div>
         </div>
@@ -247,9 +247,9 @@ export default function SecurityAuditPanel() {
       )}
 
       {/* Audit Events Table */}
-      <div className="overflow-x-auto rounded-xl border border-zinc-800 bg-[#121215]">
+      <div className="overflow-x-auto rounded-xl border border-zinc-800 bg-surface">
         <table className="w-full text-left text-xs">
-          <thead className="border-b border-zinc-800 bg-[#0d0e12] text-[11px] uppercase tracking-wider text-zinc-400">
+          <thead className="border-b border-zinc-800 bg-sunken text-[11px] uppercase tracking-wider text-zinc-400">
             <tr>
               <th className="w-8 px-3 py-2.5" />
               <th className="px-3 py-2.5">Timestamp (UTC)</th>
@@ -299,7 +299,7 @@ export default function SecurityAuditPanel() {
                         {ev.action}
                       </div>
                       <CollapseReveal isOpen={isOpen}>
-                        <pre className="mt-2 max-w-xl overflow-x-auto rounded-md border border-zinc-800 bg-[#09090b] p-2.5 text-[11px] text-zinc-300">
+                        <pre className="mt-2 max-w-xl overflow-x-auto rounded-md border border-zinc-800 bg-canvas p-2.5 text-[11px] text-zinc-300">
                           {JSON.stringify(
                             {
                               correlation_id: ev.correlation_id,
@@ -316,7 +316,7 @@ export default function SecurityAuditPanel() {
                     </td>
                     <td className="whitespace-nowrap px-3 py-2.5">
                       <span
-                        className={`inline-flex rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium ${decisionBadgeClass(
+                        className={`inline-flex rounded border px-1.5 py-0.5 font-mono text-[11px] font-medium ${decisionBadgeClass(
                           ev.policy_decision
                         )}`}
                       >

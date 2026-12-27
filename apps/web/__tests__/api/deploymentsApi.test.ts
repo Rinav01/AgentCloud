@@ -66,6 +66,30 @@ describe("Deployments API (deploymentsApi.ts)", () => {
     expect(res.state).toBe("DEPLOYING");
   });
 
+  it("approve() includes the reviewed digest and repairs fingerprint when given", async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ deployment_id: "dep-1", state: "DEPLOYING" }),
+    });
+
+    await deploymentsApi.approve("dep-1", "Admin", {
+      artifactHash: "abc123",
+      repairsFingerprint: "sha256:fix",
+    });
+
+    expect(global.fetch).toHaveBeenCalledWith(
+      `${API_BASE_URL}/deployments/dep-1/approve`,
+      expect.objectContaining({
+        body: JSON.stringify({
+          approver: "Admin",
+          artifact_hash: "abc123",
+          repairs_fingerprint: "sha256:fix",
+        }),
+      })
+    );
+  });
+
   it("reject() sends POST request to /deployments/{id}/reject", async () => {
     global.fetch = vi.fn().mockResolvedValue({
       ok: true,

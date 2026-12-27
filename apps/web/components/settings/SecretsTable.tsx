@@ -45,17 +45,29 @@ export function parseDotEnvText(raw: string): Record<string, string> {
   return parsed;
 }
 
+/** Asks browsers and password managers not to fill a saved login into a secrets field. */
+export const NO_LOGIN_AUTOFILL = {
+  "data-1p-ignore": "true",
+  "data-lpignore": "true",
+  "data-bwignore": "true",
+  "data-form-type": "other",
+} as const;
+
 export interface SecretRow {
   key: string;
   value: string;
   environments: Array<"Production" | "Preview" | "Development">;
   revealed?: boolean;
+  /** Saved, but the server can't decrypt it. */
+  unreadable?: boolean;
   description?: string;
   where_to_get?: string;
 }
 
 interface SecretsTableProps {
   initialSecrets?: SecretRow[];
+  /** The list couldn't be loaded, so having no rows doesn't mean there are no secrets. */
+  loadFailed?: boolean;
   onSaveSecrets?: (secrets: Record<string, string>) => Promise<void> | void;
   onDeleteSecret?: (key: string) => Promise<void> | void;
 }
@@ -71,6 +83,7 @@ const DEFAULT_SECRETS: SecretRow[] = [];
 
 export default function SecretsTable({
   initialSecrets = DEFAULT_SECRETS,
+  loadFailed = false,
   onSaveSecrets,
   onDeleteSecret,
 }: SecretsTableProps) {
@@ -184,7 +197,7 @@ export default function SecretsTable({
     if (!val) return;
     setSecrets((prev) =>
       prev.map((s) =>
-        s.key === key ? { ...s, value: maskSecretDisplay(val), revealed: false } : s
+        s.key === key ? { ...s, value: maskSecretDisplay(val), revealed: false, unreadable: false } : s
       )
     );
     setEditingKey(null);
@@ -215,7 +228,7 @@ export default function SecretsTable({
   return (
     <div
       data-testid="secrets-table"
-      className="rounded-lg border border-zinc-800 bg-[#121215]"
+      className="rounded-lg border border-zinc-800 bg-surface"
     >
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 px-4 py-3">
@@ -226,14 +239,14 @@ export default function SecretsTable({
               Environment Variables & Secrets Vault
             </h3>
             <p className="text-xs text-zinc-400">
-              Encrypted with AES-256-GCM at rest and injected into sandbox & production containers.
+              Stored encrypted and given to your app when it runs, in both the test build and the live app.
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
           {savedBanner && (
-            <span className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 font-mono text-[11px] text-emerald-400">
+            <span className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 font-mono text-xs text-emerald-400">
               <Check className="h-3 w-3" />
               <span>Synced to Vault</span>
             </span>
@@ -267,16 +280,17 @@ export default function SecretsTable({
 
       {/* Bulk .env Paste Drawer */}
       {bulkMode && (
-        <div className="border-b border-zinc-800 bg-[#09090b] p-4">
-          <label className="block text-xs font-medium text-zinc-300">
+        <div className="border-b border-zinc-800 bg-canvas p-4">
+          <label htmlFor="secrets-bulk-paste" className="block text-xs font-medium text-zinc-300">
             Paste raw <code className="font-mono text-zinc-200">.env</code> key-value pairs
           </label>
           <textarea
+            id="secrets-bulk-paste"
             rows={4}
             value={bulkText}
             onChange={(e) => setBulkText(e.target.value)}
             placeholder={"DATABASE_URL=postgresql://user:pass@host:5432/db\nAPI_KEY=sk_live_12345"}
-            className="mt-2 w-full rounded-md border border-zinc-800 bg-[#121215] p-2.5 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-zinc-600 focus:outline-none"
+            className="mt-2 w-full rounded-md border border-zinc-800 bg-surface p-2.5 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-zinc-600 focus:outline-none"
           />
           <div className="mt-2 flex justify-end gap-2">
             <button
@@ -304,28 +318,36 @@ export default function SecretsTable({
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
           <div className="sm:col-span-4">
-            <label className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+            <label htmlFor="secrets-new-key" className="mb-1 block text-xs font-medium uppercase tracking-wider text-zinc-400">
               Key
             </label>
             <input
+              id="secrets-new-key"
               type="text"
+              name="env-variable-name"
+              autoComplete="off"
+              {...NO_LOGIN_AUTOFILL}
               value={newKey}
               onChange={(e) => setNewKey(e.target.value.toUpperCase())}
               placeholder="e.g. STRIPE_SECRET_KEY"
-              className="h-9 w-full rounded-md border border-zinc-800 bg-[#09090b] px-3 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-zinc-600 focus:outline-none"
+              className="h-9 w-full rounded-md border border-zinc-800 bg-canvas px-3 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-zinc-600 focus:outline-none"
             />
           </div>
 
           <div className="sm:col-span-5">
-            <label className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+            <label htmlFor="secrets-new-value" className="mb-1 block text-xs font-medium uppercase tracking-wider text-zinc-400">
               Value
             </label>
             <input
+              id="secrets-new-value"
               type="password"
+              name="env-variable-value"
+              autoComplete="new-password"
+              {...NO_LOGIN_AUTOFILL}
               value={newVal}
               onChange={(e) => setNewVal(e.target.value)}
               placeholder="Secret value..."
-              className="h-9 w-full rounded-md border border-zinc-800 bg-[#09090b] px-3 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-zinc-600 focus:outline-none"
+              className="h-9 w-full rounded-md border border-zinc-800 bg-canvas px-3 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-zinc-600 focus:outline-none"
             />
           </div>
 
@@ -343,7 +365,7 @@ export default function SecretsTable({
 
         {/* Target Environment Scope Checkboxes */}
         <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-zinc-400">
-          <span className="text-[11px] uppercase tracking-wider text-zinc-500">
+          <span className="text-xs uppercase tracking-wider text-zinc-400">
             Target Scopes:
           </span>
           {(["Production", "Preview", "Development"] as const).map((env) => {
@@ -353,10 +375,10 @@ export default function SecretsTable({
                 key={env}
                 type="button"
                 onClick={() => toggleEnv(env)}
-                className={`rounded border px-2 py-0.5 font-mono text-[11px] transition-colors ${
+                className={`rounded border px-2 py-0.5 font-mono text-xs transition-colors ${
                   active
                     ? "border-zinc-600 bg-zinc-800 text-zinc-100"
-                    : "border-zinc-800 bg-zinc-950 text-zinc-500 hover:text-zinc-300"
+                    : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-300"
                 }`}
               >
                 {active ? "✓ " : ""}
@@ -370,24 +392,27 @@ export default function SecretsTable({
       {/* Secrets Key-Value Table */}
       <div className="divide-y divide-zinc-800/80">
         {secrets.length === 0 ? (
-          <div className="py-10 text-center text-xs text-zinc-500">
-            No environment variables configured yet.
+          <div className="py-10 text-center text-xs text-zinc-400">
+            {loadFailed
+              ? "Your saved variables couldn't be loaded, so they aren't shown here."
+              : "No environment variables configured yet."}
           </div>
         ) : (
           secrets.map((secret) => {
             const isMissing = secret.value.startsWith("Not configured");
+            const needsValue = isMissing || Boolean(secret.unreadable);
             const isEditing = editingKey === secret.key;
             return (
               <div
                 key={secret.key}
-                className="px-4 py-3.5 text-xs transition-colors hover:bg-[#18181b]/60"
+                className="px-4 py-3.5 text-xs transition-colors hover:bg-elevated/60"
               >
                 <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
                   <div className="flex min-w-0 items-center justify-between gap-2 sm:min-w-[200px] sm:justify-start">
                     <span className="flex min-w-0 items-center gap-2.5">
                       <Lock
                         className={`h-3.5 w-3.5 shrink-0 ${
-                          isMissing ? "text-amber-400" : "text-emerald-500"
+                          needsValue ? "text-amber-400" : "text-emerald-500"
                         }`}
                       />
                       <span className="truncate font-mono font-semibold text-zinc-100">
@@ -400,7 +425,7 @@ export default function SecretsTable({
                       {secret.environments.slice(0, 2).map((env) => (
                         <span
                           key={env}
-                          className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400"
+                          className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-xs text-zinc-400"
                         >
                           {env}
                         </span>
@@ -411,11 +436,15 @@ export default function SecretsTable({
                   {/* Masked Value (never shows raw secret after saving) */}
                   <div
                     className={`flex flex-1 items-center gap-2 font-mono text-xs ${
-                      isMissing ? "text-amber-300" : "text-zinc-400"
+                      needsValue ? "text-amber-300" : "text-zinc-400"
                     }`}
                   >
                     <span className="max-w-full truncate sm:max-w-[260px]">
-                      {isMissing ? secret.value : maskSecretDisplay(secret.value)}
+                      {secret.unreadable
+                        ? "Can't be read. Enter it again."
+                        : isMissing
+                        ? secret.value
+                        : maskSecretDisplay(secret.value)}
                     </span>
                   </div>
 
@@ -424,7 +453,7 @@ export default function SecretsTable({
                     {secret.environments.map((env) => (
                       <span
                         key={env}
-                        className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400"
+                        className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-xs text-zinc-400"
                       >
                         {env}
                       </span>
@@ -440,7 +469,7 @@ export default function SecretsTable({
                         setEditingVal("");
                       }}
                       aria-label={`Edit ${secret.key}`}
-                      className="inline-flex h-8 items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 text-[11px] text-zinc-300 hover:border-zinc-700 hover:text-white cursor-pointer"
+                      className="inline-flex h-8 items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 text-xs text-zinc-300 hover:border-zinc-700 hover:text-white cursor-pointer"
                     >
                       <Pencil className="h-3 w-3" />
                       <span>{isMissing ? "Set Value" : "Replace"}</span>
@@ -458,12 +487,12 @@ export default function SecretsTable({
 
                 {/* Plain-language guide for app secrets */}
                 {(secret.description || secret.where_to_get) && (
-                  <div className="mt-2 flex items-start gap-1.5 text-[11px] text-zinc-400 sm:ml-6">
-                    <Info className="mt-0.5 h-3 w-3 shrink-0 text-zinc-500" />
+                  <div className="mt-2 flex items-start gap-1.5 text-xs text-zinc-400 sm:ml-6">
+                    <Info className="mt-0.5 h-3 w-3 shrink-0 text-zinc-400" />
                     <div>
                       {secret.description && <span>{secret.description} </span>}
                       {secret.where_to_get && (
-                        <span className="text-zinc-500">
+                        <span className="text-zinc-400">
                           Where to get it: {secret.where_to_get}
                         </span>
                       )}
@@ -475,11 +504,14 @@ export default function SecretsTable({
                 {isEditing && (
                   <div className="mt-2.5 flex flex-col gap-2 sm:ml-6 sm:flex-row sm:flex-wrap sm:items-center">
                     <input
+                      aria-label="New value"
                       type="password"
+                      autoComplete="new-password"
+                      {...NO_LOGIN_AUTOFILL}
                       value={editingVal}
                       onChange={(e) => setEditingVal(e.target.value)}
                       placeholder={`Enter new value for ${secret.key}...`}
-                      className="h-9 w-full flex-1 rounded-md border border-zinc-700 bg-[#09090b] px-2.5 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-zinc-500 focus:outline-none sm:min-w-[220px]"
+                      className="h-9 w-full flex-1 rounded-md border border-zinc-700 bg-canvas px-2.5 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-zinc-500 focus:outline-none sm:min-w-[220px]"
                     />
                     <div className="flex items-center justify-end gap-2">
                       <button

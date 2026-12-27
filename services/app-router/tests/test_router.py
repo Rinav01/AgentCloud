@@ -268,3 +268,25 @@ def test_suspended_routes_persist_across_restart_and_rebuild(tmp_path):
     entry = t2.upsert("app-a", "app-a", 3000, actor="startup-rebuild")
     assert entry.suspended is True
 
+
+def test_owner_cannot_lift_suspension_by_stopping_and_starting():
+    table = RouteTable()
+    table.upsert("app-a", "app-a", 3000)
+    table.suspend("app-a", True)
+    table.remove("app-a")  # what stopping the app does
+    assert table.upsert("app-a", "app-a", 3000).suspended is True
+
+
+@pytest.mark.asyncio
+async def test_operator_can_unsuspend_a_stopped_app():
+    table = RouteTable()
+    table.upsert("app-a", "app-a", 3000)
+    table.suspend("app-a", True)
+    table.remove("app-a")
+    hdrs = {"Authorization": "Bearer secret-token"}
+    async with TestClient(TestServer(create_control_app(SETTINGS, table))) as client:
+        resp = await client.post("/_router/routes/app-a/suspend", json={"suspended": False}, headers=hdrs)
+        assert resp.status == 200
+        missing = await client.post("/_router/routes/nope/suspend", json={"suspended": False}, headers=hdrs)
+        assert missing.status == 404
+    assert table.upsert("app-a", "app-a", 3000).suspended is False

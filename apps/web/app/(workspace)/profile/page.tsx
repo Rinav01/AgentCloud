@@ -143,29 +143,29 @@ export default function ProfilePage() {
     <AppShell>
       <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 space-y-6">
         {/* Identity & Session Header Card */}
-        <section className="rounded-xl border border-[#24262f] bg-[#111216] p-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] sm:p-8">
+        <section className="rounded-xl border border-line bg-surface p-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] sm:p-8">
           <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-4">
-              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-[#22242e] bg-[#09090b]">
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-line bg-canvas">
                 <AgentCloudLogo size={44} animation={saving ? "loading" : "ambient"} />
               </div>
 
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="font-heading text-xl font-bold tracking-tight text-[#fafafa] sm:text-2xl">
+                  <h1 className="font-heading text-xl font-bold tracking-tight text-fg sm:text-2xl">
                     {displayName}
                   </h1>
                   <span
-                    className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${
+                    className={`rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-wider ${
                       isAdmin
-                        ? "border-indigo-500/40 bg-indigo-500/10 text-[#818cf8]"
-                        : "border-blue-500/40 bg-blue-500/10 text-[#60a5fa]"
+                        ? "border-indigo-500/40 bg-indigo-500/10 text-ai"
+                        : "border-blue-500/40 bg-blue-500/10 text-info"
                     }`}
                   >
                     {isAdmin ? "ADMIN" : "DEVELOPER"}
                   </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#34d399]">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#34d399]" />
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-success">
+                    <span className="h-1.5 w-1.5 rounded-full bg-success" />
                     ACTIVE SESSION
                   </span>
                 </div>
@@ -194,13 +194,13 @@ export default function ProfilePage() {
         {/* Two-Column Account & Workspace Grid */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Left Column: Update Profile & Credentials */}
-          <section className="rounded-2xl border border-[#22242e] bg-[#111216] p-6 sm:p-7 lg:col-span-7">
-            <div className="mb-5 border-b border-[#22242e] pb-4">
-              <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-[#60a5fa]">
+          <section className="rounded-2xl border border-line bg-surface p-6 sm:p-7 lg:col-span-7">
+            <div className="mb-5 border-b border-line pb-4">
+              <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-info">
                 <UserIcon className="h-3.5 w-3.5" />
                 <span>Account Settings</span>
               </div>
-              <h2 className="mt-1.5 font-heading text-lg font-semibold text-[#fafafa]">
+              <h2 className="mt-1.5 font-heading text-lg font-semibold text-fg">
                 Update Profile &amp; Credentials
               </h2>
               <p className="mt-1 text-xs text-zinc-400">
@@ -217,7 +217,7 @@ export default function ProfilePage() {
 
             {message && (
               <div className="mb-4 flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-200">
-                <Check className="h-4 w-4 shrink-0 text-[#34d399]" />
+                <Check className="h-4 w-4 shrink-0 text-success" />
                 <span>{message}</span>
               </div>
             )}
@@ -237,7 +237,7 @@ export default function ProfilePage() {
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="developer"
-                  className="w-full rounded-xl border border-[#22242e] bg-[#09090b] px-4 py-2.5 text-sm text-white placeholder:text-zinc-600 outline-none transition-colors focus:border-[#6366f1] focus:ring-1 focus:ring-[#6366f1]"
+                  className="w-full rounded-xl border border-line bg-canvas px-4 py-2.5 text-sm text-white placeholder:text-zinc-600 outline-none transition-colors focus:border-brand focus:ring-1 focus:ring-brand"
                 />
               </div>
 
@@ -255,7 +255,7 @@ export default function ProfilePage() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@example.com"
-                  className="w-full rounded-xl border border-[#22242e] bg-[#09090b] px-4 py-2.5 text-sm text-white placeholder:text-zinc-600 outline-none transition-colors focus:border-[#6366f1] focus:ring-1 focus:ring-[#6366f1]"
+                  className="w-full rounded-xl border border-line bg-canvas px-4 py-2.5 text-sm text-white placeholder:text-zinc-600 outline-none transition-colors focus:border-brand focus:ring-1 focus:ring-brand"
                 />
               </div>
 
@@ -274,7 +274,7 @@ export default function ProfilePage() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Leave blank to keep existing password"
-                    className="w-full rounded-xl border border-[#22242e] bg-[#09090b] px-4 py-2.5 pr-12 text-sm text-white placeholder:text-zinc-600 outline-none transition-colors focus:border-[#6366f1] focus:ring-1 focus:ring-[#6366f1]"
+                    className="w-full rounded-xl border border-line bg-canvas px-4 py-2.5 pr-12 text-sm text-white placeholder:text-zinc-600 outline-none transition-colors focus:border-brand focus:ring-1 focus:ring-brand"
                   />
                   <button
                     type="button"
@@ -304,16 +304,16 @@ export default function ProfilePage() {
 
           {/* Right Column: Workspace Summary & Session Controls */}
           <div className="space-y-6 lg:col-span-5">
-            <section className="rounded-2xl border border-[#22242e] bg-[#111216] p-6">
+            <section className="rounded-2xl border border-line bg-surface p-6">
               <div className="flex items-center justify-between">
-                <span className="font-mono text-xs uppercase tracking-wider text-[#60a5fa]">
+                <span className="font-mono text-xs uppercase tracking-wider text-info">
                   Workspace Summary
                 </span>
-                <FolderGit2 className="h-4 w-4 text-[#818cf8]" />
+                <FolderGit2 className="h-4 w-4 text-ai" />
               </div>
 
               <div className="mt-4 flex items-baseline gap-2">
-                <span className="font-heading text-4xl font-extrabold text-[#fafafa] tabular-nums">
+                <span className="font-heading text-4xl font-extrabold text-fg tabular-nums">
                   {projectCount}
                 </span>
                 <span className="font-mono text-xs text-zinc-400">
@@ -328,9 +328,9 @@ export default function ProfilePage() {
               <div className="mt-5 flex flex-wrap gap-2.5">
                 <Link
                   href="/projects"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#22242e] bg-[#09090b] px-3.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:text-white"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-line bg-canvas px-3.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:text-white"
                 >
-                  <FolderGit2 className="h-3.5 w-3.5 text-[#34d399]" />
+                  <FolderGit2 className="h-3.5 w-3.5 text-success" />
                   <span>View Projects</span>
                 </Link>
                 <Link
@@ -343,12 +343,12 @@ export default function ProfilePage() {
               </div>
             </section>
 
-            <section className="rounded-2xl border border-[#22242e] bg-[#111216] p-6">
-              <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-[#60a5fa]">
+            <section className="rounded-2xl border border-line bg-surface p-6">
+              <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-info">
                 <FolderGit2 className="h-4 w-4" />
                 <span>GitHub Connection</span>
               </div>
-              <h3 className="mt-2 font-heading text-base font-semibold text-[#fafafa]">
+              <h3 className="mt-2 font-heading text-base font-semibold text-fg">
                 Manage GitHub App Link
               </h3>
               <p className="mt-1 text-xs text-zinc-400 leading-relaxed">
@@ -370,19 +370,19 @@ export default function ProfilePage() {
                 </button>
                 <a
                   href={servicesApi.getGithubInstallUrl(false)}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#22242e] bg-[#09090b] px-3.5 py-2 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:text-white"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-line bg-canvas px-3.5 py-2 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:text-white"
                 >
                   <span>Reconnect</span>
                 </a>
               </div>
             </section>
 
-            <section className="rounded-2xl border border-[#22242e] bg-[#111216] p-6">
-              <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-[#818cf8]">
+            <section className="rounded-2xl border border-line bg-surface p-6">
+              <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-ai">
                 <ShieldCheck className="h-4 w-4" />
                 <span>Session Controls</span>
               </div>
-              <h3 className="mt-2 font-heading text-base font-semibold text-[#fafafa]">
+              <h3 className="mt-2 font-heading text-base font-semibold text-fg">
                 Sign Out of AgentCloud
               </h3>
               <p className="mt-1 text-xs text-zinc-400 leading-relaxed">
@@ -391,9 +391,9 @@ export default function ProfilePage() {
               <button
                 type="button"
                 onClick={handleLogout}
-                className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#22242e] bg-[#09090b] px-4 py-2.5 text-xs font-semibold text-zinc-200 transition-colors hover:border-indigo-500/50 hover:text-white"
+                className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-line bg-canvas px-4 py-2.5 text-xs font-semibold text-zinc-200 transition-colors hover:border-indigo-500/50 hover:text-white"
               >
-                <LogOut className="h-4 w-4 text-[#818cf8]" />
+                <LogOut className="h-4 w-4 text-ai" />
                 <span>Log out of session</span>
               </button>
             </section>

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import json
 import logging
@@ -9,10 +10,13 @@ import smtplib
 import socket
 import ssl
 import time
+from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from typing import Any
 from urllib.parse import urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+from sqlalchemy import delete
 
 from config import settings
 from dependencies import get_database
@@ -24,7 +28,10 @@ except ImportError:
 
 logger = logging.getLogger("agentcloud.backend.alerting")
 
-_ALERT_COOLDOWN_SECONDS = 60.0
+# Sweeps run every minute; without a longer cooldown one unhealthy app would send an email a minute.
+_ALERT_COOLDOWN_SECONDS = 1800.0
+_SWEEP_INTERVAL_SECONDS = 60
+_METRIC_RETENTION = timedelta(days=7)
 _last_alert_at: dict[tuple[str, str], float] = {}
 
 
@@ -277,7 +284,6 @@ def run_scheduled_alert_sweep(
     """Evaluate runtime metrics for all active RUNNING/LIVE deployments on a schedule."""
     from dependencies import get_deployment_store, get_docker_tester
     from deployment import DeploymentState
-    from live_container_inspector import get_live_metrics_history
 
     store = deployment_store or get_deployment_store()
     client = docker_tester or get_docker_tester()
@@ -290,23 +296,45 @@ def run_scheduled_alert_sweep(
         if getattr(dep, "repository", None):
             repo_name = dep.repository.get("full_name") or dep.repository.get("name")
         try:
-            hist = get_live_metrics_history(dep.id, repo_name, limit=1, client=client)
+            hist = client.app_metrics_history(dep.id, repo_name=repo_name)
             if not hist:
                 continue
             latest = hist[-1]
             emitted = evaluate_and_record_sample(
                 dep.id,
-                float(latest.get("cpu_percent") or 0.0),
-                float(latest.get("memory_mb") or 0.0),
+                float(latest.get("cpu") or 0.0),
+                float(latest.get("mem_mb") or 0.0),
                 int(latest.get("pids") or 0),
                 probe_latency_ms=latest.get("probe_latency_ms"),
                 probe_ok=bool(latest.get("probe_ok", True)),
+                memory_limit_mb=float(latest.get("mem_limit_mb") or 512.0),
                 database=database,
             )
             report["alerts_emitted"] += len(emitted)
         except Exception as exc:
             report["errors"] += 1
-            logger.debug("Scheduled alert sweep failed for '%s': %s", dep.id, exc)
+            logger.warning("Scheduled alert sweep failed for '%s': %s", dep.id, exc)
 
+    _purge_old_metric_samples(database)
     return report
+
+
+def _purge_old_metric_samples(database=None) -> None:
+    """Every sweep adds a row per app, so drop the ones past retention."""
+    try:
+        with (database or get_database()).session() as s:
+            s.execute(delete(MetricSample).where(MetricSample.recorded_at < datetime.now(timezone.utc) - _METRIC_RETENTION))
+            s.commit()
+    except Exception as exc:
+        logger.warning("Metric sample cleanup failed: %s", exc)
+
+
+async def periodic_alert_loop(interval_seconds: int = _SWEEP_INTERVAL_SECONDS) -> None:
+    """Run the alert sweep inside the backend when there is no Celery beat to schedule it."""
+    while True:
+        await asyncio.sleep(interval_seconds)
+        try:
+            await asyncio.to_thread(run_scheduled_alert_sweep)
+        except Exception as exc:
+            logger.warning("Alert sweep failed: %s", exc)
 

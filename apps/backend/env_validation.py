@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import os
 import secrets
 from pathlib import Path
@@ -181,12 +182,138 @@ def assert_dev_isolation(
         )
 
 
+# ---------------------------------------------------------------------------
+# GitHub configuration (three apps: production repo access, login, dev repo access)
+#
+# Messages below name variables and file paths only, never their values or file contents.
+# ---------------------------------------------------------------------------
+
+_logger = logging.getLogger("agentcloud.config")
+
+# The repository-access GitHub App (App 1 in production, the dev app in development).
+_GITHUB_APP_VARS = ("GITHUB_APP_ID", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET")
+# Compared between .env.dev and .env.prod: a dev stack must use its own app, never production's.
+_GITHUB_DEV_MUST_DIFFER = ("GITHUB_APP_ID", "GITHUB_CLIENT_ID", "GITHUB_PRIVATE_KEY_PATH")
+
+
+def resolve_private_key_path(raw: str) -> Path:
+    """Resolve GITHUB_PRIVATE_KEY_PATH: absolute, else the cwd, the backend folder, or the repo root."""
+    path = Path(raw)
+    if path.is_absolute():
+        return path
+    backend_dir = Path(__file__).resolve().parent
+    candidates = [Path.cwd() / path, backend_dir / path, backend_dir.parents[1] / path]
+    return next((c for c in candidates if c.exists()), candidates[0])
+
+
+def _private_key_problem(settings_obj: Any) -> str | None:
+    """Why the configured private key is unusable (None if it looks fine). Never includes key material."""
+    inline = (getattr(settings_obj, "GITHUB_PRIVATE_KEY", "") or "").strip()
+    if inline:
+        return None if "PRIVATE KEY" in inline else "GITHUB_PRIVATE_KEY does not look like a PEM private key"
+    raw = (getattr(settings_obj, "GITHUB_PRIVATE_KEY_PATH", "") or "").strip()
+    if not raw:
+        return "set GITHUB_PRIVATE_KEY_PATH (path to the app's .pem file) or GITHUB_PRIVATE_KEY"
+    path = resolve_private_key_path(raw)
+    if not path.is_file():
+        return f"GITHUB_PRIVATE_KEY_PATH points to a missing file ({path})"
+    try:
+        with path.open("rb") as fh:
+            head = fh.read(256)
+    except OSError as exc:
+        return f"GITHUB_PRIVATE_KEY_PATH file is not readable ({path}: {type(exc).__name__})"
+    if b"PRIVATE KEY" not in head:
+        return f"GITHUB_PRIVATE_KEY_PATH file does not look like a PEM private key ({path})"
+    return None
+
+
+def github_config_problems(settings_obj: Any) -> list[str]:
+    """Problems with the GitHub login and repository-access settings. Pure: logs nothing, raises nothing."""
+    get = lambda name: (getattr(settings_obj, name, "") or "").strip()  # noqa: E731
+    problems: list[str] = []
+
+    login_id, login_secret = get("GITHUB_LOGIN_CLIENT_ID"), get("GITHUB_LOGIN_CLIENT_SECRET")
+    if bool(login_id) != bool(login_secret):
+        missing = "GITHUB_LOGIN_CLIENT_SECRET" if login_id else "GITHUB_LOGIN_CLIENT_ID"
+        problems.append(f"Sign in with GitHub is half configured: {missing} is empty (set both or neither)")
+
+    app_set = {name: bool(get(name)) for name in _GITHUB_APP_VARS}
+    has_install_target = bool(get("GITHUB_APP_INSTALL_URL") or get("GITHUB_APP_NAME"))
+    has_key = bool(get("GITHUB_PRIVATE_KEY") or get("GITHUB_PRIVATE_KEY_PATH"))
+    anything_set = any(app_set.values()) or has_install_target or has_key
+    if anything_set:
+        missing = [name for name, ok in app_set.items() if not ok]
+        if not has_install_target:
+            missing.append("GITHUB_APP_INSTALL_URL (or GITHUB_APP_NAME)")
+        if missing:
+            problems.append("GitHub App repository access is half configured; empty: " + ", ".join(missing))
+        key_problem = _private_key_problem(settings_obj)
+        if key_problem:
+            problems.append(key_problem)
+    elif (getattr(settings_obj, "ENVIRONMENT", "") or "").strip().lower() in {"production", "prod"}:
+        problems.append("GitHub App repository access is not configured (GITHUB_APP_ID, GITHUB_CLIENT_ID, ...)")
+
+    if login_id and login_id == get("GITHUB_CLIENT_ID"):
+        problems.append(
+            "GITHUB_LOGIN_CLIENT_ID equals GITHUB_CLIENT_ID: sign-in and repository access must be separate GitHub Apps"
+        )
+    return problems
+
+
+def warn_github_config(settings_obj: Any) -> list[str]:
+    """Log GitHub configuration problems as warnings. Never fails startup (production config is not yet verified)."""
+    problems = github_config_problems(settings_obj)
+    for problem in problems:
+        _logger.warning("GitHub configuration: %s", problem)
+    if not any((getattr(settings_obj, n, "") or "").strip() for n in _GITHUB_APP_VARS):
+        _logger.info("GitHub App repository access is not configured; /github/install reports github_app_not_configured")
+    return problems
+
+
+def _production_overlay_values(env: Any) -> dict[str, str]:
+    """Values from this checkout's .env.prod (the overlay only), for comparison. Empty if there is none."""
+    try:
+        from shared.env_files import BASE_FILE_VAR, REPO_ROOT, env_files, merged_values
+    except ImportError:
+        return {}
+    files = [p for p in env_files(REPO_ROOT, "prod", env.get(BASE_FILE_VAR) or None) if p.name.endswith(".prod")]
+    return merged_values(files) if files else {}
+
+
+def assert_dev_github_separation(env: Any = None, prod_values: dict[str, str] | None = None) -> None:
+    """In a dev stack, refuse production's GitHub App (same app ID, client ID or key file as .env.prod).
+
+    No-op when AGENTCLOUD_INSTANCE is unset (production and CI). Sign-in credentials are shared on purpose."""
+    env = os.environ if env is None else env
+    instance = (env.get("AGENTCLOUD_INSTANCE") or "").strip()
+    if not instance:
+        return
+    prod = _production_overlay_values(env) if prod_values is None else prod_values
+    clashes = []
+    for name in _GITHUB_DEV_MUST_DIFFER:
+        dev_value, prod_value = (env.get(name) or "").strip(), (prod.get(name) or "").strip()
+        if not dev_value or not prod_value:
+            continue
+        same = dev_value == prod_value
+        if name == "GITHUB_PRIVATE_KEY_PATH" and not same:
+            same = resolve_private_key_path(dev_value).resolve() == resolve_private_key_path(prod_value).resolve()
+        if same:
+            clashes.append(name)
+    if clashes:
+        raise RuntimeError(
+            f"Refusing to start dev instance {instance!r}: {', '.join(clashes)} match .env.prod. "
+            "Development must use its own GitHub App (see docs/guides/local-development.md#dev-github-app)."
+        )
+
+
 def validate_runtime_env(settings_obj: Any) -> RuntimeEnvSchema:
     """Validate critical backend configuration on startup with human-readable fix hints."""
     assert_dev_isolation(
         getattr(settings_obj, "DATABASE_URL", "") or "",
         getattr(settings_obj, "REDIS_URL", "") or "",
     )
+    assert_dev_github_separation()
+    warn_github_config(settings_obj)
     payload = {
         "ENVIRONMENT": getattr(settings_obj, "ENVIRONMENT", "development"),
         "DATABASE_URL": getattr(settings_obj, "DATABASE_URL", ""),

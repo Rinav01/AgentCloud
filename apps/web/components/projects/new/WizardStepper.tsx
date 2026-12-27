@@ -4,7 +4,7 @@ import React from "react";
 import { CheckCircle2 } from "lucide-react";
 
 export interface WizardStepItem {
-  id: 1 | 2 | 3 | 4;
+  id: 1 | 2 | 3;
   shortTitle: string;
   subtitle: string;
 }
@@ -17,44 +17,42 @@ export const WIZARD_STEPS: WizardStepItem[] = [
   },
   {
     id: 2,
-    shortTitle: "2. Branch & Scope",
-    subtitle: "Name & folder path",
+    shortTitle: "2. Branch & Folders",
+    subtitle: "Where your code lives",
   },
   {
     id: 3,
-    shortTitle: "3. Stack & Gate",
-    subtitle: "Auto-detect & safety",
-  },
-  {
-    id: 4,
-    shortTitle: "4. Review & Launch",
-    subtitle: "Confirm & start scan",
+    shortTitle: "3. Review & Launch",
+    subtitle: "Sign-off choice & start",
   },
 ];
 
 interface WizardStepperProps {
-  step: 1 | 2 | 3 | 4;
+  step: 1 | 2 | 3;
   canContinueStep1: boolean;
-  onSelectStep: (step: 1 | 2 | 3 | 4) => void;
+  /** Step 2 is valid; step 3 can't be reached until it is. */
+  canContinueStep2?: boolean;
+  onSelectStep: (step: 1 | 2 | 3) => void;
 }
 
 export default function WizardStepper({
   step,
   canContinueStep1,
+  canContinueStep2 = true,
   onSelectStep,
 }: WizardStepperProps) {
   const currentMeta = WIZARD_STEPS[step - 1];
-  const pct = (step / 4) * 100;
+  const pct = (step / WIZARD_STEPS.length) * 100;
   const circumference = 2 * Math.PI * 15;
   const dashOffset = circumference - (pct / 100) * circumference;
 
-  const canReach = (target: 1 | 2 | 3 | 4) =>
-    target === 1 || canContinueStep1 || target <= step;
+  const canReach = (target: 1 | 2 | 3) =>
+    target <= step || (canContinueStep1 && (target === 2 || canContinueStep2));
 
   return (
     <div className="mt-5">
       {/* Compact Mobile Step Header with Animated SVG Circular Ring */}
-      <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-[#121215] p-3.5 sm:hidden">
+      <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-surface p-3.5 sm:hidden">
         <div className="flex items-center gap-3">
           <div className="relative flex h-10 w-10 shrink-0 items-center justify-center">
             <svg viewBox="0 0 38 38" className="h-10 w-10 -rotate-90">
@@ -76,18 +74,18 @@ export default function WizardStepper({
                 strokeLinecap="round"
                 strokeDasharray={circumference}
                 strokeDashoffset={dashOffset}
-                className="transition-all duration-500 ease-out"
+                className="transition-[color,background-color,border-color,opacity,transform,box-shadow] duration-500 ease-out"
               />
             </svg>
-            <span className="absolute font-mono text-[11px] font-bold text-zinc-100">
-              {step}/4
+            <span className="absolute font-mono text-xs font-bold text-zinc-100">
+              {step}/{WIZARD_STEPS.length}
             </span>
           </div>
           <div>
             <div className="text-xs font-semibold text-zinc-100">
               {currentMeta.shortTitle}
             </div>
-            <div className="text-[11px] text-zinc-400">
+            <div className="text-xs text-zinc-400">
               {currentMeta.subtitle}
             </div>
           </div>
@@ -103,7 +101,7 @@ export default function WizardStepper({
                 disabled={!reachable}
                 aria-label={`Go to ${s.shortTitle}`}
                 onClick={() => reachable && onSelectStep(s.id)}
-                className={`h-2.5 rounded-full transition-all ${
+                className={`h-2.5 rounded-full transition-[color,background-color,border-color,opacity,transform,box-shadow] ${
                   step === s.id
                     ? "w-6 bg-emerald-400"
                     : step > s.id
@@ -116,8 +114,8 @@ export default function WizardStepper({
         </div>
       </div>
 
-      {/* Tablet & Desktop 4-Step Connected Stepper */}
-      <div className="hidden grid-cols-4 gap-2 sm:grid">
+      {/* Tablet & Desktop Connected Stepper */}
+      <div className="hidden grid-cols-3 gap-2 sm:grid">
         {WIZARD_STEPS.map((s) => {
           const isCompleted = step > s.id;
           const isCurrent = step === s.id;
@@ -128,14 +126,14 @@ export default function WizardStepper({
               type="button"
               disabled={!reachable}
               onClick={() => reachable && onSelectStep(s.id)}
-              className={`flex flex-col justify-between rounded-xl border px-3.5 py-2.5 text-left transition-all ${
+              className={`flex flex-col justify-between rounded-xl border px-3.5 py-2.5 text-left transition-[color,background-color,border-color,opacity,transform,box-shadow] ${
                 isCurrent
                   ? "border-emerald-500/50 bg-emerald-500/[0.08] text-zinc-50"
                   : isCompleted
-                    ? "border-zinc-800 bg-[#121215] text-emerald-400 hover:border-zinc-700 cursor-pointer"
+                    ? "border-zinc-800 bg-surface text-emerald-400 hover:border-zinc-700 cursor-pointer"
                     : reachable
-                      ? "border-zinc-800/80 bg-[#0d0d11] text-zinc-400 hover:border-zinc-700 cursor-pointer"
-                      : "border-zinc-800/60 bg-[#0b0b0e] text-zinc-600 cursor-not-allowed"
+                      ? "border-zinc-800/80 bg-sunken text-zinc-400 hover:border-zinc-700 cursor-pointer"
+                      : "border-zinc-800/60 bg-canvas text-zinc-600 cursor-not-allowed"
               }`}
             >
               <div className="flex items-center justify-between gap-2">
@@ -146,7 +144,7 @@ export default function WizardStepper({
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
                 )}
               </div>
-              <span className="mt-0.5 truncate text-[11px] text-zinc-400">
+              <span className="mt-0.5 truncate text-xs text-zinc-400">
                 {s.subtitle}
               </span>
             </button>

@@ -42,7 +42,7 @@ const STATE_MAP: Record<DeploymentState, DeploymentStateDescriptor> = {
     progressPct: 8,
     headline: "Preparing your deployment workspace",
     explanation:
-      "Your repository is queued for isolated checkout and static syntax analysis. No manual action is required.",
+      "Your repository is in the queue. AgentCloud will copy it into a safe workspace and check the code. Nothing for you to do yet.",
     badgeLabel: "Queued",
     accent: "blue",
     scene: "ast-scan",
@@ -60,7 +60,7 @@ const STATE_MAP: Record<DeploymentState, DeploymentStateDescriptor> = {
     progressPct: 10,
     headline: "Preparing your deployment workspace",
     explanation:
-      "Your repository snapshot is registered and queued for isolated checkout and static analysis.",
+      "Your repository is registered and waiting to be copied and checked.",
     badgeLabel: "Queued",
     accent: "blue",
     scene: "ast-scan",
@@ -78,7 +78,7 @@ const STATE_MAP: Record<DeploymentState, DeploymentStateDescriptor> = {
     progressPct: 16,
     headline: "Checking out your Git repository",
     explanation:
-      "Fetching the target branch and commit snapshot into a clean, network-isolated workspace.",
+      "Copying your chosen branch into a clean, isolated workspace.",
     badgeLabel: "Fetching Repo",
     accent: "blue",
     scene: "ast-scan",
@@ -94,10 +94,10 @@ const STATE_MAP: Record<DeploymentState, DeploymentStateDescriptor> = {
     stageIndex: 1,
     stepLabel: "Step 1 of 4 · Repository Discovery",
     progressPct: 24,
-    headline: "Resolving project manifests & build plan",
+    headline: "Working out how to build your app",
     explanation:
-      "Inspecting package manifests so dependencies install cleanly inside the container build layer.",
-    badgeLabel: "Manifest Check",
+      "Reading your dependency files so everything installs cleanly during the build.",
+    badgeLabel: "Planning build",
     accent: "blue",
     scene: "ast-scan",
     isTerminal: false,
@@ -109,8 +109,8 @@ const STATE_MAP: Record<DeploymentState, DeploymentStateDescriptor> = {
     progressPct: 30,
     headline: "Scanning framework, ports & readiness checklist",
     explanation:
-      "Statically parsing your codebase AST to detect frameworks, entrypoints, databases, and required app secrets without executing untrusted code.",
-    badgeLabel: "AST Scanning",
+      "Reading your code, without running it, to find your framework, how your app starts, any database, and the secrets it needs.",
+    badgeLabel: "Scanning code",
     accent: "blue",
     scene: "ast-scan",
     isTerminal: false,
@@ -122,7 +122,7 @@ const STATE_MAP: Record<DeploymentState, DeploymentStateDescriptor> = {
     progressPct: 38,
     headline: "Readiness scan complete — preparing container build",
     explanation:
-      "Your stack and entrypoints were identified. Moving into an isolated Docker sandbox to build and verify the service.",
+      "AgentCloud knows how your app starts. Next it builds and tests the app in a safe, isolated environment.",
     badgeLabel: "Scan Complete",
     accent: "blue",
     scene: "ast-scan",
@@ -135,7 +135,7 @@ const STATE_MAP: Record<DeploymentState, DeploymentStateDescriptor> = {
     progressPct: 42,
     headline: "Paused: Add your required application secrets",
     explanation:
-      "Your app references external environment variables. Provide them once—values are encrypted with AES-256-GCM and deployment resumes automatically.",
+      "Your app needs some settings (like API keys). Add them once: they're stored encrypted, and the deployment carries on by itself.",
     badgeLabel: "Needs Secrets",
     accent: "indigo",
     scene: "secrets-vault",
@@ -153,7 +153,7 @@ const STATE_MAP: Record<DeploymentState, DeploymentStateDescriptor> = {
     progressPct: 48,
     headline: "Configuration sealed — launching isolated sandbox",
     explanation:
-      "Dockerfile, runtime network rules, and encrypted environment bindings are ready for container build.",
+      "Everything needed for the build is ready, including your encrypted settings.",
     badgeLabel: "Config Ready",
     accent: "blue",
     scene: "sandbox-enclave",
@@ -164,9 +164,9 @@ const STATE_MAP: Record<DeploymentState, DeploymentStateDescriptor> = {
     stageIndex: 2,
     stepLabel: "Step 2 of 4 · Isolated Sandbox Build",
     progressPct: 54,
-    headline: "Provisioning isolated 512 MB cgroup sandbox",
+    headline: "Preparing a safe test environment",
     explanation:
-      "Allocating a locked container enclave and any required companion database before building your image.",
+      "Setting up an isolated space (and a database, if your app needs one) to build your app in.",
     badgeLabel: "Provisioning",
     accent: "blue",
     scene: "sandbox-enclave",
@@ -179,7 +179,7 @@ const STATE_MAP: Record<DeploymentState, DeploymentStateDescriptor> = {
     progressPct: 64,
     headline: "Building your container image & installing packages",
     explanation:
-      "Compiling layers and installing dependencies inside the sandbox enclave. Live build output streams below.",
+      "Installing dependencies and building your app in the test environment. The build log updates live.",
     badgeLabel: "Building Image",
     accent: "blue",
     scene: "sandbox-enclave",
@@ -195,9 +195,9 @@ const STATE_MAP: Record<DeploymentState, DeploymentStateDescriptor> = {
     stageIndex: 2,
     stepLabel: "Step 2 of 4 · Isolated Sandbox Build",
     progressPct: 74,
-    headline: "Running container smoke tests & HTTP health probes",
+    headline: "Testing that your app starts and responds",
     explanation:
-      "Booting your container inside the sandbox and verifying real HTTP 2xx responses before allowing production traffic.",
+      "Starting your app in the test environment and checking it answers web requests before anyone else can reach it.",
     badgeLabel: "Testing Health",
     accent: "blue",
     scene: "sandbox-enclave",
@@ -210,7 +210,7 @@ const STATE_MAP: Record<DeploymentState, DeploymentStateDescriptor> = {
     progressPct: 68,
     headline: "Issue detected — starting autonomous AI diagnosis",
     explanation:
-      "A build or startup issue was caught safely in the sandbox. AgentCloud is inspecting logs to synthesize a minimal fix.",
+      "A build or startup problem was caught safely in testing. AgentCloud is reading the logs to work out a small fix.",
     badgeLabel: "AI Diagnosing",
     accent: "indigo",
     scene: "ai-remediation",
@@ -228,7 +228,7 @@ const STATE_MAP: Record<DeploymentState, DeploymentStateDescriptor> = {
     progressPct: 72,
     headline: "AI SWE Agent is patching & verifying your configuration",
     explanation:
-      "Generating a minimal Git diff for ports, entrypoints, or Dockerfile setup and re-testing inside the isolated sandbox.",
+      "Making a small change (for example the port or start command) and testing again in the safe environment.",
     badgeLabel: "Auto-Healing",
     accent: "indigo",
     scene: "ai-remediation",
@@ -246,7 +246,7 @@ const STATE_MAP: Record<DeploymentState, DeploymentStateDescriptor> = {
     progressPct: 80,
     headline: "Re-testing AI-patched container in sandbox",
     explanation:
-      "Verifying that the automated patch resolves the failure and passes HTTP 2xx readiness probes.",
+      "Checking that the fix works and your app now responds.",
     badgeLabel: "Verifying Fix",
     accent: "indigo",
     scene: "ai-remediation",
@@ -264,7 +264,7 @@ const STATE_MAP: Record<DeploymentState, DeploymentStateDescriptor> = {
     progressPct: 86,
     headline: "Ready to launch — awaiting your sign-off",
     explanation:
-      "Sandbox tests passed and the container SHA-256 digest is sealed. Approve the gate to promote traffic to production.",
+      "Your app passed testing and this exact build is locked in. Approve it to make it live.",
     badgeLabel: "Awaiting Sign-Off",
     accent: "indigo",
     scene: "gatekeeper-seal",
@@ -281,7 +281,7 @@ const STATE_MAP: Record<DeploymentState, DeploymentStateDescriptor> = {
     progressPct: 88,
     headline: "Sandbox verification passed — promoting to production",
     explanation:
-      "All readiness checks and container probes succeeded. Preparing zero-downtime ingress cutover.",
+      "All checks passed. Getting ready to switch visitors to the new version without downtime.",
     badgeLabel: "Verified",
     accent: "emerald",
     scene: "gatekeeper-seal",
@@ -292,9 +292,9 @@ const STATE_MAP: Record<DeploymentState, DeploymentStateDescriptor> = {
     stageIndex: 4,
     stepLabel: "Step 4 of 4 · Production Edge Routing",
     progressPct: 93,
-    headline: "Routing live traffic & sealing ingress rules",
+    headline: "Connecting your app to its web address",
     explanation:
-      "Binding your verified container to the edge router and running final live endpoint checks.",
+      "Pointing your web address at the tested app and running final checks.",
     badgeLabel: "Deploying",
     accent: "emerald",
     scene: "gatekeeper-seal",
@@ -307,8 +307,8 @@ const STATE_MAP: Record<DeploymentState, DeploymentStateDescriptor> = {
     progressPct: 96,
     headline: "Confirming live HTTP 2xx endpoint health",
     explanation:
-      "Running final live health probes to guarantee your public URL responds cleanly before marking LIVE.",
-    badgeLabel: "Health Probe",
+      "Checking that your public address responds before calling it live.",
+    badgeLabel: "Final check",
     accent: "emerald",
     scene: "live-ingress",
     isTerminal: false,
@@ -320,7 +320,7 @@ const STATE_MAP: Record<DeploymentState, DeploymentStateDescriptor> = {
     progressPct: 100,
     headline: "Your application is live and healthy",
     explanation:
-      "Container passed sandbox verification and live HTTP 2xx health checks. Traffic is actively routed to your endpoint.",
+      "Your app passed testing and its live checks. Visitors are reaching it now.",
     badgeLabel: "Live & Healthy",
     accent: "emerald",
     scene: "live-ingress",
@@ -337,7 +337,7 @@ const STATE_MAP: Record<DeploymentState, DeploymentStateDescriptor> = {
     progressPct: 100,
     headline: "Your application is live and verified",
     explanation:
-      "Zero-downtime deployment complete. Encrypted secrets are mounted and continuous HTTP 2xx health probes are green.",
+      "Deployment complete with no downtime. Your settings are in place and the app keeps passing its health checks.",
     badgeLabel: "Live",
     accent: "emerald",
     scene: "live-ingress",
@@ -350,11 +350,11 @@ const STATE_MAP: Record<DeploymentState, DeploymentStateDescriptor> = {
   },
   STOPPED: {
     stageIndex: 4,
-    stepLabel: "Runtime Paused · Container Stopped",
+    stepLabel: "Paused · App stopped",
     progressPct: 100,
     headline: "Production container is currently stopped",
     explanation:
-      "You can restart the verified container or trigger a fresh deployment at any time.",
+      "You can start the app again or deploy a fresh version at any time.",
     badgeLabel: "Stopped",
     accent: "indigo",
     scene: "sandbox-enclave",
@@ -401,11 +401,11 @@ const STATE_MAP: Record<DeploymentState, DeploymentStateDescriptor> = {
   },
   ERROR: {
     stageIndex: 3,
-    stepLabel: "Needs Attention · Runtime Error",
+    stepLabel: "Needs attention · Unexpected error",
     progressPct: 100,
-    headline: "An unexpected runtime error halted the pipeline",
+    headline: "An unexpected error stopped the deployment",
     explanation:
-      "Inspect the diagnostic summary or re-run the pipeline from a clean sandbox.",
+      "Look at the summary of what went wrong, or start the deployment again from scratch.",
     badgeLabel: "Error",
     accent: "rose",
     scene: "fault-diagnostic",
@@ -422,7 +422,7 @@ const STATE_MAP: Record<DeploymentState, DeploymentStateDescriptor> = {
     progressPct: 100,
     headline: "Stopping active build & tearing down sandbox",
     explanation:
-      "Releasing isolated container and network resources safely.",
+      "Stopping the deployment and cleaning up safely.",
     badgeLabel: "Cancelling",
     accent: "indigo",
     scene: "fault-diagnostic",
@@ -435,7 +435,7 @@ const STATE_MAP: Record<DeploymentState, DeploymentStateDescriptor> = {
     progressPct: 100,
     headline: "Deployment was cancelled",
     explanation:
-      "Sandbox resources were cleaned up. Trigger a redeploy whenever you are ready to resume.",
+      "The deployment was stopped and cleaned up. Deploy again whenever you're ready.",
     badgeLabel: "Cancelled",
     accent: "indigo",
     scene: "fault-diagnostic",

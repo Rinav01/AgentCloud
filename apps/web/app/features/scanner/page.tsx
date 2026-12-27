@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { FolderGit2, Cpu, ShieldAlert, Layers, Terminal, Code2, Network, FileCode } from "lucide-react";
+import { Terminal, Code2, Network } from "lucide-react";
 import InteractiveFeatureWorkbench from "@/components/features/InteractiveFeatureWorkbench";
 import AstScannerGraphic from "@/components/graphics/AstScannerGraphic";
 
@@ -10,75 +10,65 @@ export default function ScannerFeaturePage() {
     {
       id: "manifest-discovery",
       number: "01",
-      title: "Dependency Manifest Discovery",
-      summary: "Automatically detects project manifests across Python, Node.js, and Golang.",
-      details:
-        "Parses pyproject.toml, package.json, requirements.txt, and go.mod to extract exact package versions, lockfiles, and required system C-bindings without invoking user scripts.",
-      tags: ["pyproject.toml", "package.json", "lockfile", "AST"],
+      title: "Find the manifests",
+      summary: "Locates package manifests and lockfiles for Python, Node.js, Go and Rust.",
+      details: "Reads files like requirements.txt, pyproject.toml, package.json, go.mod and Cargo.toml to learn the language, dependencies and install command.",
+      tags: ["requirements.txt", "package.json", "go.mod", "Cargo.toml"],
     },
     {
       id: "ast-traversal",
       number: "02",
-      title: "AST Syntax Tree Traversal",
-      summary: "Walks the abstract syntax tree to identify framework instantiations and entrypoints.",
-      details:
-        "Uses Python AST visitors and TypeScript tree-sitter parsers to locate FastAPI() / Express() instantiations, server routes, app listeners, and CLI entrypoint commands (e.g. uvicorn main:app).",
-      tags: ["FastAPI", "Next.js", "Express", "Flask"],
+      title: "Identify the framework and entrypoint",
+      summary: "Recognises how your app starts, for example app = FastAPI() served by uvicorn main:app.",
+      details: "Supports FastAPI, Django, Flask, Express, NestJS, Next.js, Koa, Gin, Fiber, Echo and Axum, and uses your Dockerfile when there is one.",
+      tags: ["FastAPI", "Express", "Next.js", "Gin"],
     },
     {
       id: "port-extraction",
       number: "03",
-      title: "Port & Protocol Extraction",
-      summary: "Resolves container port discrepancies between Dockerfile EXPOSE and server bindings.",
-      details:
-        "Detects port arguments in app.listen(3000) or uvicorn.run(port=8000), cross-referencing with Dockerfile EXPOSE instructions to eliminate unreachable container port mismatches.",
-      tags: ["EXPOSE 8000", "PORT 3000", "TCP/HTTP"],
+      title: "Work out the port",
+      summary: "Matches the port your server listens on with the one the container exposes.",
+      details: "A port mismatch is one of the most common reasons a container builds but never answers. The scanner catches it before the build starts.",
+      tags: ["EXPOSE 8000", "app.listen(3000)"],
     },
     {
       id: "secret-audit",
       number: "04",
-      title: "Secret & Environment Audit",
-      summary: "Audits os.environ lookups against declared environment keys to prevent runtime crash-loops.",
-      details:
-        "Scans for mandatory process.env and os.getenv() invocations to flag missing database URIs, API keys, and JWT secrets before any compute or container build starts.",
-      tags: ["os.environ", "JWT_SECRET", "DATABASE_URL"],
+      title: "List the secrets you need",
+      summary: "Finds the environment variables your code reads, so you are only asked for those.",
+      details: "Looks for os.getenv, os.environ and process.env lookups and flags any without a value, such as DATABASE_URL or JWT_SECRET.",
+      tags: ["os.getenv", "process.env", "DATABASE_URL"],
     },
   ];
 
   const quickSpecs = [
-    { label: "Scan Time", value: "<240ms", icon: Cpu },
-    { label: "Supported", value: "6+ Stacks", icon: Layers },
-    { label: "Exec Risk", value: "0% (Static)", icon: ShieldAlert },
+    { label: "Languages", value: "Python, Node.js, Go, Rust" },
+    { label: "Detects", value: "Framework, entrypoint, port" },
+    { label: "Flags", value: "Missing secrets" },
   ];
 
   const tabs = [
     {
       id: "visual-radar",
-      label: "Visual AST Radar",
+      label: "Overview",
       icon: Network,
-      badge: "LIVE",
       content: (
-        <div className="flex flex-col items-center justify-center py-6">
-          <div className="w-full max-w-md rounded-lg border border-zinc-800 bg-[#09090c] p-6 shadow-inner">
-            <div className="flex items-center justify-between pb-3 mb-4 border-b border-zinc-800/80 font-mono text-[11px]">
-              <span className="text-blue-400 font-semibold flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-blue-400 animate-ping" />
-                AST_SYNTAX_SCAN_STREAM
-              </span>
-              <span className="text-zinc-500">NODES: 28</span>
-            </div>
-            <AstScannerGraphic />
-            <div className="mt-4 pt-3 border-t border-zinc-800/80 flex items-center justify-between font-mono text-[10px] text-zinc-400">
-              <span>ROOT: module(main.py)</span>
-              <span className="text-emerald-400">STATUS: PARSED_CLEAN</span>
-            </div>
+        <div className="mx-auto w-full max-w-md py-4 font-sans">
+          <div className="mb-5 flex items-center justify-between text-xs">
+            <span className="text-zinc-300">Scanning main.py</span>
+            <span className="text-zinc-500">28 nodes</span>
+          </div>
+          <AstScannerGraphic />
+          <div className="mt-5 flex items-center justify-between border-t border-line-subtle pt-4 text-xs">
+            <span className="font-mono text-zinc-500">Entry: main.py</span>
+            <span className="text-success">Parsed</span>
           </div>
         </div>
       ),
     },
     {
       id: "ast-syntax-tree",
-      label: "Parsed AST Syntax JSON",
+      label: "Report",
       icon: Code2,
       content: (
         <div className="space-y-1 font-mono text-xs">
@@ -129,7 +119,7 @@ export default function ScannerFeaturePage() {
     },
     {
       id: "telemetry-log",
-      label: "Live Telemetry Log",
+      label: "Scan log",
       icon: Terminal,
       content: (
         <div className="space-y-1 font-mono text-xs">
@@ -163,17 +153,12 @@ export default function ScannerFeaturePage() {
   return (
     <InteractiveFeatureWorkbench
       phaseNumber="01"
-      phaseBadge="PHASE 01 • INGESTION & STATIC ANALYSIS"
-      accentColor="cyan"
-      title="AST & Dependency Scanner"
-      description="AgentCloud performs deep static analysis of your repository's Abstract Syntax Tree (AST), parsing framework configs, exposed service ports, database connection requirements, and secret tokens before provisioning any compute."
+      title="Repository scanner"
+      description="Before anything is built, AgentCloud reads your repository to work out what it is, how it starts and what it needs to run. You see the result as a short report before the build begins."
       steps={steps}
       tabs={tabs}
       quickSpecs={quickSpecs}
-      nextLink={{
-        title: "02. Ephemeral Sandboxes",
-        href: "/features/sandbox",
-      }}
+      nextLink={{ title: "Isolated sandboxes", href: "/features/sandbox" }}
     />
   );
 }

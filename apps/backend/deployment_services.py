@@ -1301,15 +1301,18 @@ class AgentCloudDeploymentServices:
         image: str,
         database_url: str,
         db_network: str | None = None,
+        *,
+        run_seed: bool = False,
     ) -> dict[str, Any]:
         net = db_network or _DB_NETWORKS.get(deployment.id)
-        self._log(deployment.id, "[DB:MIGRATE] Applying Prisma schema migrations / db push + seed...")
+        self._log(deployment.id, f"[DB:MIGRATE] Applying Prisma schema{' and seed data' if run_seed else ''}...")
         res = await asyncio.to_thread(
             self.client.migrate_database,
             deployment.id,
             image,
             database_url,
             db_network=net,
+            run_seed=run_seed,
         )
         self._log_lines(
             deployment.id,

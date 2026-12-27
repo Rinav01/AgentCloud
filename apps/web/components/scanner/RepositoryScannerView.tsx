@@ -26,6 +26,9 @@ import {
   EvidenceSunburst,
 } from "@/components/services/RepositoryScannerDAG";
 import type { ScannerAnalysisResult } from "@/lib/services/serviceSimStore";
+import { deployedCommit, shortCommit } from "@/lib/deployment/revision";
+import { toFriendlyError } from "@/lib/errors/friendlyError";
+import ScanBlockNotices from "@/components/scanner/ScanBlockNotices";
 
 interface RepositoryScannerViewProps {
   deploymentId: string;
@@ -33,6 +36,20 @@ interface RepositoryScannerViewProps {
   scanReport?: ScanReport | null;
   onRefresh?: () => void;
   onSecretsUpdated?: () => void;
+  /** Opens the sign-off dialog. A deployment awaiting approval is never approved from here. */
+  onOpenApprovalGate?: () => void;
+  /**
+   * Secrets still missing right now, from the secrets endpoint. The scan report is a
+   * snapshot from scan time, so this wins when given (it changes as secrets are saved).
+   */
+  missingSecrets?: string[];
+  /** Set when the caller already shows ScanBlockNotices above this view. */
+  hideBlockNotices?: boolean;
+  /**
+   * Hide the state buttons (secrets, skip database, approve, retry) when the page's
+   * next-action bar and secrets form already offer them. Re-scan stays.
+   */
+  hideStateActions?: boolean;
 }
 
 export default function RepositoryScannerView({
@@ -41,6 +58,10 @@ export default function RepositoryScannerView({
   scanReport,
   onRefresh,
   onSecretsUpdated,
+  onOpenApprovalGate,
+  missingSecrets,
+  hideBlockNotices = false,
+  hideStateActions = false,
 }: RepositoryScannerViewProps) {
   const [filter, setFilter] = useState<"ALL" | "BLOCKER" | "WARNING" | "INFO">("ALL");
   const [selectedIssue, setSelectedIssue] = useState<ReadinessIssue | null>(null);
@@ -52,6 +73,7 @@ export default function RepositoryScannerView({
   const [secretErrorMsg, setSecretErrorMsg] = useState("");
   const [isScanning, setIsScanning] = useState(false);
   const [isPromoting, setIsPromoting] = useState(false);
+  const [promoteError, setPromoteError] = useState<string | null>(null);
   const [isSkippingDb, setIsSkippingDb] = useState(false);
   const [autoFixingId, setAutoFixingId] = useState<string | null>(null);
   const [expandedHowToId, setExpandedHowToId] = useState<string | null>(null);
@@ -64,6 +86,10 @@ export default function RepositoryScannerView({
       deployment?.state === "SCANNING");
 
   const curState = String(deployment?.state || "");
+  const blockReason = curState === "BLOCKED" ? deployment?.block_reason || "unknown" : null;
+  // A blocked deployment waiting only for sign-off is an approval wait like any other.
+  const needsSignOff =
+    curState === "AWAITING_APPROVAL" || blockReason === "awaiting_signoff";
   const isPipelineBusy = [
     "QUEUED",
     "REPOSITORIES_UPLOADED",
@@ -82,7 +108,9 @@ export default function RepositoryScannerView({
     deployment.state !== "RUNNING" &&
     deployment.state !== "LIVE" &&
     !isPipelineBusy &&
-    (!isPendingScan || curState === "BLOCKED")
+    (!isPendingScan || curState === "BLOCKED") &&
+    // Without a sign-off dialog to open, hide the button rather than approve blind.
+    (!needsSignOff || Boolean(onOpenApprovalGate))
   );
 
   const repoName =
@@ -91,8 +119,8 @@ export default function RepositoryScannerView({
     "Repository";
   const commitSha =
     scanReport?.commit_sha ||
-    deployment?.initial_commit_sha?.slice(0, 7) ||
-    "latest";
+    shortCommit(deployedCommit(deployment)) ||
+    "pending";
 
   // Dynamic live report object (no hardcoded demo-service)
   const report: ScanReport = scanReport || {
@@ -118,6 +146,25 @@ export default function RepositoryScannerView({
         10,
         Math.min(99, 100 - report.blocking_count * 25 - report.warning_count * 10)
       );
+
+  const isFailedRun = curState === "FAILED" || curState === "ERROR";
+  const scanEnv = report.raw_analysis?.environment;
+  const missingKeys: string[] =
+    missingSecrets ??
+    (scanEnv?.missing_secrets && scanEnv.missing_secrets.length > 0
+      ? scanEnv.missing_secrets
+      : scanEnv?.missing_variables || []);
+  const liveMissingCount = missingKeys.length;
+  const warningsText = `${report.warning_count} non-blocking warning${report.warning_count === 1 ? "" : "s"}`;
+  const readiness: { tone: "good" | "bad" | "wait"; title: string; detail: string } = isPendingScan
+    ? { tone: "wait", title: "Scan Queued", detail: "Waiting for the scan" }
+    : report.blocking_count > 0
+      ? { tone: "bad", title: `${report.blocking_count} Blockers`, detail: warningsText + " also found" }
+      : isFailedRun
+        ? { tone: "bad", title: "Scan passed, deploy failed", detail: "The code scan found no blockers, but the build or health check failed" }
+        : liveMissingCount > 0
+          ? { tone: "wait", title: "Waiting for secrets", detail: `${liveMissingCount} required secret${liveMissingCount === 1 ? "" : "s"} still missing` }
+          : { tone: "good", title: "Ready to Deploy", detail: `${warningsText} detected` };
 
   const analysisData: ScannerAnalysisResult = useMemo(() => {
     type ExtendedComp = NonNullable<
@@ -147,7 +194,7 @@ export default function RepositoryScannerView({
       ? reqVarsRaw.map((v: string | { key?: string }) =>
         typeof v === "string" ? v : v?.key || "ENV_VAR"
       )
-      : ["PORT"];
+      : [];
 
     const isJsOrTs =
       primaryComp?.language?.toLowerCase() === "javascript" ||
@@ -163,49 +210,40 @@ export default function RepositoryScannerView({
       classification: primaryComp?.framework
         ? `${primaryComp.framework} Service`
         : isPendingScan
-          ? "AST Analysis Pending"
+          ? "Scan in progress"
           : "Web Application",
       readiness_score: readinessScore,
       components: {
         backend: {
-          framework: primaryComp?.framework || (isPendingScan ? "Scanning..." : "Express"),
-          language: primaryComp?.language || (isPendingScan ? "Scanning..." : "JavaScript (Node.js)"),
-          confidence: primaryComp?.confidence || 0.95,
-          path: primaryComp?.root || primaryComp?.entry_point || "src/",
-          port: primaryComp?.port || 3000,
+          // Only what the scan found. "Not detected" beats a confident guess
+          // (this used to default to Express/Node at 95% with made-up files).
+          framework: primaryComp?.framework || (isPendingScan ? "Scanning..." : "Not detected"),
+          language: primaryComp?.language || (isPendingScan ? "Scanning..." : "Not detected"),
+          confidence: primaryComp?.confidence ?? 0,
+          path: primaryComp?.root || primaryComp?.entry_point || "Not detected",
+          port: primaryComp?.port ?? null,
           build_cmd:
             primaryComp?.build_command ||
-            (primaryComp?.dockerfile_present
-              ? "docker build -t app ."
-              : isJsOrTs
-                ? "npm install --omit=dev"
-                : "pip install -r requirements.txt"),
+            (primaryComp?.dockerfile_present ? "docker build -t app ." : "Not detected"),
           start_cmd:
             primaryComp?.start_command ||
             (primaryComp?.entry_point
               ? `${isJsOrTs ? "node" : "python"} ${primaryComp.entry_point}`
-              : isJsOrTs
-                ? "node server.js"
-                : "uvicorn main:app"),
+              : "Not detected"),
           evidence: {
-            dependencies:
-              depSignals.length > 0
-                ? depSignals
-                : reqVarKeys.length > 0
-                  ? reqVarKeys.slice(0, 6)
-                  : ["express", "mongoose"],
-            config_files: ["package.json", primaryComp?.root ? `${primaryComp.root}/package.json` : "server.js"],
-            folder_names: [primaryComp?.root || "functions", "src/routes", "src/controllers"],
-            source_files: [primaryComp?.entry_point || "server.js", "src/app.js"],
+            dependencies: depSignals,
+            config_files: [],
+            folder_names: primaryComp?.root ? [primaryComp.root] : [],
+            source_files: primaryComp?.entry_point ? [primaryComp.entry_point] : [],
           },
         },
         frontend: {
           framework: secComp?.framework || "",
           language: secComp?.language || "",
-          confidence: secComp ? 0.9 : 0,
-          path: secComp?.entry_point || "frontend/",
-          port: secComp?.port || 3000,
-          start_cmd: "npm start",
+          confidence: secComp?.confidence ?? 0,
+          path: secComp?.root || secComp?.entry_point || "Not detected",
+          port: secComp?.port ?? null,
+          start_cmd: secComp?.start_command || "Not detected",
           evidence: {
             dependencies: [],
             config_files: [],
@@ -219,18 +257,15 @@ export default function RepositoryScannerView({
         has_docker_compose: false,
         has_nginx_config: false,
         database: dbRaw?.detected
-          ? dbRaw.type ||
-          (dbRaw.engine === "mongodb"
-            ? `MongoDB (${dbRaw.orm_display || "Mongoose"})`
-            : dbRaw.engine_display || dbRaw.engine || "MongoDB")
+          ? dbRaw.type || dbRaw.engine_display || dbRaw.engine || "Detected (type unknown)"
           : "None",
         migration_tool: dbRaw?.detected
-          ? dbRaw.orm_display || dbRaw.orm || "Mongoose ODM"
+          ? dbRaw.orm_display || dbRaw.orm || "Not detected"
           : "None",
       },
       environment_variables: reqVarKeys.map((k) => ({
         key: k,
-        source: "AST Inspection",
+        source: "Code scan",
         required: true,
         has_default: false,
       })),
@@ -252,6 +287,7 @@ export default function RepositoryScannerView({
 
   const handleManualScan = async () => {
     setIsScanning(true);
+    setPromoteError(null);
     try {
       const cur = (deployment?.state || "").toUpperCase();
       if (
@@ -300,7 +336,7 @@ export default function RepositoryScannerView({
         }
       }
     } catch (err) {
-      console.warn("Manual scan trigger error:", err);
+      setPromoteError(`Couldn't start a new scan. ${toFriendlyError(err).message}`);
     } finally {
       setTimeout(() => {
         setIsScanning(false);
@@ -338,11 +374,12 @@ export default function RepositoryScannerView({
 
   const handleSkipDatabaseFromScanner = async () => {
     setIsSkippingDb(true);
+    setPromoteError(null);
     try {
       await deploymentsApi.configureDatabase(deploymentId, "none");
       if (onRefresh) await onRefresh();
     } catch (err) {
-      console.warn("Skip database failed:", err);
+      setPromoteError(`Couldn't skip the database. ${toFriendlyError(err).message}`);
     } finally {
       setIsSkippingDb(false);
     }
@@ -353,16 +390,24 @@ export default function RepositoryScannerView({
       setSecretDrawerOpen(true);
       return;
     }
+    if (needsSignOff) {
+      // Approval needs the review in the sign-off dialog.
+      onOpenApprovalGate?.();
+      return;
+    }
     setIsPromoting(true);
+    setPromoteError(null);
     try {
-      if (curState === "AWAITING_APPROVAL" || curState === "BLOCKED") {
-        await deploymentsApi.approve(deploymentId, "operator");
-      } else if (curState === "FAILED" || curState === "ERROR") {
+      if (curState === "BLOCKED" || curState === "FAILED" || curState === "ERROR") {
+        // Security findings, failed tests and missing builds can't be approved:
+        // the only way forward is to fix the cause and run the pipeline again.
         await deploymentsApi.redeploy(deploymentId);
       } else if (curState === "STOPPED" || curState === "PASSED") {
         await deploymentsApi.start(deploymentId);
       }
       if (onRefresh) await onRefresh();
+    } catch (err) {
+      setPromoteError(err instanceof Error ? err.message : "That didn't work. Please try again.");
     } finally {
       setIsPromoting(false);
     }
@@ -371,7 +416,7 @@ export default function RepositoryScannerView({
   return (
     <div className="space-y-6">
       {/* Top Header Card */}
-      <div className="relative overflow-hidden rounded-xl border border-zinc-800 bg-[#121215] p-6">
+      <div className="relative overflow-hidden rounded-xl border border-zinc-800 bg-surface p-6">
         {/* Subtle Radar sweep animation during active scan */}
         {isScanning && (
           <motion.div
@@ -389,7 +434,7 @@ export default function RepositoryScannerView({
                 <Layers className="h-4 w-4" />
               </span>
               <h2 className="text-xl font-semibold text-zinc-100">Repository Scanner</h2>
-              <span className="rounded-full border border-zinc-800 bg-[#09090b] px-2.5 py-0.5 font-mono text-xs text-zinc-400">
+              <span className="rounded-full border border-zinc-800 bg-canvas px-2.5 py-0.5 font-mono text-xs text-zinc-400">
                 SHA: {report.commit_sha.slice(0, 7)}
               </span>
             </div>
@@ -402,44 +447,48 @@ export default function RepositoryScannerView({
             <button
               onClick={handleManualScan}
               disabled={isScanning || isPromoting}
-              className="inline-flex items-center gap-2 rounded-md border border-zinc-700 bg-zinc-900 px-4 py-2 text-xs font-medium text-zinc-200 transition-all hover:bg-zinc-800 hover:text-white disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-md border border-zinc-700 bg-zinc-900 px-4 py-2 text-xs font-medium text-zinc-200 transition-[color,background-color,border-color,opacity,transform,box-shadow] hover:bg-zinc-800 hover:text-white disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${isScanning ? "animate-spin text-emerald-400" : ""}`} />
               {isScanning ? "Scanning..." : "Re-Scan Repository"}
             </button>
+            {!hideStateActions && (
             <button
               onClick={() => setSecretDrawerOpen(true)}
-              className="inline-flex items-center gap-2 rounded-md bg-zinc-100 px-4 py-2 text-xs font-semibold text-zinc-950 transition-all hover:bg-white"
+              className="inline-flex items-center gap-2 rounded-md bg-zinc-100 px-4 py-2 text-xs font-semibold text-zinc-950 transition-[color,background-color,border-color,opacity,transform,box-shadow] hover:bg-white"
             >
               <KeyRound className="h-3.5 w-3.5" />
               Manage Secrets
             </button>
-            {curState === "AWAITING_SECRETS" && (
+            )}
+            {!hideStateActions && curState === "AWAITING_SECRETS" && (
               <button
                 type="button"
                 data-testid="scanner-skip-db-btn"
                 onClick={handleSkipDatabaseFromScanner}
                 disabled={isSkippingDb}
-                className="inline-flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-200 transition-all hover:bg-amber-500/20 disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-200 transition-[color,background-color,border-color,opacity,transform,box-shadow] hover:bg-amber-500/20 disabled:opacity-50"
               >
                 <Database className="h-3.5 w-3.5" />
                 {isSkippingDb ? "Skipping DB..." : "Skip DB & Continue"}
               </button>
             )}
-            {canContinueToDeployment && (
+            {!hideStateActions && canContinueToDeployment && (
               <button
                 type="button"
                 onClick={handleContinueToDeployment}
                 disabled={isPromoting}
-                className="inline-flex items-center gap-2 rounded-md bg-emerald-500 px-4 py-2 text-xs font-semibold text-zinc-950 transition-all hover:bg-emerald-400 disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-md bg-emerald-500 px-4 py-2 text-xs font-semibold text-zinc-950 transition-[color,background-color,border-color,opacity,transform,box-shadow] hover:bg-emerald-400 disabled:opacity-50"
               >
                 <Rocket className="h-3.5 w-3.5" />
                 {isPromoting
                   ? "Processing..."
                   : curState === "AWAITING_SECRETS"
                     ? "Provide Required Secrets"
-                    : curState === "AWAITING_APPROVAL" || curState === "BLOCKED"
-                      ? "Approve Repairs & Deploy"
+                    : needsSignOff
+                      ? "Review & Approve Deployment"
+                      : curState === "BLOCKED"
+                      ? "Re-run Pipeline"
                       : curState === "FAILED" || curState === "ERROR"
                         ? "Repair & Retry Pipeline"
                         : "Continue to Deployment"}
@@ -448,17 +497,29 @@ export default function RepositoryScannerView({
           </div>
         </div>
 
+        {promoteError && (
+          <div role="alert" className="mt-4 rounded-md border border-rose-500/30 bg-rose-950/20 px-3 py-2 text-xs text-rose-200">
+            {promoteError}
+          </div>
+        )}
+
+        {!hideBlockNotices && (
+          <div className="mt-4 space-y-4 empty:hidden">
+            <ScanBlockNotices deployment={deployment} scanReport={scanReport} />
+          </div>
+        )}
+
         {/* Framework & Runtime Classifications */}
         <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {report.raw_analysis?.components && report.raw_analysis.components.length > 0 ? (
             report.raw_analysis.components.map((comp, idx) => (
               <div
                 key={idx}
-                className="rounded-md border border-zinc-800 bg-[#09090b] p-4 transition-all hover:border-zinc-700"
+                className="rounded-md border border-zinc-800 bg-canvas p-4 transition-[color,background-color,border-color,opacity,transform,box-shadow] hover:border-zinc-700"
               >
                 <div className="flex items-center justify-between text-xs text-zinc-400">
                   <span>Classification</span>
-                  <span className="flex items-center gap-1 font-mono text-[10px] text-emerald-400">
+                  <span className="flex items-center gap-1 font-mono text-xs text-emerald-400">
                     <Server className="h-3 w-3" /> Port {comp.port || 8000}
                   </span>
                 </div>
@@ -471,16 +532,16 @@ export default function RepositoryScannerView({
               </div>
             ))
           ) : (
-            <div className="rounded-md border border-zinc-800 bg-[#09090b] p-4">
+            <div className="rounded-md border border-zinc-800 bg-canvas p-4">
               <div className="flex items-center justify-between text-xs text-zinc-400">
                 <span>Classification</span>
-                <Server className="h-3.5 w-3.5 text-zinc-500" />
+                <Server className="h-3.5 w-3.5 text-zinc-400" />
               </div>
               <div className="mt-2 text-base font-semibold text-zinc-100">
                 {isPendingScan ? "Scanning Repository..." : "Stateless Repository"}
               </div>
-              <div className="mt-1 text-xs text-zinc-500">
-                {isPendingScan ? "AST parser analyzing dependencies" : "Single service"}
+              <div className="mt-1 text-xs text-zinc-400">
+                {isPendingScan ? "Checking dependencies…" : "Single service"}
               </div>
             </div>
           )}
@@ -496,14 +557,9 @@ export default function RepositoryScannerView({
                 orm_display?: string;
               }
               | undefined;
-            const envMeta = report.raw_analysis?.environment;
-            const missingKeys =
-              envMeta?.missing_secrets && envMeta.missing_secrets.length > 0
-                ? envMeta.missing_secrets
-                : envMeta?.missing_variables || [];
             return (
               <>
-                <div className="rounded-md border border-zinc-800 bg-[#09090b] p-4">
+                <div className="rounded-md border border-zinc-800 bg-canvas p-4">
                   <div className="flex items-center justify-between text-xs text-zinc-400">
                     <span>Database Binding</span>
                     <Database className="h-3.5 w-3.5 text-indigo-400" />
@@ -529,7 +585,7 @@ export default function RepositoryScannerView({
                 </div>
 
                 {/* Secrets Status */}
-                <div className="rounded-md border border-zinc-800 bg-[#09090b] p-4">
+                <div className="rounded-md border border-zinc-800 bg-canvas p-4">
                   <div className="flex items-center justify-between text-xs text-zinc-400">
                     <span>Environment Variables</span>
                     <KeyRound className="h-3.5 w-3.5 text-indigo-400" />
@@ -543,38 +599,37 @@ export default function RepositoryScannerView({
                   </div>
                   <div className="mt-1 text-xs text-indigo-300/80 truncate">
                     {missingKeys.join(", ") ||
-                      (isPendingScan ? "Pending AST scan" : "No required secrets pending")}
+                      (isPendingScan ? "Waiting for the scan" : "No required secrets pending")}
                   </div>
                 </div>
               </>
             );
           })()}
 
-          {/* Overall Readiness */}
-          <div className="rounded-md border border-zinc-800 bg-[#09090b] p-4">
+          {/* Overall Readiness: the scan's verdict, overridden by what happened since. */}
+          <div className="rounded-md border border-zinc-800 bg-canvas p-4">
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Readiness State</span>
-              {report.blocking_count === 0 ? (
+              {readiness.tone === "good" ? (
                 <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-              ) : (
+              ) : readiness.tone === "bad" ? (
                 <ShieldAlert className="h-4 w-4 text-rose-400" />
+              ) : (
+                <ShieldAlert className="h-4 w-4 text-amber-400" />
               )}
             </div>
             <div
-              className={`mt-2 text-base font-semibold ${report.blocking_count === 0 ? "text-emerald-400" : "text-rose-400"
+              data-testid="scanner-readiness-state"
+              className={`mt-2 text-base font-semibold ${readiness.tone === "good"
+                ? "text-emerald-400"
+                : readiness.tone === "bad"
+                  ? "text-rose-400"
+                  : "text-amber-300"
                 }`}
             >
-              {isPendingScan
-                ? "Scan Queued"
-                : report.blocking_count === 0
-                  ? "Ready to Deploy"
-                  : `${report.blocking_count} Blockers`}
+              {readiness.title}
             </div>
-            <div className="mt-1 text-xs text-zinc-400">
-              {isPendingScan
-                ? "Awaiting AST analyzer result"
-                : `${report.warning_count} non-blocking warnings detected`}
-            </div>
+            <div className="mt-1 text-xs text-zinc-400">{readiness.detail}</div>
           </div>
         </div>
       </div>
@@ -587,25 +642,31 @@ export default function RepositoryScannerView({
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-4 rounded-xl border border-zinc-800 bg-[#121215] p-5 flex flex-col justify-between">
+        <div className="lg:col-span-4 rounded-xl border border-zinc-800 bg-surface p-5 flex flex-col justify-between">
           <div>
-            <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
+            <span className="text-xs font-mono uppercase tracking-wider text-zinc-400">
               Readiness Telemetry
             </span>
             <h4 className="text-sm font-semibold text-zinc-100 mt-0.5">
               Deployment Readiness Score
             </h4>
           </div>
-          <ReadinessGauge
-            value={readinessScore}
-            ghost={null}
-          />
+          {isPendingScan ? (
+            <p data-testid="readiness-score-pending" className="py-10 text-center text-xs text-zinc-400">
+              The score appears when the scan finishes.
+            </p>
+          ) : (
+            <ReadinessGauge
+              value={readinessScore}
+              ghost={null}
+            />
+          )}
         </div>
 
-        <div className="lg:col-span-8 rounded-xl border border-zinc-800 bg-[#121215] p-5">
+        <div className="lg:col-span-8 rounded-xl border border-zinc-800 bg-surface p-5">
           <div className="mb-3">
-            <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
-              AST &amp; Manifest Signals
+            <span className="text-xs font-mono uppercase tracking-wider text-zinc-400">
+              What the scan found
             </span>
             <h4 className="text-sm font-semibold text-zinc-100 mt-0.5">
               Multi-Channel Evidence Sunburst
@@ -622,18 +683,18 @@ export default function RepositoryScannerView({
         report.raw_analysis.readiness.checklist.length > 0 && (
           <div
             data-testid="readiness-checklist"
-            className="rounded-xl border border-zinc-800 bg-[#121215] p-6 space-y-4"
+            className="rounded-xl border border-zinc-800 bg-surface p-6 space-y-4"
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
+                <span className="text-xs font-mono uppercase tracking-wider text-zinc-400">
                   Preflight Verification
                 </span>
                 <h3 className="text-base font-semibold text-zinc-100 mt-0.5">
                   Readiness Checklist
                 </h3>
               </div>
-              <span className="rounded-full border border-zinc-800 bg-[#09090b] px-3 py-1 font-mono text-xs text-zinc-300">
+              <span className="rounded-full border border-zinc-800 bg-canvas px-3 py-1 font-mono text-xs text-zinc-300">
                 {
                   report.raw_analysis.readiness.checklist.filter(
                     (c) => c.status === "pass"
@@ -649,7 +710,7 @@ export default function RepositoryScannerView({
               </div>
             )}
 
-            <div className="divide-y divide-zinc-800/80 rounded-lg border border-zinc-800 bg-[#09090b]">
+            <div className="divide-y divide-zinc-800/80 rounded-lg border border-zinc-800 bg-canvas">
               {report.raw_analysis.readiness.checklist.map((item) => {
                 const isHowToOpen = expandedHowToId === item.id;
                 return (
@@ -669,7 +730,7 @@ export default function RepositoryScannerView({
                               {item.label}
                             </span>
                             <span
-                              className={`rounded px-1.5 py-0.5 font-mono text-[10px] uppercase ${item.status === "pass"
+                              className={`rounded px-1.5 py-0.5 font-mono text-xs uppercase ${item.status === "pass"
                                 ? "bg-emerald-500/15 text-emerald-300"
                                 : item.status === "warn"
                                   ? "bg-amber-500/15 text-amber-300"
@@ -744,7 +805,7 @@ export default function RepositoryScannerView({
                     </div>
 
                     {isHowToOpen && item.how_to_fix && (
-                      <div className="ml-7 rounded-md border border-zinc-800 bg-[#121215] px-3 py-2 text-xs text-zinc-300">
+                      <div className="ml-7 rounded-md border border-zinc-800 bg-surface px-3 py-2 text-xs text-zinc-300">
                         {item.how_to_fix}
                       </div>
                     )}
@@ -756,21 +817,21 @@ export default function RepositoryScannerView({
         )}
 
       {/* Filter Tabs & Issue List */}
-      <div className="rounded-xl border border-zinc-800 bg-[#121215] p-6">
+      <div className="rounded-xl border border-zinc-800 bg-surface p-6">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-4">
           <div className="flex items-center gap-2">
             {(["ALL", "BLOCKER", "WARNING", "INFO"] as const).map((tab) => (
               <button
                 key={tab}
                 onClick={() => setFilter(tab)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-all ${filter === tab
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-[color,background-color,border-color,opacity,transform,box-shadow] ${filter === tab
                   ? "bg-white/10 text-white shadow-sm"
                   : "text-gray-400 hover:bg-white/[0.04] hover:text-gray-200"
                   }`}
               >
                 {tab}
                 {tab === "BLOCKER" && report.blocking_count > 0 && (
-                  <span className="ml-1.5 rounded-full bg-rose-500/20 px-1.5 py-0.2 font-mono text-[10px] text-rose-300">
+                  <span className="ml-1.5 rounded-full bg-rose-500/20 px-1.5 py-0.2 font-mono text-xs text-rose-300">
                     {report.blocking_count}
                   </span>
                 )}
@@ -790,10 +851,10 @@ export default function RepositoryScannerView({
               <div className="text-sm font-semibold text-zinc-200">
                 {isPendingScan ? "Scan In Progress" : "No Issues Detected"}
               </div>
-              <p className="mt-1 text-zinc-500">
+              <p className="mt-1 text-zinc-400">
                 {isPendingScan
-                  ? "Repository AST analysis is actively processing..."
-                  : "All AST, manifest, and environment checks passed without blockers."}
+                  ? "Scanning your repository…"
+                  : "All checks passed. Nothing blocks deployment."}
               </p>
             </div>
           )}
@@ -805,11 +866,11 @@ export default function RepositoryScannerView({
               initial={{ opacity: 0, y: 4 }}
               animate={{ opacity: 1, y: 0 }}
               onClick={() => setSelectedIssue(selectedIssue?.id === issue.id ? null : issue)}
-              className={`cursor-pointer rounded-xl border p-4 transition-all ${issue.deployment_blocking
+              className={`cursor-pointer rounded-xl border p-4 transition-[color,background-color,border-color,opacity,transform,box-shadow] ${issue.deployment_blocking
                 ? "border-rose-500/30 bg-rose-950/[0.08] hover:border-rose-500/50"
                 : issue.severity === "warning"
                   ? "border-indigo-500/20 bg-indigo-950/[0.08] hover:border-indigo-500/40"
-                  : "border-white/[0.08] bg-[#0c0e14] hover:border-white/[0.15]"
+                  : "border-white/[0.08] bg-sunken hover:border-white/[0.15]"
                 }`}
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -829,18 +890,18 @@ export default function RepositoryScannerView({
                         {issue.id}
                       </span>
                       {issue.deployment_blocking && (
-                        <span className="rounded bg-rose-500/20 px-2 py-0.5 font-mono text-[10px] font-semibold text-rose-300">
+                        <span className="rounded bg-rose-500/20 px-2 py-0.5 font-mono text-xs font-semibold text-rose-300">
                           BLOCKER
                         </span>
                       )}
                       {issue.remediable_by_agent && (
-                        <span className="inline-flex items-center gap-1 rounded bg-emerald-500/20 px-2 py-0.5 font-mono text-[10px] font-medium text-emerald-300">
+                        <span className="inline-flex items-center gap-1 rounded bg-emerald-500/20 px-2 py-0.5 font-mono text-xs font-medium text-emerald-300">
                           <Sparkles className="h-2.5 w-2.5" />
                           AI Remediable
                         </span>
                       )}
                       {issue.component && (
-                        <span className="rounded bg-white/[0.06] px-2 py-0.5 text-[10px] text-gray-300">
+                        <span className="rounded bg-white/[0.06] px-2 py-0.5 text-xs text-gray-300">
                           {issue.component}
                         </span>
                       )}
@@ -882,7 +943,7 @@ export default function RepositoryScannerView({
                     <ul className="mt-2 space-y-1 text-xs text-gray-300">
                       {issue.actions?.map((action, aidx) => (
                         <li key={aidx} className="flex items-center gap-2">
-                          <span className="h-1.5 w-1.5 rounded-full bg-blue-400" />
+                          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-blue-400" />
                           {action}
                         </li>
                       ))}
@@ -909,7 +970,7 @@ export default function RepositoryScannerView({
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
-              className="w-full max-w-md rounded-xl border border-zinc-800 bg-[#121215] p-6 shadow-2xl"
+              className="w-full max-w-md rounded-xl border border-zinc-800 bg-surface p-6 shadow-2xl"
             >
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 text-base font-semibold text-zinc-100">
@@ -941,26 +1002,28 @@ export default function RepositoryScannerView({
 
               <form onSubmit={handleSubmitSecret} className="mt-4 space-y-4">
                 <div>
-                  <label className="block text-xs font-medium text-zinc-300">Key Name</label>
+                  <label htmlFor="scanner-secret-key" className="block text-xs font-medium text-zinc-300">Key Name</label>
                   <input
+                    id="scanner-secret-key"
                     type="text"
                     required
                     placeholder="e.g. DATABASE_URL"
                     value={secretKey}
                     onChange={(e) => setSecretKey(e.target.value.toUpperCase())}
-                    className="mt-1 w-full rounded-md border border-zinc-800 bg-[#09090b] px-3 py-2 text-sm text-zinc-100 placeholder-zinc-500 outline-none focus:border-zinc-600"
+                    className="mt-1 w-full rounded-md border border-zinc-800 bg-canvas px-3 py-2 text-sm text-zinc-100 placeholder-zinc-500 outline-none focus:border-zinc-600"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-zinc-300">Value</label>
+                  <label htmlFor="scanner-secret-value" className="block text-xs font-medium text-zinc-300">Value</label>
                   <textarea
+                    id="scanner-secret-value"
                     required
                     placeholder="postgresql://user:pass@localhost:5432/db"
                     value={secretValue}
                     onChange={(e) => setSecretValue(e.target.value)}
                     rows={3}
-                    className="mt-1 w-full rounded-md border border-zinc-800 bg-[#09090b] px-3 py-2 text-sm font-mono text-zinc-100 placeholder-zinc-500 outline-none focus:border-zinc-600"
+                    className="mt-1 w-full rounded-md border border-zinc-800 bg-canvas px-3 py-2 text-sm font-mono text-zinc-100 placeholder-zinc-500 outline-none focus:border-zinc-600"
                   />
                 </div>
 

@@ -36,8 +36,8 @@ export function SandboxDiffViewer({ diffText }: { diffText: string }) {
   if (files.length === 0) return null;
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 rounded-lg border border-zinc-800 bg-[#09090b] overflow-hidden shadow-inner">
-      <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-zinc-800 p-3 space-y-1.5 bg-[#121215]">
+    <div className="grid grid-cols-1 lg:grid-cols-12 rounded-lg border border-zinc-800 bg-canvas overflow-hidden shadow-inner">
+      <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-zinc-800 p-3 space-y-1.5 bg-surface">
         <div className="flex items-center justify-between px-2 py-1 text-[11px] font-mono uppercase tracking-wider text-zinc-400">
           <span>Synthesized Files</span>
           <span className="rounded bg-zinc-800 px-1.5 py-0.2 text-[10px] text-zinc-300">
@@ -55,7 +55,7 @@ export function SandboxDiffViewer({ diffText }: { diffText: string }) {
               className={`w-full text-left rounded border p-2.5 transition-colors cursor-pointer ${
                 isSel
                   ? 'border-emerald-500/60 bg-emerald-500/10 shadow-sm'
-                  : 'border-zinc-800/80 bg-[#09090b] hover:border-zinc-700'
+                  : 'border-zinc-800/80 bg-canvas hover:border-zinc-700'
               }`}
             >
               <div className="flex items-center gap-2">
@@ -85,7 +85,7 @@ export function SandboxDiffViewer({ diffText }: { diffText: string }) {
         })}
       </div>
 
-      <div className="lg:col-span-8 p-4 font-mono text-xs overflow-x-auto max-h-[380px] overflow-y-auto space-y-0.5 bg-[#09090b]">
+      <div className="lg:col-span-8 p-4 font-mono text-xs overflow-x-auto max-h-[380px] overflow-y-auto space-y-0.5 bg-canvas">
         {currentFile.lines.map((ln, idx) => {
           let rowClass = 'text-zinc-400';
           if (ln.startsWith('+++') || ln.startsWith('---') || ln.startsWith('index')) {

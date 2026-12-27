@@ -95,7 +95,7 @@ export function ClipPathTabs({
       role="tablist"
       aria-label={ariaLabel}
       className={cn(
-        "relative inline-flex items-center rounded-lg border border-[#24262f] bg-[#09090b] p-1 font-mono text-xs",
+        "relative inline-flex items-center rounded-lg border border-line bg-canvas p-1 font-mono text-xs",
         className
       )}
     >

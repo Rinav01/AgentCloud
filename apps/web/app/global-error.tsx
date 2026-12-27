@@ -16,8 +16,8 @@ export default function GlobalRootError({
 
   return (
     <html lang="en" className="dark">
-      <body className="flex min-h-screen items-center justify-center bg-[#09090b] px-4 text-zinc-100 antialiased">
-        <div className="w-full max-w-md rounded-2xl border border-rose-500/30 bg-[#111216] p-6 text-center shadow-2xl">
+      <body className="flex min-h-screen items-center justify-center bg-canvas px-4 text-zinc-100 antialiased">
+        <div className="w-full max-w-md rounded-2xl border border-rose-500/30 bg-surface p-6 text-center shadow-2xl">
           <div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-400">
             <AlertTriangle className="h-5 w-5" />
           </div>

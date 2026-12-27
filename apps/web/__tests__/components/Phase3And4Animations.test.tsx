@@ -12,54 +12,54 @@ import { MotionEngineProvider } from "@/lib/motion-engine";
 import type { Project } from "@/lib/api/types";
 
 describe("Phase 3 & Phase 4 Complex Animations", () => {
-  it("LandingHero switches framework presets via ClipPathTabs and triggers Simulate Auto-Fix", async () => {
+  it("LandingHero renders the headline, both CTAs and the example deployment timeline", () => {
     render(
       <MotionEngineProvider>
         <LandingHero />
       </MotionEngineProvider>
     );
 
-    expect(screen.getByText("main.py")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/Deploy from GitHub/);
+    expect(screen.getByRole("link", { name: /Deploy a repository/i })).toHaveAttribute("href", "/projects/new");
+    expect(screen.getByRole("link", { name: /See how it works/i })).toHaveAttribute("href", "#how");
 
-    const nextjsTab = screen.getByRole("tab", { name: "Next.js 15" });
-    fireEvent.click(nextjsTab);
-    expect(nextjsTab).toHaveAttribute("aria-selected", "true");
-    expect(await screen.findByText("app/api/route.ts")).toBeInTheDocument();
-
-    const simBtn = screen.getByRole("button", { name: /Simulate Auto-Fix/i });
-    fireEvent.click(simBtn);
-    expect(screen.getByText("Synthesizing...")).toBeInTheDocument();
+    const timeline = screen.getByRole("list", { name: "Example deployment timeline" });
+    expect(timeline.querySelectorAll("li")).toHaveLength(6);
+    expect(screen.getByText(/demo-fastapi\.apps\.agentcloud\.dev/)).toBeInTheDocument();
   });
 
-  it("BentoIntelligence toggles Broken Build / AI Healed via ClipPathTabs and switches OCC nodes", async () => {
-    render(
-      <MotionEngineProvider>
-        <BentoIntelligence />
-      </MotionEngineProvider>
-    );
-
-    expect(screen.getByText("MATCHED ✓")).toBeInTheDocument();
-    const brokenTab = screen.getByRole("tab", { name: "Broken Build" });
-    fireEvent.click(brokenTab);
-    expect(brokenTab).toHaveAttribute("aria-selected", "true");
-    expect(await screen.findByText("MISMATCH ×")).toBeInTheDocument();
-
-    const scanningBtn = screen.getByRole("button", { name: /SCANNING/i });
-    fireEvent.click(scanningBtn);
-    expect(scanningBtn).toBeInTheDocument();
+  it("BentoIntelligence renders the three cards and toggles the repair before/after state", () => {
+    render(<BentoIntelligence />);
+    for (const title of [
+      "Fixes you can read",
+      "Isolated by default",
+      "Watched from first build to long after launch",
+    ]) {
+      expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
+    }
+    expect(screen.getByText("+ EXPOSE 8000")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Before" }));
+    expect(screen.getByText("− EXPOSE 3000")).toBeInTheDocument();
+    expect(screen.getByText("connection refused")).toBeInTheDocument();
   });
 
-  it("PipelineShowcase switches stages 01 -> 04", async () => {
+  it("PipelineShowcase exposes the four steps as tabs and swaps the visual on selection", async () => {
     render(
       <MotionEngineProvider>
         <PipelineShowcase />
       </MotionEngineProvider>
     );
 
-    expect(screen.getByText("STAGE 01")).toBeInTheDocument();
-    const stage4Btn = screen.getByRole("button", { name: /SHA-256 Gate & Ingress/i });
-    fireEvent.click(stage4Btn);
-    expect(await screen.findByText("STAGE 04")).toBeInTheDocument();
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs).toHaveLength(4);
+    expect(tabs[0]).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("Detection report")).toBeInTheDocument();
+
+    const goLive = screen.getByRole("tab", { name: /Go live/i });
+    fireEvent.click(goLive);
+    expect(goLive).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByText(/Ready to deploy/)).toBeInTheDocument();
+    expect(screen.getByRole("tabpanel")).toHaveAttribute("aria-labelledby", goLive.id);
   });
 
   it("ProjectInspector renders SpringCounter % complete and updates cleanly across project swaps", () => {

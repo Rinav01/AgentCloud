@@ -3,147 +3,176 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowRight, LogOut, User } from "lucide-react";
+import { LogOut, Menu, X } from "lucide-react";
 import AgentCloudLogo from "@/components/ui/AgentCloudLogo";
+import { CONTAINER } from "@/components/marketing/Section";
+import { ButtonLink } from "@/components/ui/Button";
 import { useAuth } from "@/context/AuthContext";
 import { authApi } from "@/lib/api/authApi";
+import { cn } from "@/lib/utils";
+
+const NAV_LINKS = [
+  { label: "Product", href: "/features" },
+  { label: "Docs", href: "/docs" },
+  { label: "Status", href: "/status" },
+  { label: "About", href: "/about" },
+];
 
 export default function PublicNavbar() {
   const pathname = usePathname();
   const auth = useAuth();
+  const [scrolled, setScrolled] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuPath, setMenuPath] = useState(pathname);
 
   const displayIdentity = auth.username || auth.email || "Signed in";
 
+  // Close the mobile menu whenever the route changes.
+  if (menuPath !== pathname) {
+    setMenuPath(pathname);
+    setMenuOpen(false);
+  }
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMenuOpen(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menuOpen]);
+
+  const isActive = (href: string) => pathname === href || pathname?.startsWith(`${href}/`);
+
   return (
-    <header className="sticky top-0 z-40 h-14 w-full border-b border-zinc-800 bg-[#09090b]">
-      <div className="mx-auto flex h-full max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-        {/* Brand */}
-        <div className="flex items-center gap-6">
+    <header
+      className={cn(
+        "sticky top-0 z-40 w-full border-b transition-[background-color,border-color] duration-200",
+        scrolled || menuOpen
+          ? "border-line-subtle bg-canvas/85 backdrop-blur-md"
+          : "border-transparent bg-canvas"
+      )}
+    >
+      <div className={cn(CONTAINER, "flex h-14 items-center justify-between")}>
+        <div className="flex items-center gap-8">
           <Link
             href="/"
-            className="group flex items-center gap-2.5 font-semibold tracking-tight text-zinc-100 transition-colors hover:text-white"
+            className="group flex items-center gap-2.5 rounded-md text-zinc-100"
           >
-            <AgentCloudLogo size={30} animation="ambient" />
-            <span className="text-sm font-semibold tracking-tight">
-              AgentCloud
-            </span>
+            <AgentCloudLogo size={26} animation="hover" />
+            <span className="font-heading text-[15px] font-semibold">AgentCloud</span>
           </Link>
 
-          <nav className="hidden items-center gap-1 md:flex">
-            <Link
-              href="/services"
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                pathname === "/services"
-                  ? "text-zinc-100 font-semibold"
-                  : "text-zinc-400 hover:text-zinc-100"
-              }`}
-            >
-              Services Map
-            </Link>
-            <Link
-              href="/features/scanner"
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                pathname?.startsWith("/features")
-                  ? "text-zinc-100 font-semibold"
-                  : "text-zinc-400 hover:text-zinc-100"
-              }`}
-            >
-              Pipeline Specs
-            </Link>
-            <Link
-              href="/features"
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                pathname === "/features"
-                  ? "text-zinc-100 font-semibold"
-                  : "text-zinc-400 hover:text-zinc-100"
-              }`}
-            >
-              Features
-            </Link>
-            <Link
-              href="/docs"
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                pathname === "/docs"
-                  ? "text-zinc-100 font-semibold"
-                  : "text-zinc-400 hover:text-zinc-100"
-              }`}
-            >
-              Docs
-            </Link>
-            <Link
-              href="/status"
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                pathname === "/status"
-                  ? "text-zinc-100 font-semibold"
-                  : "text-zinc-400 hover:text-zinc-100"
-              }`}
-            >
-              Status
-            </Link>
-            <Link
-              href="/about"
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                pathname === "/about"
-                  ? "text-zinc-100 font-semibold"
-                  : "text-zinc-400 hover:text-zinc-100"
-              }`}
-            >
-              About Team
-            </Link>
+          <nav aria-label="Primary" className="hidden items-center gap-1 md:flex">
+            {NAV_LINKS.map((link) => (
+              <Link
+                key={link.href}
+                href={link.href}
+                aria-current={isActive(link.href) ? "page" : undefined}
+                className={cn(
+                  "rounded-md px-3 py-1.5 text-sm transition-colors duration-150",
+                  isActive(link.href) ? "text-zinc-50" : "text-zinc-400 hover:text-zinc-100"
+                )}
+              >
+                {link.label}
+              </Link>
+            ))}
           </nav>
         </div>
 
-        {/* Auth / Workspace CTAs */}
-        <div className="flex items-center gap-2.5 sm:gap-3">
+        <div className="flex items-center gap-2">
           {auth.authenticated ? (
             <>
               <Link
                 href="/profile"
                 data-testid="public-nav-user"
                 title={`Signed in as ${displayIdentity}`}
-                className="hidden items-center gap-1.5 rounded-md border border-[#24262f] bg-[#121215] px-2.5 py-1.5 font-mono text-[11px] text-zinc-300 transition-colors hover:border-[#3b3e4c] hover:text-white sm:inline-flex"
+                className="hidden max-w-[160px] truncate rounded-md px-2.5 py-1.5 text-sm text-zinc-400 transition-colors duration-150 hover:text-zinc-100 sm:inline-block"
               >
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                <User className="h-3 w-3 text-zinc-400" />
-                <span className="max-w-[140px] truncate">{displayIdentity}</span>
-              </Link>
-              <Link
-                href="/projects"
-                data-testid="public-nav-workspace"
-                className="inline-flex h-8 items-center gap-1.5 rounded-md bg-zinc-100 px-3.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-white"
-              >
-                <span>Open Workspace</span>
-                <ArrowRight className="h-3.5 w-3.5" />
+                {displayIdentity}
               </Link>
               <button
                 type="button"
                 data-testid="public-nav-signout"
                 onClick={() => authApi.logout({ notifyBackend: true })}
-                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-800 bg-[#121215] px-2.5 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:text-white cursor-pointer"
+                aria-label="Sign out"
+                title="Sign out"
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-zinc-500 transition-colors duration-150 hover:bg-elevated hover:text-zinc-100"
               >
-                <LogOut className="h-3.5 w-3.5 text-zinc-400" />
-                <span className="hidden sm:inline">Sign out</span>
+                <LogOut className="h-4 w-4" />
               </button>
+              <ButtonLink
+                href="/projects"
+                data-testid="public-nav-workspace"
+                variant="contrast"
+                size="sm"
+              >
+                Open workspace
+              </ButtonLink>
             </>
           ) : (
             <>
               <Link
                 href="/login"
-                className="rounded-md px-3.5 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:text-white"
+                className="hidden rounded-md px-3 py-1.5 text-sm text-zinc-400 transition-colors duration-150 hover:text-zinc-100 sm:inline-block"
               >
-                Sign In
+                Sign in
               </Link>
-              <Link
-                href="/signup"
-                className="inline-flex h-8 items-center gap-1.5 rounded-md bg-zinc-100 px-3.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-white"
-              >
-                <span>Get Started</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
+              <ButtonLink href="/signup" variant="pixel" size="sm">
+                Get started
+              </ButtonLink>
             </>
           )}
+
+          <button
+            type="button"
+            onClick={() => setMenuOpen((v) => !v)}
+            aria-expanded={menuOpen}
+            aria-controls="public-mobile-menu"
+            aria-label={menuOpen ? "Close menu" : "Open menu"}
+            className="ml-1 inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-zinc-400 transition-colors duration-150 hover:bg-elevated hover:text-zinc-100 md:hidden"
+          >
+            {menuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+          </button>
         </div>
       </div>
+
+      {menuOpen && (
+        <nav
+          id="public-mobile-menu"
+          aria-label="Mobile primary"
+          className="border-t border-line-subtle px-4 pb-5 pt-2 sm:px-6 md:hidden"
+        >
+          <ul className="flex flex-col">
+            {NAV_LINKS.map((link) => (
+              <li key={link.href}>
+                <Link
+                  href={link.href}
+                  aria-current={isActive(link.href) ? "page" : undefined}
+                  className={cn(
+                    "block border-b border-line-subtle py-3 text-base",
+                    isActive(link.href) ? "text-zinc-50" : "text-zinc-400"
+                  )}
+                >
+                  {link.label}
+                </Link>
+              </li>
+            ))}
+            {!auth.authenticated && (
+              <li>
+                <Link href="/login" className="block py-3 text-base text-zinc-400">
+                  Sign in
+                </Link>
+              </li>
+            )}
+          </ul>
+        </nav>
+      )}
     </header>
   );
 }

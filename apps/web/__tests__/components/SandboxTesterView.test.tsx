@@ -38,9 +38,31 @@ describe("SandboxTesterView Component", () => {
     expect(screen.getByText("Sandbox Tester")).toBeInTheDocument();
     expect(screen.getByText("sbx-custom-99")).toBeInTheDocument();
     expect(screen.getByText("Port 8000")).toBeInTheDocument();
-    expect(screen.getByText("HTTP 200 OK")).toBeInTheDocument();
+    // The result reports no HTTP status, so none is invented.
+    expect(screen.getByText("Checks passed (no HTTP status reported)")).toBeInTheDocument();
+    expect(screen.queryByText("HTTP 200 OK")).not.toBeInTheDocument();
     expect(screen.getByText("0.0.0.0:8000")).toBeInTheDocument();
     expect(screen.getByText("Passed All Checks")).toBeInTheDocument();
+  });
+
+  it("shows the HTTP status the probe actually reported", () => {
+    render(
+      <SandboxTesterView
+        deploymentId="dep-1"
+        sandboxId="sbx-custom-99"
+        pipelineState="TESTING"
+        testResult={{ ...mockTestResult, probe_status: "HTTP 204 No Content", probe_status_code: 204 }}
+        logs={customLogs}
+      />
+    );
+    expect(screen.getByText("HTTP 204 No Content")).toBeInTheDocument();
+  });
+
+  it("never claims a port or passing checks when nothing was reported", () => {
+    render(<SandboxTesterView deploymentId="dep-1" pipelineState="RUNNING" logs={[]} />);
+    expect(screen.getByText("Port not reported")).toBeInTheDocument();
+    expect(screen.queryByText("HTTP 200 OK")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Health probes succeeded/)).not.toBeInTheDocument();
   });
 
   it("renders terminal logs and filters by search text", () => {

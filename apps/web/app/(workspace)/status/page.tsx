@@ -120,7 +120,7 @@ export default function PlatformStatusPage() {
           )}
         </div>
 
-        <Card padding="none" className="divide-y divide-[#1e2029]">
+        <Card padding="none" className="divide-y divide-line-subtle">
           {[
             { name: "Control Plane API (/healthz)", state: health },
             { name: "PostgreSQL Database", state: ready?.checks?.database || "unknown" },

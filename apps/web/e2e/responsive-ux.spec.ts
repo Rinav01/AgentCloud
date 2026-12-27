@@ -16,6 +16,9 @@ test.describe("Responsive Deployment Flow UX & Animated SVG Telemetry", () => {
   }) => {
     const depId = "dep-ux-showcase-01";
     let currentState = "BUILDING";
+    // Uncaught errors on any page, including React hydration errors (audit T1).
+    const pageErrors: string[] = [];
+    page.on("pageerror", (err) => pageErrors.push(`${page.url()}: ${err.message}`));
 
     // Intercept client API calls for deterministic multi-stage UX & responsive verification
     await page.route("**/api/projects", async (route) => {
@@ -308,7 +311,9 @@ test.describe("Responsive Deployment Flow UX & Animated SVG Telemetry", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/projects/new", { waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: /Try Demo Repositories/i }).click();
-    await page.getByRole("button", { name: /Dual Repositories/i }).click();
+    // The separate-frontend choice is an opt-in link after the picker (declutter D4).
+    await page.getByRole("button", { name: /My frontend is in a separate repository/i }).click();
+    await expect(page.getByTestId("wizard-topology-blueprint")).toBeVisible();
     await page
       .getByRole("button", { name: /agentcloud\/demo-fastapi/i })
       .first()
@@ -329,14 +334,17 @@ test.describe("Responsive Deployment Flow UX & Animated SVG Telemetry", () => {
       fullPage: false,
     });
 
-    // 3. Deploy Pipeline Console in BUILDING state: Isometric Sandbox SVG + Collapsed Technical Drawer
+    // 3. BUILDING state. Overview owns status and the next action (state card + one-line scan
+    // summary, no stage picture); Pipeline & Logs owns logs (status strip + technical drawer).
     currentState = "BUILDING";
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(`/projects/${depId}/deploy`, { waitUntil: "networkidle" });
+    await page.goto(`/projects/${depId}`, { waitUntil: "networkidle" });
     await expect(page.getByTestId("deployment-progress-hero")).toBeVisible();
-    await expect(
-      page.getByTestId("stage-canvas-sandbox-enclave")
-    ).toBeVisible();
+    await expect(page.getByTestId("scan-summary")).toBeVisible();
+    await expect(page.locator('[data-testid^="stage-canvas-"]')).toHaveCount(0);
+    await page.goto(`/projects/${depId}/deploy`, { waitUntil: "networkidle" });
+    await expect(page.getByTestId("pipeline-status-strip")).toBeVisible();
+    await expect(page.getByTestId("deployment-progress-hero")).toHaveCount(0);
     await expect(page.getByTestId("technical-details-drawer")).toBeVisible();
     await page.screenshot({
       path: path.join(
@@ -385,9 +393,10 @@ test.describe("Responsive Deployment Flow UX & Animated SVG Telemetry", () => {
     await page.goto(`/projects/${depId}/settings`, {
       waitUntil: "networkidle",
     });
-    await expect(
-      page.getByTestId("stage-canvas-secrets-vault")
-    ).toBeVisible();
+    // Nothing is missing in this mock, so the vault picture (which shows "N needed")
+    // stays hidden and the header is one line (declutter D5).
+    await expect(page.getByTestId("secrets-vault-hero")).toBeVisible();
+    await expect(page.getByTestId("stage-canvas-secrets-vault")).toHaveCount(0);
     await expect(page.getByText("••••5432")).toBeVisible();
     await page.screenshot({
       path: path.join(ARTIFACT_SCREENSHOT_DIR, "09-secrets-vault-desktop.png"),
@@ -430,5 +439,7 @@ test.describe("Responsive Deployment Flow UX & Animated SVG Telemetry", () => {
       path: path.join(ARTIFACT_SCREENSHOT_DIR, "12-live-ingress-mobile.png"),
       fullPage: false,
     });
+
+    expect(pageErrors).toEqual([]);
   });
 });

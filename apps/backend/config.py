@@ -2,8 +2,6 @@ import logging
 import os
 import sys
 from pathlib import Path
-# pyrefly: ignore [missing-import]
-from dotenv import load_dotenv
 
 try:
     from env_validation import ensure_runtime_platform_secrets, validate_runtime_env
@@ -15,12 +13,17 @@ except ImportError:
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))  # makes the shared ``shared`` package importable
+# .env plus the .env.<AGENTCLOUD_MODE> overlay (dev | prod); see shared/env_files.py.
+from shared.env_files import load_layered_env  # noqa: E402
+
+_ENV_FILES = load_layered_env(_REPO_ROOT)
 _ENV_FILE = Path(os.getenv("AGENTCLOUD_ENV_FILE") or _REPO_ROOT / ".env")
-load_dotenv(_ENV_FILE, override=False)
 _STRAY_ENV_FILE = Path(__file__).resolve().parent / ".env"
 if _STRAY_ENV_FILE.exists():
     logging.getLogger("agentcloud.config").warning(
-        "Ignoring stray %s -- configuration is read only from %s", _STRAY_ENV_FILE, _ENV_FILE
+        "Ignoring stray %s -- configuration is read only from %s",
+        _STRAY_ENV_FILE,
+        ", ".join(str(p) for p in _ENV_FILES) or _ENV_FILE,
     )
 
 from shared.public_url import (  # noqa: E402
@@ -74,6 +77,11 @@ class Settings:
     GITHUB_CLIENT_ID = os.getenv("GITHUB_CLIENT_ID")  # enables OAuth-during-install verification
     GITHUB_CLIENT_SECRET = os.getenv("GITHUB_CLIENT_SECRET")
     GITHUB_WEBHOOK_SECRET = os.getenv("GITHUB_WEBHOOK_SECRET", "")
+    # "Sign in with GitHub": a separate login GitHub App (not the repository-access GitHub App above).
+    GITHUB_LOGIN_CLIENT_ID = os.getenv("GITHUB_LOGIN_CLIENT_ID")
+    GITHUB_LOGIN_CLIENT_SECRET = os.getenv("GITHUB_LOGIN_CLIENT_SECRET")
+    # Optional; defaults to <FRONTEND_URL origin>/api/auth/github/callback.
+    GITHUB_LOGIN_REDIRECT_URI = os.getenv("GITHUB_LOGIN_REDIRECT_URI")
     GITHUB_API_URL = os.getenv("GITHUB_API_URL", "https://api.github.com")
     GITHUB_WEB_URL = os.getenv("GITHUB_WEB_URL", "https://github.com")
     GITHUB_API_VERSION = os.getenv("GITHUB_API_VERSION", "2022-11-28")
@@ -148,6 +156,9 @@ class Settings:
     # In production a missing key is an error, never a silent dry-run.
     REQUIRE_GEMINI = _bool("REQUIRE_GEMINI", ENVIRONMENT in {"production", "prod"})
     ENABLE_OPEN_PR = _bool("ENABLE_OPEN_PR", False)
+    # Refuse approvals that carry no proof of what was reviewed (repairs fingerprint or
+    # build digest). Off = warn-only (logs "approval.unbound"). See approval_policy.py.
+    APPROVAL_PROOF_ENFORCED = _bool("APPROVAL_PROOF_ENFORCED", False)
 
     # Hindsight Persistent Memory (Cloud or self-hosted)
     HINDSIGHT_ENABLED = _bool("HINDSIGHT_ENABLED", True)
@@ -182,6 +193,10 @@ class Settings:
     @property
     def oauth_enabled(self) -> bool:
         return bool(self.GITHUB_CLIENT_ID and self.GITHUB_CLIENT_SECRET)
+
+    @property
+    def github_login_enabled(self) -> bool:
+        return bool(self.GITHUB_LOGIN_CLIENT_ID and self.GITHUB_LOGIN_CLIENT_SECRET)
 
     def validate_production_secrets(self) -> None:
         """Validate runtime environment configuration and cryptographic keys at startup."""

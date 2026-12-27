@@ -5,8 +5,8 @@ Production and development share one server and one Docker daemon. This guide se
 ## Quick start
 
 ```bash
-cp .env.development.example .env   # fill in the values marked FILL IN
-scripts/dev.sh up                  # or ./run.sh
+make env            # creates .env (shared), .env.dev and .env.prod; fill in the values marked FILL IN in .env.dev
+scripts/dev.sh up   # or ./run.sh
 ```
 
 From your laptop, forward the two dev ports, then open http://localhost:3100:
@@ -16,6 +16,25 @@ ssh -N -L 3100:127.0.0.1:3100 -L 18081:127.0.0.1:18081 <user>@<server>
 ```
 
 Deployed dev apps open at `http://<slug>.localhost:18081`. Browsers resolve every `*.localhost` name to your own machine, so no DNS setup is needed.
+
+## Env files: one shared file, one overlay per environment
+
+New to this? Start with the simple guide: [Settings files](env-files.md).
+
+| File | Template | Holds | Read by |
+|---|---|---|---|
+| `.env` | `.env.example` | values both environments share: GitHub API URLs, limits, AI keys | everything |
+| `.env.dev` | `.env.dev.example` | dev ports, localhost URLs, dev project and labels, dev GitHub App, dev database | `scripts/dev.sh` / `./run.sh` |
+| `.env.prod` | `.env.prod.example` | the domain, production GitHub App, production database, tokens and keys | `scripts/run-backend.sh`, `scripts/restart-edge.sh`, `make prod-*` |
+
+`AGENTCLOUD_MODE` (`dev` or `prod`) picks the overlay, and the scripts above set it for you. The overlay wins over `.env`, and variables already set in your shell win over both. The backend (`apps/backend/config.py`), the guard, the scripts, Make and Docker Compose (through `COMPOSE_ENV_FILES` and an optional second `env_file`) all use the same loader, `shared/env_files.py`. To check what a mode resolves to:
+
+```bash
+AGENTCLOUD_MODE=dev .venv/bin/python shared/env_files.py files
+AGENTCLOUD_MODE=dev .venv/bin/python shared/env_files.py get FRONTEND_URL
+```
+
+With no mode, or without an overlay file, only `.env` is read, so a checkout that still has a single `.env` keeps working unchanged. Keep anything that must differ between environments (URLs, ports, GitHub App, database password, tokens, encryption keys) out of `.env`.
 
 ## What is separate
 
@@ -64,7 +83,7 @@ Every `dev.sh` command first runs `scripts/lib/env-guard.sh`. It refuses to star
 The code has guards of its own, separate from the script:
 
 - **Backend and Alembic:** with `AGENTCLOUD_INSTANCE` set, they refuse to use `127.0.0.1:5432` or `127.0.0.1:6379`.
-- **Production-only scripts:** `scripts/run-backend.sh` and `scripts/restart-edge.sh` refuse to run when `.env` names a project other than `agentcloud`.
+- **Production-only scripts:** `scripts/run-backend.sh` and `scripts/restart-edge.sh` load `.env` + `.env.prod`, and refuse to run when `AGENTCLOUD_MODE=dev` or when the env files name a project other than `agentcloud`.
 - **App URLs:** an app URL can carry a port (`APPS_DEV_PORT`) only when `AGENTCLOUD_INSTANCE` is set, so production URLs never get one.
 
 ## Never run these from a dev checkout
@@ -84,18 +103,22 @@ Create a separate GitHub App for development: Settings â†’ Developer settings â†
 | Homepage URL | `http://localhost:3100` |
 | Callback URL | `http://localhost:3100/github/callback` |
 | Request user authorization (OAuth) during installation | on |
-| Setup URL | `http://localhost:3100/github/setup` (enable "Redirect on update") |
+| Setup URL | none: with OAuth during installation on, GitHub disables this field and returns to the Callback URL (the backend serves `/github/setup` too, with the same handler) |
+| Redirect on update | on |
 | Webhook | off (GitHub cannot reach a laptop) |
-| Permissions | the same as the production app (repository contents and metadata read; add contents and pull requests write only if you test `ENABLE_OPEN_PR`) |
+| Repository permissions | Contents: read-only, Metadata: read-only (the same as production; add contents and pull requests write only if you test `ENABLE_OPEN_PR`, which is off) |
+| Account permissions | Email addresses: read-only |
 | Where can it be installed | only on this account |
 
-Then put these into `.env`:
+Then put these into `.env.dev`:
 
 - `GITHUB_APP_ID`, `GITHUB_APP_NAME`, `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`;
 - `GITHUB_APP_INSTALL_URL`, which is `https://github.com/apps/<name>/installations/new`;
-- the private key. Save the key file under the repo (`*.pem` is gitignored) and set `GITHUB_PRIVATE_KEY_PATH`.
+- the private key. Save the key file under the repo (`*.pem` is gitignored, e.g. `secrets/agentcloud-local-test.pem`), run `chmod 600` on it, and set `GITHUB_PRIVATE_KEY_PATH`. Never paste the key's contents anywhere.
 
-Until the app exists, everything except GitHub sign-in and repository access works.
+The dev backend refuses to start if `GITHUB_APP_ID`, `GITHUB_CLIENT_ID` or `GITHUB_PRIVATE_KEY_PATH` is the same as in `.env.prod`: development never uses the production app.
+
+Until the app exists, everything except repository access works: "Connect GitHub App" returns `github_app_not_configured`. "Sign in with GitHub" uses the shared login app (`GITHUB_LOGIN_CLIENT_ID` / `GITHUB_LOGIN_CLIENT_SECRET`, the same values as in `.env.prod`), whose callback URLs must include `http://localhost:3100/api/auth/github/callback`.
 
 ## Production notes
 

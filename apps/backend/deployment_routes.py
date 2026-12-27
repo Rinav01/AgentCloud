@@ -24,6 +24,7 @@ from dependencies import (
     get_docker_tester,
     get_durable_deployment_store,
     get_orchestrator,
+    get_remediation_store,
     get_secret_store,
     get_session_store,
 )
@@ -42,7 +43,7 @@ from docker_tester_client import DockerTesterClient, DockerTesterError
 from github_auth import GitHubError, format_repository, get_installation_repository, get_installation_token, open_pull_request
 from pipeline_queue import PipelineQueue, get_pipeline_queue
 from rate_limit import rate_limited, rate_limited_ip
-from session_auth import get_current_session, get_linked_installation_ids, get_owned_deployment, get_stream_session
+from session_auth import get_current_session, get_linked_installation_ids, get_owned_deployment, get_stream_session, require_admin
 from stores import SecretsUnavailableError, SessionRecord
 
 from adapters.contracts import (
@@ -66,6 +67,8 @@ except ImportError:
     from services.preview_preflight import check_deployment_preview_preflight
 
 logger = logging.getLogger("agentcloud.backend.deployment_routes")
+
+from approval_policy import REFUSALS, block_reason, is_approvable  # noqa: E402
 
 router = APIRouter(prefix="/deployments", tags=["deployments"])
 
@@ -144,6 +147,49 @@ class DatabaseChoiceRequest(BaseModel):
 class ApprovalRequest(BaseModel):
     approver: str = Field(..., description="User or system entity approving deployment")
     artifact_hash: Optional[str] = Field(default=None, description="Cryptographic SHA-256 hash of approved workspace")
+    repairs_fingerprint: Optional[str] = Field(
+        default=None,
+        description="Fingerprint of the repairs the user reviewed (from GET /remediate/{id}/changes)",
+    )
+
+
+def _warn_unbound_approval(kind: str, deployment_id: str) -> None:
+    """An approval arrived without proof of what was reviewed.
+
+    Warn-only by default (logged so we can see which clients still do this);
+    refused when APPROVAL_PROOF_ENFORCED is on.
+    """
+    proof = "repairs fingerprint" if kind == "repairs" else "build digest"
+    if settings.APPROVAL_PROOF_ENFORCED:
+        logger.warning("approval.refused kind=%s deployment=%s: no %s", kind, deployment_id, proof)
+        raise HTTPException(
+            status_code=409,
+            detail="This approval isn't tied to what you reviewed. Reload the page, review again and approve.",
+        )
+    logger.warning(
+        "approval.unbound kind=%s deployment=%s: approved without a %s; accepted for now, "
+        "will be refused once APPROVAL_PROOF_ENFORCED is on",
+        kind,
+        deployment_id,
+        proof,
+    )
+
+
+def _verify_repairs_fingerprint(deployment: Deployment, body: Optional["ApprovalRequest"], jobs) -> None:
+    """Refuse the approval if the repairs changed after the user reviewed them."""
+    import hmac as _hmac
+    from remediation_routes import current_changes_payload
+
+    supplied = body.repairs_fingerprint if body is not None else None
+    if not supplied:
+        _warn_unbound_approval("repairs", deployment.id)
+        return
+    current = current_changes_payload(deployment, jobs).get("fingerprint") or ""
+    if not _hmac.compare_digest(supplied, current):
+        raise HTTPException(
+            status_code=409,
+            detail="The repairs changed after you reviewed them. Review the latest changes and approve again.",
+        )
 
 
 class DeploymentStatusResponse(BaseModel):
@@ -691,6 +737,17 @@ def _normalize_github_repo_dict(raw_repo: dict[str, Any]) -> tuple[dict[str, Any
     return repo, extracted_branch
 
 
+def _enforce_deployment_limits(store: Any, owner_key: str) -> None:
+    """Apply the per-user app and concurrent-pipeline limits to every way of creating a deployment."""
+    if not settings.rate_limiting_active:
+        return
+    mine = store.list_for_owner(owner_key)
+    if sum(1 for d in mine if d.state in IN_FLIGHT_STATES) >= settings.MAX_ACTIVE_PIPELINES_PER_USER:
+        raise HTTPException(status_code=429, detail="Too many deployments in progress; wait for one to finish")
+    if len(mine) >= settings.MAX_APPS_PER_USER:
+        raise HTTPException(status_code=429, detail="Deployment limit reached; delete an existing deployment first")
+
+
 @router.post(
     "/orchestrate",
     status_code=status.HTTP_202_ACCEPTED,
@@ -704,6 +761,7 @@ async def start_orchestration(
     secrets=Depends(get_secret_store),
 ) -> dict[str, Any]:
     active_sql_store = sql_store or get_deployment_store()
+    _enforce_deployment_limits(active_sql_store, session.owner_key)
 
     repo, extracted_branch = _normalize_github_repo_dict(request.repository)
     full_name = repo.get("full_name") or repo.get("name") or "repo"
@@ -815,12 +873,6 @@ async def start_orchestration(
         record,
     )
 
-    try:
-        from session_lifecycle import session_lifecycle
-        session_lifecycle.track_deployment(session.owner_key, record.id)
-    except Exception:
-        pass
-
     if settings.USE_CELERY and not _is_demo_repo(repo):
         if access_token and access_token not in {"dummy-token", "dummy"}:
             try:
@@ -870,12 +922,7 @@ async def create_deployment(
     store=Depends(get_deployment_store),
     queue: PipelineQueue = Depends(get_pipeline_queue),
 ):
-    mine = store.list_for_owner(session.owner_key)
-    if settings.rate_limiting_active:
-        if sum(1 for d in mine if d.state in IN_FLIGHT_STATES) >= settings.MAX_ACTIVE_PIPELINES_PER_USER:
-            raise HTTPException(status_code=429, detail="Too many deployments in progress; wait for one to finish")
-        if len(mine) >= settings.MAX_APPS_PER_USER:
-            raise HTTPException(status_code=429, detail="Deployment limit reached; delete an existing deployment first")
+    _enforce_deployment_limits(store, session.owner_key)
 
     try:
         repository = await get_installation_repository(session.installation_id, request.repository_id)
@@ -1117,6 +1164,11 @@ async def get_deployment(
             "live_container_running": live_container_running,
             "live_url": live_url,
             "health_verified": is_live_state,
+            "approved_artifact_hash": record.approved_artifact_hash,
+            "requires_manual_approval": record.requires_manual_approval,
+            "block_reason": block_reason(
+                state_str, effective_error, at_signoff_stage=record.approval_expires_at is not None
+            ),
             "events": events_list,
             "created_at": record.created_at.isoformat() if hasattr(record.created_at, "isoformat") else str(record.created_at),
             "updated_at": record.updated_at.isoformat() if hasattr(record.updated_at, "isoformat") else str(record.updated_at),
@@ -1310,6 +1362,7 @@ async def approve_deployment(
     store=Depends(get_deployment_store),
     orchestrator: DeploymentOrchestrator = Depends(get_orchestrator),
     queue: PipelineQueue = Depends(get_pipeline_queue),
+    jobs=Depends(get_remediation_store),
 ):
     # Browser clients authenticate with the HttpOnly session cookie, not an Authorization header.
     session = get_current_session(request, authorization, sessions)
@@ -1337,8 +1390,18 @@ async def approve_deployment(
                     status_code=400,
                     detail=f"Deployment in state {record.state} cannot be manually approved",
                 )
+            # Only "waiting for sign-off" is approvable. Security findings, failed
+            # tests and a missing build are refused, whoever asks (admins included).
+            reason = block_reason(
+                record.state, record.error, at_signoff_stage=record.approval_expires_at is not None
+            )
+            if not is_approvable(reason):
+                logger.warning("approval.blocked_refused deployment=%s reason=%s", record.id, reason)
+                raise HTTPException(status_code=409, detail=REFUSALS.get(reason or "unknown", REFUSALS["unknown"]))
             if record.approval_expires_at and datetime.now(timezone.utc) > record.approval_expires_at:
                 raise HTTPException(status_code=410, detail="Approval request has expired")
+            if not body.artifact_hash:
+                _warn_unbound_approval("release", record.id)
             if body.artifact_hash and record.approved_artifact_hash:
                 import hmac as _hmac
                 if not _hmac.compare_digest(body.artifact_hash, record.approved_artifact_hash):
@@ -1377,6 +1440,8 @@ async def approve_deployment(
             return {"deployment_id": record.id, "state": DurableDeploymentState.DEPLOYING}
 
     deployment = get_owned_deployment(deployment_id, session, store)
+    if deployment.state == DeploymentState.AWAITING_APPROVAL:
+        _verify_repairs_fingerprint(deployment, body, jobs)
     try:
         updated = orchestrator.approve(deployment.id)
     except InvalidStateTransition as exc:
@@ -1543,6 +1608,13 @@ async def list_secret_keys(deployment: Deployment = Depends(get_owned_deployment
         if hasattr(secrets, "masked_entries")
         else [{"key": k, "masked_value": "••••••"} for k in keys]
     )
+    unreadable = [entry["key"] for entry in masked_entries if entry.get("unreadable")]
+    if unreadable:
+        logger.error(
+            "Stored secrets cannot be decrypted; was SECRETS_ENCRYPTION_KEY changed? (deployment_id=%s, count=%d)",
+            deployment.id,
+            len(unreadable),
+        )
     items = []
     for entry in masked_entries:
         info = describe_secret(entry["key"])
@@ -1550,6 +1622,7 @@ async def list_secret_keys(deployment: Deployment = Depends(get_owned_deployment
             {
                 "key": entry["key"],
                 "masked_value": entry["masked_value"],
+                "unreadable": bool(entry.get("unreadable")),
                 "updated_at": entry.get("updated_at"),
                 "description": info["description"],
                 "where_to_get": info["where_to_get"],
@@ -1981,6 +2054,15 @@ async def check_slug_availability(
     }
 
 
+_SLUG_LOCKED_STATES = frozenset({
+    DeploymentState.DEPLOYING,
+    DeploymentState.HEALTH_CHECKING,
+    DeploymentState.RUNNING,
+    DeploymentState.LIVE,
+    DeploymentState.STOPPED,
+})
+
+
 @router.patch("/{deployment_id}/slug")
 async def update_deployment_slug(
     body: dict[str, Any],
@@ -1988,6 +2070,10 @@ async def update_deployment_slug(
     store=Depends(get_deployment_store),
 ):
     from slugs import slug_registry
+
+    # The container and its route are named after the slug, so changing it here would strand a deployed app.
+    if deployment.url or deployment.state in _SLUG_LOCKED_STATES:
+        raise HTTPException(status_code=409, detail="The address can only be changed before the first deployment")
 
     new_slug = str(body.get("slug") or "").strip().lower()
     available, reason = slug_registry.check_availability(new_slug, store=store, exclude_deployment_id=deployment.id)
@@ -1997,7 +2083,7 @@ async def update_deployment_slug(
     return {"slug": new_slug, "url": settings.get_app_url(new_slug), "deployment": updated.to_dict() if updated else None}
 
 
-@router.post("/{deployment_id}/suspend")
+@router.post("/{deployment_id}/suspend", dependencies=[Depends(require_admin)])
 async def suspend_deployment_route(
     body: dict[str, Any],
     deployment: Deployment = Depends(get_owned_deployment),

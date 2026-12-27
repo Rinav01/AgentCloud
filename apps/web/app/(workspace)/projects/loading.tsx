@@ -4,7 +4,7 @@ import Skeleton from "@/components/ui/Skeleton";
 
 export default function ProjectsLoading() {
   return (
-    <main className="min-h-screen bg-[#09090b] text-zinc-100" aria-busy="true">
+    <main className="min-h-screen bg-canvas text-zinc-100" aria-busy="true">
       <Navbar />
       <div className="mx-auto max-w-[1380px] px-4 pb-20 pt-10 sm:px-6 lg:px-10">
         <div role="status" aria-live="polite" className="sr-only">

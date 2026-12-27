@@ -21,6 +21,8 @@ x-python-env: &python-env
   env_file:
     - path: .env
       required: false
+    - path: .env.${AGENTCLOUD_MODE:-none}   # .env.dev / .env.prod overlay (shared/env_files.py)
+      required: false
   restart: unless-stopped
   <<: *logging
 
@@ -32,7 +34,7 @@ x-backend-env: &backend-env
   POSTGRES_USER: ${POSTGRES_USER:-agentcloud}
   POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
   POSTGRES_DB: ${POSTGRES_DB:-agentcloud}
-  REDIS_URL: redis://:${REDIS_PASSWORD:-change-me-redis}@redis:6379/0
+  REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
   DOCKER_TESTER_URL: http://docker-tester:9999
   APP_ROUTER_CONTROL_URL: http://app-router:8082
   APP_ROUTER_TOKEN: ${APP_ROUTER_TOKEN:-${DOCKER_TESTER_TOKEN:-}}
@@ -87,9 +89,10 @@ services:
         "--maxmemory",
         "${REDIS_MAXMEMORY:-384mb}",
         "--maxmemory-policy",
-        "allkeys-lru",
+        # Redis holds the job queue, locks and revoked sessions: refuse writes rather than drop them.
+        "noeviction",
         "--requirepass",
-        "${REDIS_PASSWORD:-change-me-redis}",
+        "${REDIS_PASSWORD:?}",
       ]
     volumes:
       - redisdata:/data
@@ -97,7 +100,7 @@ services:
     cpus: "0.5"
     stop_grace_period: 15s
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli -a \"${REDIS_PASSWORD:-change-me-redis}\" ping | grep -q PONG"]
+      test: ["CMD-SHELL", "redis-cli -a \"${REDIS_PASSWORD:?}\" ping | grep -q PONG"]
       interval: 10s
       timeout: 3s
       retries: 30
@@ -112,6 +115,8 @@ services:
       dockerfile: infrastructure/docker/backend.Dockerfile
     env_file:
       - path: .env
+        required: false
+      - path: .env.${AGENTCLOUD_MODE:-none}   # .env.dev / .env.prod overlay (shared/env_files.py)
         required: false
     environment: *backend-env
     command: ["alembic", "-c", "/app/alembic.ini", "upgrade", "head"]

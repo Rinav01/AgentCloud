@@ -431,7 +431,7 @@ export function SystemTopologyMap({
 
   return (
     <div
-      className={`relative rounded-md border border-zinc-800 bg-[#121215] overflow-hidden ${
+      className={`relative rounded-md border border-zinc-800 bg-surface overflow-hidden ${
         isStrip ? 'p-3' : 'p-5'
       }`}
     >
@@ -451,7 +451,7 @@ export function SystemTopologyMap({
               initial={reducedMotion ? false : { opacity: 0, filter: "blur(2px)" }}
               animate={{ opacity: 1, filter: "blur(0px)" }}
               transition={BLUR_SWAP_TRANSITION}
-              className="inline-flex items-center gap-2 rounded border border-zinc-800 bg-[#09090b] px-2.5 py-1 text-[11px] font-mono text-zinc-300"
+              className="inline-flex items-center gap-2 rounded border border-zinc-800 bg-canvas px-2.5 py-1 text-[11px] font-mono text-zinc-300"
             >
               <span
                 className="h-1.5 w-1.5 rounded-full"

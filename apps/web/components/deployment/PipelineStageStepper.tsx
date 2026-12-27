@@ -79,6 +79,15 @@ const STAGES: StageDefinition[] = [
   },
 ];
 
+// Spoken status for each stage: the icons and dots only show it visually.
+const STAGE_STATUS_TEXT: Record<string, string> = {
+  completed: "completed",
+  active: "in progress",
+  gate: "waiting for you",
+  failed: "failed",
+  pending: "not started",
+};
+
 export default function PipelineStageStepper({
   currentState,
   projectId,
@@ -110,98 +119,10 @@ export default function PipelineStageStepper({
 
   return (
     <div className="space-y-2">
-      {/* Desktop Animated SVG Energy Connector Rail */}
-      <div className="hidden px-8 lg:block" aria-hidden="true">
-        <svg
-          viewBox="0 0 900 18"
-          className="h-4 w-full overflow-visible"
-          fill="none"
-        >
-          {[0, 1, 2].map((idx) => {
-            const x1 = 110 + idx * 226;
-            const x2 = 110 + (idx + 1) * 226;
-            const leftStatus = stageStatuses[idx].info.status;
-            const rightStatus = stageStatuses[idx + 1].info.status;
-            const isCompletedBridge =
-              leftStatus === "completed" &&
-              (rightStatus === "completed" ||
-                rightStatus === "active" ||
-                rightStatus === "gate");
-            const isActiveFlow =
-              leftStatus === "active" ||
-              rightStatus === "active" ||
-              rightStatus === "gate";
-
-            return (
-              <g key={idx}>
-                <line
-                  x1={x1}
-                  y1="9"
-                  x2={x2}
-                  y2="9"
-                  stroke={isCompletedBridge ? "#10b981" : "#27272a"}
-                  strokeOpacity={isCompletedBridge ? "0.6" : "1"}
-                  strokeWidth="2"
-                />
-                {isActiveFlow && !prefersReduced && (
-                  <motion.line
-                    x1={x1}
-                    y1="9"
-                    x2={x2}
-                    y2="9"
-                    stroke={rightStatus === "gate" ? "#818cf8" : "#60a5fa"}
-                    strokeWidth="2.4"
-                    strokeDasharray="8 8"
-                    animate={{ strokeDashoffset: [32, 0] }}
-                    transition={{
-                      duration: 1.1,
-                      repeat: Infinity,
-                      ease: "linear",
-                    }}
-                  />
-                )}
-              </g>
-            );
-          })}
-          {stageStatuses.map(({ stage, info }, idx) => {
-            const cx = 110 + idx * 226;
-            const color =
-              info.status === "completed"
-                ? "#34d399"
-                : info.status === "active"
-                  ? "#60a5fa"
-                  : info.status === "gate"
-                    ? "#818cf8"
-                    : info.status === "failed"
-                      ? "#fb7185"
-                      : "#3f3f46";
-            return (
-              <g key={stage.id} transform={`translate(${cx}, 9)`}>
-                <circle
-                  r="5.5"
-                  fill="#09090b"
-                  stroke={color}
-                  strokeWidth="2"
-                />
-                {info.status === "active" && !prefersReduced && (
-                  <motion.circle
-                    r="9"
-                    stroke="#60a5fa"
-                    strokeWidth="1.2"
-                    animate={{ scale: [0.8, 1.35], opacity: [0.8, 0] }}
-                    transition={{ duration: 1.6, repeat: Infinity }}
-                  />
-                )}
-              </g>
-            );
-          })}
-        </svg>
-      </div>
-
       {/* Interactive 4-Stage Cards Grid */}
       <div
         data-testid="pipeline-stage-stepper"
-        className="grid grid-cols-1 gap-2 rounded-xl border border-zinc-800 bg-[#121215] p-2.5 sm:grid-cols-2 lg:grid-cols-4"
+        className="grid grid-cols-1 gap-2 rounded-xl border border-zinc-800 bg-surface p-2.5 sm:grid-cols-2 lg:grid-cols-4"
       >
         {stageStatuses.map(({ stage, info }) => {
           const { status, subtext } = info;
@@ -209,7 +130,7 @@ export default function PipelineStageStepper({
 
           let cardBorder = "border-zinc-800/80 bg-zinc-950/40";
           let titleColor = "text-zinc-400";
-          let subtextColor = "text-zinc-500";
+          let subtextColor = "text-zinc-400";
 
           if (status === "completed") {
             cardBorder = "border-zinc-800 bg-zinc-900/50";
@@ -325,11 +246,12 @@ export default function PipelineStageStepper({
                       <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
                     )
                   )}
+                  <span className="sr-only">{STAGE_STATUS_TEXT[status] ?? status}</span>
                   {status === "active" && (
-                    <span className="flex items-center gap-1.5 font-mono text-[10px] text-blue-400">
-                      <span className="relative flex h-2 w-2">
+                    <span className="flex items-center gap-1.5 font-mono text-xs text-blue-400">
+                      <span aria-hidden="true" className="relative flex h-2 w-2">
                         <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-400 opacity-75" />
-                        <span className="relative inline-flex h-2 w-2 rounded-full bg-blue-500" />
+                        <span aria-hidden="true" className="relative inline-flex h-2 w-2 rounded-full bg-blue-500" />
                       </span>
                     </span>
                   )}
@@ -350,7 +272,7 @@ export default function PipelineStageStepper({
 
               <div className="mt-1.5 flex items-center justify-between gap-2">
                 <span
-                  className={`truncate font-mono text-[11px] ${subtextColor}`}
+                  className={`truncate font-mono text-xs ${subtextColor}`}
                 >
                   {subtext}
                 </span>
@@ -364,7 +286,7 @@ export default function PipelineStageStepper({
                         e.stopPropagation();
                         onOpenGateModal();
                       }}
-                      className="shrink-0 rounded bg-indigo-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-indigo-500 cursor-pointer"
+                      className="shrink-0 rounded bg-indigo-600 px-2 py-0.5 text-xs font-semibold text-white hover:bg-indigo-500 cursor-pointer"
                     >
                       Review Gate
                     </button>

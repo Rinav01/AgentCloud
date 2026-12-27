@@ -7,10 +7,10 @@ interface ProjectTableSkeletonProps {
 
 export default function ProjectTableSkeleton({ rows = 5 }: ProjectTableSkeletonProps) {
   return (
-    <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-[#121215]">
+    <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-surface">
       <table className="w-full border-collapse text-left text-[13px]">
         <thead>
-          <tr className="border-b border-zinc-800 bg-[#0c0c0e] text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+          <tr className="border-b border-zinc-800 bg-sidebar text-[11px] font-medium uppercase tracking-wider text-zinc-400">
             <th className="px-4 py-2.5">Project</th>
             <th className="px-4 py-2.5">Repository</th>
             <th className="px-4 py-2.5">Revision</th>

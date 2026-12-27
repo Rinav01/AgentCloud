@@ -101,11 +101,7 @@ describe("Projects API (projectsApi.ts)", () => {
     global.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes("/api/projects/proj-1")) {
-        return {
-          ok: false,
-          status: 404,
-          json: async () => ({ detail: "Project not found" }),
-        };
+        return new Response(JSON.stringify({ detail: "Project not found" }), { status: 404 });
       }
       return { ok: true, status: 204, json: async () => ({}) };
     });
@@ -140,11 +136,7 @@ describe("Projects API (projectsApi.ts)", () => {
   });
 
   it("delete() throws when both /api/projects and /deployments fail", async () => {
-    global.fetch = vi.fn().mockResolvedValue({
-      ok: false,
-      status: 500,
-      json: async () => ({ detail: "Internal server error" }),
-    });
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ detail: "Internal server error" }), { status: 500 }));
 
     await expect(projectsApi.delete("dep-missing")).rejects.toThrow("Internal server error");
     expect(global.fetch).toHaveBeenCalledTimes(2);

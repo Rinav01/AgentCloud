@@ -96,7 +96,7 @@ export default function DeveloperDocsPage() {
                 <div
                   key={task.id}
                   id={task.id}
-                  className="flex flex-col justify-between rounded-xl border border-[#24262f] bg-[#111216] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] scroll-mt-16"
+                  className="flex flex-col justify-between rounded-xl border border-line bg-surface p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] scroll-mt-16"
                 >
                   <div>
                     <div className="flex items-center gap-2 text-xs font-semibold text-zinc-100">
@@ -120,7 +120,7 @@ export default function DeveloperDocsPage() {
         </section>
 
         <section className="grid grid-cols-1 gap-5 md:grid-cols-2">
-          <div className="rounded-lg border border-zinc-800 bg-[#121215] p-5 space-y-3">
+          <div className="rounded-lg border border-zinc-800 bg-surface p-5 space-y-3">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
               <Cpu className="h-4 w-4 text-blue-400" />
               <span>1. Supported Stacks & Detectors</span>
@@ -134,7 +134,7 @@ export default function DeveloperDocsPage() {
             </ul>
           </div>
 
-          <div className="rounded-lg border border-zinc-800 bg-[#121215] p-5 space-y-3">
+          <div className="rounded-lg border border-zinc-800 bg-surface p-5 space-y-3">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
               <Shield className="h-4 w-4 text-emerald-400" />
               <span>2. Sandbox & Code Safety</span>
@@ -146,7 +146,7 @@ export default function DeveloperDocsPage() {
             </ul>
           </div>
 
-          <div className="rounded-lg border border-zinc-800 bg-[#121215] p-5 space-y-3">
+          <div className="rounded-lg border border-zinc-800 bg-surface p-5 space-y-3">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
               <Database className="h-4 w-4 text-blue-300" />
               <span>3. Secrets & External Databases</span>
@@ -156,7 +156,7 @@ export default function DeveloperDocsPage() {
             </p>
           </div>
 
-          <div className="rounded-lg border border-zinc-800 bg-[#121215] p-5 space-y-3">
+          <div className="rounded-lg border border-zinc-800 bg-surface p-5 space-y-3">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
               <GitBranch className="h-4 w-4 text-indigo-400" />
               <span>4. Auto-Deploy Webhooks & Troubleshooting</span>
@@ -172,7 +172,7 @@ export default function DeveloperDocsPage() {
             <Link href="/status" className="text-blue-400 hover:underline">Platform Status</Link>
             <Link href="/legal" className="hover:text-zinc-300">Privacy & Terms</Link>
           </div>
-          <Link href="/projects" className="inline-flex items-center gap-1.5 rounded-md border border-[#24262f] bg-[#111216] px-3 py-1.5 text-zinc-200 transition-colors hover:bg-zinc-900">
+          <Link href="/projects" className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-zinc-200 transition-colors hover:bg-zinc-900">
             <Terminal className="h-3.5 w-3.5" />
             <span>Open Workspace</span>
           </Link>

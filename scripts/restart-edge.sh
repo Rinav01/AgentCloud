@@ -8,7 +8,10 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-envv() { grep -E "^$1=" .env | head -1 | cut -d= -f2- | awk '{print $1}'; }
+# shellcheck source=lib/env-files.sh
+source "$ROOT/scripts/lib/env-files.sh"
+agentcloud_env_init "${AGENTCLOUD_MODE:-prod}" || exit 2   # .env + .env.prod, also for docker compose
+envv() { agentcloud_env_get "$1"; }
 APPS_DOMAIN="$(envv APPS_DOMAIN)"; APPS_SCHEME="$(envv APPS_SCHEME)"
 ROUTER="$(envv APPS_ROUTER_BIND)"; ROUTER="${ROUTER:-127.0.0.1:8081}"
 CP_PORT="$(envv CONTROL_PLANE_PORT)"; CP_PORT="${CP_PORT:-8080}"
@@ -17,7 +20,7 @@ CP_HOST="$(envv CONTROL_PLANE_HOST)"
 # (COMPOSE_PROJECT_NAME set to anything but "agentcloud") uses scripts/dev.sh instead.
 PROJECT="$(envv COMPOSE_PROJECT_NAME)"
 if [ -n "$PROJECT" ] && [ "$PROJECT" != agentcloud ]; then
-  echo "restart-edge.sh is for production (project 'agentcloud'); this .env is project '$PROJECT'. Use scripts/dev.sh." >&2
+  echo "restart-edge.sh is for production (project 'agentcloud'); the env files say project '$PROJECT'. Use scripts/dev.sh." >&2
   exit 2
 fi
 fail=0
@@ -27,7 +30,9 @@ bad() { printf '  \033[31mFAIL\033[0m %s\n' "$*"; fail=1; }
 if [ "${1:-}" != "--verify" ]; then
   [ -n "$APPS_DOMAIN" ] && [ -n "$APPS_SCHEME" ] || { echo "APPS_DOMAIN and APPS_SCHEME must be set in .env" >&2; exit 2; }
   echo "== recreating edge from $ROOT"
-  docker compose up -d --build --force-recreate docker-tester || exit 1
+  # Build everything first: if a build fails, the running containers are left alone.
+  docker compose build sandbox-image docker-tester app-router || exit 1
+  docker compose up -d --force-recreate docker-tester || exit 1
   docker compose up -d --force-recreate app-router traefik || exit 1
   docker compose up -d cloudflared >/dev/null 2>&1 || true
   echo "== waiting for health"

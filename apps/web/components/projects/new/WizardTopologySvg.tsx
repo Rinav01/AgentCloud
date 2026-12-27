@@ -6,15 +6,16 @@ import { CheckCircle2, GitBranch, Layers, ShieldCheck } from "lucide-react";
 import { useMotionEngine } from "@/lib/motion-engine";
 
 export interface WizardTopologySvgProps {
-  step: 1 | 2 | 3 | 4;
+  step: 1 | 2 | 3;
   archMode: "MONO" | "DUAL";
   targetRepo?: string;
   targetFrontendRepo?: string;
   branch: string;
   frontendBranch: string;
-  frameworkPreset: string;
+  /** The stack is always auto-detected now; kept optional for the diagram label. */
+  frameworkPreset?: string;
   requireManualGate: boolean;
-  onJumpStep?: (step: 1 | 2 | 3 | 4) => void;
+  onJumpStep?: (step: 1 | 2 | 3) => void;
   canAdvanceFromStep1?: boolean;
 }
 
@@ -25,7 +26,7 @@ export default function WizardTopologySvg({
   targetFrontendRepo,
   branch,
   frontendBranch,
-  frameworkPreset,
+  frameworkPreset = "AUTO",
   requireManualGate,
   onJumpStep,
   canAdvanceFromStep1 = false,
@@ -40,7 +41,7 @@ export default function WizardTopologySvg({
   };
 
   const presetLabel: Record<string, string> = {
-    AUTO: "AST AUTO",
+    AUTO: "AUTO-DETECT",
     FASTAPI: "FASTAPI",
     NEXTJS: "NEXT.JS",
     DOCKER: "DOCKERFILE",
@@ -49,7 +50,7 @@ export default function WizardTopologySvg({
   return (
     <aside
       data-testid="wizard-topology-blueprint"
-      className="rounded-2xl border border-zinc-800 bg-[#111216] p-4 sm:p-5 shadow-xl"
+      className="rounded-2xl border border-zinc-800 bg-surface p-4 sm:p-5 shadow-xl"
     >
       <div className="flex items-center justify-between border-b border-zinc-800/80 pb-3">
         <div className="flex items-center gap-2">
@@ -58,13 +59,13 @@ export default function WizardTopologySvg({
             Live Deployment Blueprint
           </span>
         </div>
-        <span className="rounded border border-zinc-800 bg-[#09090b] px-2 py-0.5 font-mono text-[10px] text-zinc-400">
+        <span className="rounded border border-zinc-800 bg-canvas px-2 py-0.5 font-mono text-[10px] text-zinc-400">
           {archMode === "DUAL" ? "Dual-Repo Bridge" : "Single / Monorepo"}
         </span>
       </div>
 
       {/* Animated SVG Architecture Blueprint */}
-      <div className="mt-3 overflow-hidden rounded-xl border border-zinc-800/90 bg-[#09090b] p-2">
+      <div className="mt-3 overflow-hidden rounded-xl border border-zinc-800/90 bg-canvas p-2">
         <svg
           viewBox="0 0 340 186"
           className="h-auto w-full select-none"
@@ -255,7 +256,7 @@ export default function WizardTopologySvg({
               strokeWidth="1.6"
             />
             <text x="0" y="-4" textAnchor="middle" fill="#fafafa" fontSize="8" fontWeight="bold" fontFamily="monospace">
-              {presetLabel[frameworkPreset] || "AST AUTO"}
+              {presetLabel[frameworkPreset] || "AUTO-DETECT"}
             </text>
             <text x="0" y="8" textAnchor="middle" fill="#60a5fa" fontSize="7" fontFamily="monospace">
               512MB SBX
@@ -285,7 +286,7 @@ export default function WizardTopologySvg({
 
           {/* Live Production Ingress Node */}
           <g transform="translate(302, 93)">
-            {!prefersReduced && step === 4 && (
+            {!prefersReduced && step === 3 && (
               <motion.circle
                 r="24"
                 stroke="#34d399"
@@ -306,7 +307,7 @@ export default function WizardTopologySvg({
       </div>
 
       {/* Live Summary Rows */}
-      <div className="mt-3.5 divide-y divide-zinc-800/80 rounded-xl border border-zinc-800/90 bg-[#09090b] text-xs">
+      <div className="mt-3.5 divide-y divide-zinc-800/80 rounded-xl border border-zinc-800/90 bg-canvas text-xs">
         <div className="flex items-center justify-between gap-2 px-3 py-2">
           <span className="flex items-center gap-1.5 text-zinc-400">
             <Layers className="h-3.5 w-3.5 text-zinc-500" />

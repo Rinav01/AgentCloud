@@ -79,12 +79,12 @@ export default function RedeployProgressTracker({
             Redeployment live &amp; healthy
           </span>
           {elapsedSec > 0 && (
-            <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
+            <span className="font-mono text-xs text-zinc-400 tabular-nums">
               in {formatDurationMMSS(elapsedSec)}
             </span>
           )}
           <span className="text-zinc-600">&middot;</span>
-          <span className="font-mono text-[11px] font-semibold text-emerald-300 tabular-nums">
+          <span className="font-mono text-xs font-semibold text-emerald-300 tabular-nums">
             100%
           </span>
         </div>
@@ -92,14 +92,14 @@ export default function RedeployProgressTracker({
         <div className="flex flex-wrap items-center gap-3">
           <Link
             href={`/projects/${deploymentId}/live`}
-            className="inline-flex items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 font-mono text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/20 transition-colors"
+            className="inline-flex items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 font-mono text-xs font-medium text-emerald-200 hover:bg-emerald-500/20 transition-colors"
           >
             <span>Open Live App</span>
             <ExternalLink className="h-3 w-3" />
           </Link>
           <Link
             href={`/projects/${deploymentId}/deploy`}
-            className="inline-flex items-center gap-1 font-mono text-[11px] text-zinc-300 hover:text-white transition-colors"
+            className="inline-flex items-center gap-1 font-mono text-xs text-zinc-300 hover:text-white transition-colors"
           >
             <span>View logs</span>
             <ArrowUpRight className="h-3 w-3" />
@@ -124,7 +124,7 @@ export default function RedeployProgressTracker({
         {progress.pausedReason === "secrets" && (
           <Link
             href={`/projects/${deploymentId}/settings`}
-            className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 font-mono text-[11px] text-amber-200 hover:bg-amber-500/20 transition-colors"
+            className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 font-mono text-xs text-amber-200 hover:bg-amber-500/20 transition-colors"
           >
             <KeyRound className="h-3 w-3" />
             <span>Configure Secrets</span>
@@ -154,7 +154,7 @@ export default function RedeployProgressTracker({
     <section
       data-testid="redeploy-progress-tracker"
       aria-live="polite"
-      className="rounded-xl border border-blue-500/35 bg-[#111216] p-4 sm:p-5 space-y-4"
+      className="rounded-xl border border-blue-500/35 bg-surface p-4 sm:p-5 space-y-4"
     >
       {/* Top Status Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -163,16 +163,16 @@ export default function RedeployProgressTracker({
             {!reducedMotion && (
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-400 opacity-75" />
             )}
-            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-blue-400" />
+            <span aria-hidden="true" className="relative inline-flex h-2.5 w-2.5 rounded-full bg-blue-400" />
           </span>
           <span className="text-xs font-semibold text-zinc-100">
             Redeployment In Progress
           </span>
-          <span className="rounded-full border border-blue-500/30 bg-blue-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-blue-300">
+          <span className="rounded-full border border-blue-500/30 bg-blue-500/10 px-2 py-0.5 font-mono text-xs font-medium text-blue-300">
             {progress.stageBadgeLabel}
           </span>
           <span
-            className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium ${streamBadge.cls}`}
+            className={`rounded-full border px-2 py-0.5 font-mono text-xs font-medium ${streamBadge.cls}`}
           >
             {streamBadge.label}
           </span>
@@ -180,7 +180,7 @@ export default function RedeployProgressTracker({
 
         <div className="flex items-center gap-3 font-mono text-xs tabular-nums">
           <span className="inline-flex items-center gap-1.5 text-zinc-400">
-            <Clock className="h-3.5 w-3.5 text-zinc-500" />
+            <Clock className="h-3.5 w-3.5 text-zinc-400" />
             <span>{formatDurationMMSS(elapsedSec)}</span>
           </span>
           <SpringCounter
@@ -224,7 +224,7 @@ export default function RedeployProgressTracker({
                   ? "border-transparent bg-blue-500/[0.08]"
                   : isDone
                     ? "border-emerald-500/30 bg-emerald-500/[0.05]"
-                    : "border-zinc-800/80 bg-[#09090b]/60 opacity-65"
+                    : "border-zinc-800/80 bg-canvas/60 opacity-65"
               }`}
             >
               {isCurrent && !reducedMotion && (
@@ -241,7 +241,7 @@ export default function RedeployProgressTracker({
                 />
               )}
               <div className="relative z-10 flex items-center justify-between gap-1.5">
-                <span className="font-mono text-[10px] text-zinc-500 tabular-nums">
+                <span className="font-mono text-xs text-zinc-400 tabular-nums">
                   0{idx + 1}
                 </span>
                 {isDone ? (
@@ -263,13 +263,16 @@ export default function RedeployProgressTracker({
                     />
                   </svg>
                 ) : isCurrent ? (
-                  <span className="h-2 w-2 rounded-full bg-blue-400" />
+                  <span aria-hidden="true" className="h-2 w-2 rounded-full bg-blue-400" />
                 ) : (
-                  <span className="h-1.5 w-1.5 rounded-full bg-zinc-700" />
+                  <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-zinc-700" />
                 )}
+                <span className="sr-only">
+                  {isDone ? "completed" : isCurrent ? "in progress" : "not started"}
+                </span>
               </div>
               <div
-                className={`relative z-10 mt-1 truncate text-[11px] font-semibold ${
+                className={`relative z-10 mt-1 truncate text-xs font-semibold ${
                   isCurrent
                     ? "text-blue-200"
                     : isDone
@@ -285,7 +288,7 @@ export default function RedeployProgressTracker({
       </div>
 
       {/* Live Current Action Ticker */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-[#09090b] px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-canvas px-3 py-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <RefreshCw
             className={`h-3.5 w-3.5 shrink-0 text-blue-400 ${
@@ -302,7 +305,7 @@ export default function RedeployProgressTracker({
             }
             animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
             transition={BLUR_SWAP_TRANSITION}
-            className="truncate font-mono text-[11px] text-zinc-200"
+            className="truncate font-mono text-xs text-zinc-200"
           >
             {progress.currentActionLabel}
           </motion.span>
@@ -310,7 +313,7 @@ export default function RedeployProgressTracker({
 
         <Link
           href={`/projects/${deploymentId}/deploy`}
-          className="inline-flex shrink-0 items-center gap-1 font-mono text-[10px] text-zinc-400 hover:text-zinc-200 transition-colors"
+          className="inline-flex shrink-0 items-center gap-1 font-mono text-xs text-zinc-400 hover:text-zinc-200 transition-colors"
         >
           <span>Full stream</span>
           <ArrowUpRight className="h-3 w-3" />

@@ -13,7 +13,7 @@ export default function ProjectCardGridSkeleton({
       {Array.from({ length: count }).map((_, i) => (
         <div
           key={i}
-          className="flex flex-col justify-between rounded-lg border border-zinc-800 bg-[#121215] p-4"
+          className="flex flex-col justify-between rounded-lg border border-zinc-800 bg-surface p-4"
         >
           <div>
             {/* Header: Title + Status */}

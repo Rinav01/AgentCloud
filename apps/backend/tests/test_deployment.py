@@ -84,6 +84,30 @@ class BrokenScannerServices(PassingServices):
         raise RuntimeError("clone failed")
 
 
+class DatabaseServices(PassingServices):
+    """Fakes a provisioned database: ``created`` only the first time, like docker-tester."""
+
+    def __init__(self, migration=None):
+        super().__init__({**READY_ANALYSIS, "database": {"detected": True}})
+        self.migration = migration or {"migrated": True, "output": "ok"}
+        self.exists = False
+        self.seeds = []
+
+    async def provision_database(self, deployment):
+        created, self.exists = not self.exists, True
+        return {
+            "container_name": "db", "network_name": "db-net", "volume_name": "db-vol",
+            "masked_url": "postgresql://u:***@db/app", "database_url": "postgresql://u:p@db/app", "created": created,
+        }
+
+    async def migrate_database(self, deployment, image, database_url, db_network=None, *, run_seed=False):
+        self.seeds.append(run_seed)
+        return self.migration
+
+    async def cleanup_database(self, deployment):
+        self.calls.append("cleanup_database")
+
+
 def run(coro):
     return asyncio.run(coro)
 
@@ -229,6 +253,42 @@ class DeploymentOrchestratorTests(unittest.TestCase):
         run(orchestrator.destroy(self.deployment.id))
         self.assertIsNone(self.store.get(self.deployment.id))
         self.assertIn("remove", services.calls)
+
+    def _choose_provisioned(self):
+        self.store.update(self.deployment.id, analysis={"_db_mode": "provisioned"})
+
+    def test_redeploy_keeps_database_and_seeds_only_once(self):
+        self._choose_provisioned()
+        services = DatabaseServices()
+        orchestrator = self.orchestrator(services)
+        first = run(orchestrator.run(self.deployment.id))
+        self.assertEqual(first.state, S.RUNNING)
+        self.assertEqual(first.db_mode, "provisioned")
+
+        reset = run(orchestrator.prepare_redeploy(self.deployment.id))
+        self.assertEqual(reset.db_mode, "provisioned")
+        self.assertEqual(reset.db_config["volume_name"], "db-vol")
+
+        again = run(orchestrator.run(self.deployment.id))
+        self.assertEqual(again.state, S.RUNNING)
+        self.assertEqual(again.db_mode, "provisioned")
+        self.assertEqual(services.seeds, [True, False])
+        self.assertNotIn("cleanup_database", services.calls)
+
+    def test_failed_migration_stops_the_deployment(self):
+        self._choose_provisioned()
+        services = DatabaseServices({"migrated": False, "output": "Error: P3009\nmigration would drop column"})
+        result = run(self.orchestrator(services).run(self.deployment.id))
+        self.assertEqual(result.state, S.FAILED)
+        self.assertIn("migration would drop column", result.error)
+        self.assertFalse(any(c[0] == "deploy" for c in services.calls if isinstance(c, tuple)))
+        # Not seeded yet, so a later successful run still seeds.
+        self.assertFalse(result.db_config["seeded"])
+
+    def test_skipped_migration_does_not_block_images_without_prisma(self):
+        self._choose_provisioned()
+        services = DatabaseServices({"migrated": False, "skipped": True, "output": "no shell"})
+        self.assertEqual(run(self.orchestrator(services).run(self.deployment.id)).state, S.RUNNING)
 
     def test_waiting_deployment_is_left_alone(self):
         analysis = {**READY_ANALYSIS, "environment": {"missing_secrets": ["API_KEY"]}}

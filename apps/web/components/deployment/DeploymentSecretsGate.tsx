@@ -71,13 +71,13 @@ export function DeploymentSecretsGate({
     <div
       id="guided-secrets"
       data-testid="guided-secrets-card"
-      className="rounded-2xl border border-indigo-500/35 bg-[#121215] p-4 sm:p-6 space-y-4"
+      className="rounded-2xl border border-indigo-500/35 bg-surface p-4 sm:p-6 space-y-4"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="inline-flex items-center gap-2 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 text-[11px] font-mono text-indigo-300 mb-2">
+          <div className="inline-flex items-center gap-2 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 text-xs font-mono text-indigo-300 mb-2">
             <KeyRound className="h-3 w-3" />
-            Step 4 of 7 · Configure Your App Secrets
+            Configure your app secrets
           </div>
           <h3 className="text-lg font-semibold text-zinc-100">
             Enter Required Application Secrets
@@ -116,16 +116,17 @@ export function DeploymentSecretsGate({
       </div>
 
       {showEnvPaste && (
-        <div className="rounded-lg border border-indigo-500/30 bg-[#09090b] p-4 space-y-2">
-          <label className="block text-xs font-medium text-zinc-300">
+        <div className="rounded-lg border border-indigo-500/30 bg-canvas p-4 space-y-2">
+          <label htmlFor="secrets-gate-env-paste" className="block text-xs font-medium text-zinc-300">
             Paste your <code className="font-mono text-indigo-300">.env</code> contents below to encrypt all variables and auto-resume deployment:
           </label>
           <textarea
+            id="secrets-gate-env-paste"
             rows={4}
             value={envPasteText}
             onChange={(e) => setEnvPasteText(e.target.value)}
             placeholder={"PAYPAL_CLIENT_ID=...\nPAYPAL_CLIENT_SECRET=..."}
-            className="w-full rounded-md border border-zinc-800 bg-[#121215] p-2.5 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-indigo-500 focus:outline-none"
+            className="w-full rounded-md border border-zinc-800 bg-surface p-2.5 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-indigo-500 focus:outline-none"
           />
           <div className="flex justify-end gap-2">
             <button
@@ -157,9 +158,9 @@ export function DeploymentSecretsGate({
             {savedSecretItems.map((item) => (
               <span
                 key={item.key}
-                className="rounded border border-emerald-500/25 bg-[#09090b] px-2.5 py-1 font-mono text-[11px] text-zinc-200"
+                className="rounded border border-emerald-500/25 bg-canvas px-2.5 py-1 font-mono text-xs text-zinc-200"
               >
-                {item.key}: <span className="text-emerald-300">{item.masked_value}</span>
+                {item.key}: <span className={item.unreadable ? "text-amber-300" : "text-emerald-300"}>{item.masked_value}</span>
               </span>
             ))}
           </div>
@@ -181,7 +182,7 @@ export function DeploymentSecretsGate({
         {hasDetectedDatabase && (
           <div
             data-testid="database-choice-card"
-            className="rounded-lg border border-indigo-500/30 bg-[#09090b] p-4 space-y-3"
+            className="rounded-lg border border-indigo-500/30 bg-canvas p-4 space-y-3"
           >
             <div className="flex items-center gap-2 text-xs font-semibold text-zinc-100">
               <Database className="h-4 w-4 text-indigo-400" />
@@ -192,7 +193,7 @@ export function DeploymentSecretsGate({
                 className={`flex cursor-pointer items-start gap-2.5 rounded-md border p-3 text-xs ${
                   dbMode === "provisioned"
                     ? "border-emerald-500/50 bg-emerald-950/20 text-zinc-100"
-                    : "border-zinc-800 bg-[#121215] text-zinc-400"
+                    : "border-zinc-800 bg-surface text-zinc-400"
                 }`}
               >
                 <input
@@ -207,7 +208,7 @@ export function DeploymentSecretsGate({
                   <div className="font-semibold text-zinc-100">
                     Provision a database for this deployment
                   </div>
-                  <div className="mt-0.5 text-[11px] text-zinc-400">
+                  <div className="mt-0.5 text-xs text-zinc-400">
                     Starts isolated postgres:16-alpine container + runs Prisma migrations &amp; seed automatically.
                   </div>
                 </div>
@@ -216,7 +217,7 @@ export function DeploymentSecretsGate({
                 className={`flex cursor-pointer items-start gap-2.5 rounded-md border p-3 text-xs ${
                   dbMode === "external"
                     ? "border-indigo-500/50 bg-indigo-950/20 text-zinc-100"
-                    : "border-zinc-800 bg-[#121215] text-zinc-400"
+                    : "border-zinc-800 bg-surface text-zinc-400"
                 }`}
               >
                 <input
@@ -231,7 +232,7 @@ export function DeploymentSecretsGate({
                   <div className="font-semibold text-zinc-100">
                     Use my own reachable database URL
                   </div>
-                  <div className="mt-0.5 text-[11px] text-zinc-400">
+                  <div className="mt-0.5 text-xs text-zinc-400">
                     Connect to an external Postgres/Neon/RDS URL reachable from the container.
                   </div>
                 </div>
@@ -240,7 +241,7 @@ export function DeploymentSecretsGate({
                 className={`flex cursor-pointer items-start gap-2.5 rounded-md border p-3 text-xs ${
                   dbMode === "none"
                     ? "border-amber-500/50 bg-amber-950/20 text-zinc-100"
-                    : "border-zinc-800 bg-[#121215] text-zinc-400"
+                    : "border-zinc-800 bg-surface text-zinc-400"
                 }`}
               >
                 <input
@@ -255,7 +256,7 @@ export function DeploymentSecretsGate({
                   <div className="font-semibold text-zinc-100">
                     No database needed (Skip)
                   </div>
-                  <div className="mt-0.5 text-[11px] text-zinc-400">
+                  <div className="mt-0.5 text-xs text-zinc-400">
                     Skip database provisioning and DATABASE_URL checks for stateless apps.
                   </div>
                 </div>
@@ -263,12 +264,13 @@ export function DeploymentSecretsGate({
             </div>
             {dbMode === "external" && (
               <input
+                aria-label="External database URL"
                 type="text"
                 data-testid="external-db-url-input"
                 value={externalDbUrl}
                 onChange={(e) => setExternalDbUrl(e.target.value)}
                 placeholder="postgresql://user:password@db-host:5432/dbname"
-                className="w-full rounded-md border border-zinc-800 bg-[#121215] px-3 py-2 font-mono text-xs text-zinc-100 placeholder-zinc-500 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-md border border-zinc-800 bg-surface px-3 py-2 font-mono text-xs text-zinc-100 placeholder-zinc-500 focus:border-indigo-500 focus:outline-none"
               />
             )}
           </div>
@@ -277,7 +279,7 @@ export function DeploymentSecretsGate({
         {visibleMissingSecrets.map((item) => (
           <div
             key={item.key}
-            className="rounded-lg border border-zinc-800 bg-[#09090b] p-4 space-y-2"
+            className="rounded-lg border border-zinc-800 bg-canvas p-4 space-y-2"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label
@@ -286,12 +288,12 @@ export function DeploymentSecretsGate({
               >
                 {item.key}
               </label>
-              <span className="text-[11px] text-zinc-500">
-                Encrypted AES-256-GCM
+              <span className="text-xs text-zinc-400">
+                Encrypted
               </span>
             </div>
             <p className="text-xs text-zinc-300">{item.description}</p>
-            <p className="text-[11px] text-zinc-500">
+            <p className="text-xs text-zinc-400">
               Where to get it: {item.where_to_get}
             </p>
             <input
@@ -307,7 +309,7 @@ export function DeploymentSecretsGate({
                 }))
               }
               placeholder={`Paste ${item.key} value...`}
-              className="mt-1 w-full rounded-md border border-zinc-800 bg-[#121215] px-3 py-2 font-mono text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-indigo-500"
+              className="mt-1 w-full rounded-md border border-zinc-800 bg-surface px-3 py-2 font-mono text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-indigo-500"
             />
           </div>
         ))}

@@ -84,7 +84,7 @@ export function LiveMetricChart({
   const activeSample = hoverIdx != null && samples[hoverIdx] ? samples[hoverIdx] : null;
 
   return (
-    <div className="rounded-md border border-zinc-800 bg-[#121215] p-4 flex flex-col justify-between">
+    <div className="rounded-md border border-zinc-800 bg-surface p-4 flex flex-col justify-between">
       <div className="flex items-start justify-between gap-2 mb-2">
         <div>
           <div className="text-xs font-semibold text-zinc-200">{title}</div>
@@ -193,7 +193,7 @@ export function LiveMetricChart({
         </svg>
 
         {activeSample && (
-          <div className="mt-1 flex items-center justify-between rounded border border-zinc-800 bg-[#09090b] px-2.5 py-1 text-[10px] font-mono text-zinc-300">
+          <div className="mt-1 flex items-center justify-between rounded border border-zinc-800 bg-canvas px-2.5 py-1 text-[10px] font-mono text-zinc-300">
             <span>t={activeSample.t}s · {activeSample.state}</span>
             <span style={{ color }} className="font-semibold">
               {accessor(activeSample).toFixed(1)}
@@ -246,12 +246,12 @@ export function LifecycleRibbon({
           return (
             <div
               key={st}
-              className={`rounded border p-2.5 text-center transition-all ${
+              className={`rounded border p-2.5 text-center transition-[color,background-color,border-color,opacity,transform,box-shadow] ${
                 isCurrent
                   ? 'border-emerald-500/60 bg-emerald-500/10 text-emerald-300'
                   : isDone
-                  ? 'border-zinc-700 bg-[#09090b] text-zinc-200'
-                  : 'border-zinc-800/70 bg-[#09090b]/50 text-zinc-500'
+                  ? 'border-zinc-700 bg-canvas text-zinc-200'
+                  : 'border-zinc-800/70 bg-canvas/50 text-zinc-500'
               }`}
             >
               <div className="flex items-center justify-center mb-1.5">
@@ -274,14 +274,14 @@ export function LifecycleRibbon({
       </div>
 
       {/* Proportional Striped Ribbon Bar */}
-      <div className="flex h-2.5 w-full overflow-hidden rounded-full border border-zinc-800 bg-[#09090b]">
+      <div className="flex h-2.5 w-full overflow-hidden rounded-full border border-zinc-800 bg-canvas">
         {LIFECYCLE_STATIONS.map((st, idx) => {
           const isCurrent = st === currentState;
           const isDone = reachedSet.has(st) || (curIdx >= 0 && idx < curIdx);
           return (
             <div
               key={st}
-              className={`flex-1 border-r border-zinc-900 last:border-r-0 transition-all ${
+              className={`flex-1 border-r border-zinc-900 last:border-r-0 transition-[color,background-color,border-color,opacity,transform,box-shadow] ${
                 isCurrent
                   ? 'animate-service-stripes'
                   : isDone
@@ -309,7 +309,7 @@ export function IsolationShieldCard({
   const activeCount = controls.filter((c) => c.active).length;
 
   return (
-    <div className="rounded-md border border-zinc-800 bg-[#121215] p-5 flex flex-col justify-between">
+    <div className="rounded-md border border-zinc-800 bg-surface p-5 flex flex-col justify-between">
       <div className="flex items-center justify-between mb-4">
         <div>
           <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
@@ -329,7 +329,7 @@ export function IsolationShieldCard({
         {controls.map((ctrl) => (
           <div
             key={ctrl.key}
-            className="flex items-start gap-2.5 rounded border border-zinc-800 bg-[#09090b] p-3"
+            className="flex items-start gap-2.5 rounded border border-zinc-800 bg-canvas p-3"
           >
             <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
             <div>
@@ -356,7 +356,7 @@ export function ProcessBubblesCard({
   const packed = useMemo(() => packProcessBubbles(processes, 230), [processes]);
 
   return (
-    <div className="rounded-md border border-zinc-800 bg-[#121215] p-5 flex flex-col justify-between">
+    <div className="rounded-md border border-zinc-800 bg-surface p-5 flex flex-col justify-between">
       <div className="flex items-center justify-between mb-3">
         <div>
           <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
@@ -366,7 +366,7 @@ export function ProcessBubblesCard({
             Processes Inside Sandbox (Sized by RAM · Shaded by CPU)
           </h4>
         </div>
-        <span className="rounded border border-zinc-800 bg-[#09090b] px-2 py-0.5 text-[11px] font-mono text-zinc-300">
+        <span className="rounded border border-zinc-800 bg-canvas px-2 py-0.5 text-[11px] font-mono text-zinc-300">
           {processes.length} PIDs
         </span>
       </div>
@@ -440,7 +440,7 @@ export function ProcessBubblesCard({
               className={`flex items-center justify-between rounded border px-3 py-1.5 text-xs font-mono transition-colors ${
                 hoveredProc?.pid === p.pid
                   ? 'border-emerald-500/50 bg-emerald-500/10 text-zinc-100'
-                  : 'border-zinc-800 bg-[#09090b] text-zinc-300'
+                  : 'border-zinc-800 bg-canvas text-zinc-300'
               }`}
             >
               <span className="truncate">
@@ -453,7 +453,7 @@ export function ProcessBubblesCard({
           ))}
 
           {hoveredProc && (
-            <div className="rounded border border-zinc-800 bg-[#09090b] px-3 py-2 text-[11px] font-mono text-zinc-400 truncate">
+            <div className="rounded border border-zinc-800 bg-canvas px-3 py-2 text-[11px] font-mono text-zinc-400 truncate">
               $ <span className="text-emerald-300">{hoveredProc.cmd}</span>
             </div>
           )}
@@ -543,9 +543,9 @@ export function SandboxVitalsDashboard({
   return (
     <div className="space-y-6">
       {/* Header Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-zinc-800 bg-[#121215] p-5">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-zinc-800 bg-surface p-5">
         <div>
-          <div className="inline-flex items-center gap-2 rounded border border-zinc-800 bg-[#09090b] px-2.5 py-1 text-[11px] font-mono uppercase tracking-wider text-zinc-300 mb-2">
+          <div className="inline-flex items-center gap-2 rounded border border-zinc-800 bg-canvas px-2.5 py-1 text-[11px] font-mono uppercase tracking-wider text-zinc-300 mb-2">
             <Activity className="h-3.5 w-3.5 text-blue-400" />
             Service 03 · Isolated Sandbox Tester &amp; Telemetry
           </div>
@@ -576,7 +576,7 @@ export function SandboxVitalsDashboard({
 
       {/* 4 Vitals Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="rounded-md border border-zinc-800 bg-[#121215] p-4">
+        <div className="rounded-md border border-zinc-800 bg-surface p-4">
           <div className="text-[11px] font-mono uppercase text-zinc-400">
             Sandbox State
           </div>
@@ -589,7 +589,7 @@ export function SandboxVitalsDashboard({
           </div>
         </div>
 
-        <div className="rounded-md border border-zinc-800 bg-[#121215] p-4">
+        <div className="rounded-md border border-zinc-800 bg-surface p-4">
           <div className="text-[11px] font-mono uppercase text-zinc-400">
             Elapsed vs TTL Cap
           </div>
@@ -601,7 +601,7 @@ export function SandboxVitalsDashboard({
           </div>
         </div>
 
-        <div className="rounded-md border border-zinc-800 bg-[#121215] p-4">
+        <div className="rounded-md border border-zinc-800 bg-surface p-4">
           <div className="text-[11px] font-mono uppercase text-zinc-400">
             HTTP /health Probe
           </div>
@@ -613,7 +613,7 @@ export function SandboxVitalsDashboard({
           </div>
         </div>
 
-        <div className="rounded-md border border-zinc-800 bg-[#121215] p-4">
+        <div className="rounded-md border border-zinc-800 bg-surface p-4">
           <div className="text-[11px] font-mono uppercase text-zinc-400">
             Network I/O (Clone Window)
           </div>
@@ -659,7 +659,7 @@ export function SandboxVitalsDashboard({
       </div>
 
       {/* Lifecycle Ribbon */}
-      <div className="rounded-md border border-zinc-800 bg-[#121215] p-5">
+      <div className="rounded-md border border-zinc-800 bg-surface p-5">
         <div className="flex items-center justify-between mb-3">
           <div>
             <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
@@ -683,8 +683,8 @@ export function SandboxVitalsDashboard({
       </div>
 
       {/* Live Container Log Tape */}
-      <div className="rounded-md border border-zinc-800 bg-[#121215] overflow-hidden">
-        <div className="flex items-center justify-between border-b border-zinc-800 bg-[#09090b] px-4 py-2.5">
+      <div className="rounded-md border border-zinc-800 bg-surface overflow-hidden">
+        <div className="flex items-center justify-between border-b border-zinc-800 bg-canvas px-4 py-2.5">
           <div className="flex items-center gap-2 text-xs font-mono text-zinc-300">
             <Terminal className="h-3.5 w-3.5 text-emerald-400" />
             <span>sandbox://{sandboxId}/stdout · GET /sandboxes/&#123;id&#125;/logs</span>
@@ -693,7 +693,7 @@ export function SandboxVitalsDashboard({
             {liveLogs.length} lines captured
           </span>
         </div>
-        <div className="p-4 font-mono text-xs space-y-1.5 bg-[#09090b]/80 max-h-56 overflow-y-auto">
+        <div className="p-4 font-mono text-xs space-y-1.5 bg-canvas/80 max-h-56 overflow-y-auto">
           {liveLogs.slice(
             0,
             Math.max(3, Math.round(((stepIdx + 1) / DEMO_SANDBOX_TIMELINE.length) * liveLogs.length))

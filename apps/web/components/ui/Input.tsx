@@ -7,11 +7,13 @@ export interface InputProps
   hint?: string;
   error?: string | null;
   leftIcon?: React.ReactNode;
+  /** Rendered inside the field on the right (e.g. a show-password toggle). */
+  rightSlot?: React.ReactNode;
 }
 
 export const Input = React.forwardRef<HTMLInputElement, InputProps>(
   function Input(
-    { label, hint, error, leftIcon, id, className, ...props },
+    { label, hint, error, leftIcon, rightSlot, id, className, ...props },
     ref
   ) {
     const generatedId = useId();
@@ -25,7 +27,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
         {label && (
           <label
             htmlFor={inputId}
-            className="block font-mono text-[11px] font-medium uppercase tracking-wider text-zinc-300"
+            className="block text-xs font-medium text-zinc-300"
           >
             {label}
           </label>
@@ -42,15 +44,21 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
             aria-invalid={error ? "true" : undefined}
             aria-describedby={describedBy}
             className={cn(
-              "h-9 w-full rounded-lg border bg-[#09090b] px-3 text-xs text-zinc-100 placeholder-zinc-500 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/30 disabled:cursor-not-allowed disabled:opacity-50",
+              "h-10 w-full rounded-lg border bg-canvas px-3 text-base sm:text-sm text-zinc-100 placeholder-zinc-500 transition-[border-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30 disabled:cursor-not-allowed disabled:opacity-50",
               leftIcon ? "pl-9" : "",
+              rightSlot ? "pr-11" : "",
               error
                 ? "border-rose-500/60 focus-visible:border-rose-400"
-                : "border-[#24262f] focus-visible:border-indigo-500/60",
+                : "border-line hover:border-line-hover focus-visible:border-brand/60",
               className
             )}
             {...props}
           />
+          {rightSlot && (
+            <span className="absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center">
+              {rightSlot}
+            </span>
+          )}
         </div>
         {error && (
           <p id={errorId} role="alert" className="text-[11px] text-rose-300">
@@ -90,7 +98,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
         {label && (
           <label
             htmlFor={selectId}
-            className="block font-mono text-[11px] font-medium uppercase tracking-wider text-zinc-300"
+            className="block text-xs font-medium text-zinc-300"
           >
             {label}
           </label>
@@ -101,10 +109,10 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
           aria-invalid={error ? "true" : undefined}
           aria-describedby={describedBy}
           className={cn(
-            "h-9 w-full rounded-lg border bg-[#09090b] px-3 text-xs text-zinc-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/30 disabled:cursor-not-allowed disabled:opacity-50",
+            "h-10 w-full rounded-lg border bg-canvas px-3 text-base sm:text-sm text-zinc-100 transition-[border-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30 disabled:cursor-not-allowed disabled:opacity-50",
             error
               ? "border-rose-500/60 focus-visible:border-rose-400"
-              : "border-[#24262f] focus-visible:border-indigo-500/60",
+              : "border-line hover:border-line-hover focus-visible:border-brand/60",
             className
           )}
           {...props}

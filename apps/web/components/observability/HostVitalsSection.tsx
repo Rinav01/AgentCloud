@@ -15,7 +15,7 @@ export function HostVitalsSection({
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
       {/* Host CPU */}
-      <div className="rounded-lg border border-zinc-800 bg-[#121215] p-3.5 transition-colors hover:border-zinc-700">
+      <div className="rounded-lg border border-zinc-800 bg-surface p-3.5 transition-colors hover:border-zinc-700">
         <div className="flex items-center justify-between text-xs text-zinc-400">
           <span className="font-medium">Host CPU Usage</span>
           <Cpu className="h-3.5 w-3.5 text-blue-400" />
@@ -32,14 +32,14 @@ export function HostVitalsSection({
         </div>
         <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
           <div
-            className="h-full rounded-full bg-blue-400 transition-all duration-500"
+            className="h-full rounded-full bg-blue-400 transition-[color,background-color,border-color,opacity,transform,box-shadow] duration-500"
             style={{ width: `${Math.min(latestHost.cpu_percent || 0, 100)}%` }}
           />
         </div>
       </div>
 
       {/* Host RAM */}
-      <div className="rounded-lg border border-zinc-800 bg-[#121215] p-3.5 transition-colors hover:border-zinc-700">
+      <div className="rounded-lg border border-zinc-800 bg-surface p-3.5 transition-colors hover:border-zinc-700">
         <div className="flex items-center justify-between text-xs text-zinc-400">
           <span className="font-medium">Host Memory (RAM)</span>
           <Layers className="h-3.5 w-3.5 text-indigo-400" />
@@ -60,14 +60,14 @@ export function HostVitalsSection({
         </div>
         <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
           <div
-            className="h-full rounded-full bg-indigo-400 transition-all duration-500"
+            className="h-full rounded-full bg-indigo-400 transition-[color,background-color,border-color,opacity,transform,box-shadow] duration-500"
             style={{ width: `${Math.min(latestHost.memory_percent || 0, 100)}%` }}
           />
         </div>
       </div>
 
       {/* Host Disk */}
-      <div className="rounded-lg border border-zinc-800 bg-[#121215] p-3.5 transition-colors hover:border-zinc-700">
+      <div className="rounded-lg border border-zinc-800 bg-surface p-3.5 transition-colors hover:border-zinc-700">
         <div className="flex items-center justify-between text-xs text-zinc-400">
           <span className="font-medium">Host Disk Usage</span>
           <HardDrive className="h-3.5 w-3.5 text-blue-300" />
@@ -88,14 +88,14 @@ export function HostVitalsSection({
         </div>
         <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
           <div
-            className="h-full rounded-full bg-blue-300 transition-all duration-500"
+            className="h-full rounded-full bg-blue-300 transition-[color,background-color,border-color,opacity,transform,box-shadow] duration-500"
             style={{ width: `${Math.min(latestHost.disk_percent || 0, 100)}%` }}
           />
         </div>
       </div>
 
       {/* Load Average */}
-      <div className="rounded-lg border border-zinc-800 bg-[#121215] p-3.5 transition-colors hover:border-zinc-700">
+      <div className="rounded-lg border border-zinc-800 bg-surface p-3.5 transition-colors hover:border-zinc-700">
         <div className="flex items-center justify-between text-xs text-zinc-400">
           <span className="font-medium">Load Average</span>
           <Activity className="h-3.5 w-3.5 text-emerald-400" />
@@ -115,7 +115,7 @@ export function HostVitalsSection({
       </div>
 
       {/* Monitored Containers */}
-      <div className="rounded-lg border border-zinc-800 bg-[#121215] p-3.5 transition-colors hover:border-zinc-700">
+      <div className="rounded-lg border border-zinc-800 bg-surface p-3.5 transition-colors hover:border-zinc-700">
         <div className="flex items-center justify-between text-xs text-zinc-400">
           <span className="font-medium">Active Components</span>
           <Server className="h-3.5 w-3.5 text-blue-400" />

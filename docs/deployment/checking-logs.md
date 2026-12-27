@@ -119,12 +119,41 @@ cd /home/mldom/Documents/AgentCloud
 git worktree remove ~/agentcloud-work
 ```
 
+### Get your edits into `main` and production
+
+Never commit straight to `main`. Commit on your own branch, merge it by pull request, then deploy.
+
+```bash
+# 1. Commit and push from the worktree
+cd ~/agentcloud-work
+git status --short                       # check which files changed
+git add <files>                          # name files; avoid "git add ." so .env and build output stay out
+git commit -m "describe the change"
+git push -u origin my-ui-work            # the branch you made with git switch -c
+
+# 2. Open the pull request (or use the link in the push output)
+gh pr create --base main --head my-ui-work --title "describe the change" --body "what and why"
+```
+
+Get the pull request reviewed and merge it on GitHub. If automatic deploys are on
+(see [auto-deploy.md](auto-deploy.md)), the server deploys it by itself once CI passes. If they are off:
+
+```bash
+# 3. Deploy the merged main (production folder only)
+cd /home/mldom/Documents/AgentCloud
+make deploy-check                        # says what it would do; changes nothing
+make deploy                              # backs up, builds, restarts, checks; rolls back if it fails
+```
+
+If it refuses because tracked files have local changes, someone edited files in the production folder.
+Look with `git diff`, then move those edits to a branch.
+
 ### Do not
 
 - Do not run `git checkout`, `git switch`, `git reset --hard`, `git stash` or `git pull` of another branch in the production folder.
 - Do not run `docker compose`, `scripts/restart-edge.sh` or `systemctl --user restart ...` from a worktree. They act on the live containers and services. To run another branch, use `scripts/dev.sh up` from that folder (separate `agentcloud-dev` stack on ports 3100, 8100, 15432, 16379, 18081).
 - Do not copy `.env` into a worktree or put production passwords in it.
-- Do not edit files in the production folder directly. Change code on a branch, merge it into `main` by pull request, then deploy `main` with `docs/deployment/switch-production-to-main.md` (steps 4 to 9).
+- Do not edit files in the production folder directly. Change code on a branch, merge it into `main` by pull request, then deploy `main` with `make deploy`.
 - Do not delete containers named `agentcloud-dev-*`, and do not recreate `postgres`, `redis` or `cloudflared`.
 
 ### Before you finish

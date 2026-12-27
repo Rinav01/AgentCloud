@@ -13,7 +13,7 @@ export default function RepositoryPickerSkeleton({
       {Array.from({ length: count }).map((_, i) => (
         <div
           key={i}
-          className="flex items-center justify-between rounded-lg border border-zinc-800 bg-[#121215] p-3.5"
+          className="flex items-center justify-between rounded-lg border border-zinc-800 bg-surface p-3.5"
         >
           <div className="flex items-center gap-3 min-w-0 flex-1">
             <Skeleton className="h-4 w-4 rounded-full shrink-0" />

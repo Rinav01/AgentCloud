@@ -28,6 +28,7 @@ import {
   useSandboxTelemetryQueries,
 } from "@/lib/hooks/useDeploymentQueries";
 import type { ProcessBubbleInput } from "@/lib/services/svgChartUtils";
+import { describeDeploymentState } from "@/lib/deployment/stateCopy";
 
 interface SandboxTesterViewProps {
   deploymentId: string;
@@ -38,6 +39,9 @@ interface SandboxTesterViewProps {
   logs?: string[];
   onRerunTests?: () => void;
 }
+
+/** States in which the test sandbox is actually running. */
+const SANDBOX_ACTIVE_STATES = ["CLONING", "INSTALLING", "SCANNING", "REMEDIATING", "BUILDING", "TESTING", "RE_TESTING"];
 
 export default function SandboxTesterView({
   deploymentId,
@@ -117,7 +121,8 @@ export default function SandboxTesterView({
     );
   }, [sandboxLogsQuery.data]);
 
-  const activePort = testResult?.port || detectedPort || 8000;
+  // null when nobody reported a port; labels say "unknown" instead of guessing 8000.
+  const activePort = testResult?.port || detectedPort || null;
   const isHealthyState =
     pipelineState === "PASSED" ||
     pipelineState === "LIVE" ||
@@ -146,16 +151,17 @@ export default function SandboxTesterView({
   const result: TestResult = testResult || {
     passed: isHealthyState,
     exit_code: pipelineState === "FAILED" ? 1 : 0,
-    stdout: isHealthyState
-      ? "Container image built and verified in ephemeral sandbox. Health probes succeeded."
-      : `Pipeline state: ${pipelineState}. Verification pending.`,
+    // No real result yet: say so instead of describing checks that weren't reported.
+    stdout: `No test output has been reported yet (${describeDeploymentState(pipelineState).badgeLabel.toLowerCase()}).`,
     stderr: "",
     duration_ms: 0,
     test_suite: "Automated Container Sandbox Verification",
     port: activePort,
     error_summary:
       pipelineState === "FAILED"
-        ? `Container health check failed on port ${activePort}`
+        ? activePort
+          ? `Container health check failed on port ${activePort}`
+          : "Container health check failed"
         : null,
   };
 
@@ -163,10 +169,11 @@ export default function SandboxTesterView({
     result.probe_status_code != null
       ? result.probe_status_code >= 200 && result.probe_status_code < 400
       : result.passed;
+  // Never invent an HTTP status: use the reported one, or describe what we know.
   const probeStatusLabel =
     result.probe_status ||
-    (probeHealthy
-      ? "HTTP 200 OK"
+    (testResult?.passed
+      ? "Checks passed (no HTTP status reported)"
       : pipelineState === "FAILED"
         ? "HTTP Probe Failed"
         : "Awaiting Verification");
@@ -174,11 +181,11 @@ export default function SandboxTesterView({
   const probeLatencyLabel =
     result.probe_latency_ms != null
       ? `${result.probe_latency_ms}ms latency`
-      : probeHealthy
-        ? "Verified"
+      : testResult?.passed
+        ? "Latency not reported"
         : "Pending";
   const bindAddressLabel =
-    result.bind_address || `0.0.0.0:${result.port || activePort}`;
+    result.bind_address || (result.port || activePort ? `0.0.0.0:${result.port || activePort}` : "Not reported");
 
   const stdoutLines =
     testResult?.stdout
@@ -205,7 +212,7 @@ export default function SandboxTesterView({
   return (
     <div className="space-y-4">
       {/* Sandbox Header & Metrics */}
-      <div className="rounded-xl border border-[#24262f] bg-[#111216] p-4 sm:p-5">
+      <div className="rounded-xl border border-line bg-surface p-4 sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <div className="flex items-start gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-blue-500/30 bg-blue-500/10 text-blue-300">
@@ -216,13 +223,13 @@ export default function SandboxTesterView({
                 <h2 className="text-[15px] font-semibold text-zinc-100">
                   Sandbox Tester
                 </h2>
-                <span className="rounded-full border border-blue-500/30 bg-blue-500/10 px-2.5 py-0.5 font-mono text-[11px] text-blue-300">
-                  512 MB Cgroup Enclave
+                <span className="rounded-full border border-blue-500/30 bg-blue-500/10 px-2.5 py-0.5 font-mono text-xs text-blue-300">
+                  Isolated test build
                 </span>
-                <span className="rounded-full border border-[#24262f] bg-[#09090b] px-2.5 py-0.5 font-mono text-[11px] text-zinc-300 tabular-nums">
-                  Port {result.port || activePort}
+                <span className="rounded-full border border-line bg-canvas px-2.5 py-0.5 font-mono text-xs text-zinc-300 tabular-nums">
+                  {result.port || activePort ? `Port ${result.port || activePort}` : "Port not reported"}
                 </span>
-                <span className="rounded border border-zinc-800/80 bg-zinc-900/70 px-2 py-0.5 font-mono text-[11px] text-zinc-400">
+                <span className="rounded border border-zinc-800/80 bg-zinc-900/70 px-2 py-0.5 font-mono text-xs text-zinc-400">
                   {effectiveSandboxId}
                 </span>
               </div>
@@ -250,7 +257,7 @@ export default function SandboxTesterView({
         {/* Verification Checkpoints */}
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
           {/* Health Probe Monitor */}
-          <div className="rounded-md border border-[#24262f] bg-[#09090b] p-3.5">
+          <div className="rounded-md border border-line bg-canvas p-3.5">
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>HTTP Health Probe</span>
               <Activity
@@ -259,13 +266,13 @@ export default function SandboxTesterView({
               />
             </div>
             <div className="mt-1.5 flex items-center gap-2 text-sm font-semibold text-zinc-100">
-              <span
+              <span aria-hidden="true"
                 className={`h-2 w-2 rounded-full ${probeHealthy ? "bg-emerald-500" : "bg-indigo-500"
                   }`}
               />
               <span>{probeStatusLabel}</span>
             </div>
-            <div className="mt-1 flex items-center justify-between font-mono text-[11px] text-zinc-500">
+            <div className="mt-1 flex items-center justify-between font-mono text-xs text-zinc-400">
               <span>Target: {probeTargetLabel}</span>
               <span
                 className={probeHealthy ? "text-emerald-400" : "text-indigo-400"}
@@ -276,16 +283,16 @@ export default function SandboxTesterView({
           </div>
 
           {/* Port Binding Check */}
-          <div className="rounded-md border border-[#24262f] bg-[#09090b] p-3.5">
+          <div className="rounded-md border border-line bg-canvas p-3.5">
             <div className="flex items-center justify-between text-xs text-zinc-400">
-              <span>Socket Ingress</span>
+              <span>Listening address</span>
               <Zap className="h-3.5 w-3.5 text-blue-400" />
             </div>
             <div className="mt-1.5 font-mono text-sm font-semibold text-zinc-100">
               {bindAddressLabel}
             </div>
             <div
-              className={`mt-1 text-[11px] ${result.passed ? "text-emerald-400" : "text-zinc-400"
+              className={`mt-1 text-xs ${result.passed ? "text-emerald-400" : "text-zinc-400"
                 }`}
             >
               {result.passed
@@ -295,7 +302,7 @@ export default function SandboxTesterView({
           </div>
 
           {/* Test Suite Outcome */}
-          <div className="rounded-md border border-[#24262f] bg-[#09090b] p-3.5">
+          <div className="rounded-md border border-line bg-canvas p-3.5">
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Smoke Test Result</span>
               {result.passed ? (
@@ -303,7 +310,7 @@ export default function SandboxTesterView({
               ) : isFailedState ? (
                 <XCircle className="h-3.5 w-3.5 text-red-500" />
               ) : (
-                <span className="h-2.5 w-2.5 rounded-full bg-indigo-400 animate-pulse" />
+                <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-indigo-400 animate-pulse" />
               )}
             </div>
             <div
@@ -319,9 +326,9 @@ export default function SandboxTesterView({
                 ? "Passed All Checks"
                 : isFailedState
                 ? "Verification Failed"
-                : `Verifying (${pipelineState})`}
+                : `Verifying (${describeDeploymentState(pipelineState).badgeLabel.toLowerCase()})`}
             </div>
-            <div className="mt-1 font-mono text-[11px] text-zinc-500">
+            <div className="mt-1 font-mono text-xs text-zinc-400">
               Execution duration: {(result.duration_ms / 1000).toFixed(1)}s
             </div>
           </div>
@@ -338,7 +345,7 @@ export default function SandboxTesterView({
               <div className="mt-1 font-mono text-red-300/90">
                 {result.error_summary}
               </div>
-              <div className="mt-1.5 text-[11px] text-red-400">
+              <div className="mt-1.5 text-xs text-red-400">
                 Context handed to Remediation Agent ({deploymentId}) to synthesize patch attempt.
               </div>
             </div>
@@ -366,7 +373,7 @@ export default function SandboxTesterView({
               samples={liveSamples}
               accessor={(s) => s.mem_mb}
               yMax={512}
-              subtitle="512 MB cgroup hard cap"
+              subtitle="Memory limit: 512 MB"
             />
             <LiveMetricChart
               title="Active Processes"
@@ -379,13 +386,13 @@ export default function SandboxTesterView({
             />
           </div>
 
-          <div className="rounded-lg border border-zinc-800 bg-[#121215] p-5">
+          <div className="rounded-lg border border-zinc-800 bg-surface p-5">
             <div className="mb-3 flex items-center justify-between">
               <span className="text-xs font-mono uppercase tracking-wider text-zinc-400">
                 Sandbox Verification Lifecycle
               </span>
               <span className="text-xs font-mono text-emerald-400">
-                State: {pipelineState}
+                Now: {describeDeploymentState(pipelineState).badgeLabel}
               </span>
             </div>
             <LifecycleRibbon
@@ -399,35 +406,26 @@ export default function SandboxTesterView({
             <ProcessBubblesCard processes={liveProcesses} />
           </div>
         </>
-      ) : (
-        <div className="grid grid-cols-1 items-center gap-4 rounded-xl border border-zinc-800 bg-[#121215] p-4 sm:grid-cols-12 sm:p-5">
+      ) : SANDBOX_ACTIVE_STATES.includes(pipelineState) ? (
+        // Shown while the sandbox is actually running: the picture is live activity, not decoration.
+        <div
+          data-testid="sandbox-activity-card"
+          className="grid grid-cols-1 items-center gap-4 rounded-xl border border-zinc-800 bg-surface p-4 sm:grid-cols-12 sm:p-5"
+        >
           <div className="sm:col-span-5">
-            <div className="rounded-lg border border-zinc-800/80 bg-[#09090b] px-2 py-1">
+            <div className="rounded-lg border border-zinc-800/80 bg-canvas px-2 py-1">
               <SandboxEnclaveGraphic />
             </div>
           </div>
           <div className="space-y-1.5 sm:col-span-7">
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-[#09090b] px-2.5 py-0.5 font-mono text-[11px] text-zinc-300">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-              <span>Ephemeral Enclave Lifecycle</span>
-            </div>
-            <h3 className="text-sm font-semibold text-zinc-100">
-              {["CLONING", "INSTALLING", "SCANNING", "REMEDIATING", "BUILDING", "TESTING"].includes(
-                pipelineState
-              )
-                ? "Streaming live container build & health probe telemetry"
-                : "Sandbox verified & automatically cleaned up"}
-            </h3>
+            <h3 className="text-sm font-semibold text-zinc-100">Building and testing in an isolated copy</h3>
             <p className="text-xs leading-relaxed text-zinc-400">
-              {["CLONING", "INSTALLING", "SCANNING", "REMEDIATING", "BUILDING", "TESTING"].includes(
-                pipelineState
-              )
-                ? "Your repository builds inside a dedicated cgroup container capped at 512 MB RAM and 64 PIDs. Live output streams in the console below."
-                : "Once verification completes, temporary build sandboxes are torn down automatically while your verified image runs cleanly in production."}
+              Your app runs in a separate test environment with up to 512 MB of memory, away from anything
+              live. Its output appears in the log below.
             </p>
           </div>
         </div>
-      )}
+      ) : null}
 
       {/* Real-time ANSI Terminal */}
       <AnsiTerminal

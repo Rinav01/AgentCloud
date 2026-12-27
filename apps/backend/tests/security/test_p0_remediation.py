@@ -191,7 +191,7 @@ def test_p0_6_no_host_gateway_and_hardened_migrate():
     assert kwargs.get("user")
 
 
-def test_p0_7_environment_normalization_and_single_use_reset_token():
+def test_p0_7_environment_normalization_and_single_use_reset_token(monkeypatch):
     from config import Settings
     from core.security import create_access_token, hash_password
     from routers.auth_routes import forgot_password, reset_password
@@ -206,7 +206,7 @@ def test_p0_7_environment_normalization_and_single_use_reset_token():
     # Fake async DB session with a user
     user_id = uuid.uuid4()
     initial_hash = hash_password("InitialPass123!")
-    fake_user = SimpleNamespace(id=user_id, email="victim@example.com", hashed_password=initial_hash)
+    fake_user = SimpleNamespace(id=user_id, email="victim@example.com", hashed_password=initial_hash, is_active=True)
 
     fake_result = MagicMock()
     fake_result.scalar_one_or_none.return_value = fake_user
@@ -214,7 +214,13 @@ def test_p0_7_environment_normalization_and_single_use_reset_token():
     fake_db.execute.return_value = fake_result
 
     # 1. forgot-password must NEVER return reset_token or reset_url (even in development)
-    resp = asyncio.run(forgot_password(ForgotPasswordRequest(email="victim@example.com"), fake_db))
+    from fastapi import BackgroundTasks
+    from config import settings
+
+    monkeypatch.setattr(settings, "SMTP_HOST", "smtp.example.com")
+    resp = asyncio.run(
+        forgot_password(ForgotPasswordRequest(email="victim@example.com"), BackgroundTasks(), fake_db)
+    )
     assert resp.reset_token is None
     assert resp.reset_url is None
 

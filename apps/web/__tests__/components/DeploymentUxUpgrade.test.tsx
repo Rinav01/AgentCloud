@@ -56,7 +56,7 @@ describe("Deployment UX Upgrade — State Intelligence, SVG Scenes & Responsive 
     expect(failed.primaryAction?.kind).toBe("retry");
   });
 
-  it("renders DeploymentProgressHero with state-reactive SVG canvas and primary gate action", () => {
+  it("renders DeploymentProgressHero with its primary gate action and no second progress display", () => {
     const onOpenGate = vi.fn();
     render(
       <DeploymentProgressHero
@@ -68,11 +68,13 @@ describe("Deployment UX Upgrade — State Intelligence, SVG Scenes & Responsive 
     );
 
     expect(
-      screen.getByText(/Ready to launch — awaiting your sign-off/i)
+      screen.getByRole("heading", { name: /Ready to launch — awaiting your sign-off/i })
     ).toBeInTheDocument();
-    expect(
-      screen.getByTestId("stage-canvas-gatekeeper-seal")
-    ).toBeInTheDocument();
+    // State changes are announced through a dedicated status region, not the whole (ticking) card.
+    expect(screen.getByTestId("hero-status-announcer")).toHaveTextContent(/Ready to launch/i);
+    // The header's stage cards are the one progress display: no picture, no % meter here.
+    expect(screen.queryByTestId("stage-canvas-gatekeeper-seal")).not.toBeInTheDocument();
+    expect(screen.queryByText(/%$/)).not.toBeInTheDocument();
 
     const cta = screen.getByRole("button", {
       name: /Review & Approve Deploy/i,
@@ -90,10 +92,6 @@ describe("Deployment UX Upgrade — State Intelligence, SVG Scenes & Responsive 
         onCancel={onCancel}
       />
     );
-
-    expect(
-      screen.getByTestId("stage-canvas-sandbox-enclave")
-    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Cancel Run/i }));
     expect(
@@ -123,13 +121,13 @@ describe("Deployment UX Upgrade — State Intelligence, SVG Scenes & Responsive 
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: /Technical Telemetry & Stream Diagnostics/i,
+        name: /Technical details/i,
       })
     );
     expect(screen.getByText("sbx-cnt-777")).toBeInTheDocument();
     expect(screen.getByText(":8000")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Reconnect SSE/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Reconnect$/i }));
     expect(onReconnect).toHaveBeenCalledTimes(1);
   });
 

@@ -19,7 +19,7 @@ export interface TechnicalDetailsDrawerProps {
 }
 
 export default function TechnicalDetailsDrawer({
-  title = "Technical Telemetry & Stream Diagnostics",
+  title = "Technical details",
   streamStatus,
   streamError,
   onReconnectStream,
@@ -39,7 +39,7 @@ export default function TechnicalDetailsDrawer({
   return (
     <div
       data-testid="technical-details-drawer"
-      className="overflow-hidden rounded-xl border border-zinc-800/90 bg-[#0d0d11]"
+      className="overflow-hidden rounded-xl border border-zinc-800/90 bg-sunken"
     >
       <button
         type="button"
@@ -50,20 +50,17 @@ export default function TechnicalDetailsDrawer({
         <span className="flex items-center gap-2.5">
           <Cpu className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
           <span className="font-medium text-zinc-300">{title}</span>
-          {streamStatus && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-[#121215] px-2 py-0.5 font-mono text-[10px] text-zinc-400">
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  isConnected ? "bg-emerald-400" : "bg-indigo-400"
-                }`}
-              />
-              <span>Live Stream: {streamStatus.toUpperCase()}</span>
+          {/* Only a broken stream is worth flagging while closed; the page refreshes on its own otherwise. */}
+          {statusNormalized === "error" && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs text-amber-200">
+              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+              <span>Live updates interrupted</span>
             </span>
           )}
         </span>
 
-        <span className="inline-flex items-center gap-1 font-mono text-[11px] text-zinc-400">
-          <span>{open ? "Hide details" : "Inspect internals"}</span>
+        <span className="inline-flex items-center gap-1 font-mono text-xs text-zinc-400">
+          <span>{open ? "Hide" : "Show"}</span>
           {open ? (
             <ChevronUp className="h-3.5 w-3.5" />
           ) : (
@@ -73,17 +70,17 @@ export default function TechnicalDetailsDrawer({
       </button>
 
       {open && (
-        <div className="space-y-3 border-t border-zinc-800/90 bg-[#09090b] px-4 py-3.5 text-xs">
+        <div className="space-y-3 border-t border-zinc-800/90 bg-canvas px-4 py-3.5 text-xs">
           {(streamStatus || onReconnectStream || streamError) && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-[#121215] px-3 py-2">
-              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-surface px-3 py-2">
+              <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
                 <span
                   className={`h-2 w-2 rounded-full ${
                     isConnected ? "bg-emerald-400" : "bg-indigo-400"
                   }`}
                 />
                 <span className="text-zinc-300">
-                  SSE Stream: {(streamStatus || "idle").toUpperCase()}
+                  Live updates: {isConnected ? "connected" : statusNormalized === "error" ? "interrupted" : "not connected (the page refreshes on its own)"}
                 </span>
                 {streamError && (
                   <span className="text-rose-400">({streamError})</span>
@@ -94,10 +91,10 @@ export default function TechnicalDetailsDrawer({
                 <button
                   type="button"
                   onClick={onReconnectStream}
-                  className="inline-flex h-7 items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 font-mono text-[11px] text-zinc-300 transition-colors hover:border-zinc-700 hover:text-white cursor-pointer"
+                  className="inline-flex h-7 items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 font-mono text-xs text-zinc-300 transition-colors hover:border-zinc-700 hover:text-white cursor-pointer"
                 >
                   <RotateCw className="h-3 w-3" />
-                  <span>Reconnect SSE</span>
+                  <span>Reconnect</span>
                 </button>
               )}
             </div>
@@ -108,9 +105,9 @@ export default function TechnicalDetailsDrawer({
               {visibleItems.map((item) => (
                 <div
                   key={item.label}
-                  className="rounded-lg border border-zinc-800/80 bg-[#121215] px-3 py-2"
+                  className="rounded-lg border border-zinc-800/80 bg-surface px-3 py-2"
                 >
-                  <dt className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                  <dt className="font-mono text-xs uppercase tracking-wider text-zinc-400">
                     {item.label}
                   </dt>
                   <dd className="mt-0.5 truncate font-mono text-xs text-zinc-200">

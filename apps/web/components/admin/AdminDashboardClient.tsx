@@ -228,7 +228,7 @@ export default function AdminDashboardClient() {
     return (
       <AppShell>
         <div className="mx-auto max-w-[1440px] px-4 py-16 sm:px-6">
-          <div className="mx-auto max-w-lg rounded-xl border border-zinc-800 bg-[#121215] p-8 text-center shadow-xl">
+          <div className="mx-auto max-w-lg rounded-xl border border-zinc-800 bg-surface p-8 text-center shadow-xl">
             <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-indigo-500/30 bg-indigo-500/10 text-indigo-400">
               <ShieldAlert className="h-6 w-6" />
             </span>
@@ -283,7 +283,7 @@ export default function AdminDashboardClient() {
             </Link>
             <Link
               href="/projects"
-              className="inline-flex h-8 items-center rounded-md border border-zinc-800 bg-[#121215] px-3 text-xs text-zinc-300 hover:border-zinc-700 hover:text-white"
+              className="inline-flex h-8 items-center rounded-md border border-zinc-800 bg-surface px-3 text-xs text-zinc-300 hover:border-zinc-700 hover:text-white"
             >
               ← Back to Projects
             </Link>
@@ -292,7 +292,7 @@ export default function AdminDashboardClient() {
 
         {/* Sub-Tabs */}
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 pb-3">
-          <div className="flex flex-wrap items-center gap-1 rounded-md border border-zinc-800 bg-[#121215] p-0.5">
+          <div className="flex flex-wrap items-center gap-1 rounded-md border border-zinc-800 bg-surface p-0.5">
             {(["Overview", "Observability", "Sandboxes", "Users", "LLM", "SecurityAudit"] as const).map((tab) => (
               <button
                 key={tab}
@@ -335,7 +335,7 @@ export default function AdminDashboardClient() {
                 aria-label="Filter by role"
                 value={roleFilter}
                 onChange={(e) => setRoleFilter(e.target.value as "All" | "Admin" | "Developer")}
-                className="h-7 rounded-md border border-zinc-800 bg-[#121215] px-2 text-xs text-zinc-200 focus:outline-none"
+                className="h-7 rounded-md border border-zinc-800 bg-surface px-2 text-xs text-zinc-200 focus:outline-none"
               >
                 <option value="All">All roles</option>
                 <option value="Admin">Admin</option>
@@ -348,7 +348,7 @@ export default function AdminDashboardClient() {
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Filter users..."
-                  className="h-7 w-full rounded-md border border-zinc-800 bg-[#121215] pl-8 pr-2.5 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none"
+                  className="h-7 w-full rounded-md border border-zinc-800 bg-surface pl-8 pr-2.5 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none"
                 />
               </div>
             </div>
@@ -401,7 +401,7 @@ export default function AdminDashboardClient() {
                   return (
                     <div
                       key={card.label}
-                      className="rounded-xl border border-[#24262f] bg-[#111216] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
+                      className="rounded-xl border border-line bg-surface p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
                     >
                       <div className="flex items-center justify-between text-xs text-zinc-400">
                         <span>{card.label}</span>
@@ -419,7 +419,7 @@ export default function AdminDashboardClient() {
               </div>
 
               {/* Service Health Row */}
-              <div className="rounded-xl border border-[#24262f] bg-[#111216] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+              <div className="rounded-xl border border-line bg-surface p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
                 <div className="mb-3 flex items-center justify-between">
                   <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-300 font-mono">
                     Core Platform Services
@@ -432,12 +432,12 @@ export default function AdminDashboardClient() {
                   {(overview?.services || []).map((svc) => (
                     <div
                       key={svc.name}
-                      className="rounded-lg border border-zinc-800/80 bg-[#0d0e12] p-3"
+                      className="rounded-lg border border-zinc-800/80 bg-sunken p-3"
                     >
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-semibold text-zinc-100">{svc.name}</span>
                         <span
-                          className={`rounded-full border px-2 py-0.5 font-mono text-[10px] uppercase ${
+                          className={`rounded-full border px-2 py-0.5 font-mono text-[11px] uppercase ${
                             svc.status === "healthy"
                               ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
                               : svc.status === "degraded"
@@ -457,7 +457,7 @@ export default function AdminDashboardClient() {
               </div>
 
               {/* Needs Attention Triage */}
-              <div className="rounded-xl border border-[#24262f] bg-[#111216] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+              <div className="rounded-xl border border-line bg-surface p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
                 <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-300 font-mono">
                   Needs Attention ({overview?.needs_attention.length ?? 0})
                 </h2>
@@ -467,7 +467,7 @@ export default function AdminDashboardClient() {
                     <span>All systems nominal. No failed deployments or orphaned routes require action right now.</span>
                   </div>
                 ) : (
-                  <div className="mt-3 divide-y divide-zinc-800/70 rounded-lg border border-zinc-800 bg-[#0d0e12]">
+                  <div className="mt-3 divide-y divide-zinc-800/70 rounded-lg border border-zinc-800 bg-sunken">
                     {overview.needs_attention.map((item) => (
                       <div
                         key={item.id}
@@ -518,10 +518,10 @@ export default function AdminDashboardClient() {
                   View live resource curves →
                 </Link>
               </div>
-              <div className="overflow-x-auto rounded-xl border border-[#24262f] bg-[#111216]">
+              <div className="overflow-x-auto rounded-xl border border-line bg-surface">
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="border-b border-zinc-800 bg-[#0c0c0e] text-[11px] uppercase text-zinc-400 font-mono">
+                    <tr className="border-b border-zinc-800 bg-sidebar text-[11px] uppercase text-zinc-400 font-mono">
                       <th className="px-4 py-2.5">Container / Deployment ID</th>
                       <th className="px-4 py-2.5">Target Project</th>
                       <th className="px-4 py-2.5">CPU Usage</th>
@@ -547,7 +547,7 @@ export default function AdminDashboardClient() {
                   )
                     ) : (
                       sandboxes.map((sbx) => (
-                        <tr key={sbx.id} className="hover:bg-[#18181b] transition-colors">
+                        <tr key={sbx.id} className="hover:bg-elevated transition-colors">
                           <td className="px-4 py-3 text-blue-400 font-semibold">{sbx.id}</td>
                           <td className="px-4 py-3 text-zinc-300">{sbx.project}</td>
                           <td className="px-4 py-3 text-zinc-400">{sbx.cpu}</td>
@@ -593,7 +593,7 @@ export default function AdminDashboardClient() {
                       {supportViewData.projects.map((p) => (
                         <div
                           key={p.id}
-                          className="rounded-lg border border-zinc-800 bg-[#0d0e12] p-3 text-xs space-y-1"
+                          className="rounded-lg border border-zinc-800 bg-sunken p-3 text-xs space-y-1"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-semibold text-zinc-100 truncate">{p.name}</span>
@@ -620,10 +620,10 @@ export default function AdminDashboardClient() {
                 </div>
               )}
 
-              <div className="overflow-x-auto rounded-xl border border-[#24262f] bg-[#111216]">
+              <div className="overflow-x-auto rounded-xl border border-line bg-surface">
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="border-b border-zinc-800 bg-[#0c0c0e] text-[11px] uppercase text-zinc-400 font-mono">
+                    <tr className="border-b border-zinc-800 bg-sidebar text-[11px] uppercase text-zinc-400 font-mono">
                       <th className="px-4 py-2.5">User</th>
                       <th className="px-4 py-2.5">Role</th>
                       <th className="px-4 py-2.5">GitHub</th>
@@ -649,7 +649,7 @@ export default function AdminDashboardClient() {
                     )
                     ) : (
                       filteredUsers.map((user) => (
-                        <tr key={user.id} className="hover:bg-[#18181b] transition-colors">
+                        <tr key={user.id} className="hover:bg-elevated transition-colors">
                           <td className="px-4 py-2.5">
                             <div className="font-semibold text-zinc-100">{user.name}</div>
                             <div className="font-mono text-[11px] text-zinc-500">{user.email}</div>
@@ -668,14 +668,14 @@ export default function AdminDashboardClient() {
                           <td className="px-4 py-2.5 font-mono text-zinc-300 tabular-nums">
                             {user.projects}
                             {user.deployments_running ? (
-                              <span className="ml-1.5 text-[10px] text-emerald-400">
+                              <span className="ml-1.5 text-[11px] text-emerald-400">
                                 ({user.deployments_running} live)
                               </span>
                             ) : null}
                           </td>
                           <td className="px-4 py-2.5">
                             <span
-                              className={`rounded-full border px-2 py-0.5 font-mono text-[10px] ${
+                              className={`rounded-full border px-2 py-0.5 font-mono text-[11px] ${
                                 user.is_active
                                   ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
                                   : "border-zinc-700 bg-zinc-800 text-zinc-400"
@@ -730,10 +730,10 @@ export default function AdminDashboardClient() {
           )}
 
           {activeTab === "LLM" && (
-            <div className="overflow-x-auto rounded-xl border border-[#24262f] bg-[#111216]">
+            <div className="overflow-x-auto rounded-xl border border-line bg-surface">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-zinc-800 bg-[#0c0c0e] text-[11px] uppercase text-zinc-400 font-mono">
+                  <tr className="border-b border-zinc-800 bg-sidebar text-[11px] uppercase text-zinc-400 font-mono">
                     <th className="px-4 py-2.5">Model Provider</th>
                     <th className="px-4 py-2.5">Remediation Calls</th>
                     <th className="px-4 py-2.5">Prompt Tokens</th>
@@ -758,7 +758,7 @@ export default function AdminDashboardClient() {
                   )
                   ) : (
                     llmUsage.map((row) => (
-                      <tr key={row.model} className="hover:bg-[#18181b] transition-colors">
+                      <tr key={row.model} className="hover:bg-elevated transition-colors">
                         <td className="px-4 py-3 text-zinc-100 font-semibold">{row.model}</td>
                         <td className="px-4 py-3 text-zinc-300">{row.calls}</td>
                         <td className="px-4 py-3 text-zinc-400">{row.promptTokens}</td>

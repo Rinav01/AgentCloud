@@ -57,7 +57,8 @@ def toggle_memory(body: ToggleMemoryRequest) -> dict[str, Any]:
     return {"enabled": default_memory_service.enabled}
 
 
-@router.get("/items")
+# The workspace bank is shared by every customer, so its contents are for operators only.
+@router.get("/items", dependencies=[Depends(require_admin)])
 def list_memories(
     demo: bool = Query(default=False),
     limit: int = Query(default=50, ge=1, le=200),
@@ -65,7 +66,7 @@ def list_memories(
     return default_memory_service.list_bank_memories(demo=demo, limit=limit)
 
 
-@router.get("/metrics")
+@router.get("/metrics", dependencies=[Depends(require_admin)])
 def get_memory_metrics(demo: bool = Query(default=False)) -> dict[str, Any]:
     return {
         "demo": demo,
@@ -73,7 +74,7 @@ def get_memory_metrics(demo: bool = Query(default=False)) -> dict[str, Any]:
     }
 
 
-@router.post("/demo/run")
+@router.post("/demo/run", dependencies=[Depends(require_admin)])
 def run_demo(body: RunDemoRequest | None = None) -> dict[str, Any]:
     req = body or RunDemoRequest()
     mem_on = default_memory_service.enabled if req.memory_enabled is None else req.memory_enabled
@@ -84,7 +85,7 @@ def run_demo(body: RunDemoRequest | None = None) -> dict[str, Any]:
     )
 
 
-@router.post("/demo/reset")
+@router.post("/demo/reset", dependencies=[Depends(require_admin)])
 def reset_demo_memory() -> dict[str, Any]:
     ok = default_memory_service.reset_bank(demo=True)
     return {

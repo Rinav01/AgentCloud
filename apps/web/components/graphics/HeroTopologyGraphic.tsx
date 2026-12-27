@@ -44,7 +44,7 @@ export default function HeroTopologyGraphic() {
   const activeNode = NODES[selectedLane];
 
   return (
-    <div className="relative rounded-3xl border border-zinc-800 bg-[#111216] p-5 sm:p-6 shadow-2xl overflow-hidden">
+    <div className="relative rounded-3xl border border-zinc-800 bg-surface p-5 sm:p-6 shadow-2xl overflow-hidden">
 
       {/* Top Minimal HUD Header */}
       <div className="relative z-10 flex items-center justify-between border-b border-zinc-800/80 pb-3.5 mb-2">
@@ -56,7 +56,7 @@ export default function HeroTopologyGraphic() {
         </div>
 
         {/* Lane Selector Pills */}
-        <div className="flex items-center gap-1 rounded-lg border border-zinc-800 bg-[#09090c] p-0.5 font-mono text-[10px]">
+        <div className="flex items-center gap-1 rounded-lg border border-zinc-800 bg-canvas p-0.5 font-mono text-[10px]">
           {NODES.map((n, idx) => (
             <button
               key={n.id}
@@ -64,7 +64,7 @@ export default function HeroTopologyGraphic() {
                 setSelectedLane(idx);
                 setAutoPulse(false);
               }}
-              className={`rounded-md px-2 py-1 transition-all ${
+              className={`rounded-md px-2 py-1 transition-[color,background-color,border-color,opacity,transform,box-shadow] ${
                 selectedLane === idx
                   ? "bg-zinc-800 text-white font-semibold"
                   : "text-zinc-500 hover:text-zinc-300"
@@ -502,7 +502,7 @@ export default function HeroTopologyGraphic() {
       </div>
 
       {/* Bottom Minimal Interactive Telemetry Bar */}
-      <div className="relative z-10 mt-2 flex items-center justify-between rounded-xl border border-zinc-800/80 bg-[#09090c] px-4 py-2.5 font-mono text-xs">
+      <div className="relative z-10 mt-2 flex items-center justify-between rounded-xl border border-zinc-800/80 bg-canvas px-4 py-2.5 font-mono text-xs">
         <div className="flex items-center gap-2">
           <span
             className="h-2 w-2 rounded-full"

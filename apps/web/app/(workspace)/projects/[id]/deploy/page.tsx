@@ -6,8 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, RotateCw } from "lucide-react";
 import AppShell from "@/components/layout/AppShell";
 import ProjectWorkspaceHeader from "@/components/deployment/ProjectWorkspaceHeader";
-import DeploymentProgressHero from "@/components/deployment/DeploymentProgressHero";
-import GatekeeperModal from "@/components/deployment/GatekeeperModal";
+import PipelineStatusStrip from "@/components/deployment/PipelineStatusStrip";
 import TechnicalDetailsDrawer from "@/components/ui/TechnicalDetailsDrawer";
 import SandboxTesterView from "@/components/sandbox/SandboxTesterView";
 import FinalDeploymentView from "@/components/deployment/FinalDeploymentView";
@@ -23,6 +22,8 @@ import {
   useDeploymentQuery,
 } from "@/lib/hooks/useDeploymentQueries";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
+import { useToast } from "@/components/ui/ToastProvider";
+import { detectedPort as portOf, sandboxIdFor } from "@/lib/deployment/projectRecord";
 
 const POST_DEPLOY_STATES = new Set([
   "DEPLOYING",
@@ -36,8 +37,8 @@ function DeployPipelineContent() {
   const params = useParams<{ id: string }>();
   const id = params?.id || "";
   const queryClient = useQueryClient();
+  const { toast } = useToast();
 
-  const [gateModalOpen, setGateModalOpen] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
   const [showSandboxPostDeploy, setShowSandboxPostDeploy] = useState(false);
 
@@ -93,34 +94,15 @@ function DeployPipelineContent() {
       clearInterval(timer);
     };
   }, [deployment, isTerminal]);
-  const activeSandboxId =
-    deployment?.sandbox_id ||
-    (deployment?.deployment_handle?.container_id
-      ? `ctr-${deployment.deployment_handle.container_id}`
-      : undefined);
-  const detectedPort =
-    deployment?.last_test_result?.port ||
-    deployment?.deployment_handle?.port ||
-    (
-      deployment?.scan_report?.raw_analysis?.components as
-        | Array<{ port?: number }>
-        | undefined
-    )?.[0]?.port ||
-    null;
-
-  const missingSecretsCount =
-    deployment?.scan_report?.raw_analysis?.environment?.missing_secrets
-      ?.length ||
-    deployment?.scan_report?.raw_analysis?.environment?.missing_variables
-      ?.length ||
-    0;
+  const activeSandboxId = sandboxIdFor(deployment) ?? undefined;
+  const detectedPort = portOf(deployment);
 
   const handleCancel = async () => {
     try {
       await deploymentsApi.cancel(id);
       await loadDeployment();
-    } catch {
-      // Fallback
+    } catch (err) {
+      toast({ tone: "error", title: "Couldn't cancel the deployment", description: err instanceof Error ? err.message : "Please try again." });
     }
   };
 
@@ -128,8 +110,8 @@ function DeployPipelineContent() {
     try {
       await deploymentsApi.redeploy(id);
       await loadDeployment();
-    } catch {
-      // Fallback
+    } catch (err) {
+      toast({ tone: "error", title: "Couldn't restart the deployment", description: err instanceof Error ? err.message : "Please try again." });
     }
   };
 
@@ -162,50 +144,29 @@ function DeployPipelineContent() {
             </div>
           )}
 
-          {/* Guided Progress Hero + State-Reactive Animated SVG Canvas */}
-          <DeploymentProgressHero
+          {/* One line of status. The full status and next step are on Overview; this tab is for logs. */}
+          <PipelineStatusStrip
             projectId={id}
-            deployment={deployment}
-            overrideState={currentState}
+            state={currentState}
             elapsedSeconds={elapsedSeconds}
-            missingSecretsCount={missingSecretsCount}
-            onOpenGateModal={() => setGateModalOpen(true)}
             onRetry={handleRedeploy}
             onCancel={handleCancel}
-            hideViewLogsAction={true}
-          />
-
-          {/* Progressive Disclosure for Low-Level SSE, Container & Port Telemetry */}
-          <TechnicalDetailsDrawer
-            streamStatus={connectionStatus}
-            streamError={streamError}
-            onReconnectStream={reconnect}
-            items={[
-              { label: "Deployment ID", value: id },
-              { label: "Pipeline State", value: currentState },
-              {
-                label: "Sandbox / Container",
-                value: activeSandboxId || "Allocating...",
-              },
-              {
-                label: "Target Port",
-                value: detectedPort ? `:${detectedPort}` : "Auto-detect",
-              },
-            ]}
           />
 
           {isPostDeploy ? (
             <>
+              {/* Logs only: the live address, health and Stop/Redeploy are on the Live tab. */}
               <FinalDeploymentView
                 deploymentId={id}
                 deployment={deployment}
                 onRefresh={loadDeployment}
+                variant="pipeline"
               />
               <div className="flex justify-end">
                 <button
                   type="button"
                   onClick={() => setShowSandboxPostDeploy((v) => !v)}
-                  className="rounded-lg border border-zinc-800 bg-[#121215] px-3 py-1.5 font-mono text-[11px] text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-200 cursor-pointer"
+                  className="rounded-lg border border-zinc-800 bg-surface px-3 py-1.5 font-mono text-xs text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-200 cursor-pointer"
                 >
                   {showSandboxPostDeploy
                     ? "Hide Sandbox Verification Logs"
@@ -235,23 +196,29 @@ function DeployPipelineContent() {
               onRerunTests={loadDeployment}
             />
           )}
+
+          {/* Technical details, under the logs: for people who look for them */}
+          <TechnicalDetailsDrawer
+            streamStatus={connectionStatus}
+            streamError={streamError}
+            onReconnectStream={reconnect}
+            items={[
+              { label: "Deployment ID", value: id },
+              { label: "Pipeline State", value: currentState },
+              {
+                label: "Sandbox / Container",
+                value: activeSandboxId || "Allocating...",
+              },
+              {
+                label: "Target Port",
+                value: detectedPort ? `:${detectedPort}` : "Auto-detect",
+              },
+            ]}
+          />
+
         </section>
       </div>
 
-      <GatekeeperModal
-        isOpen={gateModalOpen}
-        deploymentId={id}
-        artifactHash={deployment?.approved_artifact_hash}
-        commitSha={
-          deployment?.initial_commit_sha ||
-          deployment?.scan_report?.commit_sha ||
-          "main"
-        }
-        branch={deployment?.repository?.default_branch || "main"}
-        onClose={() => setGateModalOpen(false)}
-        onApproved={loadDeployment}
-        onRejected={loadDeployment}
-      />
     </AppShell>
   );
 }

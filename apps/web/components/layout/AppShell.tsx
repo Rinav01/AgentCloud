@@ -143,7 +143,7 @@ function AppShellInner({ children, contentClassName }: AppShellProps) {
 
   if (isPublicRoute && !authState.authenticated) {
     return (
-      <div className="flex min-h-screen flex-col bg-[#09090b] text-zinc-100">
+      <div className="flex min-h-screen flex-col bg-canvas text-zinc-100">
         <PublicNavbar />
         <main id="main-content" className={cn("flex-1", contentClassName)}>
           {children}
@@ -166,12 +166,12 @@ function AppShellInner({ children, contentClassName }: AppShellProps) {
   };
 
   return (
-    <div className="flex min-h-screen bg-[#09090b] text-zinc-100">
+    <div className="flex min-h-screen bg-canvas text-zinc-100">
       {/* Persistent Collapsible Sidebar Rail (Desktop lg+) */}
       <aside
         aria-label="Workspace sidebar"
         className={cn(
-          "sticky top-0 hidden h-screen shrink-0 flex-col justify-between border-r border-[#24262f] bg-[#0c0c0e] transition-[width] duration-200 ease-[var(--ease-out)] lg:flex",
+          "sticky top-0 hidden h-screen shrink-0 flex-col justify-between border-r border-line bg-sidebar transition-[width] duration-200 ease-[var(--ease-out)] lg:flex",
           collapsed ? "w-[60px]" : "w-[228px]"
         )}
       >
@@ -179,7 +179,7 @@ function AppShellInner({ children, contentClassName }: AppShellProps) {
           {/* Rail Top Header */}
           <div
             className={cn(
-              "flex h-12 items-center border-b border-[#24262f] px-3",
+              "flex h-12 items-center border-b border-line px-3",
               collapsed ? "justify-center" : "justify-between"
             )}
           >
@@ -203,7 +203,7 @@ function AppShellInner({ children, contentClassName }: AppShellProps) {
                 data-testid="sidebar-collapse-toggle"
                 aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
                 aria-expanded={!collapsed}
-                className="flex h-7 w-7 items-center justify-center rounded-md border border-transparent text-zinc-400 transition-colors hover:border-[#24262f] hover:bg-[#181920] hover:text-zinc-100 cursor-pointer"
+                className="flex h-7 w-7 items-center justify-center rounded-md border border-transparent text-zinc-400 transition-colors hover:border-line hover:bg-elevated hover:text-zinc-100 cursor-pointer"
               >
                 {collapsed ? (
                   <PanelLeftOpen className="h-3.5 w-3.5" />
@@ -246,7 +246,7 @@ function AppShellInner({ children, contentClassName }: AppShellProps) {
                             collapsed ? "justify-center px-0" : "",
                             active
                               ? "border-transparent text-zinc-100"
-                              : "border-transparent text-zinc-400 hover:bg-[#14151b] hover:text-zinc-200"
+                              : "border-transparent text-zinc-400 hover:bg-raised hover:text-zinc-200"
                           )}
                         >
                           {active && (
@@ -263,7 +263,7 @@ function AppShellInner({ children, contentClassName }: AppShellProps) {
                                       mass: SPRING_SNAPPY.mass,
                                     }
                               }
-                              className="pointer-events-none absolute inset-0 rounded-lg border border-[#2b2e3a] bg-[#181920]"
+                              className="pointer-events-none absolute inset-0 rounded-lg border border-line bg-elevated"
                             />
                           )}
                           <Icon
@@ -299,17 +299,17 @@ function AppShellInner({ children, contentClassName }: AppShellProps) {
         </div>
 
         {/* Rail Footer */}
-        <div className="border-t border-[#24262f] px-3 py-2.5">
+        <div className="border-t border-line px-3 py-2.5">
           {collapsed ? (
             <div className="flex justify-center">
-              <kbd className="rounded border border-[#24262f] bg-[#111216] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+              <kbd className="rounded border border-line bg-surface px-1.5 py-0.5 font-mono text-[11px] text-zinc-400">
                 ⌘K
               </kbd>
             </div>
           ) : (
             <div className="flex items-center justify-between text-[11px] text-zinc-500">
               <span>Command palette</span>
-              <kbd className="rounded border border-[#24262f] bg-[#111216] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+              <kbd className="rounded border border-line bg-surface px-1.5 py-0.5 font-mono text-[11px] text-zinc-400">
                 ⌘K
               </kbd>
             </div>

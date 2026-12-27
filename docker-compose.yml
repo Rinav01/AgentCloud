@@ -30,6 +30,8 @@ x-python-env: &python-env
   env_file:
     - path: .env
       required: false
+    - path: .env.${AGENTCLOUD_MODE:-none}   # .env.dev / .env.prod overlay (shared/env_files.py)
+      required: false
   restart: unless-stopped
 
 services:
@@ -163,12 +165,16 @@ services:
     <<: *python-env
     build:
       context: .
-      dockerfile: infrastructure/docker/frontend.Dockerfile
+      dockerfile: apps/web/Dockerfile
+      args:
+        BACKEND_INTERNAL_URL: http://backend:8000
+        NEXT_PUBLIC_APPS_DOMAIN: ${APPS_DOMAIN:?set APPS_DOMAIN in .env}
     environment:
-      BACKEND_URL: http://backend:8000
-      PUBLIC_BACKEND_URL: ${PUBLIC_BACKEND_URL:-http://localhost:8000}
+      BACKEND_INTERNAL_URL: http://backend:8000
+      NODE_ENV: production
+      PORT: "3000"
     ports:
-      - "8501:8501"
+      - "127.0.0.1:8501:3000"
     depends_on:
       backend: {condition: service_started}
     networks: [platform]

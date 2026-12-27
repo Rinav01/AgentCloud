@@ -129,12 +129,10 @@ export const projectsApi = {
   },
 
   // List connected GitHub repositories
+  // Errors propagate: callers must be able to tell "couldn't load" from "none".
   listRepositories: async (): Promise<RepositoryOption[]> => {
-    try {
-      return await apiRequest<RepositoryOption[]>("/api/repositories");
-    } catch {
-      return [];
-    }
+    const list = await apiRequest<RepositoryOption[]>("/api/repositories");
+    return Array.isArray(list) ? list : [];
   },
 };
 

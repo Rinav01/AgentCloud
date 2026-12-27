@@ -21,7 +21,7 @@ export default function BrandedLoader({
       role="status"
       aria-live="polite"
       aria-busy="true"
-      className={`flex flex-col items-center justify-center gap-4 bg-[#09090b] text-center ${
+      className={`flex flex-col items-center justify-center gap-4 bg-canvas text-center ${
         variant === "screen" ? "min-h-screen" : "min-h-[320px] py-16"
       }`}
     >

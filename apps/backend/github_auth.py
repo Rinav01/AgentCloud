@@ -74,6 +74,34 @@ async def get_installation_repositories(
     return await asyncio.to_thread(_fetch)
 
 
+async def get_repository_branches(
+    installation_id: int,
+    full_name: str,
+    max_pages: int = 3,
+) -> tuple[list[str], bool]:
+    """Branch names of a repository the installation can see, read-only.
+
+    Returns (names, truncated). At most ``max_pages`` pages of 100 are read;
+    ``truncated`` is True when the last page was full, so there may be more.
+    Listing branches needs only the Metadata permission every installation has.
+    """
+    access_token = (await get_installation_token(installation_id))["token"]
+    url = f"{settings.GITHUB_API_URL}/repos/{full_name}/branches"
+
+    def _fetch() -> tuple[list[str], bool]:
+        names: list[str] = []
+        for page in range(1, max_pages + 1):
+            batch = _call("GET", url, headers=_headers(access_token), params={"per_page": 100, "page": page}).json()
+            if not isinstance(batch, list):
+                break
+            names.extend(str(b["name"]) for b in batch if isinstance(b, dict) and b.get("name"))
+            if len(batch) < 100:
+                return names, False
+        return names, True
+
+    return await asyncio.to_thread(_fetch)
+
+
 async def get_installation_repository(installation_id: int, repository_id: int) -> dict | None:
     repositories = await get_installation_repositories(installation_id)
     return next((repo for repo in repositories if repo["id"] == repository_id), None)
@@ -95,19 +123,36 @@ def format_repository(repo: dict) -> dict:
 # User authorization (OAuth during installation)
 # ---------------------------------------------------------------------------
 
-async def exchange_oauth_code(code: str) -> str:
-    """Exchange the ``code`` GitHub appends to the callback URL for a user access token."""
+async def exchange_oauth_code(
+    code: str,
+    *,
+    client_id: str | None = None,
+    client_secret: str | None = None,
+    redirect_uri: str | None = None,
+) -> str:
+    """Exchange the ``code`` GitHub appends to the callback URL for a user access token.
+
+    Omitted credentials (``None``) mean the repository-access GitHub App's. "Sign in with GitHub" passes the
+    login app's; an empty value there is an error, never a silent switch to the repository-access app.
+    """
+    resolved_id = settings.GITHUB_CLIENT_ID if client_id is None else client_id
+    resolved_secret = settings.GITHUB_CLIENT_SECRET if client_secret is None else client_secret
+    if not resolved_id or not resolved_secret:
+        raise GitHubError("OAuth client credentials are not configured")
+    data = {
+        "client_id": resolved_id,
+        "client_secret": resolved_secret,
+        "code": code,
+    }
+    if redirect_uri:
+        data["redirect_uri"] = redirect_uri
 
     def _exchange():
         res = _call(
             "POST",
             f"{settings.GITHUB_WEB_URL}/login/oauth/access_token",
             headers={"Accept": "application/json"},
-            data={
-                "client_id": settings.GITHUB_CLIENT_ID,
-                "client_secret": settings.GITHUB_CLIENT_SECRET,
-                "code": code,
-            },
+            data=data,
         ).json()
         if "access_token" not in res:
             raise GitHubError(f"OAuth code exchange failed: {res.get('error', 'unknown_error')}")

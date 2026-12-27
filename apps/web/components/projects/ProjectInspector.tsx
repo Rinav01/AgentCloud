@@ -29,6 +29,7 @@ import DeploymentLivePreview, {
 import { StatusDot } from "@/components/projects/ProjectListRow";
 import { describeDeploymentState } from "@/lib/deployment/stateCopy";
 import { Project } from "@/lib/api/types";
+import { useToast } from "@/components/ui/ToastProvider";
 
 export function ProjectInspector({
   project,
@@ -48,6 +49,7 @@ export function ProjectInspector({
   isDeleting: boolean;
 }) {
   const { reducedMotion } = useMotionEngine();
+  const { toast } = useToast();
   const [copiedUrl, setCopiedUrl] = useState(false);
 
   const stateDescriptor = describeDeploymentState(
@@ -71,7 +73,7 @@ export function ProjectInspector({
       setCopiedUrl(true);
       setTimeout(() => setCopiedUrl(false), 1800);
     } catch {
-      // Ignore clipboard failures
+      toast({ tone: "error", title: "Couldn't copy the link", description: "Your browser blocked clipboard access. Select the text and copy it manually." });
     }
   };
 
@@ -79,7 +81,7 @@ export function ProjectInspector({
     <aside
       aria-label={`Inspector for ${project.name}`}
       data-testid="project-inspector"
-      className="overflow-hidden rounded-xl border border-[#24262f] bg-[#111216] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
+      className="overflow-hidden rounded-xl border border-line bg-surface shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
     >
       <motion.div
         key={project.id}
@@ -92,7 +94,7 @@ export function ProjectInspector({
         transition={BLUR_SWAP_TRANSITION}
       >
       {/* Inspector Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#1e2029] bg-[#14151b] p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line-subtle bg-raised p-4 sm:p-5">
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex items-center gap-2">
             <StatusDot status={project.status} state={project.state} />
@@ -101,8 +103,8 @@ export function ProjectInspector({
             </h2>
           </div>
           {project.repo && (
-            <p className="flex items-center gap-1.5 truncate font-mono text-[11px] text-zinc-400">
-              <GitBranch className="h-3 w-3 shrink-0 text-zinc-500" />
+            <p className="flex items-center gap-1.5 truncate font-mono text-xs text-zinc-400">
+              <GitBranch className="h-3 w-3 shrink-0 text-zinc-400" />
               <span className="truncate">{project.repo}</span>
             </p>
           )}
@@ -118,7 +120,7 @@ export function ProjectInspector({
       </div>
 
       {/* Live Homepage Preview */}
-      <div className="border-b border-[#1e2029] bg-[#0e0f13] p-4">
+      <div className="border-b border-line-subtle bg-sunken p-4">
         <DeploymentLivePreview
           projectId={project.id}
           deploymentId={targetId}
@@ -131,7 +133,7 @@ export function ProjectInspector({
       </div>
 
       {/* Pipeline Status & Progress */}
-      <div className="space-y-3 border-b border-[#1e2029] p-4 sm:p-5">
+      <div className="space-y-3 border-b border-line-subtle p-4 sm:p-5">
         <div className="flex items-center justify-between gap-2">
           <StatusBadge
             state={
@@ -145,7 +147,7 @@ export function ProjectInspector({
                     : "BUILDING")
             }
           />
-          <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
+          <span className="font-mono text-xs text-zinc-400 tabular-nums">
             <SpringCounter value={stateDescriptor.progressPct} suffix="% complete" />
           </span>
         </div>
@@ -231,9 +233,9 @@ export function ProjectInspector({
       </div>
 
       {/* Endpoint & Metadata Table */}
-      <div className="divide-y divide-[#1e2029] text-xs">
+      <div className="divide-y divide-line-subtle text-xs">
         <div className="flex items-center justify-between gap-3 px-4 py-2.5 sm:px-5">
-          <span className="text-zinc-500">Live Endpoint</span>
+          <span className="text-zinc-400">Live Endpoint</span>
           {isLive && project.url ? (
             <div className="flex min-w-0 items-center gap-1.5">
               <a
@@ -251,7 +253,7 @@ export function ProjectInspector({
                 type="button"
                 onClick={handleCopyUrl}
                 aria-label="Copy live endpoint URL"
-                className="rounded border border-[#24262f] bg-[#181920] p-1 text-zinc-400 transition-colors hover:text-white cursor-pointer"
+                className="rounded border border-line bg-elevated p-1 text-zinc-400 transition-colors hover:text-white cursor-pointer"
               >
                 {copiedUrl ? (
                   <Check className="h-3 w-3 text-emerald-400" />
@@ -261,32 +263,32 @@ export function ProjectInspector({
               </button>
             </div>
           ) : (
-            <span className="font-mono text-zinc-500">Not live yet</span>
+            <span className="font-mono text-zinc-400">Not live yet</span>
           )}
         </div>
 
         <div className="flex items-center justify-between gap-3 px-4 py-2.5 sm:px-5">
-          <span className="text-zinc-500">Deployment ID</span>
-          <span className="font-mono text-[11px] text-zinc-300 tabular-nums">
+          <span className="text-zinc-400">Deployment ID</span>
+          <span className="font-mono text-xs text-zinc-300 tabular-nums">
             {targetId.slice(0, 12)}
           </span>
         </div>
 
         <div className="flex items-center justify-between gap-3 px-4 py-2.5 sm:px-5">
-          <span className="text-zinc-500">Last Updated</span>
-          <span className="font-mono text-[11px] text-zinc-300 tabular-nums">
+          <span className="text-zinc-400">Last Updated</span>
+          <span className="font-mono text-xs text-zinc-300 tabular-nums">
             {project.updated}
           </span>
         </div>
       </div>
 
       {/* Quick Actions Footer */}
-      <div className="space-y-2.5 border-t border-[#1e2029] bg-[#0e0f13] p-4 sm:p-5">
+      <div className="space-y-2.5 border-t border-line-subtle bg-sunken p-4 sm:p-5">
         <div className="grid grid-cols-2 gap-2">
           <Link
             href={`${workspaceHref}/deploy`}
             aria-label={`Logs for ${project.name}`}
-            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-[#24262f] bg-[#181920] px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-[#3b3e4c] hover:text-white"
+            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-line bg-elevated px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-line-hover hover:text-white"
           >
             <Terminal className="h-3.5 w-3.5 text-zinc-400" />
             <span>Pipeline &amp; Logs</span>
@@ -294,7 +296,7 @@ export function ProjectInspector({
 
           <Link
             href={`${workspaceHref}/fixes`}
-            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-[#24262f] bg-[#181920] px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-[#3b3e4c] hover:text-white"
+            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-line bg-elevated px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-line-hover hover:text-white"
           >
             <Sparkles className="h-3.5 w-3.5 text-indigo-400" />
             <span>AI Fixes</span>
@@ -302,7 +304,7 @@ export function ProjectInspector({
 
           <Link
             href={`${workspaceHref}/live`}
-            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-[#24262f] bg-[#181920] px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-[#3b3e4c] hover:text-white"
+            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-line bg-elevated px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-line-hover hover:text-white"
           >
             <Activity className="h-3.5 w-3.5 text-emerald-400" />
             <span>Live &amp; Health</span>
@@ -310,7 +312,7 @@ export function ProjectInspector({
 
           <Link
             href={`${workspaceHref}/settings`}
-            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-[#24262f] bg-[#181920] px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-[#3b3e4c] hover:text-white"
+            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-line bg-elevated px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-line-hover hover:text-white"
           >
             <Settings className="h-3.5 w-3.5 text-zinc-400" />
             <span>Settings &amp; Env</span>

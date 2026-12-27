@@ -28,6 +28,7 @@ import {
   type FailureStageHint,
 } from "@/lib/deployment/deploymentStateModel";
 import { useMotionEngine } from "@/lib/motion-engine";
+import { deployedBranchLabel, deployedCommit, shortCommit } from "@/lib/deployment/revision";
 
 interface ProjectWorkspaceHeaderProps {
   projectId: string;
@@ -61,11 +62,8 @@ export default function ProjectWorkspaceHeader({
     deployment?.slug ||
     `Project ${projectId.slice(0, 8)}`;
 
-  const commitSha =
-    deployment?.initial_commit_sha ||
-    deployment?.scan_report?.commit_sha ||
-    "main";
-  const shortSha = commitSha.length > 10 ? commitSha.slice(0, 8) : commitSha;
+  const commitSha = deployedCommit(deployment);
+  const shortSha = shortCommit(commitSha) ?? "Commit pending";
 
   const rawRepo =
     deployment?.repository?.full_name ||
@@ -78,7 +76,7 @@ export default function ProjectWorkspaceHeader({
       : `github.com/${rawRepo}`
     : "Repository unlinked";
 
-  const branchName = deployment?.repository?.default_branch || "main";
+  const branchName = deployedBranchLabel(deployment);
 
   const fixesCount =
     deployment?.remediation_timeline?.length ||
@@ -169,7 +167,7 @@ export default function ProjectWorkspaceHeader({
   ];
 
   return (
-    <section className="border-b border-[#24262f] pb-0 pt-4 sm:pt-5">
+    <section className="border-b border-line pb-0 pt-4 sm:pt-5">
       {/* Top Row: Title, Metadata & Context Actions */}
       <div className="flex flex-col gap-3.5 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
@@ -192,9 +190,9 @@ export default function ProjectWorkspaceHeader({
             {phaseSummary.activityPill && (
               <span
                 data-testid="workspace-activity-pill"
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-medium ${activityToneClasses[phaseSummary.activityPill.tone]}`}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-xs font-medium ${activityToneClasses[phaseSummary.activityPill.tone]}`}
               >
-                <span
+                <span aria-hidden="true"
                   className={`h-1.5 w-1.5 rounded-full bg-current${
                     phaseSummary.activityPill.pulsing && !reducedMotion
                       ? " animate-pulse"
@@ -210,9 +208,9 @@ export default function ProjectWorkspaceHeader({
                 target="_blank"
                 rel="noopener noreferrer"
                 data-testid="prev-live-pill"
-                className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] font-medium text-emerald-300 transition-colors hover:bg-emerald-500/20"
+                className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-xs font-medium text-emerald-300 transition-colors hover:bg-emerald-500/20"
               >
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                 <span>Prev version live</span>
                 <ExternalLink className="h-2.5 w-2.5" />
               </a>
@@ -225,12 +223,12 @@ export default function ProjectWorkspaceHeader({
             </span>
             <span className="text-zinc-700">•</span>
             <span className="inline-flex items-center gap-1">
-              <GitBranch className="h-3 w-3 text-zinc-500" />
+              <GitBranch className="h-3 w-3 text-zinc-400" />
               <span>{branchName}</span>
             </span>
             <span className="text-zinc-700">•</span>
-            <span className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-[11px] text-zinc-300">
-              <GitCommit className="h-3 w-3 text-zinc-500" />
+            <span className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-xs text-zinc-300">
+              <GitCommit className="h-3 w-3 text-zinc-400" />
               <span>{shortSha}</span>
             </span>
           </div>
@@ -241,7 +239,7 @@ export default function ProjectWorkspaceHeader({
           <button
             type="button"
             onClick={() => setShowTopologyStrip((v) => !v)}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#24262f] bg-[#111216] px-3 font-mono text-xs text-zinc-300 transition-colors hover:border-[#3b3e4c] hover:bg-[#181920] cursor-pointer"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 font-mono text-xs text-zinc-300 transition-colors hover:border-line-hover hover:bg-elevated cursor-pointer"
           >
             <Network className="h-3.5 w-3.5 text-emerald-400" />
             <span>
@@ -315,10 +313,10 @@ export default function ProjectWorkspaceHeader({
               <Icon className="h-3.5 w-3.5" />
               <span>{tab.label}</span>
               {tab.dotColor && !tab.badge && (
-                <span className={`h-1.5 w-1.5 rounded-full ${tab.dotColor}`} />
+                <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${tab.dotColor}`} />
               )}
               {tab.badge && (
-                <span className="rounded-full border border-indigo-500/35 bg-indigo-500/15 px-1.5 py-0.2 font-mono text-[10px] font-semibold text-indigo-300">
+                <span className="rounded-full border border-indigo-500/35 bg-indigo-500/15 px-1.5 py-0.2 font-mono text-xs font-semibold text-indigo-300">
                   {tab.badge}
                 </span>
               )}
@@ -341,7 +339,8 @@ export default function ProjectWorkspaceHeader({
         artifactHash={deployment?.approved_artifact_hash}
         commitSha={commitSha}
         branch={branchName}
-        filesModifiedCount={fixesCount || 2}
+        testsPassed={deployment?.last_test_result?.passed ?? null}
+        blockingCount={deployment?.scan_report?.blocking_count ?? null}
         onClose={() => setGateModalOpen(false)}
         onApproved={onRefresh}
         onRejected={onRefresh}

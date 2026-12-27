@@ -44,17 +44,17 @@ export default function WorkspaceCockpitSkeleton() {
 
       {/* Main Body Skeleton (3 Column metric cards) */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="rounded-lg border border-zinc-800 bg-[#121215] p-4 space-y-3">
+        <div className="rounded-lg border border-zinc-800 bg-surface p-4 space-y-3">
           <Skeleton className="h-4 w-28" />
           <Skeleton className="h-8 w-16" />
           <Skeleton className="h-3 w-full" variant="subtle" />
         </div>
-        <div className="rounded-lg border border-zinc-800 bg-[#121215] p-4 space-y-3">
+        <div className="rounded-lg border border-zinc-800 bg-surface p-4 space-y-3">
           <Skeleton className="h-4 w-32" />
           <Skeleton className="h-8 w-20" />
           <Skeleton className="h-3 w-full" variant="subtle" />
         </div>
-        <div className="rounded-lg border border-zinc-800 bg-[#121215] p-4 space-y-3">
+        <div className="rounded-lg border border-zinc-800 bg-surface p-4 space-y-3">
           <Skeleton className="h-4 w-24" />
           <Skeleton className="h-8 w-24" />
           <Skeleton className="h-3 w-full" variant="subtle" />
@@ -62,7 +62,7 @@ export default function WorkspaceCockpitSkeleton() {
       </div>
 
       {/* Large Content Box (Logs or Scanner table) */}
-      <div className="rounded-lg border border-zinc-800 bg-[#121215] p-5 space-y-3">
+      <div className="rounded-lg border border-zinc-800 bg-surface p-5 space-y-3">
         <div className="flex justify-between items-center pb-3 border-b border-zinc-800">
           <Skeleton className="h-4 w-36" />
           <Skeleton className="h-6 w-20 rounded" />

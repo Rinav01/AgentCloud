@@ -3,8 +3,8 @@ import { Compass, FolderGit2, Home } from "lucide-react";
 
 export default function NotFoundPage() {
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#09090b] px-4 text-zinc-100">
-      <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-[#111216] p-7 text-center shadow-2xl">
+    <main className="flex min-h-screen items-center justify-center bg-canvas px-4 text-zinc-100">
+      <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-surface p-7 text-center shadow-2xl">
         <div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-xl border border-indigo-500/30 bg-indigo-500/10 text-indigo-400">
           <Compass className="h-5 w-5" />
         </div>
@@ -27,7 +27,7 @@ export default function NotFoundPage() {
           </Link>
           <Link
             href="/"
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#09090b] px-4 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:text-white"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-zinc-800 bg-canvas px-4 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:text-white"
           >
             <Home className="h-3.5 w-3.5" />
             <span>Home</span>
