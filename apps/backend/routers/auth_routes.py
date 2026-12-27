@@ -5,7 +5,7 @@ from uuid import UUID
 import logging
 from urllib.parse import urlencode, urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -67,6 +67,7 @@ async def _issue_user_session(db: AsyncSession, user: User, response: Response) 
             select(GitHubConnection.installation_id)
             .where(GitHubConnection.user_id == user.id, GitHubConnection.is_active.is_(True))
             .order_by(GitHubConnection.created_at.desc())
+            .limit(1)
         )
         conn_inst = inst_res.scalar_one_or_none()
         if conn_inst:
@@ -95,21 +96,12 @@ async def _issue_user_session(db: AsyncSession, user: User, response: Response) 
     try:
         try:
             from apps.backend.session_lifecycle import session_lifecycle
-            from apps.backend.dependencies import get_deployment_store
-            from apps.backend.deployment_events import event_broker
-            from apps.backend.deployment_routes import deployment_store
         except ImportError:
             from session_lifecycle import session_lifecycle
-            from dependencies import get_deployment_store
-            from deployment_events import event_broker
-            from deployment_routes import deployment_store
         session_lifecycle.register_new_session(
             owner_key,
             sid=record.id,
             session_store=sessions,
-            deployment_store=deployment_store,
-            sql_store=get_deployment_store(),
-            event_broker=event_broker,
         )
     except Exception:
         pass
@@ -260,6 +252,25 @@ async def disconnect_github(
     return unlink_github_for_user(get_database(), current_user.id, actor_user_id=current_user.id)
 
 
+def _send_password_reset_email(to_email: str, reset_token: str) -> None:
+    try:
+        from apps.backend.services.alerting import send_email_alert
+    except ImportError:
+        from services.alerting import send_email_alert
+
+    frontend = urlsplit(settings.FRONTEND_URL)
+    link = f"{frontend.scheme}://{frontend.netloc}/reset-password?token={reset_token}"
+    sent = send_email_alert(
+        to_email,
+        "Reset your password",
+        "Someone asked to reset the password for your AgentCloud account.\n\n"
+        f"To choose a new password, open this link within 30 minutes:\n{link}\n\n"
+        "If this wasn't you, ignore this email. Your password stays the same.",
+    )
+    if not sent:
+        logger.error("Password reset email could not be delivered; check the SMTP settings")
+
+
 @router.post(
     "/forgot-password",
     response_model=PasswordResetResponse,
@@ -268,14 +279,22 @@ async def disconnect_github(
 )
 async def forgot_password(
     request: ForgotPasswordRequest,
+    background_tasks: BackgroundTasks,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> PasswordResetResponse:
     """
     Initiate the password recovery process.
     - Locates user by email
     - If found, issues a single-use signed password-reset token (valid for 30 minutes)
+    - Emails the link after the response is sent, so timing does not reveal whether an account exists
     - Never discloses the reset token in the HTTP response
     """
+    if not settings.SMTP_HOST:
+        # Decided before any lookup: the answer is the same for every address.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Password reset by email isn't available on this server. Contact the administrator.",
+        )
     generic_msg = (
         f"If an account is associated with {request.email}, password reset instructions have been sent."
     )
@@ -284,7 +303,7 @@ async def forgot_password(
     )
     user = result.scalar_one_or_none()
 
-    if user is None:
+    if user is None or not user.is_active:
         return PasswordResetResponse(message=generic_msg)
 
     import hashlib
@@ -293,7 +312,7 @@ async def forgot_password(
     pwh_fp = hashlib.sha256((user.hashed_password or "").encode("utf-8")).hexdigest()[:16]
     jti = _secrets.token_hex(16)
     # Issue single-use signed token bound to current password hash fingerprint
-    _reset_token = create_access_token(
+    reset_token = create_access_token(
         subject=str(user.id),
         expires_delta=timedelta(minutes=30),
         extra_claims={
@@ -303,8 +322,7 @@ async def forgot_password(
             "pwh": pwh_fp,
         },
     )
-    # Delivery is out-of-band (email/SMTP); never expose reset_token in HTTP JSON.
-    del _reset_token
+    background_tasks.add_task(_send_password_reset_email, str(user.email), reset_token)
     return PasswordResetResponse(message=generic_msg)
 
 

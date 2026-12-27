@@ -442,6 +442,9 @@ class SecretsUnavailableError(RuntimeError):
     """SECRETS_ENCRYPTION_KEY is missing or invalid."""
 
 
+UNREADABLE_SECRET_MASK = "Can't be read"
+
+
 def mask_secret_value(value: str) -> str:
     """Return a masked display placeholder showing at most the trailing 4 characters."""
     if not value or len(value) < 6:
@@ -527,6 +530,14 @@ def validate_secret_values(values: dict[str, str]) -> dict[str, str]:
     return values
 
 
+def _masked_fields(cipher: _Cipher, token: str, *, aad: str | None = None) -> dict[str, Any]:
+    """Masked value for display. One unreadable secret is flagged instead of failing the whole list."""
+    try:
+        return {"masked_value": mask_secret_value(cipher.decrypt(token, aad=aad)), "unreadable": False}
+    except SecretsUnavailableError:
+        return {"masked_value": UNREADABLE_SECRET_MASK, "unreadable": True}
+
+
 class SecretStore(Protocol):
     def set_many(self, deployment_id: str, values: dict[str, str]) -> list[str]: ...
 
@@ -568,11 +579,9 @@ class InMemorySecretStore:
         return {k: self._cipher.decrypt(v) for k, v in items.items()}
 
     def masked_entries(self, deployment_id: str) -> list[dict[str, Any]]:
-        decrypted = self.get_all(deployment_id)
-        return [
-            {"key": k, "masked_value": mask_secret_value(decrypted[k])}
-            for k in sorted(decrypted)
-        ]
+        with self._lock:
+            items = dict(self._data.get(deployment_id, {}))
+        return [{"key": k, **_masked_fields(self._cipher, items[k])} for k in sorted(items)]
 
     def delete_key(self, deployment_id: str, key: str) -> bool:
         with self._lock:
@@ -637,7 +646,7 @@ class SqlSecretStore:
             return [
                 {
                     "key": r.key,
-                    "masked_value": mask_secret_value(self._cipher.decrypt(r.value_encrypted, aad=f"{deployment_id}:{r.key}")),
+                    **_masked_fields(self._cipher, r.value_encrypted, aad=f"{deployment_id}:{r.key}"),
                     "updated_at": as_utc(r.updated_at).isoformat() if r.updated_at else None,
                 }
                 for r in rows

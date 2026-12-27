@@ -270,6 +270,7 @@ class AppInspector:
             "cpu": max(0.1, cpu_pct),
             "mem_mb": mem_mb,
             "mem_pct": mem_pct,
+            "mem_limit_mb": round((st.get("memory_stats", {}).get("limit") or 0) / (1024 * 1024), 1) or mem_limit_mb,
             "pids": pids,
             "net_rx_kb": round(net_rx_kb, 1),
             "net_tx_kb": round(net_tx_kb, 1),

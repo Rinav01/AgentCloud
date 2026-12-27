@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Database } from "lucide-react";
 import { apiRequest } from "@/lib/api/client";
+import { NO_LOGIN_AUTOFILL } from "@/components/settings/SecretsTable";
 
 /**
  * Shown when the code needs a database URL nobody has set: test that the host
@@ -66,6 +67,8 @@ export default function DatabaseUrlPrompt({
         <input
           aria-label="Database URL"
           type="password"
+          autoComplete="new-password"
+          {...NO_LOGIN_AUTOFILL}
           value={dbUriInput}
           onChange={(e) => setDbUriInput(e.target.value)}
           placeholder="postgresql://user:pass@host:5432/dbname or mongodb+srv://..."

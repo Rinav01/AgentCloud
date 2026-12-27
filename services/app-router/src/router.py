@@ -238,10 +238,9 @@ class RouteTable:
         return entry
 
     def remove(self, slug: str, *, actor: str = "pipeline") -> bool:
+        # A suspension outlives the route: owners remove it by stopping the app and could
+        # otherwise lift an operator's suspension by starting it again.
         removed = self._routes.pop(slug, None)
-        if slug in self._suspended_slugs:
-            self._suspended_slugs.discard(slug)
-            self._save_state()
         if removed is not None:
             self._record_audit("delete", slug, actor, {})
             return True
@@ -250,6 +249,10 @@ class RouteTable:
     def suspend(self, slug: str, suspended: bool, *, actor: str = "operator") -> RouteEntry | None:
         entry = self._routes.get(slug)
         if entry is None:
+            if not suspended and slug in self._suspended_slugs:
+                self._suspended_slugs.discard(slug)
+                self._save_state()
+                self._record_audit("unsuspend", slug, actor, {})
             return None
         entry.suspended = suspended
         entry.updated_at = _utc_iso()
@@ -260,6 +263,9 @@ class RouteTable:
         self._save_state()
         self._record_audit("suspend" if suspended else "unsuspend", slug, actor, {})
         return entry
+
+    def is_suspended(self, slug: str) -> bool:
+        return slug in self._suspended_slugs
 
     def get(self, slug: str) -> RouteEntry | None:
         return self._routes.get(slug)
@@ -635,7 +641,10 @@ def create_control_app(settings: RouterSettings, table: RouteTable) -> web.Appli
         slug = request.match_info["slug"].strip().lower()
         body = await request.json()
         suspended = bool(body.get("suspended", True))
+        was_suspended = table.is_suspended(slug)
         entry = table.suspend(slug, suspended, actor="operator")
+        if entry is None and was_suspended and not suspended:
+            return web.json_response({"route": None, "slug": slug, "suspended": False})
         if entry is None:
             return web.json_response({"detail": "Route not found"}, status=404)
         return web.json_response({"route": asdict(entry)})

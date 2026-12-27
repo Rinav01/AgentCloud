@@ -1,10 +1,13 @@
 import hashlib
+import re
 import uuid
 import unittest
 from datetime import timedelta
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException
+
+from config import settings
 
 try:
     from apps.backend.core.security import create_access_token, decode_access_token, hash_password, verify_password
@@ -20,6 +23,10 @@ except ModuleNotFoundError:
 
 class PasswordResetTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        smtp = patch.object(settings, "SMTP_HOST", "smtp.example.com")
+        smtp.start()
+        self.addCleanup(smtp.stop)
+        self.tasks = BackgroundTasks()
         self.user_id = uuid.uuid4()
         self.user = User(
             id=self.user_id,
@@ -36,12 +43,37 @@ class PasswordResetTests(unittest.IsolatedAsyncioTestCase):
         mock_db.execute.return_value = mock_result
 
         req = ForgotPasswordRequest(email="alice@example.com")
-        res = await forgot_password(req, mock_db)
+        res = await forgot_password(req, self.tasks, mock_db)
 
         self.assertIn("alice@example.com", res.message)
         # P0-7: reset_token & reset_url must never be disclosed in HTTP responses
         self.assertIsNone(res.reset_token)
         self.assertIsNone(res.reset_url)
+
+    async def test_forgot_password_emails_a_link_that_works(self):
+        mock_db = AsyncMock()
+        mock_db.execute.return_value = MagicMock(scalar_one_or_none=MagicMock(return_value=self.user))
+        await forgot_password(ForgotPasswordRequest(email="alice@example.com"), self.tasks, mock_db)
+
+        module = "apps.backend.services.alerting" if forgot_password.__module__.startswith("apps.") else None
+        sent = []
+        with patch(f"{module or 'services.alerting'}.send_email_alert", lambda *a: sent.append(a) or True), \
+             patch("services.alerting.send_email_alert", lambda *a: sent.append(a) or True), \
+             patch.object(settings, "FRONTEND_URL", "https://app.example.com/projects/new"):
+            await self.tasks()
+
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0][0], "alice@example.com")
+        token = re.search(r"https://app\.example\.com/reset-password\?token=(\S+)", sent[0][2]).group(1)
+        await reset_password(ResetPasswordRequest(token=token, new_password="NewSuperPassword456!"), mock_db)
+        self.assertTrue(verify_password("NewSuperPassword456!", self.user.hashed_password))
+
+    async def test_forgot_password_says_so_when_email_is_not_configured(self):
+        mock_db = AsyncMock()
+        with patch.object(settings, "SMTP_HOST", ""), self.assertRaises(HTTPException) as ctx:
+            await forgot_password(ForgotPasswordRequest(email="alice@example.com"), self.tasks, mock_db)
+        self.assertEqual(ctx.exception.status_code, 503)
+        mock_db.execute.assert_not_called()  # same answer whether or not the account exists
 
     async def test_forgot_password_unknown_email_returns_safe_message(self):
         mock_db = AsyncMock()
@@ -50,9 +82,10 @@ class PasswordResetTests(unittest.IsolatedAsyncioTestCase):
         mock_db.execute.return_value = mock_result
 
         req = ForgotPasswordRequest(email="unknown@example.com")
-        res = await forgot_password(req, mock_db)
+        res = await forgot_password(req, self.tasks, mock_db)
 
         self.assertIn("unknown@example.com", res.message)
+        self.assertEqual(self.tasks.tasks, [])
         self.assertIsNone(res.reset_token)
         self.assertIsNone(res.reset_url)
 

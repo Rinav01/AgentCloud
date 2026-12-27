@@ -42,10 +42,13 @@ lint:
 migrate: ## Apply database migrations in the running backend container
 	$(COMPOSE) exec backend alembic upgrade head
 
-prod-up: sandbox-image ## Build and start the production stack
+prod-up: ## Build and start the production stack (refuses if it already runs from another folder)
+	@bash scripts/check-prod-target.sh
+	$(MAKE) sandbox-image
 	DOCKER_GID=$$(stat -c %g /var/run/docker.sock) $(PROD) up -d --build
 
 prod-down:
+	@bash scripts/check-prod-target.sh
 	$(PROD) down
 
 prod-logs:

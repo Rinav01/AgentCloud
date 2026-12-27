@@ -40,6 +40,7 @@ export function buildSecretRows(secData: SecretsResponse | undefined): SecretRow
         value: item?.masked_value || "••••••",
         environments: ["Production", "Preview"] as Environment[],
         revealed: false,
+        unreadable: item?.unreadable ?? false,
         description: item?.description,
         where_to_get: item?.where_to_get,
       };

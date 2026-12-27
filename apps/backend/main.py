@@ -291,7 +291,9 @@ async def _validate_startup_config():
                 periodic_runtime_reconcile_loop,
                 recover_interrupted_in_flight_deployments_async,
             )
+            from services.alerting import periodic_alert_loop
         except ImportError:
+            from apps.backend.services.alerting import periodic_alert_loop
             from apps.backend.services.runtime_reconciler import (
                 periodic_runtime_reconcile_loop,
                 recover_interrupted_in_flight_deployments_async,
@@ -299,6 +301,7 @@ async def _validate_startup_config():
 
         asyncio.create_task(recover_interrupted_in_flight_deployments_async())
         asyncio.create_task(periodic_runtime_reconcile_loop(60))
+        asyncio.create_task(periodic_alert_loop())
 
 
 @app.exception_handler(Exception)
@@ -618,7 +621,6 @@ def create_session(
     body: LoginCodeExchange,
     response: Response,
     sessions=Depends(get_session_store),
-    sql_store=Depends(get_deployment_store),
 ):
     redeemed = sessions.redeem_login_code(body.login_code)
     if redeemed is None:
@@ -626,16 +628,11 @@ def create_session(
     token, record = redeemed
     try:
         from session_lifecycle import session_lifecycle
-        from deployment_events import event_broker
-        from deployment_routes import deployment_store
 
         session_lifecycle.register_new_session(
             record.owner_key,
             sid=record.id,
             session_store=sessions,
-            deployment_store=deployment_store,
-            sql_store=sql_store,
-            event_broker=event_broker,
         )
     except Exception:
         pass
@@ -656,12 +653,9 @@ def start_fresh_session(
     response: Response,
     session: SessionRecord = Depends(get_current_session),
     sessions=Depends(get_session_store),
-    sql_store=Depends(get_deployment_store),
 ):
-    """Close previous active sessions for the user, cancel running jobs/streams, and issue a rotated session cookie."""
+    """Close the user's previous sessions and issue a rotated session cookie. Deployments are unaffected."""
     from session_lifecycle import session_lifecycle
-    from deployment_events import event_broker
-    from deployment_routes import deployment_store
 
     if hasattr(sessions, "revoke_all_for_owner"):
         sessions.revoke_all_for_owner(session.owner_key)
@@ -677,9 +671,6 @@ def start_fresh_session(
         session.owner_key,
         sid=rec.id,
         session_store=sessions,
-        deployment_store=deployment_store,
-        sql_store=sql_store,
-        event_broker=event_broker,
     )
     set_session_cookies(response, fresh_token)
     return {**summary, "session_id": rec.id, "access_token": fresh_token, "token_type": "bearer"}

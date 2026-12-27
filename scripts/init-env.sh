@@ -26,6 +26,7 @@ create() {
     -e "s|^TRAEFIK_PROVIDER_TOKEN=\([[:space:]]*#.*\)\{0,1\}$|TRAEFIK_PROVIDER_TOKEN=$(rand)|" \
     -e "s|^SECRETS_ENCRYPTION_KEY=\([[:space:]]*#.*\)\{0,1\}$|SECRETS_ENCRYPTION_KEY=$(fernet)|" \
     -e "s|^POSTGRES_PASSWORD=\(change-me\)\{0,1\}\([[:space:]]*#.*\)\{0,1\}$|POSTGRES_PASSWORD=$(rand)|" \
+    -e "s|^REDIS_PASSWORD=\(change-me-redis\)\{0,1\}\([[:space:]]*#.*\)\{0,1\}$|REDIS_PASSWORD=$(rand)|" \
     -e "s|^DOCKER_GID=[0-9]*\([[:space:]]*#.*\)\{0,1\}$|DOCKER_GID=${docker_gid}|" \
     "$template" > "$target"
   chmod 600 "$target"

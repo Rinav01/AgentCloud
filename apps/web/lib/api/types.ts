@@ -39,6 +39,8 @@ export interface ReadinessChecklistItem {
 export interface SecretItemMeta {
   key: string;
   masked_value: string;
+  /** Saved, but the server can't decrypt it. It has to be entered again. */
+  unreadable?: boolean;
   updated_at?: string | null;
   description?: string;
   where_to_get?: string;

@@ -97,6 +97,7 @@ class MigrateDatabaseRequest(BaseModel):
     database_url: str = Field(..., repr=False)
     db_network: str | None = None
     seed_command: str | None = None
+    run_seed: bool = True
 
 
 # ---------------------------------------------------------------------------
@@ -385,6 +386,7 @@ def _build_router() -> APIRouter:
                 database_url=body.database_url,
                 db_network=body.db_network,
                 seed_command=body.seed_command,
+                run_seed=body.run_seed,
             )
         except Exception as exc:
             raise HTTPException(status_code=500, detail=str(exc))

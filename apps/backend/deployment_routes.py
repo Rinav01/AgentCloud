@@ -43,7 +43,7 @@ from docker_tester_client import DockerTesterClient, DockerTesterError
 from github_auth import GitHubError, format_repository, get_installation_repository, get_installation_token, open_pull_request
 from pipeline_queue import PipelineQueue, get_pipeline_queue
 from rate_limit import rate_limited, rate_limited_ip
-from session_auth import get_current_session, get_linked_installation_ids, get_owned_deployment, get_stream_session
+from session_auth import get_current_session, get_linked_installation_ids, get_owned_deployment, get_stream_session, require_admin
 from stores import SecretsUnavailableError, SessionRecord
 
 from adapters.contracts import (
@@ -737,6 +737,17 @@ def _normalize_github_repo_dict(raw_repo: dict[str, Any]) -> tuple[dict[str, Any
     return repo, extracted_branch
 
 
+def _enforce_deployment_limits(store: Any, owner_key: str) -> None:
+    """Apply the per-user app and concurrent-pipeline limits to every way of creating a deployment."""
+    if not settings.rate_limiting_active:
+        return
+    mine = store.list_for_owner(owner_key)
+    if sum(1 for d in mine if d.state in IN_FLIGHT_STATES) >= settings.MAX_ACTIVE_PIPELINES_PER_USER:
+        raise HTTPException(status_code=429, detail="Too many deployments in progress; wait for one to finish")
+    if len(mine) >= settings.MAX_APPS_PER_USER:
+        raise HTTPException(status_code=429, detail="Deployment limit reached; delete an existing deployment first")
+
+
 @router.post(
     "/orchestrate",
     status_code=status.HTTP_202_ACCEPTED,
@@ -750,6 +761,7 @@ async def start_orchestration(
     secrets=Depends(get_secret_store),
 ) -> dict[str, Any]:
     active_sql_store = sql_store or get_deployment_store()
+    _enforce_deployment_limits(active_sql_store, session.owner_key)
 
     repo, extracted_branch = _normalize_github_repo_dict(request.repository)
     full_name = repo.get("full_name") or repo.get("name") or "repo"
@@ -861,12 +873,6 @@ async def start_orchestration(
         record,
     )
 
-    try:
-        from session_lifecycle import session_lifecycle
-        session_lifecycle.track_deployment(session.owner_key, record.id)
-    except Exception:
-        pass
-
     if settings.USE_CELERY and not _is_demo_repo(repo):
         if access_token and access_token not in {"dummy-token", "dummy"}:
             try:
@@ -916,12 +922,7 @@ async def create_deployment(
     store=Depends(get_deployment_store),
     queue: PipelineQueue = Depends(get_pipeline_queue),
 ):
-    mine = store.list_for_owner(session.owner_key)
-    if settings.rate_limiting_active:
-        if sum(1 for d in mine if d.state in IN_FLIGHT_STATES) >= settings.MAX_ACTIVE_PIPELINES_PER_USER:
-            raise HTTPException(status_code=429, detail="Too many deployments in progress; wait for one to finish")
-        if len(mine) >= settings.MAX_APPS_PER_USER:
-            raise HTTPException(status_code=429, detail="Deployment limit reached; delete an existing deployment first")
+    _enforce_deployment_limits(store, session.owner_key)
 
     try:
         repository = await get_installation_repository(session.installation_id, request.repository_id)
@@ -1607,6 +1608,13 @@ async def list_secret_keys(deployment: Deployment = Depends(get_owned_deployment
         if hasattr(secrets, "masked_entries")
         else [{"key": k, "masked_value": "••••••"} for k in keys]
     )
+    unreadable = [entry["key"] for entry in masked_entries if entry.get("unreadable")]
+    if unreadable:
+        logger.error(
+            "Stored secrets cannot be decrypted; was SECRETS_ENCRYPTION_KEY changed? (deployment_id=%s, count=%d)",
+            deployment.id,
+            len(unreadable),
+        )
     items = []
     for entry in masked_entries:
         info = describe_secret(entry["key"])
@@ -1614,6 +1622,7 @@ async def list_secret_keys(deployment: Deployment = Depends(get_owned_deployment
             {
                 "key": entry["key"],
                 "masked_value": entry["masked_value"],
+                "unreadable": bool(entry.get("unreadable")),
                 "updated_at": entry.get("updated_at"),
                 "description": info["description"],
                 "where_to_get": info["where_to_get"],
@@ -2045,6 +2054,15 @@ async def check_slug_availability(
     }
 
 
+_SLUG_LOCKED_STATES = frozenset({
+    DeploymentState.DEPLOYING,
+    DeploymentState.HEALTH_CHECKING,
+    DeploymentState.RUNNING,
+    DeploymentState.LIVE,
+    DeploymentState.STOPPED,
+})
+
+
 @router.patch("/{deployment_id}/slug")
 async def update_deployment_slug(
     body: dict[str, Any],
@@ -2052,6 +2070,10 @@ async def update_deployment_slug(
     store=Depends(get_deployment_store),
 ):
     from slugs import slug_registry
+
+    # The container and its route are named after the slug, so changing it here would strand a deployed app.
+    if deployment.url or deployment.state in _SLUG_LOCKED_STATES:
+        raise HTTPException(status_code=409, detail="The address can only be changed before the first deployment")
 
     new_slug = str(body.get("slug") or "").strip().lower()
     available, reason = slug_registry.check_availability(new_slug, store=store, exclude_deployment_id=deployment.id)
@@ -2061,7 +2083,7 @@ async def update_deployment_slug(
     return {"slug": new_slug, "url": settings.get_app_url(new_slug), "deployment": updated.to_dict() if updated else None}
 
 
-@router.post("/{deployment_id}/suspend")
+@router.post("/{deployment_id}/suspend", dependencies=[Depends(require_admin)])
 async def suspend_deployment_route(
     body: dict[str, Any],
     deployment: Deployment = Depends(get_owned_deployment),

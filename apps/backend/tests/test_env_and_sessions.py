@@ -133,44 +133,43 @@ def test_env_validation_and_csprng_bootstrap(tmp_path: Path, monkeypatch: pytest
     assert "BACKEND_URL" in str(exc_info.value)
 
 
-def test_single_active_session_closes_prior_and_cancels_tasks():
-    async def _run():
-        mgr = SessionLifecycleManager()
-        sess_store = InMemorySessionStore()
+def test_new_session_closes_prior_session_only():
+    mgr = SessionLifecycleManager()
+    sess_store = InMemorySessionStore()
 
-        code1, rec1 = sess_store.create(installation_id=42, github_user_id=7, github_login="alice")
-        tok1, _ = sess_store.redeem_login_code(code1)
-        mgr.register_new_session(rec1.owner_key, sid=rec1.id, session_store=sess_store)
+    code1, rec1 = sess_store.create(installation_id=42, github_user_id=7, github_login="alice")
+    sess_store.redeem_login_code(code1)
+    mgr.register_new_session(rec1.owner_key, sid=rec1.id, session_store=sess_store)
 
-        cancelled = False
+    code2, rec2 = sess_store.create(installation_id=42, github_user_id=7, github_login="alice")
+    tok2, _ = sess_store.redeem_login_code(code2)
+    summary = mgr.register_new_session(rec2.owner_key, sid=rec2.id, session_store=sess_store)
 
-        async def _background_job():
-            nonlocal cancelled
-            try:
-                await asyncio.sleep(30)
-            except asyncio.CancelledError:
-                cancelled = True
-                raise
+    assert summary["closed_previous_sid"] == rec1.id
+    assert mgr.is_sid_active(rec1.owner_key, rec1.id) is False
+    assert mgr.is_sid_active(rec2.owner_key, rec2.id) is True
+    assert sess_store.get(tok2) is not None  # new session active
 
-        task = asyncio.create_task(_background_job())
-        mgr.track_task(rec1.owner_key, task)
-        await asyncio.sleep(0.01)
 
-        code2, rec2 = sess_store.create(installation_id=42, github_user_id=7, github_login="alice")
-        tok2, _ = sess_store.redeem_login_code(code2)
-        summary = mgr.register_new_session(
-            rec2.owner_key, sid=rec2.id, session_store=sess_store
-        )
-        await asyncio.sleep(0.02)
+def test_session_changes_never_touch_deployments_or_databases(monkeypatch):
+    """Signing in again used to cancel builds and delete the databases of live apps."""
+    import docker_tester_client
 
-        assert summary["cancelled_tasks"] == 1
-        assert summary["closed_previous_sid"] == rec1.id
-        assert cancelled is True
-        assert mgr.is_sid_active(rec1.owner_key, rec1.id) is False
-        assert mgr.is_sid_active(rec2.owner_key, rec2.id) is True
-        assert sess_store.get(tok2) is not None  # new session active
+    def _forbidden(self, *args, **kwargs):
+        raise AssertionError("a session event called docker-tester")
 
-    asyncio.run(_run())
+    monkeypatch.setattr(docker_tester_client.DockerTesterClient, "_request", _forbidden)
+    mgr = SessionLifecycleManager()
+    mgr.register_new_session("user:1", sid="first")
+    mgr.register_new_session("user:1", sid="second")
+    mgr.close_sid("second", "user:1")
+
+    import inspect
+    import session_lifecycle as module
+
+    source = inspect.getsource(module)
+    for forbidden in ("DockerTesterClient", "cleanup_database", "transition(", "clear_transient_history"):
+        assert forbidden not in source
 
 
 def test_event_broker_records_and_replays_threadsafe_logs():

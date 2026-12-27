@@ -134,21 +134,14 @@ export const authApi = {
 
   requestPasswordReset: async (
     email: string
-  ): Promise<{ message: string; reset_token?: string; reset_url?: string }> => {
-    try {
-      return await apiRequest<{ message: string; reset_token?: string; reset_url?: string }>(
-        "/api/auth/forgot-password",
-        {
-          method: "POST",
-          body: JSON.stringify({ email: email.trim() }),
-        }
-      );
-    } catch {
-      return {
-        message: `Password reset instructions have been dispatched to ${email.trim()}.`,
-      };
-    }
-  },
+  ): Promise<{ message: string; reset_token?: string; reset_url?: string }> =>
+    apiRequest<{ message: string; reset_token?: string; reset_url?: string }>(
+      "/api/auth/forgot-password",
+      {
+        method: "POST",
+        body: JSON.stringify({ email: email.trim() }),
+      }
+    ),
 
   resetPassword: async (
     token: string,
