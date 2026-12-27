@@ -16,7 +16,7 @@ from deployment import IN_FLIGHT_STATES
 ROOT = Path(__file__).resolve().parents[3]
 UNITS = ("agentcloud-backend.service", "agentcloud-frontend.service")
 SHIPPED = [
-    "scripts/deploy-production.sh", "scripts/lib/env-files.sh", "scripts/lib/node.sh", "shared/env_files.py",
+    "scripts/deploy-production.sh", "scripts/lib/env-files.sh", "scripts/lib/node.sh", "shared/env_files.py", "scripts/notify.py",
     *(f"infrastructure/systemd/{u}" for u in UNITS),
 ]
 
@@ -56,7 +56,11 @@ class Server:
         (self.prod / ".env").write_text("POSTGRES_USER=u\nPOSTGRES_DB=d\nPOSTGRES_HOST=postgres\n")
         self.write_script(self.prod / ".venv/bin/alembic", "alembic host=$POSTGRES_HOST")
         python = self.prod / ".venv/bin/python"
-        python.write_text(f'#!/bin/bash\nexec "{sys.executable}" "$@"\n')
+        python.write_text(
+            "#!/bin/bash\n"
+            f'if [[ "$1" == *notify.py ]]; then echo "ALERT $2" >> "{self.calls_file}"; exit "${{ALERT_EXIT:-0}}"; fi\n'
+            f'exec "{sys.executable}" "$@"\n'
+        )
         python.chmod(0o755)
         for unit in UNITS:
             (self.units / unit).write_text("original\n")
@@ -71,6 +75,10 @@ class Server:
 
     def git(self, cwd: Path, *args: str) -> str:
         return subprocess.run(["git", *args], cwd=cwd, env=self.env, check=True, capture_output=True, text=True).stdout.strip()
+
+    @property
+    def alerts(self) -> list[str]:
+        return [line.removeprefix("ALERT ") for line in self.calls.splitlines() if line.startswith("ALERT ")]
 
     def commit(self, **files: str) -> str:
         for name, text in files.items():
@@ -155,7 +163,7 @@ def test_refuses_a_pinned_commit_that_main_lacks(server):
     server.commit(apps__web__page="v2")
     result = server.deploy()
     assert result.returncode == 1 and "not in main yet" in result.stderr
-    assert server.head == pinned and server.calls == ""
+    assert server.head == pinned and server.calls.strip() == "ALERT Deploy blocked"
 
 
 def test_restores_missing_service_files(server):
@@ -206,3 +214,48 @@ def test_restart_edge_builds_every_image_before_replacing_containers():
     script = (ROOT / "scripts/restart-edge.sh").read_text()
     build = script.index("docker compose build sandbox-image docker-tester app-router || exit 1")
     assert build < script.index("docker compose up")
+
+
+def test_reports_a_finished_deploy(server):
+    new = server.commit(apps__web__page="v2")
+    assert server.deploy().returncode == 0
+    assert server.alerts == [f"Deployed {new[:12]}"]
+
+
+def test_a_failing_alert_does_not_fail_the_deploy(server):
+    new = server.commit(apps__web__page="v2")
+    assert server.deploy(ALERT_EXIT="1").returncode == 0
+    assert server.head == new
+
+
+def test_reports_a_rollback_and_a_failed_rollback(server):
+    server.commit(apps__web__page="v2")
+    server.fake("curl", f'[ "$(git -C {server.prod} rev-parse HEAD)" = {server.first} ]')
+    server.deploy()
+    assert server.alerts == ["Deploy failed, old version restored"]
+
+    server.commit(apps__web__page="v3")
+    server.fake("curl", "exit 1")
+    server.deploy()
+    assert len(server.alerts) == 1 and server.alerts[0].startswith("SITE MAY BE DOWN")
+
+
+def test_a_blocked_deploy_is_reported_once_until_it_is_fixed(server):
+    page = server.prod / "apps/web/page.txt"
+    page.write_text("edited on the server")
+    assert server.deploy().returncode == 1
+    assert server.alerts == ["Deploy blocked"]
+    assert server.deploy().returncode == 1
+    assert server.alerts == [], "the timer runs every five minutes"
+
+    page.write_text("v1")
+    assert server.deploy().returncode == 0
+    page.write_text("edited again")
+    server.deploy()
+    assert server.alerts == ["Deploy blocked"]
+
+
+def test_quiet_when_there_is_nothing_to_do_or_github_is_unreachable(server):
+    assert server.deploy().returncode == 0 and server.alerts == []
+    server.git(server.prod, "remote", "set-url", "origin", str(server.home / "gone"))
+    assert server.deploy().returncode == 0 and server.alerts == []

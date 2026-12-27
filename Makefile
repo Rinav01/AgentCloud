@@ -6,7 +6,7 @@ ENV_FILES_PY := $(if $(wildcard .venv/bin/python),.venv/bin/python,python3) shar
 PROD := AGENTCLOUD_MODE=prod COMPOSE_ENV_FILES="$$(AGENTCLOUD_MODE=prod $(ENV_FILES_PY) compose-files)" $(COMPOSE) -f docker-compose.prod.yml
 SANDBOX_IMAGE ?= agentcloud-analyzer-sandbox:latest
 
-.PHONY: help env sandbox-image up down logs ps test test-all lint migrate deploy deploy-check prod-up prod-down prod-logs backup-db repomix repomix-tree repomix-compress repomix-md repomix-mcp
+.PHONY: help env sandbox-image up down logs ps test test-all lint migrate deploy deploy-check deploy-alert-test prod-up prod-down prod-logs backup-db repomix repomix-tree repomix-compress repomix-md repomix-mcp
 
 help:
 	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -52,6 +52,9 @@ deploy: ## Deploy the newest main to this production checkout (backup, build, re
 
 deploy-check: ## Say what `make deploy` would do; change nothing
 	@scripts/deploy-production.sh --check
+
+deploy-alert-test: ## Send a test message to the deploy alert destinations
+	@$(if $(wildcard .venv/bin/python),.venv/bin/python,python3) scripts/notify.py --test
 
 prod-down:
 	@bash scripts/check-prod-target.sh

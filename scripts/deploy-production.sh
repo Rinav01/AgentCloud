@@ -19,7 +19,9 @@
 #   * backs up the database before migrating; keeps the last 10 backups;
 #   * if any step or the health check fails, it returns the code to the previous commit, rebuilds what
 #     changed, restarts and checks again. Database migrations are NOT undone automatically.
-#   * a commit that failed is remembered and not retried until main moves on (or you pass its sha).
+#   * a commit that failed is remembered and not retried until main moves on (or you pass its sha);
+#   * reports every finished, rolled back or blocked deploy to ALERT_WEBHOOK_URL / ALERT_EMAIL_TO
+#     (scripts/notify.py). A blocked deploy is reported once, not every five minutes.
 set -Eeuo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -30,7 +32,7 @@ for arg in "$@"; do
     --check) CHECK_ONLY=1 ;;
     --no-ci) REQUIRE_CI=0 ;;
     --no-wait) WAIT_FOR_BUILDS=0 ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     -*) echo "unknown option: $arg" >&2; exit 2 ;;
     *) TARGET_ARG="$arg" ;;
   esac
@@ -49,11 +51,37 @@ UNIT_DIR="$HOME/.config/systemd/user"
 export NEXT_PUBLIC_APPS_DOMAIN="${NEXT_PUBLIC_APPS_DOMAIN:-kiitroboticsociety.in}"   # baked into the website build
 
 log() { printf '%s %s\n' "$(date '+%F %T')" "$*" | tee -a "$LOG" >&2; }
-die() { log "ERROR: $*"; exit 1; }
+LAST_ERROR=""
+die() { LAST_ERROR="$*"; log "ERROR: $*"; exit 1; }
+
+# --- alerts: they never change the outcome of a deploy ---------------------------------------------------
+PROBLEM_FILE="$STATE_DIR/deploy-last-problem"
+REPORTED=0
+notify() {  # $1 = title, $2 = message
+  local result
+  REPORTED=1
+  result="$("${_ac_py:-python3}" "$ROOT/scripts/notify.py" "$1" "$2" 2>&1)" || true
+  log "alert: $(tail -n 3 <<<"$result" | paste -sd' ')"
+}
+report_unexpected_exit() {
+  local rc=$? problem
+  trap - EXIT ERR
+  # At a terminal the person already sees the error.
+  if [ "$rc" != 0 ] && [ "$REPORTED" = 0 ] && [ "$CHECK_ONLY" = 0 ] && [ ! -t 2 ]; then
+    problem="${LAST_ERROR:-the deploy script stopped unexpectedly (exit code $rc)}"
+    if [ "$(cat "$PROBLEM_FILE" 2>/dev/null)" != "$problem" ]; then
+      printf '%s\n' "$problem" > "$PROBLEM_FILE"
+      notify "Deploy blocked" "$problem
+Nothing more is deployed until this is fixed. Log on the server: $LOG"
+    fi
+  fi
+  exit "$rc"
+}
 
 # --- one deploy at a time -------------------------------------------------------------------------------
 exec 9>"$STATE_DIR/deploy.lock"
 flock -n 9 || { echo "another deploy is running; skipping" >&2; exit 0; }
+trap report_unexpected_exit EXIT
 
 # --- production only ------------------------------------------------------------------------------------
 # shellcheck source=lib/env-files.sh
@@ -68,7 +96,7 @@ current_branch="$(git symbolic-ref --short -q HEAD || true)"
 git diff --quiet && git diff --cached --quiet || die "tracked files have local changes; commit or stash them first (git status)"
 
 # --- what to deploy -------------------------------------------------------------------------------------
-git fetch --quiet origin "$BRANCH"
+git fetch --quiet origin "$BRANCH" || { log "could not reach GitHub; will try again next time"; exit 0; }
 PREV="$(git rev-parse HEAD)"
 if [ -z "$current_branch" ]; then
   # Pinned to one commit (a release by hand). Safe to follow main again once main contains that commit.
@@ -86,6 +114,7 @@ else
 fi
 
 if [ "$TARGET" = "$PREV" ]; then
+  [ "$CHECK_ONLY" = 1 ] || rm -f "$PROBLEM_FILE"
   [ "$CHECK_ONLY" = 1 ] && echo "up to date at ${PREV:0:12}"
   exit 0
 fi
@@ -165,6 +194,7 @@ if [ "$CHECK_ONLY" = 1 ]; then
   echo "  database:        back up, then alembic upgrade head"
   echo "  services:        restart agentcloud-backend agentcloud-frontend, then health check"
   echo "  node:            $(node -v)"
+  echo "  alerts:          $("$_ac_py" scripts/notify.py --where 2>/dev/null || echo unknown)"
   [ -z "$(missing_units)" ] || echo "  service files:   restore $(missing_units | xargs)"
   [ -n "$current_branch" ] || echo "  branch:          put the pinned checkout back on $BRANCH"
   [ "$builds" = 0 ] || echo "  waiting:         $builds user build(s) running; it deploys after they finish"
@@ -224,8 +254,12 @@ rollback() {
   git reset --quiet --hard "$PREV"
   if install_and_build rollback && restart_and_check rollback; then
     log "rollback finished; production is on ${PREV:0:12}. Look at $LOG and journalctl --user -u agentcloud-backend"
+    notify "Deploy failed, old version restored" "${TARGET:0:12} ($(git log -1 --format=%s "$TARGET")) did not work, so the site is back on ${PREV:0:12}.
+It is not retried until main has a newer commit. Log on the server: $LOG"
   else
-    log "ROLLBACK ALSO FAILED: production needs a person now (docs/deployment/auto-deploy.md, 'When it fails')"
+    log "ROLLBACK ALSO FAILED: production needs a person now (docs/deployment/auto-deploy.md, 'When something goes wrong')"
+    notify "SITE MAY BE DOWN: deploy and rollback both failed" "${TARGET:0:12} did not work and going back to ${PREV:0:12} failed too. Someone must fix it on the server now.
+Log on the server: $LOG"
   fi
   exit 1
 }
@@ -255,5 +289,7 @@ POSTGRES_HOST="${POSTGRES_HOST_OVERRIDE:-127.0.0.1}" .venv/bin/alembic upgrade h
 restart_and_check deploy || rollback
 trap - ERR
 
-rm -f "$FAILED_FILE"
+rm -f "$FAILED_FILE" "$PROBLEM_FILE"
 log "deployed ${TARGET:0:12}"
+notify "Deployed ${TARGET:0:12}" "$(git log -1 --format=%s "$TARGET")
+The site passed its health check. Previous version: ${PREV:0:12}."
