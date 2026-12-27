@@ -11,16 +11,20 @@ When a change is merged into `main` and the tests pass, the live site updates it
 
 The server asks GitHub; GitHub never connects to the server. So no ports need to be opened, and no passwords or keys need to be stored in GitHub.
 
+Prefer to choose the moment yourself? Leave automatic deploys off and run `make deploy` in the production folder. It's the same script.
+
 ## What a deploy does
 
-The script is `scripts/deploy-production.sh`. It does the same steps as the manual runbook ([switch-production-to-main.md](switch-production-to-main.md), steps 4 to 9):
+Before changing anything, it checks that nobody's build is running (a restart would interrupt it), finds a recent enough Node.js, and puts back the backend and website service files if they are missing.
+
+The script is `scripts/deploy-production.sh`. It then does the same steps as the manual runbook ([switch-production-to-main.md](switch-production-to-main.md), steps 4 to 9):
 
 1. **Backs up the database** to `~/agentcloud-backups/`. It keeps the last 10 backups.
 2. **Updates the code** to the new commit.
 3. **Installs Python packages**, but only if a `requirements*.txt` file changed.
 4. **Rebuilds the website**, but only if something in `apps/web/` or `shared/` changed.
 5. **Updates the database** (`alembic upgrade head`).
-6. **Rebuilds the edge containers** (docker-tester, app-router, traefik), but only if their code changed.
+6. **Rebuilds the edge containers** (docker-tester, app-router, traefik), but only if something they are built from changed. All images are built before any container is replaced.
 7. **Restarts** the backend and the website.
 8. **Checks that the site works:** the backend `/healthz` and `/readyz`, and the website's front page. It tries for 2 minutes.
 
@@ -38,11 +42,10 @@ If the rollback also fails, the log says **"ROLLBACK ALSO FAILED"**. Then a pers
 
 ## Setting it up (one time, on the server)
 
-Do this as the production user (`mldom`), in the production checkout, **after** this change is merged into `main` and pulled there:
+Do this as the production user (`mldom`), in the production checkout, once production runs a version of `main` that includes this script:
 
 ```bash
 cd /home/mldom/Documents/AgentCloud
-git pull --ff-only origin main
 scripts/deploy-production.sh --check     # dry run: shows what it would do, changes nothing
 scripts/install-deploy-timer.sh          # turn on automatic deploys
 ```
@@ -58,7 +61,8 @@ sudo loginctl enable-linger mldom
 | I want to… | Command |
 |---|---|
 | See what would be deployed, without doing it | `scripts/deploy-production.sh --check` |
-| Deploy now, instead of waiting up to 5 minutes | `systemctl --user start agentcloud-deploy` |
+| Deploy now, instead of waiting up to 5 minutes | `make deploy` |
+| Deploy even though a user's build is running (it will be interrupted) | `scripts/deploy-production.sh --no-wait` |
 | Watch a deploy happen | `journalctl --user -u agentcloud-deploy -f` |
 | Read the history of all deploys | `less ~/.local/state/agentcloud/deploy.log` |
 | See when the next check is | `systemctl --user list-timers agentcloud-deploy.timer` |
@@ -76,6 +80,9 @@ These checks protect the live site:
 |---|---|---|
 | "tracked files have local changes" | Someone edited files directly on the server | Look with `git status`. Commit the changes to a branch, or `git stash` them. |
 | "checkout is on 'X', expected 'main'" | The server is on another branch | `git checkout main` |
+| "user build(s) running; not deploying yet" | Someone's app is being built | Nothing; it deploys after the build. By hand: try again later |
+| "checkout is pinned to X, which is not in main yet" | A version was released by hand and never merged | Merge it into `main` first |
+| "Node.js 20.9.0 or newer is required" | No usable Node.js for this user | Install one with `nvm install 22` |
 | "is not a fast-forward" | The server has commits that aren't on `main` | Find out why, then deploy by hand |
 | "AGENTCLOUD_MODE='dev'" / "not the production checkout" | It was run from a dev setup | Only run it in the production checkout |
 | "database backup failed" | `pg_dump` didn't work. **Nothing was changed.** | Check that `agentcloud-postgres-1` is running |

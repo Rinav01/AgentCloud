@@ -6,7 +6,7 @@ ENV_FILES_PY := $(if $(wildcard .venv/bin/python),.venv/bin/python,python3) shar
 PROD := AGENTCLOUD_MODE=prod COMPOSE_ENV_FILES="$$(AGENTCLOUD_MODE=prod $(ENV_FILES_PY) compose-files)" $(COMPOSE) -f docker-compose.prod.yml
 SANDBOX_IMAGE ?= agentcloud-analyzer-sandbox:latest
 
-.PHONY: help env sandbox-image up down logs ps test test-all lint migrate prod-up prod-down prod-logs backup-db repomix repomix-tree repomix-compress repomix-md repomix-mcp
+.PHONY: help env sandbox-image up down logs ps test test-all lint migrate deploy deploy-check prod-up prod-down prod-logs backup-db repomix repomix-tree repomix-compress repomix-md repomix-mcp
 
 help:
 	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -46,6 +46,12 @@ prod-up: ## Build and start the production stack (refuses if it already runs fro
 	@bash scripts/check-prod-target.sh
 	$(MAKE) sandbox-image
 	DOCKER_GID=$$(stat -c %g /var/run/docker.sock) $(PROD) up -d --build
+
+deploy: ## Deploy the newest main to this production checkout (backup, build, restart, check, auto-rollback)
+	@scripts/deploy-production.sh
+
+deploy-check: ## Say what `make deploy` would do; change nothing
+	@scripts/deploy-production.sh --check
 
 prod-down:
 	@bash scripts/check-prod-target.sh

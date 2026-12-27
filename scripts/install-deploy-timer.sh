@@ -16,6 +16,9 @@ if [ "${1:-}" = "--remove" ]; then
   exit 0
 fi
 
+# shellcheck source=lib/node.sh
+source "$ROOT/scripts/lib/node.sh"
+agentcloud_use_node || exit 1
 NODE_BIN="$(dirname "$(command -v node)")"
 mkdir -p "$UNIT_DIR"
 sed -e "s#__ROOT__#$ROOT#g" -e "s#__NODE_BIN__#$NODE_BIN#g" \

@@ -6,11 +6,15 @@
 #   scripts/deploy-production.sh              deploy origin/main if it is newer and CI passed on it
 #   scripts/deploy-production.sh --check      only say what would happen; change nothing
 #   scripts/deploy-production.sh --no-ci      skip the "CI passed" check (manual emergency use)
+#   scripts/deploy-production.sh --no-wait    deploy even if a user's build is running (it will be interrupted)
 #   scripts/deploy-production.sh <sha>        deploy that commit of main instead of the newest one
 #
 # Safety:
 #   * one deploy at a time (lock file); refuses a dev checkout, a branch other than main, local edits
-#     to tracked files, and anything that is not a fast-forward of what is running;
+#     to tracked files, and anything that is not a fast-forward of what is running. A checkout pinned
+#     to a commit that main already contains is put back on main;
+#   * waits while a user's build is running, because restarting the backend would interrupt it;
+#   * finds a Node.js that can build the website, and restores missing systemd service files;
 #   * waits until the "CI" workflow succeeded for the commit (GitHub API; the repo is public, so no token);
 #   * backs up the database before migrating; keeps the last 10 backups;
 #   * if any step or the health check fails, it returns the code to the previous commit, rebuilds what
@@ -20,12 +24,13 @@ set -Eeuo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-CHECK_ONLY=0; REQUIRE_CI=1; TARGET_ARG=""
+CHECK_ONLY=0; REQUIRE_CI=1; WAIT_FOR_BUILDS=1; TARGET_ARG=""
 for arg in "$@"; do
   case "$arg" in
     --check) CHECK_ONLY=1 ;;
     --no-ci) REQUIRE_CI=0 ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    --no-wait) WAIT_FOR_BUILDS=0 ;;
+    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
     -*) echo "unknown option: $arg" >&2; exit 2 ;;
     *) TARGET_ARG="$arg" ;;
   esac
@@ -40,6 +45,8 @@ FRONTEND_URL_LOCAL="http://127.0.0.1:3000/"
 mkdir -p "$STATE_DIR"
 LOG="$STATE_DIR/deploy.log"
 FAILED_FILE="$STATE_DIR/deploy-failed.sha"
+UNIT_DIR="$HOME/.config/systemd/user"
+export NEXT_PUBLIC_APPS_DOMAIN="${NEXT_PUBLIC_APPS_DOMAIN:-kiitroboticsociety.in}"   # baked into the website build
 
 log() { printf '%s %s\n' "$(date '+%F %T')" "$*" | tee -a "$LOG" >&2; }
 die() { log "ERROR: $*"; exit 1; }
@@ -57,12 +64,20 @@ project="$(agentcloud_env_get COMPOSE_PROJECT_NAME)"
 [ -z "$project" ] || [ "$project" = agentcloud ] || die "the env files say project '$project': this is not the production checkout"
 
 current_branch="$(git symbolic-ref --short -q HEAD || true)"
-[ "$current_branch" = "$BRANCH" ] || die "checkout is on '${current_branch:-detached HEAD}', expected '$BRANCH'"
+[ -z "$current_branch" ] || [ "$current_branch" = "$BRANCH" ] || die "checkout is on '$current_branch', expected '$BRANCH'"
 git diff --quiet && git diff --cached --quiet || die "tracked files have local changes; commit or stash them first (git status)"
 
 # --- what to deploy -------------------------------------------------------------------------------------
 git fetch --quiet origin "$BRANCH"
 PREV="$(git rev-parse HEAD)"
+if [ -z "$current_branch" ]; then
+  # Pinned to one commit (a release by hand). Safe to follow main again once main contains that commit.
+  git merge-base --is-ancestor "$PREV" "origin/$BRANCH" ||
+    die "checkout is pinned to ${PREV:0:12}, which is not in $BRANCH yet; merge it into $BRANCH first"
+  if git show-ref --verify --quiet "refs/heads/$BRANCH"; then
+    git merge-base --is-ancestor "$BRANCH" "origin/$BRANCH" || die "local $BRANCH has commits that are not on GitHub"
+  fi
+fi
 if [ -n "$TARGET_ARG" ]; then
   TARGET="$(git rev-parse --verify "$TARGET_ARG^{commit}")" || die "unknown commit '$TARGET_ARG'"
   git merge-base --is-ancestor "$TARGET" "origin/$BRANCH" || die "$TARGET is not on origin/$BRANCH"
@@ -117,7 +132,30 @@ NEED_PIP=0; NEED_NPM_CI=0; NEED_WEB=0; NEED_EDGE=0
 changed '(^|/)requirements[^/]*\.txt$' && NEED_PIP=1
 changed '^apps/web/package(-lock)?\.json$' && NEED_NPM_CI=1
 changed '^(apps/web/|shared/)' && NEED_WEB=1
-changed '^(services/(docker-tester|app-router)/|infrastructure/traefik/|docker-compose\.yml$)' && NEED_EDGE=1
+# Everything the edge images are built from (see their Dockerfiles), plus traefik and compose settings.
+changed '^(services/(docker-tester|app-router|repo-scanner/analyzer)/|guardrails/|shared/|infrastructure/(traefik|docker)/|Dockerfile\.sandbox$|docker-compose\.yml$)' && NEED_EDGE=1
+
+# --- tools and running builds ---------------------------------------------------------------------------
+# shellcheck source=lib/node.sh
+source "$ROOT/scripts/lib/node.sh"
+agentcloud_use_node || die "no usable Node.js; nothing was changed"
+
+pg_user="$(agentcloud_env_get POSTGRES_USER)"; pg_db="$(agentcloud_env_get POSTGRES_DB)"
+# Same states as IN_FLIGHT_STATES in apps/backend/deployment.py (a test compares them). Rows untouched for an
+# hour are abandoned, not running, so they cannot block releases.
+IN_FLIGHT="'QUEUED','REPOSITORIES_UPLOADED','CLONING','INSTALLING','SCANNING','CONFIGURATION_READY','REMEDIATING','BUILDING','TESTING','PASSED','DEPLOYING','HEALTH_CHECKING'"
+running_builds() {
+  docker exec agentcloud-postgres-1 psql -U "${pg_user:-agentcloud}" -d "${pg_db:-agentcloud}" -Atc \
+    "select count(*) from deployments where state in ($IN_FLIGHT) and updated_at > now() - interval '1 hour'"
+}
+missing_units() {
+  local s
+  for s in agentcloud-backend agentcloud-frontend; do [ -f "$UNIT_DIR/$s.service" ] || echo "$s"; done
+}
+builds=0
+if [ "$WAIT_FOR_BUILDS" = 1 ]; then
+  builds="$(running_builds)" || die "could not ask the database about running builds; nothing was changed"
+fi
 
 if [ "$CHECK_ONLY" = 1 ]; then
   echo "would deploy ${PREV:0:12} -> ${TARGET:0:12} ($(git rev-list --count "$PREV..$TARGET") commits)"
@@ -126,6 +164,15 @@ if [ "$CHECK_ONLY" = 1 ]; then
   echo "  edge containers: $([ $NEED_EDGE = 1 ] && echo 'recreate (scripts/restart-edge.sh)' || echo skip)"
   echo "  database:        back up, then alembic upgrade head"
   echo "  services:        restart agentcloud-backend agentcloud-frontend, then health check"
+  echo "  node:            $(node -v)"
+  [ -z "$(missing_units)" ] || echo "  service files:   restore $(missing_units | xargs)"
+  [ -n "$current_branch" ] || echo "  branch:          put the pinned checkout back on $BRANCH"
+  [ "$builds" = 0 ] || echo "  waiting:         $builds user build(s) running; it deploys after they finish"
+  exit 0
+fi
+
+if [ "$builds" != 0 ]; then
+  log "$builds user build(s) running; not deploying ${TARGET:0:12} yet (--no-wait to deploy anyway)"
   exit 0
 fi
 
@@ -136,6 +183,22 @@ install_and_build() {  # $1 = label
     log "$1: building the frontend"
     (cd apps/web && { [ "$NEED_NPM_CI" = 0 ] || npm ci --no-audit --no-fund; } && NODE_ENV=production npm run build)
   fi
+}
+
+# Without its file, a service keeps running but does not come back after a reboot.
+restore_units() {
+  local s node_bin missing
+  missing="$(missing_units)"
+  [ -n "$missing" ] || return 0
+  node_bin="$(dirname "$(command -v node)")"
+  mkdir -p "$UNIT_DIR"
+  for s in $missing; do
+    log "restoring the missing service file $s.service"
+    sed -e "s#__ROOT__#$ROOT#g" -e "s#__NODE_BIN__#$node_bin#g" "infrastructure/systemd/$s.service" > "$UNIT_DIR/$s.service"
+  done
+  systemctl --user daemon-reload
+  # shellcheck disable=SC2086
+  systemctl --user enable --quiet $missing
 }
 
 restart_and_check() {  # $1 = label; returns non-zero if unhealthy
@@ -172,7 +235,6 @@ log "deploying ${PREV:0:12} -> ${TARGET:0:12}: $(git log -1 --format=%s "$TARGET
 
 mkdir -p "$BACKUP_DIR"; chmod 700 "$BACKUP_DIR"
 backup="$BACKUP_DIR/pre-deploy-$(date +%Y%m%d-%H%M%S)-${PREV:0:12}.dump"
-pg_user="$(agentcloud_env_get POSTGRES_USER)"; pg_db="$(agentcloud_env_get POSTGRES_DB)"
 docker exec agentcloud-postgres-1 pg_dump -U "${pg_user:-agentcloud}" -Fc "${pg_db:-agentcloud}" > "$backup" ||
   { rm -f "$backup"; die "database backup failed; nothing was changed"; }
 chmod 600 "$backup"
@@ -180,12 +242,16 @@ chmod 600 "$backup"
 ls -1t "$BACKUP_DIR"/pre-deploy-*.dump 2>/dev/null | tail -n +11 | xargs -r rm -f
 log "database backed up to $backup"
 
+restore_units
+[ -n "$current_branch" ] || git switch --quiet -C "$BRANCH" "$PREV"
+
 trap rollback ERR
 git merge --quiet --ff-only "$TARGET"
 docker compose config -q
 install_and_build deploy
 log "deploy: migrating the database"
-.venv/bin/alembic upgrade head
+# Same address as scripts/run-backend.sh: .env may name the compose host, which this shell cannot resolve.
+POSTGRES_HOST="${POSTGRES_HOST_OVERRIDE:-127.0.0.1}" .venv/bin/alembic upgrade head
 restart_and_check deploy || rollback
 trap - ERR
 

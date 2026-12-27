@@ -30,7 +30,9 @@ bad() { printf '  \033[31mFAIL\033[0m %s\n' "$*"; fail=1; }
 if [ "${1:-}" != "--verify" ]; then
   [ -n "$APPS_DOMAIN" ] && [ -n "$APPS_SCHEME" ] || { echo "APPS_DOMAIN and APPS_SCHEME must be set in .env" >&2; exit 2; }
   echo "== recreating edge from $ROOT"
-  docker compose up -d --build --force-recreate docker-tester || exit 1
+  # Build everything first: if a build fails, the running containers are left alone.
+  docker compose build sandbox-image docker-tester app-router || exit 1
+  docker compose up -d --force-recreate docker-tester || exit 1
   docker compose up -d --force-recreate app-router traefik || exit 1
   docker compose up -d cloudflared >/dev/null 2>&1 || true
   echo "== waiting for health"
