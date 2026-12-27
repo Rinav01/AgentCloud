@@ -270,7 +270,11 @@ export default function AdminRoutesPage() {
               {routes.length === 0 && (
                 <tr>
                   <td colSpan={6} className="px-4 py-8 text-center text-xs text-zinc-500">
-                    No active app routes registered.
+                    {loading
+                      ? "Loading routes…"
+                      : error
+                        ? "The routes could not be loaded, so this list may be incomplete."
+                        : "No active app routes registered."}
                   </td>
                 </tr>
               )}

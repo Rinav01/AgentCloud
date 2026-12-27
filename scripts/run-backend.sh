@@ -32,6 +32,13 @@ export REDIS_URL="redis://127.0.0.1:6379/0"                       # redis publis
 TESTER_IP="$(ip_of "$(docker compose ps -q docker-tester)")"
 [ -n "$TESTER_IP" ] || { echo "docker-tester has no IP; is it running?" >&2; exit 1; }
 export DOCKER_TESTER_URL="http://${TESTER_IP}:9999"
+# The router's control API publishes no host port either (admin routes page, suspending an app).
+ROUTER_IP="$(ip_of "$(docker compose ps -q app-router)" || true)"
+if [ -n "$ROUTER_IP" ]; then
+  export APP_ROUTER_CONTROL_URL="http://${ROUTER_IP}:8082"
+else
+  echo "run-backend.sh: app-router has no IP; the admin routes page will not work until the backend restarts" >&2
+fi
 # NOTE: DOCKER_TESTER_TOKEN is deliberately NOT read from the running container: it comes from .env,
 # the same place docker compose reads it, so the two can never drift apart.
 
