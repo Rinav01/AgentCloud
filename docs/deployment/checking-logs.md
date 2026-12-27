@@ -79,3 +79,59 @@ and `[PIPELINE] State -> ERROR (...)` carries the reason a deployment failed.
 - Do not run `docker compose down`, and do not recreate `postgres`, `redis` or `cloudflared`.
 - Never paste `.env` contents into chats or tickets. Share log lines only after removing tokens and passwords.
 - To roll back a deploy, follow the Rollback section of `docs/deployment/switch-production-to-main.md`.
+
+## 8. Reading and editing other branches without touching production
+
+`/home/mldom/Documents/AgentCloud` is production and must stay on `main`. The backend, the web build,
+the scripts and the Docker containers all run from its files. Use a separate folder for any other branch.
+
+### Watch several branches (read-only, safe in the production folder)
+
+```bash
+cd /home/mldom/Documents/AgentCloud
+git fetch origin                                    # updates branch info only, changes no files
+git branch -r --sort=-committerdate                 # all remote branches, newest first
+git log --oneline --graph --decorate -15 origin/main origin/rohan origin/ui/redesign
+git log origin/main..origin/rohan --oneline         # commits in rohan that main lacks
+git diff --stat origin/main origin/ui/redesign      # files that differ between two branches
+git show origin/rohan:path/to/file                  # read one file from a branch
+```
+
+Branch names must match exactly, including slashes (`origin/ui/redesign`, not `origin/ui-redesign`).
+
+### Edit a branch in its own folder
+
+```bash
+cd /home/mldom/Documents/AgentCloud
+git fetch origin
+git worktree add ~/agentcloud-work origin/ui/redesign   # one folder per branch, e.g. ~/wt-rohan
+cd ~/agentcloud-work
+git switch -c my-ui-work                                # start your own branch before editing
+# ...edit files, then:
+git add <files> && git commit -m "describe the change"
+git push -u origin my-ui-work                           # share it; open a pull request into main
+```
+
+List your folders with `git worktree list`. Remove one when you are done:
+
+```bash
+cd /home/mldom/Documents/AgentCloud
+git worktree remove ~/agentcloud-work
+```
+
+### Do not
+
+- Do not run `git checkout`, `git switch`, `git reset --hard`, `git stash` or `git pull` of another branch in the production folder.
+- Do not run `docker compose`, `scripts/restart-edge.sh` or `systemctl --user restart ...` from a worktree. They act on the live containers and services. To run another branch, use `scripts/dev.sh up` from that folder (separate `agentcloud-dev` stack on ports 3100, 8100, 15432, 16379, 18081).
+- Do not copy `.env` into a worktree or put production passwords in it.
+- Do not edit files in the production folder directly. Change code on a branch, merge it into `main` by pull request, then deploy `main` with `docs/deployment/switch-production-to-main.md` (steps 4 to 9).
+- Do not delete containers named `agentcloud-dev-*`, and do not recreate `postgres`, `redis` or `cloudflared`.
+
+### Before you finish
+
+```bash
+cd /home/mldom/Documents/AgentCloud
+git branch --show-current     # must print: main
+git status --short            # should be clean
+docker ps --format '{{.Names}}' | sort
+```
