@@ -54,6 +54,15 @@ def test_refuses_another_folder_or_compose_file(check, folder, compose_file):
     assert "Nothing was changed" in result.stderr
 
 
+def test_ignores_build_sandboxes(check):
+    """A sandbox has the project label from its image, but no folder: it must not block (or hide) anything."""
+    sandbox = "sbx-cnt-sbx-1||"
+    assert check([sandbox, f"agentcloud-postgres-1|{ROOT}|{PROD}"]).returncode == 0
+    result = check([sandbox, "agentcloud-postgres-1|/srv/live|/srv/live/docker-compose.yml"])
+    assert result.returncode == 1
+    assert "agentcloud-postgres-1" in result.stderr and "sbx-cnt" not in result.stderr
+
+
 def test_refuses_when_docker_cannot_be_checked(check):
     assert check([], docker_exit=1).returncode == 1
 

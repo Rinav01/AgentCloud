@@ -91,7 +91,7 @@ The code has guards of its own, separate from the script:
 - `docker compose up`, `down` or `restart` without `-p agentcloud-dev`. `scripts/dev.sh` adds the flag for you.
 - `systemctl --user restart agentcloud-backend`, or anything that frees ports 3000 or 8000.
 - `alembic upgrade` with production's `DATABASE_URL` or `POSTGRES_*` values.
-- `scripts/restart-edge.sh`, which is for production only.
+- `scripts/restart-edge.sh`, which is for production only. It refuses to run while the live containers belong to another folder.
 
 ## Dev GitHub App
 

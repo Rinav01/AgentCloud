@@ -3,13 +3,14 @@
 #
 # `docker compose` identifies a stack by project name alone, so running docker-compose.prod.yml from a
 # second checkout REPLACES the live containers (this took production down on 2026-12-27).
-# Run by `make prod-up` / `make prod-down` before anything is built or changed. Read-only.
+# Run by `make prod-up`, `make prod-down` and scripts/restart-edge.sh before anything is built or changed.
+# Read-only.
 #
-#   scripts/check-prod-target.sh          exit 0 = safe, 1 = refused
-#   AGENTCLOUD_REPLACE_RUNNING=1 ...      planned migration: warn and continue
+#   scripts/check-prod-target.sh [compose file]   exit 0 = safe, 1 = refused (default: docker-compose.prod.yml)
+#   AGENTCLOUD_REPLACE_RUNNING=1 ...              planned migration: warn and continue
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-COMPOSE_FILE_WANTED="$ROOT/docker-compose.prod.yml"
+COMPOSE_FILE_WANTED="$ROOT/${1:-docker-compose.prod.yml}"
 # shellcheck source=lib/env-files.sh
 source "$ROOT/scripts/lib/env-files.sh"
 
@@ -26,6 +27,8 @@ fi
 conflicts=()
 while IFS='|' read -r name dir files; do
   [ -n "$name" ] || continue
+  # Build sandboxes inherit the project label from their image, but compose did not start them and never replaces them.
+  [ -n "$dir$files" ] || continue
   real_dir="$(realpath -m -- "$dir")"
   first_file="$(realpath -m -- "${files%%,*}")"
   if [ "$real_dir" != "$ROOT" ] || [ "$first_file" != "$COMPOSE_FILE_WANTED" ]; then
