@@ -189,6 +189,9 @@ def build_diagnosis_input(
     return f"{header}\n\n... [truncated] ...\n\n{tail_section[-keep_tail:]}"
 
 
+_STACK_FRAME_RE = re.compile(r"^(?:#\d+\s+[\d.]+\s+)?\s*at\s+.*:\d+:\d+\)?\s*$")
+
+
 def extract_short_root_cause(reason: str, logs_text: str, *, max_lines: int = 5) -> str:
     """Return meaningful error lines from the output tail without dumping huge RUN shell commands."""
     stripped_logs = strip_command_and_injected_env(logs_text or "")
@@ -199,7 +202,7 @@ def extract_short_root_cause(reason: str, logs_text: str, *, max_lines: int = 5)
         s = ln.strip()
         if not s:
             continue
-        if s.startswith("npm notice") or "npm error A complete log" in s:
+        if s.startswith("npm notice") or "npm error A complete log" in s or _STACK_FRAME_RE.match(s):
             continue
         lines.append(_mask_secrets_in_text(s))
 
@@ -211,6 +214,8 @@ def extract_short_root_cause(reason: str, logs_text: str, *, max_lines: int = 5)
             for kw in (
                 "error",
                 "cannot",
+                "could not",
+                "file:",
                 "failed",
                 "missing",
                 "sigkill",
@@ -234,12 +239,14 @@ def extract_short_root_cause(reason: str, logs_text: str, *, max_lines: int = 5)
 
 def extract_evidence_line(stripped_output: str, fallback: str = "") -> str:
     """Return a single literal line from the output that serves as quoted evidence."""
-    lines = [ln.strip() for ln in (stripped_output or "").splitlines() if ln.strip()]
+    lines = [
+        ln.strip() for ln in (stripped_output or "").splitlines() if ln.strip() and not _STACK_FRAME_RE.match(ln)
+    ]
     for ln in reversed(lines):
         low = ln.lower()
         if "npm error a complete log" in low or low.startswith("npm notice"):
             continue
-        if _ERROR_ANCHOR_RE.search(ln) or "cannot" in low or "p1001" in low or "econnrefused" in low:
+        if _ERROR_ANCHOR_RE.search(ln) or "cannot" in low or "could not resolve" in low or "p1001" in low or "econnrefused" in low:
             return ln[:300]
     if lines:
         return lines[-1][:300]

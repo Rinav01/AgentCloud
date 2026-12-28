@@ -10,6 +10,7 @@ import inspect
 import json
 import os
 import re
+import subprocess
 import sys
 
 _SKIP_DIRS = {"node_modules", ".git", "dist", "build", ".next", ".venv", "venv", "__pycache__", ".output"}
@@ -48,7 +49,7 @@ def _resolve_exact_and_loose(base: str, spec: str, cache: dict) -> tuple[bool, s
             corrected.append(seg)
             continue
         loose = [e for e in entries if e.lower() == seg.lower()]
-        if loose:
+        if len(loose) == 1:
             exact = False
             cur = os.path.join(cur, loose[0])
             corrected.append(loose[0])
@@ -57,7 +58,21 @@ def _resolve_exact_and_loose(base: str, spec: str, cache: dict) -> tuple[bool, s
     return exact, "/".join(corrected)
 
 
-def find_case_mismatches(root: str, max_issues: int = 50) -> list[dict]:
+def _ignored_by_git(root: str, paths: list[str]) -> bool:
+    """True when the repository's own ignore rules would exclude one of ``paths``."""
+    try:
+        res = subprocess.run(
+            ["git", "-c", "safe.directory=*", "-C", root, "check-ignore", "--no-index", "--", *paths],
+            capture_output=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return res.returncode == 0
+
+
+def scan_imports(root: str, max_issues: int = 50) -> list[dict]:
+    """Relative imports that will not resolve on Linux: wrong letter case, or no file at all."""
     cache: dict = {}
     issues: list[dict] = []
     for dirpath, dirnames, filenames in os.walk(root):
@@ -72,11 +87,17 @@ def find_case_mismatches(root: str, max_issues: int = 50) -> list[dict]:
             except OSError:
                 continue
             for lineno, line in enumerate(lines, 1):
+                if line.lstrip().startswith(("//", "*", "/*")):
+                    continue
                 for m in _IMPORT_RE.finditer(line):
                     spec = m.group(2).split("?")[0].split("#")[0]
                     # Exact resolution (with extension guessing); if any candidate resolves exactly, fine.
-                    candidates = [spec + ext for ext in _RESOLVE_EXTS] + [spec.rstrip("/") + "/index" + ext for ext in _RESOLVE_EXTS[1:]]
+                    # TypeScript ESM imports "./x.js" for a file that is "./x.ts" on disk.
+                    stem, spec_ext = os.path.splitext(spec)
+                    ts_twins = [stem + ".ts", stem + ".tsx"] if spec_ext in (".js", ".jsx", ".mjs") else []
+                    candidates = ts_twins + [spec + ext for ext in _RESOLVE_EXTS] + [spec.rstrip("/") + "/index" + ext for ext in _RESOLVE_EXTS[1:]]
                     best_loose = None
+                    best_cand = ""
                     resolved = False
                     for cand in candidates:
                         exact, loose = _resolve_exact_and_loose(dirpath, cand, cache)
@@ -84,49 +105,99 @@ def find_case_mismatches(root: str, max_issues: int = 50) -> list[dict]:
                             resolved = True
                             break
                         if loose is not None and best_loose is None:
-                            best_loose = loose
-                    if resolved or best_loose is None:
+                            best_loose, best_cand = loose, cand
+                    if resolved:
                         continue
-                    issues.append({
+                    issue = {
                         "file": os.path.relpath(fpath, root).replace(os.sep, "/"),
                         "line": lineno,
                         "import": m.group(2),
-                        "suggested": best_loose if best_loose.startswith(".") else "./" + best_loose,
-                    })
+                    }
+                    if best_loose is None:
+                        target = os.path.normpath(os.path.join(dirpath, spec))
+                        guesses = [target] if spec_ext else [target + e for e in (".js", ".jsx", ".ts", ".tsx")]
+                        issue["missing"] = True
+                        issue["ignored"] = _ignored_by_git(root, guesses)
+                    else:
+                        # Drop whatever resolution added (extension or /index) so the import keeps its style.
+                        added = len(os.path.normpath(best_cand)) - len(os.path.normpath(spec))
+                        fixed = best_loose[: len(best_loose) - added] if added > 0 else best_loose
+                        issue["suggested"] = (fixed if fixed.startswith(".") else "./" + fixed) + m.group(2)[len(spec):]
+                    issues.append(issue)
                     if len(issues) >= max_issues:
                         return issues
     return issues
 
 
-# Source executed inside the sandbox: python3 -c "<SANDBOX_SCRIPT>" <root>
+def find_case_mismatches(root: str, max_issues: int = 50) -> list[dict]:
+    return [i for i in scan_imports(root, max_issues) if not i.get("missing")]
+
+
+def fix_case_mismatches(root: str) -> list[dict]:
+    """Rewrite wrong-case import paths in the build checkout. Returns the applied changes."""
+    fixed = []
+    for issue in find_case_mismatches(root, max_issues=500):
+        path = os.path.join(root, issue["file"])
+        with open(path, "rb") as fh:
+            lines = fh.read().split(b"\n")
+        idx = issue["line"] - 1
+        old, new = issue["import"], issue["suggested"]
+        for quote in ('"', "'"):
+            needle = (quote + old + quote).encode()
+            if idx < len(lines) and needle in lines[idx]:
+                lines[idx] = lines[idx].replace(needle, (quote + new + quote).encode())
+                with open(path, "wb") as fh:
+                    fh.write(b"\n".join(lines))
+                fixed.append(issue)
+                break
+    return fixed
+
+
+# Source executed inside the sandbox: python3 -c "<SANDBOX_SCRIPT>" <root> [--fix]
 SANDBOX_SCRIPT = (
-    "import json, os, re, sys\n"
+    "import json, os, re, subprocess, sys\n"
     + inspect.getsource(sys.modules[__name__]).split("from __future__ import annotations\n", 1)[1]
     .split("import inspect\n", 1)[1]
     .split("# Source executed inside the sandbox", 1)[0]
-    .replace("import json\nimport os\nimport re\nimport sys\n", "")
-    + "\nprint(json.dumps(find_case_mismatches(sys.argv[1])))\n"
+    .replace("import json\nimport os\nimport re\nimport subprocess\nimport sys\n", "")
+    + "\nrun = fix_case_mismatches if '--fix' in sys.argv[2:] else scan_imports\nprint(json.dumps(run(sys.argv[1])))\n"
 ) if "__file__" in globals() else ""
 
 
 def case_issue_dicts(mismatches: list[dict]) -> list[dict]:
+    """Readiness warnings for the results of ``scan_imports``."""
     out = []
     for i, mm in enumerate(mismatches):
+        where = f"{mm['file']}:{mm['line']}"
+        if mm.get("missing"):
+            why = (
+                "your .gitignore excludes it, so it was never committed"
+                if mm.get("ignored")
+                else "no such file is in the repository"
+            )
+            issue_id = f"MISSING_IMPORT_{i}"
+            message = (
+                f"Missing file: {where} imports '{mm['import']}', but {why}. "
+                "If the build includes this file it will fail. Commit the file or remove the import."
+            )
+        else:
+            issue_id = f"CASE_SENSITIVE_IMPORT_{i}"
+            message = (
+                f"Case-sensitive path mismatch in {where}: import '{mm['import']}' only resolves on "
+                f"Windows/macOS. AgentCloud corrects it to '{mm['suggested']}' in its build copy; "
+                "fix it in your repository too."
+            )
         out.append({
-            "id": f"CASE_SENSITIVE_IMPORT_{i}",
-            "severity": "error",
-            "deployment_blocking": True,
+            "id": issue_id,
+            "severity": "warning",
+            "deployment_blocking": False,
             "component": "source",
             "file": mm["file"],
             "line": mm["line"],
-            "message": (
-                f"Case-sensitive path mismatch in {mm['file']}:{mm['line']}: import '{mm['import']}' only "
-                f"resolves on case-insensitive systems (Windows/macOS). On Linux it must be '{mm['suggested']}'. "
-                "Fix the import (or rename the file/folder with git mv) so the casing matches exactly."
-            ),
+            "message": message,
         })
     return out
 
 
 if __name__ == "__main__":
-    print(json.dumps(find_case_mismatches(sys.argv[1] if len(sys.argv) > 1 else ".")))
+    print(json.dumps(scan_imports(sys.argv[1] if len(sys.argv) > 1 else ".")))

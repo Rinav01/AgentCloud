@@ -1761,7 +1761,30 @@ class AgentCloudDeploymentServices:
             )
         return res
 
+    async def _fix_import_case(self, deployment: Deployment, sandbox_id: str) -> None:
+        """Correct wrong-case imports in the build checkout (the user's repository is not touched)."""
+        try:
+            from agent.sandbox_tools import SandboxTools
+            from import_case_check import SANDBOX_SCRIPT
+
+            tools = SandboxTools(sandbox_id, base_url=self.client.base_url, token=settings.DOCKER_TESTER_TOKEN)
+            res = await asyncio.to_thread(
+                tools._exec, ["python3", "-c", SANDBOX_SCRIPT, "/workspace/repository", "--fix"], 60
+            )
+            for fix in json.loads(res.stdout.strip().splitlines()[-1]):
+                self._log(
+                    deployment.id,
+                    f"[BUILD] Corrected import case in {fix['file']}:{fix['line']}: "
+                    f"'{fix['import']}' -> '{fix['suggested']}'. Fix this in your repository too.",
+                    level="WARN",
+                )
+        except Exception as exc:
+            self._log(deployment.id, f"[BUILD] Import case correction skipped: {exc}", level="WARN")
+
     async def build(self, deployment: Deployment, *, low_memory_mode: bool = False) -> dict[str, Any]:
+        for sandbox in dict.fromkeys((self._sandbox(deployment), _FRONTEND_SANDBOX_IDS.get(deployment.id))):
+            if sandbox:
+                await self._fix_import_case(deployment, sandbox)
         components = self._components_for(deployment)
         sha = (deployment.commit_sha or "latest")[:12]
         if len(components) <= 1:
