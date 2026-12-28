@@ -18,7 +18,7 @@ Browser -> Cloudflare -> tunnel (cloudflared)
 
 ## What a release does
 
-`make deploy` runs `scripts/deploy-production.sh`. With automatic deploys on, a timer runs the same script every 5 minutes.
+`scripts/prod.sh deploy` runs `scripts/deploy-production.sh`. With automatic deploys on, a timer runs the same script every 5 minutes.
 
 1. Checks that `main` has a newer commit and that CI passed on it.
 2. Waits if a user's app is being built.
@@ -34,15 +34,15 @@ If a step fails, it returns to the previous code and doesn't retry that commit. 
 |---|---|
 | "tracked files have local changes" | Someone edited the live folder. Look with `git diff`, and move the change to `Rinav`. |
 | "CI … has not finished yet" | Wait, then run it again. |
-| "user build(s) running" | Wait. `scripts/deploy-production.sh --no-wait` interrupts the build. |
+| "user build(s) running" | Wait. `scripts/prod.sh deploy --no-wait` interrupts the build. |
 | "checkout is pinned to X, which is not in main yet" | Merge that commit into `main` first. |
 | "is not a fast-forward" | The live folder has commits that `main` lacks. Find out why before you continue. |
-| "failed to deploy before" | Fix it in a new commit, or retry with `scripts/deploy-production.sh <sha>`. |
+| "failed to deploy before" | Fix it in a new commit, or retry with `scripts/prod.sh deploy <sha>`. |
 | "Node.js 20.9.0 or newer is required" | `nvm install 22` |
 
 ### Alerts
 
-Set `ALERT_WEBHOOK_URL` (Slack or Discord), or `ALERT_EMAIL_TO` with the `SMTP_*` settings, in `.env`. Then run `make deploy-alert-test`. You get a message when a release finishes, fails or is blocked. Treat the webhook address like a password.
+Set `ALERT_WEBHOOK_URL` (Slack or Discord), or `ALERT_EMAIL_TO` with the `SMTP_*` settings, in `.env`. Then run `scripts/prod.sh alert-test`. You get a message when a release finishes, fails or is blocked. Treat the webhook address like a password.
 
 ## Go back to an older version
 
@@ -51,7 +51,7 @@ Set `ALERT_WEBHOOK_URL` (Slack or Discord), or `ALERT_EMAIL_TO` with the `SMTP_*
 **In an emergency,** stop automatic deploys first, or they will put the new version back:
 
 ```bash
-systemctl --user stop agentcloud-deploy.timer      # an error is fine if it isn't installed
+scripts/prod.sh auto-deploy off
 git switch --detach <older commit>
 source scripts/lib/node.sh && agentcloud_use_node
 (cd apps/web && npm ci && NEXT_PUBLIC_APPS_DOMAIN=kiitroboticsociety.in NODE_ENV=production npm run build)
@@ -59,7 +59,7 @@ scripts/restart-edge.sh
 systemctl --user restart agentcloud-backend agentcloud-frontend
 ```
 
-`make deploy` puts the folder back on `main` later. Start the timer again when `main` is fixed.
+These are the direct commands because an older version may not have `scripts/prod.sh`. When `main` is fixed, `scripts/prod.sh deploy` puts the folder back on `main`; if the script is missing, use `scripts/deploy-production.sh`. Then turn automatic deploys on again with `scripts/prod.sh auto-deploy on`.
 
 Restore a backup only if data was damaged, and talk to the team first: it replaces everything saved since that backup.
 
@@ -71,25 +71,25 @@ docker exec -i agentcloud-postgres-1 pg_restore --clean --if-exists -U agentclou
 
 | What | Command |
 |---|---|
-| Backend, live | `journalctl --user -u agentcloud-backend -f` |
+| Backend | `scripts/prod.sh logs` |
 | Backend errors | `journalctl --user -u agentcloud-backend --since "-1h" --no-pager \| grep -E 'ERROR\|Traceback'` |
-| Website | `journalctl --user -u agentcloud-frontend -n 100 --no-pager` |
-| Automatic deploys | `journalctl --user -u agentcloud-deploy -n 100 --no-pager` |
-| Builds and sandboxes | `docker logs --since 30m agentcloud-docker-tester-1` |
-| Routing to apps | `docker logs --since 30m agentcloud-app-router-1` |
-| Tunnel | `docker logs --since 30m agentcloud-cloudflared` |
+| Website | `scripts/prod.sh logs website` |
+| Automatic deploys | `scripts/prod.sh logs deploy` |
+| Builds and sandboxes | `scripts/prod.sh logs tester` |
+| Routing to apps | `scripts/prod.sh logs router` |
+| Tunnel | `scripts/prod.sh logs tunnel` |
 | One app | `docker logs --tail 100 app-<name>` (`docker ps` shows the names) |
 
-Service logs use server time (IST). Docker logs use UTC. Remove tokens and passwords before you share a log line.
+These follow the log; press Ctrl+C to stop reading. Service logs use server time (IST). Docker logs use UTC. Remove tokens and passwords before you share a log line.
 
 ## Common problems
 
 | What you see | Likely cause | What to do |
 |---|---|---|
-| Public address gives 502 | The website is down | `systemctl --user restart agentcloud-frontend`, then read its log |
+| Public address gives 502 | The website is down | `scripts/prod.sh restart website`, then read its log |
 | Cloudflare error 1033 | The tunnel is down | `docker restart agentcloud-cloudflared` |
 | `/readyz` isn't `ready` | It names the part that is down | Read that container's log |
-| The backend keeps restarting | A bad setting, or docker-tester is down | `journalctl --user -u agentcloud-backend -n 100 --no-pager` |
+| The backend keeps restarting | A bad setting, or docker-tester is down | `scripts/prod.sh logs` |
 | A setting seems to be ignored | The key is in `.env` twice, and the last one wins | Look for a second line with the same name |
 | `password authentication failed` | `POSTGRES_PASSWORD` doesn't match the database | Correct it in `.env`. Don't recreate the database. |
 | Secrets show as unreadable | They were saved with a different `SECRETS_ENCRYPTION_KEY` | Restore the old key, or enter the values again |
@@ -100,4 +100,4 @@ Service logs use server time (IST). Docker logs use UTC. Remove tokens and passw
 | An app gives 404 or "not running" | Its container stopped | Read the app's log and the app-router log |
 | Everything stops when `mldom` logs out | Lingering is off | `sudo loginctl enable-linger mldom` |
 
-Restart the router, docker-tester and Traefik only with `scripts/restart-edge.sh`, which also checks the result. Don't recreate `postgres`, `redis` or `cloudflared`. Restarting the router clears suspended apps, so check `/admin/routes` afterwards.
+Restart the router, docker-tester and Traefik only with `scripts/prod.sh restart-router`, which also checks the result. Don't recreate `postgres`, `redis` or `cloudflared`. Restarting the router clears suspended apps, so check `/admin/routes` afterwards.

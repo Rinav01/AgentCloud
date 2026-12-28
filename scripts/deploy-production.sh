@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Continuous deployment for the production checkout (guide: docs/OPERATIONS.md). Runs on the production server as the production user, from the
-# production checkout. The agentcloud-deploy.timer runs it every few minutes; you can also run it by hand.
+# production checkout. The agentcloud-deploy.timer runs it every few minutes; by hand, use
+# scripts/prod.sh deploy and scripts/prod.sh check.
 #
 #   scripts/deploy-production.sh              deploy origin/main if it is newer and CI passed on it
 #   scripts/deploy-production.sh --check      only say what would happen; change nothing
@@ -31,7 +32,7 @@ for arg in "$@"; do
     --check) CHECK_ONLY=1 ;;
     --no-ci) REQUIRE_CI=0 ;;
     --no-wait) WAIT_FOR_BUILDS=0 ;;
-    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     -*) echo "unknown option: $arg" >&2; exit 2 ;;
     *) TARGET_ARG="$arg" ;;
   esac

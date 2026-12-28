@@ -44,11 +44,13 @@ The short version, on Linux or Windows with WSL2 (needs Python 3.11+, Node.js 20
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 (cd apps/web && npm ci)
-make env        # creates the settings files
-./run.sh        # then open http://localhost:3100
+scripts/dev.sh env   # creates the settings files
+scripts/dev.sh up    # then open http://localhost:3100
 ```
 
 This starts an isolated test copy with its own database and containers. It doesn't touch a live site on the same machine.
+
+Everyday commands are in two scripts: `scripts/dev.sh` for the local test copy and `scripts/prod.sh` for the live site.
 
 ---
 

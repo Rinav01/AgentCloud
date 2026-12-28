@@ -1,4 +1,4 @@
-"""scripts/dev.sh must pick a usable Node.js before it starts anything."""
+"""scripts/dev.sh: picks a usable Node.js first, and never writes settings files into the live folder."""
 
 from __future__ import annotations
 
@@ -38,11 +38,15 @@ def dev(tmp_path):
     script(fakes / "docker", f'echo "docker $*" >> "{calls}"; case "$*" in *"ps -q"*) echo id;; inspect*) echo 10.0.0.2;; esac')
     calls.touch()
 
-    def run() -> tuple[subprocess.CompletedProcess, str]:
-        result = subprocess.run(["bash", str(repo / "scripts/dev.sh"), "up"], capture_output=True, text=True, timeout=60,
+    script(repo / "scripts/init-env.sh", f'echo init-env >> "{calls}"')
+
+    def run(command: str = "up", live: Path | str = "") -> tuple[subprocess.CompletedProcess, str]:
+        script(fakes / "systemctl", f'echo "{live}"')
+        result = subprocess.run(["bash", str(repo / "scripts/dev.sh"), command], capture_output=True, text=True, timeout=60,
                                 env={"PATH": f"{fakes}:/usr/bin:/bin", "HOME": str(home)})
         return result, calls.read_text()
 
+    run.repo = repo
     run.add_node = lambda: script(home / ".nvm/versions/node/v22.23.3/bin/node", "echo v22.23.3")
     return run
 
@@ -57,3 +61,11 @@ def test_uses_a_newer_node_from_nvm(dev):
     dev.add_node()
     result, calls = dev()
     assert "npx with node v22.23.3" in calls, result.stderr
+
+
+def test_env_refuses_the_live_folder(dev):
+    result, calls = dev("env", live=dev.repo)
+    assert result.returncode == 1 and "live folder" in result.stderr and calls == ""
+
+    result, calls = dev("env", live="/srv/live")
+    assert result.returncode == 0 and calls == "init-env\n"
