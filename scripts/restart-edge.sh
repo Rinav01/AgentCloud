@@ -3,6 +3,9 @@
 # .env, then verify. Use this instead of restarting single containers: it guarantees every edge
 # container runs the same code and the same environment.
 #
+# It refuses if the live containers belong to another folder (scripts/check-prod-target.sh).
+#
+# Use it through scripts/prod.sh restart-router and scripts/prod.sh status.
 #   scripts/restart-edge.sh            recreate + verify
 #   scripts/restart-edge.sh --verify   verify only
 set -uo pipefail
@@ -28,6 +31,7 @@ ok()  { printf '  \033[32mOK\033[0m   %s\n' "$*"; }
 bad() { printf '  \033[31mFAIL\033[0m %s\n' "$*"; fail=1; }
 
 if [ "${1:-}" != "--verify" ]; then
+  scripts/check-prod-target.sh docker-compose.yml || exit 1
   [ -n "$APPS_DOMAIN" ] && [ -n "$APPS_SCHEME" ] || { echo "APPS_DOMAIN and APPS_SCHEME must be set in .env" >&2; exit 2; }
   echo "== recreating edge from $ROOT"
   # Build everything first: if a build fails, the running containers are left alone.

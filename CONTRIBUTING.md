@@ -12,20 +12,14 @@
 
 ## Development Setup
 
-```bash
-git clone <repo-url> && cd AgentCloud
-cp .env.example .env
-python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-(cd apps/web && npm ci)
-./run.sh
-```
+See [Commands](docs/COMMANDS.md) for setup and everyday commands, on your own computer or on the server.
 
 ---
 
 ## Git & Branch Workflow
 
-1. **Sync `main` first:** Always start new work from an up-to-date `main` branch (`git checkout main && git pull origin main`).
-2. **Create a focused feature branch:** Use prefixes `feat/`, `fix/`, `sec/`, `docs/`, or `chore/` (e.g., `sec/harden-webhook-ssrf`).
+1. **Work on `Rinav`:** Pull it first (`git switch Rinav && git pull --ff-only origin Rinav`) and push your commits there.
+2. **Release through `main`:** Open a pull request from `Rinav` into `main` and merge it with a merge commit.
 3. **Never commit secrets or local state:** `.env`, `*.pem`, `*.key`, `*.db`, `logs/`, and `.agentcloud.runtime.secrets.json` are gitignored and must never be committed.
 4. **Keep commits atomic:** Write clear, imperative commit messages summarizing *why* the change was made.
 

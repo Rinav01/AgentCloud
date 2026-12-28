@@ -1,4 +1,6 @@
-# AgentCloud production runbook
+# Setting up AgentCloud on a new server
+
+> **This is not how the current live site runs.** For that, see [Commands](../../docs/COMMANDS.md) and [Running the live site](../../docs/OPERATIONS.md). Running the steps below on the live server would replace the live site.
 
 Target: one Linux VM running Docker Engine and Docker Compose. Traefik terminates TLS with
 Let's Encrypt. Kubernetes is out of scope.
@@ -117,7 +119,7 @@ cannot be decrypted without it.
 ## 6. Build the sandbox image
 
 ```bash
-make sandbox-image   # docker build -f Dockerfile.sandbox -t agentcloud-analyzer-sandbox:latest .
+docker build -f Dockerfile.sandbox -t agentcloud-analyzer-sandbox:latest .
 ```
 
 (`docker compose up` also builds it via the one-shot `sandbox-image` service.)
@@ -164,7 +166,7 @@ Also back up `.env` (it holds the Fernet key) and the `letsencrypt` volume.
 cd /opt/agentcloud
 make backup-db
 git fetch && git checkout <release-tag-or-commit>
-make sandbox-image
+docker build -f Dockerfile.sandbox -t agentcloud-analyzer-sandbox:latest .
 DOCKER_GID=$(stat -c %g /var/run/docker.sock) docker compose -f docker-compose.prod.yml up -d --build
 ```
 

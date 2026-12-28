@@ -37,4 +37,4 @@ create .env.example .env
 create .env.dev.example .env.dev
 create .env.prod.example .env.prod
 echo "Next: fill in the GitHub App values in .env.dev (dev app) and .env.prod (production app)."
-echo "See docs/guides/env-files.md for a simple guide."
+echo "See docs/COMMANDS.md for the next steps."

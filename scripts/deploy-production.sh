@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Continuous deployment for the production checkout (runbook: docs/deployment/switch-production-to-main.md,
-# "Future updates", steps 4 to 9). Runs on the production server as the production user, from the
-# production checkout. The agentcloud-deploy.timer runs it every few minutes; you can also run it by hand.
+# Continuous deployment for the production checkout (guide: docs/OPERATIONS.md). Runs on the production server as the production user, from the
+# production checkout. The agentcloud-deploy.timer runs it every few minutes; by hand, use
+# scripts/prod.sh deploy and scripts/prod.sh check.
 #
 #   scripts/deploy-production.sh              deploy origin/main if it is newer and CI passed on it
 #   scripts/deploy-production.sh --check      only say what would happen; change nothing
@@ -257,7 +257,7 @@ rollback() {
     notify "Deploy failed, old version restored" "${TARGET:0:12} ($(git log -1 --format=%s "$TARGET")) did not work, so the site is back on ${PREV:0:12}.
 It is not retried until main has a newer commit. Log on the server: $LOG"
   else
-    log "ROLLBACK ALSO FAILED: production needs a person now (docs/deployment/auto-deploy.md, 'When something goes wrong')"
+    log "ROLLBACK ALSO FAILED: production needs a person now (docs/OPERATIONS.md, 'Go back to an older version')"
     notify "SITE MAY BE DOWN: deploy and rollback both failed" "${TARGET:0:12} did not work and going back to ${PREV:0:12} failed too. Someone must fix it on the server now.
 Log on the server: $LOG"
   fi

@@ -38,7 +38,8 @@ bash scripts/run_all_tests.sh --unit --verbose --failfast
 # Run frontend checks
 cd apps/web && npx tsc --noEmit && npm test -- --run && npm run build
 
-# Run live Docker integration tests (requires running Docker daemon + sandbox image)
+# Run live Docker integration tests (requires running Docker daemon + sandbox image).
+# Not on the production server: this builds production's image tag and starts containers next to the live ones.
 docker build -f Dockerfile.sandbox -t agentcloud-analyzer-sandbox:latest .
 cd services/docker-tester && ../../.venv/bin/python -m pytest tests/integration -v
 ```

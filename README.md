@@ -37,33 +37,20 @@ flowchart LR
 
 ## Quickstart
 
-### Prerequisites
+**➡️ [Commands for local development and the live site](docs/COMMANDS.md)** covers setup and everyday commands, whether you work on your own computer or on the server.
 
-| Requirement | Version / Notes |
-| :--- | :--- |
-| **Python** | 3.11+ with `.venv` (`pip install -r apps/backend/requirements.txt`) |
-| **Node.js & npm** | Node 20+ (`cd apps/web && npm ci`) |
-| **Docker & Compose** | Docker Engine + Compose v2 (for Postgres, Redis, and sandboxes) |
-
-### 1. Configure Environment
+The short version, on Linux or Windows with WSL2 (needs Python 3.11+, Node.js 20.9+ and Docker Engine):
 
 ```bash
-make env                            # creates .env (shared), .env.dev and .env.prod from the templates
-# scripts/dev.sh up uses .env + .env.dev; production (run-backend.sh, make prod-*) uses .env + .env.prod
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+(cd apps/web && npm ci)
+scripts/dev.sh env   # creates the settings files
+scripts/dev.sh up    # then open http://localhost:3100
 ```
 
-- **Development (`ENVIRONMENT=development`, default):** Startup validates configuration with Pydantic (`apps/backend/env_validation.py`) and Zod (`apps/web/lib/env.ts`), auto-generating CSPRNG secrets (`JWT_SECRET_KEY`, `SESSION_SECRET`, `SECRETS_ENCRYPTION_KEY`) into a gitignored `0600` file (`.agentcloud.runtime.secrets.json`).
-- **Production (`ENVIRONMENT=production`):** Startup fails fast unless `JWT_SECRET_KEY`, `SESSION_SECRET`, `SECRETS_ENCRYPTION_KEY`, `DOCKER_TESTER_TOKEN`, `POSTGRES_PASSWORD`, and `REDIS_PASSWORD` are explicitly configured. See [Production Deployment Runbook](infrastructure/deployment/README.md).
+This starts an isolated test copy with its own database and containers. It doesn't touch a live site on the same machine.
 
-### 2. Run Locally
-
-```bash
-./run.sh
-```
-
-This runs `scripts/dev.sh up`. It starts an isolated dev stack (project `agentcloud-dev`) with its own PostgreSQL, Redis, docker-tester and app router, migrates the dev database, and runs the FastAPI backend on `127.0.0.1:8100` and the Next.js dashboard on `http://localhost:3100`. It never touches a production stack on the same host. See [Local Development](docs/guides/local-development.md).
-
-To walk through the 2.5-minute deterministic demo (`agentcloud/demo-fastapi` and `agentcloud/demo-broken`), follow [docs/guides/demo-script.md](docs/guides/demo-script.md).
+Everyday commands are in two scripts: `scripts/dev.sh` for the local test copy and `scripts/prod.sh` for the live site.
 
 ---
 
@@ -71,13 +58,12 @@ To walk through the 2.5-minute deterministic demo (`agentcloud/demo-fastapi` and
 
 | Component | Path | Port (Dev) | Responsibility |
 | :--- | :--- | :--- | :--- |
-| **Web Dashboard** | [`apps/web/`](apps/web/README.md) | `3000` | Next.js 16 control-plane UI: deployment wizard, live SSE logs, secrets vault, AI diff review, and Admin Security Audit viewer. |
-| **Backend API** | [`apps/backend/`](apps/backend/README.md) | `8000` | FastAPI control plane: auth/RBAC, GitHub App OAuth, durable deployment orchestration, encrypted secrets, and hash-chained audit logging. |
+| **Web Dashboard** | [`apps/web/`](apps/web/) | `3100` | Next.js 16 control-plane UI: deployment wizard, live SSE logs, secrets vault, AI diff review, and Admin Security Audit viewer. |
+| **Backend API** | [`apps/backend/`](apps/backend/README.md) | `8100` | FastAPI control plane: auth/RBAC, GitHub App OAuth, durable deployment orchestration, encrypted secrets, and hash-chained audit logging. |
 | **Docker Tester** | [`services/docker-tester/`](services/docker-tester/README.md) | `9999` | Sole Docker socket boundary: ephemeral sandboxes, hardened `docker build`, blue/green app deploys, automated rollbacks, and tenant bridge firewalls. |
 | **Repo Scanner & AI Agent** | [`services/repo-scanner/`](services/repo-scanner/README.md) | *(library / sandbox)* | Multi-stack readiness analyzer and Gemini-powered remediation agent governed by `PolicyEngine`. |
 | **Guardrails** | `guardrails/` | *(shared package)* | Fail-closed deterministic `PolicyEngine` (tool/path/command allowlists) and `SecretRedactor` bundled into production images. |
 | **Sandbox Image** | `Dockerfile.sandbox` | — | Non-root container image (`agentcloud-analyzer-sandbox:latest`) bundling the analyzer and safe toolchain. |
-| **Legacy Streamlit UI** | [`apps/frontend/`](apps/frontend/README.md) | `8501` | Legacy telemetry dashboard (retained for backwards compatibility in CI). |
 
 ---
 
@@ -88,8 +74,8 @@ All local checks mirror [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 | Suite | Command | Coverage |
 | :--- | :--- | :--- |
 | **Python Lint** | `ruff check apps services tests guardrails --select E9,F63,F7,F82` | Syntax errors and undefined names |
-| **All Unit & Security Suites** | `bash scripts/run_all_tests.sh --unit` | `tests/security` (20 guardrail scenarios), Backend (225+), Repo-scanner (62), Docker-tester unit (164) |
-| **Frontend Checks** | `cd apps/web && npx tsc --noEmit && npm test -- --run && npm run build` | TypeScript strict check, 18 Vitest suites (104+ tests), Next.js production build |
+| **All Unit & Security Suites** | `bash scripts/run_all_tests.sh --unit` | Guardrails, backend, repo-scanner, docker-tester and app-router |
+| **Frontend Checks** | `cd apps/web && npx tsc --noEmit && npm test -- --run && npm run build` | TypeScript strict check, Vitest suites, Next.js production build |
 | **Live Docker Integration** | `cd services/docker-tester && python -m pytest tests/integration -v` | Real container sandbox lifecycle and build → smoke-test → deploy fixtures |
 | **Compose Validation** | `docker compose -f docker-compose.yml config -q` | Validates dev and prod Compose schemas |
 
@@ -97,19 +83,17 @@ All local checks mirror [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 
 ## Documentation Hub
 
-| Category | Document | Description |
-| :--- | :--- | :--- |
-| **Architecture** | [System Architecture Overview](docs/architecture/overview.md) | Topology, subdomain routing, network isolation, ADRs, and supported stacks. |
-| **API Reference** | [API Reference Guide](docs/api/README.md) | REST & SSE endpoints for Auth, Users, Projects, Deployments, Secrets, Remediation, and Admin Audit. |
-| **Security** | [Security Policy](SECURITY.md) · [Production Hardening](docs/security/hardening.md) | Threat boundaries, Phases 1–5 implemented controls, hash-chained audit trail, and operator checklist. |
-| **Deployment** | [Production Runbook](infrastructure/deployment/README.md) · [Cloudflare Tunnel](docs/deployment/cloudflare-tunnel.md) | Single-VM Docker Compose + Traefik TLS and Cloudflare Tunnel ingress guides. |
-| **Guides** | [Local Development](docs/guides/local-development.md) | Isolated dev stack next to production: ports, port forwarding, guardrails, dev GitHub App. |
-| **Guides** | [Orchestration & Remediation](docs/guides/orchestration.md) | Durable state machine, cryptographic approvals, AI repair loop, and automated rollback. |
-| **Guides** | [Docker Sandbox Guide](docs/guides/sandbox.md) | Container hardening, resource quotas, egress firewalls, and workspace safety. |
-| **Guides** | [Observability & Alerts](docs/guides/observability.md) | Host/container metrics, SSRF-safe alerting webhooks, and live telemetry. |
-| **Guides** | [Testing & CI Guide](docs/guides/testing.md) · [Demo Script](docs/guides/demo-script.md) | Running unit, security, frontend, and live Docker integration suites + 2.5-min demo walkthrough. |
-| **Status & Plans** | [Roadmap & Known Issues](docs/ROADMAP_AND_KNOWN_ISSUES.md) | Current known limitations, operational gaps, and upcoming milestones. |
-| **Contributing** | [Contributing Guide](CONTRIBUTING.md) | Git workflow, branch conventions, PR checklist, and code quality standards. |
+| Document | What it covers |
+| :--- | :--- |
+| **[Commands](docs/COMMANDS.md)** | **Start here.** What to run for local development, the shared server and the live site. |
+| [Running the live site](docs/OPERATIONS.md) | Releases, rollback, logs and common problems. |
+| [Dev and production separation](docs/guides/local-development.md) | What is separate, the guards, settings files and the dev GitHub App. |
+| [Contributing](CONTRIBUTING.md) · [Testing](docs/guides/testing.md) | Git workflow, code standards and test suites. |
+| [Architecture](docs/architecture/overview.md) · [API reference](docs/api/README.md) | How the system is built, and its endpoints. |
+| [Security policy](SECURITY.md) · [Hardening](docs/security/hardening.md) | Reporting problems, and the security controls. |
+| [Orchestration](docs/guides/orchestration.md) · [Sandbox](docs/guides/sandbox.md) · [Observability](docs/guides/observability.md) | How deployments, isolation, metrics and alerts work. |
+| [Cloudflare Tunnel](docs/deployment/cloudflare-tunnel.md) · [New server setup](infrastructure/deployment/README.md) | How public traffic arrives, and setting up a different server (not for the current live site). |
+| [Roadmap and known issues](docs/ROADMAP_AND_KNOWN_ISSUES.md) · [Demo script](docs/guides/demo-script.md) | What is planned, and a 2.5-minute walkthrough. |
 
 ---
 
