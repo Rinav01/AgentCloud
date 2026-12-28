@@ -16,7 +16,7 @@ Deterministic click-by-click walkthrough using built-in demo repositories (`agen
 ## Pre-Flight Check
 
 1. Start stack: `./run.sh`
-2. Open `http://localhost:3000`.
+2. Open `http://localhost:3100`.
 3. Confirm the top-bar status pill reads **API Healthy** (live `/healthz` check).
 
 ---

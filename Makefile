@@ -4,9 +4,10 @@ COMPOSE ?= docker compose
 # Production reads .env + .env.prod (shared/env_files.py); COMPOSE_ENV_FILES makes compose use both.
 ENV_FILES_PY := $(if $(wildcard .venv/bin/python),.venv/bin/python,python3) shared/env_files.py
 PROD := AGENTCLOUD_MODE=prod COMPOSE_ENV_FILES="$$(AGENTCLOUD_MODE=prod $(ENV_FILES_PY) compose-files)" $(COMPOSE) -f docker-compose.prod.yml
-SANDBOX_IMAGE ?= agentcloud-analyzer-sandbox:latest
+# The dev tag. Production's tag (agentcloud-analyzer-sandbox:latest) is only built by prod-up and restart-edge.sh.
+SANDBOX_IMAGE ?= agentcloud-dev-analyzer-sandbox:latest
 
-.PHONY: help env sandbox-image up down logs ps test test-all lint migrate deploy deploy-check deploy-alert-test prod-up prod-down prod-logs backup-db repomix repomix-tree repomix-compress repomix-md repomix-mcp
+.PHONY: help env sandbox-image up down logs ps test test-all lint deploy deploy-check deploy-alert-test prod-up prod-down prod-logs backup-db repomix repomix-tree repomix-compress repomix-md repomix-mcp
 
 help:
 	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -14,37 +15,34 @@ help:
 env: ## Create .env, .env.dev and .env.prod from their templates with generated keys (never overwrites)
 	@bash scripts/init-env.sh
 
-sandbox-image: ## Build the analyzer sandbox image used by every workspace
+sandbox-image: ## Build the dev analyzer sandbox image
 	docker build -f Dockerfile.sandbox -t $(SANDBOX_IMAGE) .
 
-up: env sandbox-image ## Build and start the dev stack
-	DOCKER_GID=$$(stat -c %g /var/run/docker.sock 2>/dev/null || echo 999) $(COMPOSE) up --build -d
-	@echo "Frontend http://localhost:8501  Backend http://localhost:8000  Apps http://<slug>.localhost:8080"
+# These go through scripts/dev.sh, never plain `docker compose`: that acts on production's project.
+up: ## Start the isolated dev stack (same as ./run.sh)
+	@scripts/dev.sh up
 
-down: ## Stop the dev stack (deployed app containers keep running)
-	$(COMPOSE) down
+down: ## Stop the dev containers (data is kept)
+	@scripts/dev.sh down
 
-logs: ## Follow dev logs
-	$(COMPOSE) logs -f --tail=100
+logs: ## Follow the dev containers' logs
+	@scripts/dev.sh logs
 
-ps:
-	$(COMPOSE) ps
+ps: ## Show the dev containers
+	@scripts/dev.sh status
 
 test: ## Unit tests for every suite
 	bash scripts/run_all_tests.sh --unit
 
-test-all: ## Unit + Docker integration tests
+test-all: ## Unit + Docker integration tests (not on the production server)
 	bash scripts/run_all_tests.sh
 
 lint:
 	ruff check apps services
 
-migrate: ## Apply database migrations in the running backend container
-	$(COMPOSE) exec backend alembic upgrade head
-
 prod-up: ## Build and start the production stack (refuses if it already runs from another folder)
 	@bash scripts/check-prod-target.sh
-	$(MAKE) sandbox-image
+	$(MAKE) sandbox-image SANDBOX_IMAGE=agentcloud-analyzer-sandbox:latest
 	DOCKER_GID=$$(stat -c %g /var/run/docker.sock) $(PROD) up -d --build
 
 deploy: ## Deploy the newest main to this production checkout (backup, build, restart, check, auto-rollback)

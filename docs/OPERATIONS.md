@@ -1,131 +1,103 @@
-# AgentCloud: running and debugging the deployment
+# Running the live site
 
-Public URL: https://agentcloud.kiitroboticsociety.in
-Client apps: https://<slug>.kiitroboticsociety.in
+For people with access to the server. For the everyday commands, start with [Commands](COMMANDS.md).
 
-## How traffic flows
+Run everything as `mldom`, in `/home/mldom/Documents/AgentCloud`.
+
+## How it fits together
 
 ```
-Browser -> Cloudflare -> cloudflared tunnel
-   agentcloud.<domain>  -> Traefik :8080 -> Next.js frontend :3000 -> (rewrites) -> FastAPI backend :8000
-   <slug>.<domain>      -> app-router :8081 -> tenant app container
+Browser -> Cloudflare -> tunnel (cloudflared)
+   agentcloud.<domain>  -> Traefik :8080    -> website :3000 -> backend :8000
+   <app>.<domain>       -> app-router :8081 -> the app's container
 ```
 
-- Backend and frontend are **systemd user services** (not `run.sh`).
-- Postgres, Redis, Traefik, app-router, docker-tester and cloudflared are **Docker containers**.
-- Do not run `./run.sh` while the frontend service is up: it kills whatever is on port 3000.
+- The backend and website are systemd user services: `agentcloud-backend` and `agentcloud-frontend`.
+- Postgres, Redis, Traefik, app-router, docker-tester and cloudflared are Docker containers.
+- Settings are in `.env`. If a `.env.prod` exists, its values win. Restart the backend after a change.
 
-## 1. Check that everything is up
+## What a release does
+
+`make deploy` runs `scripts/deploy-production.sh`. With automatic deploys on, a timer runs the same script every 5 minutes.
+
+1. Checks that `main` has a newer commit and that CI passed on it.
+2. Waits if a user's app is being built.
+3. Backs up the database to `~/agentcloud-backups/` (the last 10 are kept).
+4. Installs, builds and restarts only what changed, and updates the database.
+5. Checks the backend and website for up to 2 minutes.
+
+If a step fails, it returns to the previous code and doesn't retry that commit. **It can't undo database changes.** The history is in `~/.local/state/agentcloud/deploy.log`.
+
+### When it refuses
+
+| Message | What to do |
+|---|---|
+| "tracked files have local changes" | Someone edited the live folder. Look with `git diff`, and move the change to `Rinav`. |
+| "CI … has not finished yet" | Wait, then run it again. |
+| "user build(s) running" | Wait. `scripts/deploy-production.sh --no-wait` interrupts the build. |
+| "checkout is pinned to X, which is not in main yet" | Merge that commit into `main` first. |
+| "is not a fast-forward" | The live folder has commits that `main` lacks. Find out why before you continue. |
+| "failed to deploy before" | Fix it in a new commit, or retry with `scripts/deploy-production.sh <sha>`. |
+| "Node.js 20.9.0 or newer is required" | `nvm install 22` |
+
+### Alerts
+
+Set `ALERT_WEBHOOK_URL` (Slack or Discord), or `ALERT_EMAIL_TO` with the `SMTP_*` settings, in `.env`. Then run `make deploy-alert-test`. You get a message when a release finishes, fails or is blocked. Treat the webhook address like a password.
+
+## Go back to an older version
+
+**The safe way:** revert the pull request on GitHub, merge the revert, and release as usual.
+
+**In an emergency,** stop automatic deploys first, or they will put the new version back:
 
 ```bash
-systemctl --user status agentcloud-backend agentcloud-frontend
-docker ps --format 'table {{.Names}}\t{{.Status}}'
-curl -s localhost:8000/healthz                              # backend, expect {"status":"ok"}
-curl -s localhost:8000/readyz                               # db, redis, docker-tester
-curl -s -o /dev/null -w "%{http_code}\n" localhost:3000/    # frontend, expect 200
-curl -s -o /dev/null -w "%{http_code}\n" https://agentcloud.kiitroboticsociety.in/
+systemctl --user stop agentcloud-deploy.timer      # an error is fine if it isn't installed
+git switch --detach <older commit>
+source scripts/lib/node.sh && agentcloud_use_node
+(cd apps/web && npm ci && NEXT_PUBLIC_APPS_DOMAIN=kiitroboticsociety.in NODE_ENV=production npm run build)
+scripts/restart-edge.sh
+systemctl --user restart agentcloud-backend agentcloud-frontend
 ```
 
-A **502** on the public URL means the frontend (port 3000) is not running.
+`make deploy` puts the folder back on `main` later. Start the timer again when `main` is fixed.
 
-## 2. Logs
+Restore a backup only if data was damaged, and talk to the team first: it replaces everything saved since that backup.
+
+```bash
+docker exec -i agentcloud-postgres-1 pg_restore --clean --if-exists -U agentcloud -d agentcloud < ~/agentcloud-backups/<file>.dump
+```
+
+## Logs
 
 | What | Command |
 |---|---|
-| Backend | `journalctl --user -u agentcloud-backend -f` |
-| Frontend | `journalctl --user -u agentcloud-frontend -f` |
-| App router (app routing) | `docker logs -f agentcloud-app-router-1` |
-| Traefik (control plane) | `docker logs -f agentcloud-traefik-1` |
-| Cloudflare tunnel | `docker logs -f agentcloud-cloudflared` |
-| Docker-tester (builds, sandboxes) | `docker logs -f agentcloud-docker-tester-1` |
-| Postgres / Redis | `docker logs -f agentcloud-postgres-1` / `agentcloud-redis-1` |
-| A client app | `docker logs -f app-<name>-<id>` (see `docker ps`) |
+| Backend, live | `journalctl --user -u agentcloud-backend -f` |
+| Backend errors | `journalctl --user -u agentcloud-backend --since "-1h" --no-pager \| grep -E 'ERROR\|Traceback'` |
+| Website | `journalctl --user -u agentcloud-frontend -n 100 --no-pager` |
+| Automatic deploys | `journalctl --user -u agentcloud-deploy -n 100 --no-pager` |
+| Builds and sandboxes | `docker logs --since 30m agentcloud-docker-tester-1` |
+| Routing to apps | `docker logs --since 30m agentcloud-app-router-1` |
+| Tunnel | `docker logs --since 30m agentcloud-cloudflared` |
+| One app | `docker logs --tail 100 app-<name>` (`docker ps` shows the names) |
 
-Useful variations:
+Service logs use server time (IST). Docker logs use UTC. Remove tokens and passwords before you share a log line.
 
-```bash
-journalctl --user -u agentcloud-backend --since "-30min" --no-pager     # last 30 minutes
-journalctl --user -u agentcloud-backend -n 200 --no-pager               # last 200 lines
-journalctl --user -u agentcloud-backend --no-pager | grep -iE "error|traceback|github"
-docker logs --tail 100 agentcloud-docker-tester-1
-```
+## Common problems
 
-## 3. Restart
-
-**Backend** (needed after any `.env` change or backend code change):
-
-```bash
-systemctl --user restart agentcloud-backend
-sleep 8 && curl -s localhost:8000/healthz
-```
-
-**Frontend, restart only** (no code change):
-
-```bash
-systemctl --user restart agentcloud-frontend
-```
-
-**Frontend, after changing frontend code** (rebuild first):
-
-```bash
-scripts/install-frontend-service.sh        # runs next build, installs the unit, restarts it
-```
-
-**Docker containers**
-
-```bash
-docker restart agentcloud-cloudflared      # tunnel
-docker restart agentcloud-traefik-1        # control-plane proxy
-scripts/restart-edge.sh                    # app-router: use this script, not docker restart/recreate
-```
-
-Stop everything: `systemctl --user stop agentcloud-frontend agentcloud-backend`.
-
-## 4. Configuration
-
-Everything is in `/home/mldom/Documents/AgentCloud/.env`. After editing it, restart the backend.
-
-Gotchas:
-- **Duplicate keys: the last one wins.** A blank `GITHUB_CLIENT_ID=` further down silently overrides a filled one above it. Check with `grep -n "^KEY=" .env`.
-- Placeholder values stop features from working, e.g. `GITHUB_APP_INSTALL_URL` containing `your-app-slug`.
-- `FRONTEND_URL` is where GitHub redirects back to after connecting. It must be `https://agentcloud.kiitroboticsociety.in/projects/new`.
-- Never paste secrets into chat or commit `.env`.
-
-The frontend does not read `.env`. Its few settings are in
-`~/.config/systemd/user/agentcloud-frontend.service` (edit, then `systemctl --user daemon-reload` and restart).
-
-## 5. Troubleshooting
-
-| Symptom | Likely cause | Fix |
+| What you see | Likely cause | What to do |
 |---|---|---|
-| Public URL gives 502 | Frontend not running | `systemctl --user restart agentcloud-frontend`, then read its logs |
-| Public URL gives 1033 / tunnel error | cloudflared down | `docker restart agentcloud-cloudflared`, check its logs |
-| `github_app_not_configured` | `GITHUB_APP_INSTALL_URL` is a placeholder | Set `https://github.com/apps/agentcloud-dev-a34656/installations/new`, restart backend |
-| `oauth_not_configured` | `GITHUB_CLIENT_ID` or `GITHUB_CLIENT_SECRET` empty or overridden by a duplicate | Fix `.env`, restart backend |
-| `state_mismatch` | Cookie lost or state reused | Start again from **Connect GitHub**; do not reload the callback URL |
-| Connect lands on localhost | GitHub App's first redirect URI is localhost | In the GitHub App settings keep only `https://agentcloud.kiitroboticsociety.in/github/callback` |
-| Backend fails to start | Bad `.env` value or docker-tester down | `journalctl --user -u agentcloud-backend -n 100 --no-pager` |
-| `/readyz` says degraded | Shows which of database / redis / docker_tester is down | `docker ps`, then that container's logs |
-| After GitHub connect you land on `/login?next=/projects/new` | Session rotation race (single active session). `apps/web/proxy.ts` must not delete cookies on a 401 or act on prefetch requests (fixed) | Rebuild the frontend with `scripts/install-frontend-service.sh`; log in once and reconnect |
-| Client app gives 404 or "not running" | App container stopped | `docker ps -a`, `docker logs app-<name>-<id>`, `docker logs agentcloud-app-router-1` |
+| Public address gives 502 | The website is down | `systemctl --user restart agentcloud-frontend`, then read its log |
+| Cloudflare error 1033 | The tunnel is down | `docker restart agentcloud-cloudflared` |
+| `/readyz` isn't `ready` | It names the part that is down | Read that container's log |
+| The backend keeps restarting | A bad setting, or docker-tester is down | `journalctl --user -u agentcloud-backend -n 100 --no-pager` |
+| A setting seems to be ignored | The key is in `.env` twice, and the last one wins | Look for a second line with the same name |
+| `password authentication failed` | `POSTGRES_PASSWORD` doesn't match the database | Correct it in `.env`. Don't recreate the database. |
+| Secrets show as unreadable | They were saved with a different `SECRETS_ENCRYPTION_KEY` | Restore the old key, or enter the values again |
+| "Sign in with GitHub" is missing | `GITHUB_LOGIN_CLIENT_ID` or `GITHUB_LOGIN_CLIENT_SECRET` is empty | Fill in both, then restart the backend |
+| `github_app_not_configured` or `oauth_not_configured` | A GitHub App setting is empty or a placeholder | Check the `GITHUB_*` settings, then restart the backend |
+| `state_mismatch` | The GitHub link expired or was opened twice | Start again from the button |
+| `504 DEADLINE_EXCEEDED` | The AI model took too long | Raise `LLM_TIMEOUT_SECONDS` |
+| An app gives 404 or "not running" | Its container stopped | Read the app's log and the app-router log |
+| Everything stops when `mldom` logs out | Lingering is off | `sudo loginctl enable-linger mldom` |
 
-### Debug a GitHub connect attempt
-
-1. In one terminal: `journalctl --user -u agentcloud-backend -f`
-2. In the browser click **Connect GitHub**.
-3. Read the final URL: the `reason=` value names the failure.
-4. Match it in the table above.
-
-GitHub App settings (https://github.com/settings/apps/agentcloud-dev-a34656):
-callback URL `https://agentcloud.kiitroboticsociety.in/github/callback`, and
-"Request user authorization (OAuth) during installation" ticked (this is why the Setup URL field is greyed out and unused).
-
-## 6. After a server reboot or logout
-
-User services stop at logout unless lingering is on. Run once:
-
-```bash
-sudo loginctl enable-linger $USER
-```
-
-Docker containers use `restart: unless-stopped` and come back with Docker.
+Restart the router, docker-tester and Traefik only with `scripts/restart-edge.sh`, which also checks the result. Don't recreate `postgres`, `redis` or `cloudflared`. Restarting the router clears suspended apps, so check `/admin/routes` afterwards.

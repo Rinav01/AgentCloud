@@ -1,4 +1,6 @@
-# Local development without touching production
+# How the development setup stays separate from production
+
+For the commands to run, see [Commands](../COMMANDS.md). This page explains what is separate, the guards, the settings files and the dev GitHub App.
 
 Production and development share one server and one Docker daemon. This guide sets up a development stack that is fully separate from production: its own database, Redis, docker-tester, app router, ports, networks, volumes, sandbox folder and GitHub App. Nothing you start, migrate, deploy or delete in it can reach production.
 
@@ -19,8 +21,6 @@ Deployed dev apps open at `http://<slug>.localhost:18081`. Browsers resolve ever
 
 ## Env files: one shared file, one overlay per environment
 
-New to this? Start with the simple guide: [Settings files](env-files.md).
-
 | File | Template | Holds | Read by |
 |---|---|---|---|
 | `.env` | `.env.example` | values both environments share: GitHub API URLs, limits, AI keys | everything |
@@ -35,6 +35,14 @@ AGENTCLOUD_MODE=dev .venv/bin/python shared/env_files.py get FRONTEND_URL
 ```
 
 With no mode, or without an overlay file, only `.env` is read, so a checkout that still has a single `.env` keeps working unchanged. Keep anything that must differ between environments (URLs, ports, GitHub App, database password, tokens, encryption keys) out of `.env`.
+
+**Where does a new setting go?** If dev and production need different values, put it in `.env.dev` and `.env.prod`, and in both templates. If they share one value, put it in `.env` and `.env.example`. `pytest tests/test_env_files.py`, run from `apps/backend`, checks the templates.
+
+## What is not separate
+
+- **The machine and its Docker daemon.** Anyone in the `docker` group can still reach production with plain `docker` commands. The guards protect against mistakes, not against someone who works around them.
+- **The dev stack itself.** All dev folders on the server share one stack unless they use different names and ports. See [Sharing the server](../COMMANDS.md#sharing-the-server).
+- **A few accounts:** the AI and Hindsight keys in `.env`, and the GitHub App used only for signing in.
 
 ## What is separate
 
@@ -88,7 +96,7 @@ The code has guards of its own, separate from the script:
 
 ## Never run these from a dev checkout
 
-- `docker compose up`, `down` or `restart` without `-p agentcloud-dev`. `scripts/dev.sh` adds the flag for you.
+- `docker compose up`, `down` or `restart` without `-p agentcloud-dev`. `scripts/dev.sh` and `make up`, `down`, `logs` and `ps` add it for you.
 - `systemctl --user restart agentcloud-backend`, or anything that frees ports 3000 or 8000.
 - `alembic upgrade` with production's `DATABASE_URL` or `POSTGRES_*` values.
 - `scripts/restart-edge.sh`, which is for production only. It refuses to run while the live containers belong to another folder.

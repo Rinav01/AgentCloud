@@ -36,6 +36,10 @@ container_ip() {
 instance_filter=(--filter "label=agentcloud.instance=$AGENTCLOUD_INSTANCE")
 
 cmd_up() {
+  # shellcheck source=lib/node.sh
+  source "$ROOT/scripts/lib/node.sh"
+  agentcloud_use_node || die "install it with: nvm install 22"  # before any container is started
+
   for port in "$DEV_BACKEND_PORT" "$DEV_FRONTEND_PORT"; do
     port_busy "$port" && die "port $port is already in use (another dev session?). Run: ss -ltnp 'sport = :$port'"
   done
