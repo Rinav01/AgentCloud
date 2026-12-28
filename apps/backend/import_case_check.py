@@ -15,7 +15,9 @@ import sys
 
 _SKIP_DIRS = {"node_modules", ".git", "dist", "build", ".next", ".venv", "venv", "__pycache__", ".output"}
 _SOURCE_EXTS = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".vue", ".svelte", ".css", ".scss", ".sass", ".less")
-_RESOLVE_EXTS = ("", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".json", ".vue", ".svelte", ".css", ".scss", ".sass", ".less")
+_RESOLVE_EXTS = ("", ".js", ".jsx", ".ts", ".tsx", ".d.ts", ".mjs", ".cjs", ".json", ".vue", ".svelte", ".css", ".scss", ".sass", ".less")
+# TypeScript imports "./x.js" for a file that is "./x.ts" on disk.
+_TS_TWINS = {".js": (".ts", ".tsx", ".d.ts"), ".jsx": (".tsx",), ".mjs": (".mts",), ".cjs": (".cts",)}
 _IMPORT_RE = re.compile(
     r"""(?:\bimport\s+(?:[^'"()]*?\sfrom\s+)?|\bexport\s+[^'"()]*?\sfrom\s+|\brequire\(\s*|\bimport\(\s*|@import\s+(?:url\()?\s*)(['"])(\.{1,2}/[^'"]+)\1"""
 )
@@ -71,10 +73,39 @@ def _ignored_by_git(root: str, paths: list[str]) -> bool:
     return res.returncode == 0
 
 
-def scan_imports(root: str, max_issues: int = 50) -> list[dict]:
-    """Relative imports that will not resolve on Linux: wrong letter case, or no file at all."""
+def _candidates(fname: str, spec: str) -> list[str]:
+    """Files that ``spec`` may stand for when ``fname`` imports it."""
+    stem, ext = os.path.splitext(spec)
+    found = [spec + e for e in _RESOLVE_EXTS] + [stem + e for e in _TS_TWINS.get(ext, ())]
+    if fname.endswith((".scss", ".sass")):  # partials: "./x" is "./_x.scss"
+        folder, _, name = spec.rpartition("/")
+        found += [f"{folder}/_{name}{e}" for e in ("", ".scss", ".sass", ".css")]
+    return found + [spec.rstrip("/") + "/index" + e for e in _RESOLVE_EXTS[1:]]
+
+
+def _corrected(spec: str, on_disk: str) -> str:
+    """``spec`` with the letter case of ``on_disk``, still written the way the author wrote it."""
+    want = os.path.normpath(spec).split("/")
+    have = on_disk.split("/")[: len(want)]
+    last, name = want[-1], have[-1]
+    if name.startswith("_") and not last.startswith("_"):
+        name = name[1:]
+    if name[: len(last)].lower() != last.lower():  # "./x.js" for "x.ts": keep the written extension
+        stem, ext = os.path.splitext(last)
+        name = name[: len(stem)] + ext
+    have[-1] = name[: len(last)]
+    fixed = "/".join(have)
+    return fixed if have[0] == ".." else "./" + fixed
+
+
+def scan_imports(root: str, max_issues: int = 50, max_missing: int = 20) -> list[dict]:
+    """Relative imports that will not resolve on Linux: wrong letter case, or no file at all.
+
+    Each kind has its own limit, so missing files cannot hide wrong letter case.
+    """
     cache: dict = {}
     issues: list[dict] = []
+    wrong_case = missing = 0
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS]
         for fname in filenames:
@@ -92,20 +123,15 @@ def scan_imports(root: str, max_issues: int = 50) -> list[dict]:
                 for m in _IMPORT_RE.finditer(line):
                     spec = m.group(2).split("?")[0].split("#")[0]
                     # Exact resolution (with extension guessing); if any candidate resolves exactly, fine.
-                    # TypeScript ESM imports "./x.js" for a file that is "./x.ts" on disk.
-                    stem, spec_ext = os.path.splitext(spec)
-                    ts_twins = [stem + ".ts", stem + ".tsx"] if spec_ext in (".js", ".jsx", ".mjs") else []
-                    candidates = ts_twins + [spec + ext for ext in _RESOLVE_EXTS] + [spec.rstrip("/") + "/index" + ext for ext in _RESOLVE_EXTS[1:]]
                     best_loose = None
-                    best_cand = ""
                     resolved = False
-                    for cand in candidates:
+                    for cand in _candidates(fname, spec):
                         exact, loose = _resolve_exact_and_loose(dirpath, cand, cache)
                         if exact and loose is not None:
                             resolved = True
                             break
                         if loose is not None and best_loose is None:
-                            best_loose, best_cand = loose, cand
+                            best_loose = loose
                     if resolved:
                         continue
                     issue = {
@@ -114,23 +140,26 @@ def scan_imports(root: str, max_issues: int = 50) -> list[dict]:
                         "import": m.group(2),
                     }
                     if best_loose is None:
+                        # Build output (".next/types/...") does not exist before the build.
+                        if missing >= max_missing or _SKIP_DIRS.intersection(spec.split("/")):
+                            continue
+                        missing += 1
+                        spec_ext = os.path.splitext(spec)[1]
                         target = os.path.normpath(os.path.join(dirpath, spec))
                         guesses = [target] if spec_ext else [target + e for e in (".js", ".jsx", ".ts", ".tsx")]
                         issue["missing"] = True
                         issue["ignored"] = _ignored_by_git(root, guesses)
                     else:
-                        # Drop whatever resolution added (extension or /index) so the import keeps its style.
-                        added = len(os.path.normpath(best_cand)) - len(os.path.normpath(spec))
-                        fixed = best_loose[: len(best_loose) - added] if added > 0 else best_loose
-                        issue["suggested"] = (fixed if fixed.startswith(".") else "./" + fixed) + m.group(2)[len(spec):]
+                        wrong_case += 1
+                        issue["suggested"] = _corrected(spec, best_loose) + m.group(2)[len(spec):]
                     issues.append(issue)
-                    if len(issues) >= max_issues:
+                    if wrong_case >= max_issues:
                         return issues
     return issues
 
 
 def find_case_mismatches(root: str, max_issues: int = 50) -> list[dict]:
-    return [i for i in scan_imports(root, max_issues) if not i.get("missing")]
+    return scan_imports(root, max_issues, max_missing=0)
 
 
 def fix_case_mismatches(root: str) -> list[dict]:
