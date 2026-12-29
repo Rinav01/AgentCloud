@@ -120,3 +120,71 @@ def test_webhook_push_triggers_redeploy_on_default_branch(webhook_client):
     assert webhook_client.queue.runs == [dep.id]
     assert webhook_client.store.get(dep.id).commit_sha == "newsha123456"
 
+
+
+def _push(client, repo, sha="newsha123456", delivery=None):
+    body = json.dumps({"ref": "refs/heads/main", "after": sha, "repository": repo}).encode("utf-8")
+    headers = {"X-GitHub-Event": "push", "X-Hub-Signature-256": _sign("whsec_test_123", body)}
+    if delivery:
+        headers["X-GitHub-Delivery"] = delivery
+    return client.post("/github/webhook", content=body, headers=headers)
+
+
+def _live_app(ns, repo):
+    dep = ns.store.create(repo, owner_key="user:1", installation_id=7)
+    S = DeploymentState
+    for state in (S.CLONING, S.SCANNING, S.CONFIGURATION_READY, S.BUILDING, S.TESTING, S.PASSED, S.DEPLOYING, S.RUNNING):
+        ns.store.transition(dep.id, state)
+    return dep
+
+
+REPO = {"id": 4243, "name": "twice", "full_name": "octo/twice", "clone_url": "https://github.com/octo/twice.git", "default_branch": "main"}
+
+
+def test_a_repeated_delivery_deploys_once(webhook_client):
+    dep = _live_app(webhook_client, REPO)
+    assert _push(webhook_client.client, REPO, delivery="d-1").json()["triggered_deployments"] == [dep.id]
+    for state in (DeploymentState.CLONING, DeploymentState.ERROR):
+        webhook_client.store.transition(dep.id, state)
+    repeat = _push(webhook_client.client, REPO, delivery="d-1")
+    assert repeat.status_code == 202 and repeat.json()["reason"] == "already_handled"
+    assert webhook_client.queue.runs == [dep.id]
+    _push(webhook_client.client, REPO, sha="newer", delivery="d-2")
+    assert webhook_client.queue.runs == [dep.id, dep.id]
+
+
+def test_a_failed_delivery_can_be_repeated(webhook_client, monkeypatch):
+    dep = _live_app(webhook_client, REPO)
+    client = TestClient(main.app, raise_server_exceptions=False)
+    with monkeypatch.context() as broken:
+        broken.setattr(webhook_client.store, "list_by_state", MagicMock(side_effect=RuntimeError("db")))
+        assert _push(client, REPO, delivery="d-3").status_code == 500
+    assert _push(client, REPO, delivery="d-3").json()["triggered_deployments"] == [dep.id]
+
+
+def test_an_unsigned_request_cannot_use_up_a_delivery(webhook_client):
+    dep = _live_app(webhook_client, REPO)
+    headers = {"X-GitHub-Event": "push", "X-GitHub-Delivery": "d-4", "X-Hub-Signature-256": "sha256=bad"}
+    assert webhook_client.client.post("/github/webhook", content=b"{}", headers=headers).status_code == 401
+    assert _push(webhook_client.client, REPO, delivery="d-4").json()["triggered_deployments"] == [dep.id]
+
+
+def test_a_push_during_a_build_does_not_start_a_second_app(webhook_client, monkeypatch):
+    """The durable store lists the same app. It must not be copied while the first is being built."""
+    dep = webhook_client.store.create(REPO, owner_key="user:1", installation_id=7)
+    durable = MagicMock()
+    durable.list_all.return_value = [
+        SimpleNamespace(id=dep.id, repository=REPO, owner_key="user:1", requires_manual_approval=False)
+    ]
+    monkeypatch.setattr("routers.webhook_routes.get_durable_deployment_store", lambda: durable)
+    assert _push(webhook_client.client, REPO).json()["triggered_deployments"] == []
+    durable.create.assert_not_called()
+
+
+def test_list_for_owner_returns_only_that_owner(webhook_client):
+    store = webhook_client.store
+    mine = store.create(REPO, owner_key="user:1")
+    store.create(REPO, owner_key="user:2")
+    store.create(REPO, owner_key="user:11")
+    assert [d.id for d in store.list_for_owner("user:1")] == [mine.id]
+    assert store.list_for_owner("user:nobody") == []
