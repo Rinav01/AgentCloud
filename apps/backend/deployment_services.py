@@ -130,6 +130,64 @@ def _placeholder_guard(out_dir: str) -> str:
     )
 
 
+def _static_nginx_stage(out_dir: str, port: int) -> str:
+    """Final stage serving a static SPA with nginx as the non-root user app containers run as.
+
+    The stock config writes its PID and temp files to root-owned paths and listens on port 80.
+    Written with printf because the image builder has no heredoc support.
+    """
+    conf = (
+        "worker_processes auto;",
+        "error_log /dev/stderr warn;",
+        "pid /tmp/nginx.pid;",
+        "events {}",
+        "http {",
+        "  include /etc/nginx/mime.types;",
+        "  default_type application/octet-stream;",
+        "  access_log /dev/stdout;",
+        "  sendfile on;",
+        "  client_body_temp_path /tmp/client_body;",
+        "  proxy_temp_path /tmp/proxy;",
+        "  fastcgi_temp_path /tmp/fastcgi;",
+        "  uwsgi_temp_path /tmp/uwsgi;",
+        "  scgi_temp_path /tmp/scgi;",
+        "  server {",
+        f"    listen {port};",
+        "    root /usr/share/nginx/html;",
+        "    location / { try_files $uri $uri/ /index.html; }",
+        "  }",
+        "}",
+    )
+    conf_args = " ".join(f"'{line}'" for line in conf)
+    return (
+        "FROM nginx:alpine\n"
+        f"COPY --from=builder /app/{out_dir} /usr/share/nginx/html\n"
+        f"RUN printf '%s\\n' {conf_args} > /etc/nginx/nginx.conf\n"
+        f"EXPOSE {port}\n"
+        'CMD ["nginx", "-g", "daemon off;"]\n'
+    )
+
+
+def _default_python_start(framework: str, port: int) -> tuple[str, str]:
+    """Return (server package, shell command) for a Python app with no detected start command."""
+    if framework == "django":
+        return "gunicorn", (
+            'w=$(ls */wsgi.py 2>/dev/null | head -n 1); '
+            f'[ -n "$w" ] && HOME=/tmp exec gunicorn --bind 0.0.0.0:{port} "$(dirname "$w").wsgi"; '
+            'echo "No */wsgi.py found; set a start command." >&2; exit 1'
+        )
+    if framework == "flask":
+        return "gunicorn", (
+            f"for m in app main wsgi; do [ -f $m.py ] && HOME=/tmp exec gunicorn --bind 0.0.0.0:{port} $m:app; done; "
+            'echo "No app.py, main.py or wsgi.py found; set a start command." >&2; exit 1'
+        )
+    return "uvicorn", (
+        "for m in main app app/main src/main; do "
+        f'[ -f $m.py ] && exec uvicorn "$(echo $m | tr / .):app" --host 0.0.0.0 --port {port}; done; '
+        'echo "No main.py or app.py found; set a start command." >&2; exit 1'
+    )
+
+
 def _build_default_dockerfile(
     comp: dict[str, Any],
     *,
@@ -199,7 +257,12 @@ def _build_default_dockerfile(
         elif package_manager == "pnpm":
             builder_from = "FROM node:22-slim AS builder\n"
             copy_lock = "COPY package.json pnpm-lock.yaml* ./\n"
-            install_line = f"RUN corepack enable && {env_sp}pnpm install --frozen-lockfile\n"
+            # Keep the downloaded pnpm where the non-root runtime user can read it; otherwise
+            # corepack tries to fetch it again when the container starts.
+            install_line = (
+                "ENV COREPACK_HOME=/opt/corepack\n"
+                f"RUN corepack enable && {env_sp}pnpm install --frozen-lockfile\n"
+            )
             build_cmd = f"RUN {env_sp}pnpm run build\n"
         elif package_manager == "yarn":
             builder_from = "FROM node:22-slim AS builder\n"
@@ -233,10 +296,7 @@ def _build_default_dockerfile(
                 f"{prisma_gen_step}"
                 f"{build_cmd}"
                 f"{_placeholder_guard(out_dir)}\n"
-                "FROM nginx:alpine\n"
-                f"COPY --from=builder /app/{out_dir} /usr/share/nginx/html\n"
-                f"EXPOSE {resolved_port}\n"
-                'CMD ["nginx", "-g", "daemon off;"]\n'
+                f"{_static_nginx_stage(out_dir, resolved_port)}"
             )
 
         # SSR frameworks with .output/server/index.mjs (TanStack Start / Nitro / Nuxt)
@@ -281,6 +341,8 @@ def _build_default_dockerfile(
             "COPY . .\n"
             f"{prisma_gen_step}"
             f'RUN if grep -q \'"build"\' package.json; then {build_cmd[4:].strip()}; fi\n'
+            # Next.js rewrites its page cache at runtime, as the non-root app user.
+            "RUN if [ -d .next ]; then chown -R 10001:10001 .next; fi\n"
             "ENV NODE_ENV=production\n"
             f"ENV PORT={resolved_port}\n"
             "ENV HOST=0.0.0.0\n"
@@ -290,7 +352,11 @@ def _build_default_dockerfile(
         )
 
     resolved_port = int(port or 8000)
-    cmd = start_command or f"uvicorn main:app --host 0.0.0.0 --port {resolved_port}"
+    cmd = start_command
+    server_line = ""
+    if not cmd:
+        server, cmd = _default_python_start(str(comp.get("framework") or "").lower(), resolved_port)
+        server_line = f"RUN pip install --no-cache-dir {server}\n"
     cmd_json = json.dumps(["sh", "-c", cmd])
     return (
         "FROM python:3.11-slim\n"
@@ -298,6 +364,7 @@ def _build_default_dockerfile(
         "RUN apt-get update && apt-get install -y --no-install-recommends curl build-essential && rm -rf /var/lib/apt/lists/*\n"
         "COPY requirements*.txt ./\n"
         "RUN if [ -f requirements.txt ]; then pip install --no-cache-dir -r requirements.txt; fi\n"
+        f"{server_line}"
         "COPY . .\n"
         f"{env_lines}"
         f"ENV PORT={resolved_port}\n"
