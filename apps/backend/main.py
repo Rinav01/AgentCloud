@@ -34,6 +34,7 @@ from github_auth import (
     get_repository_branches,
     get_user_installation_ids,
 )
+import repo_access
 from rate_limit import rate_limited, rate_limited_ip
 from sandbox_cloner import SandboxedRepositoryAnalyzer
 from session_auth import (
@@ -729,6 +730,7 @@ async def github_repositories(session: SessionRecord = Depends(get_current_sessi
         return {"repositories": [], "connected": False}
     try:
         repositories = await get_installation_repositories(session.installation_id)
+        repositories = await repo_access.filter_readable(session, session.installation_id, repositories, get_database())
     except Exception:
         logger.warning("Repository discovery unavailable for installation %s", session.installation_id)
         return {"repositories": [], "connected": False}
@@ -742,14 +744,13 @@ async def github_repository_branches(
 ):
     """Branches of one repository from the session's installation, default branch first.
 
-    Only repositories the installation can see are listed (404 otherwise), so a
-    user can't read branches of repositories they can't deploy.
+    Only repositories this person may read on GitHub are answered (404 otherwise).
     """
     if not session.installation_id or session.installation_id <= 0:
         return {"branches": [], "default_branch": None, "truncated": False, "connected": False}
     try:
         repo = await get_installation_repository(session.installation_id, repository_id)
-        if not repo:
+        if not repo or not await repo_access.can_read(session, session.installation_id, repo, get_database()):
             raise HTTPException(status_code=404, detail="This repository isn't available through your GitHub connection")
         names, truncated = await get_repository_branches(session.installation_id, repo["full_name"])
     except HTTPException:
@@ -786,6 +787,8 @@ async def analyze_repository(
 ):
     try:
         repo = await get_installation_repository(session.installation_id, request.repository_id)
+        if repo and not await repo_access.can_read(session, session.installation_id, repo, get_database()):
+            repo = None
     except GitHubError:
         logger.exception("Analysis error")
         raise HTTPException(status_code=502, detail="Unable to reach GitHub")

@@ -15,6 +15,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+import router  # noqa: E402
 from router import (  # noqa: E402
     RouteTable,
     create_control_app,
@@ -290,3 +291,21 @@ async def test_operator_can_unsuspend_a_stopped_app():
         missing = await client.post("/_router/routes/nope/suspend", json={"suspended": False}, headers=hdrs)
         assert missing.status == 404
     assert table.upsert("app-a", "app-a", 3000).suspended is False
+
+
+def test_only_the_local_tunnel_may_name_the_visitor(tmp_path, monkeypatch):
+    """Requests from cloudflared arrive from this container's own gateway; other containers don't."""
+    table = tmp_path / "route"
+    header = "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\n"
+    table.write_text(header + "eth0\t000018AC\t00000000\t0001\t0\t0\t0\t0000FFFF\n"
+                     "eth0\t00000000\t010018AC\t0003\t0\t0\t0\t00000000\n", encoding="ascii")
+    monkeypatch.setattr(router, "_ROUTE_TABLE", table)
+    monkeypatch.setattr(router, "_gateway_cache", (0.0, None))
+    assert router._is_loopback_or_tunnel("172.24.0.1")
+    assert router._is_loopback_or_tunnel("127.0.0.1")
+    for other in ("172.24.0.7", "172.25.0.1", "10.0.0.5", "", None, "nonsense"):
+        assert not router._is_loopback_or_tunnel(other)
+
+    monkeypatch.setattr(router, "_ROUTE_TABLE", tmp_path / "missing")
+    monkeypatch.setattr(router, "_gateway_cache", (0.0, None))
+    assert not router._is_loopback_or_tunnel("172.24.0.1")

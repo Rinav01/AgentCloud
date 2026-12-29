@@ -48,4 +48,5 @@ export PIPELINE_EXECUTOR="${PIPELINE_EXECUTOR:-inline}"
 
 export PYTHONPATH="$ROOT:$ROOT/apps/backend:$ROOT/services/repo-scanner"
 cd "$ROOT/apps/backend"
-exec "$ROOT/.venv/bin/uvicorn" main:app --host 0.0.0.0 --port 8000
+# This machine only: visitors come through Cloudflare, Traefik and the website.
+exec "$ROOT/.venv/bin/uvicorn" main:app --host 127.0.0.1 --port 8000

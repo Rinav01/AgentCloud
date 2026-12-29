@@ -31,7 +31,7 @@ def prod(tmp_path):
         script(repo / f"scripts/{name}.sh", f'echo "{name} $*" >> "{calls}"')
     script(repo / ".venv/bin/python", f'[[ "$1" != *notify.py ]] || {{ echo "notify $2" >> "{calls}"; exit; }}\n'
                                       f'exec "{sys.executable}" "$@"')
-    for name in ("curl", "sleep", "git"):
+    for name in ("curl", "sleep", "git", "ss"):
         script(fakes / name, "")
     script(fakes / "journalctl", f'echo "journalctl $*" >> "{calls}"')
 
@@ -80,6 +80,13 @@ def test_runs_the_right_command_in_the_live_folder(prod, args, expected):
     result, calls = prod(*args)
     assert result.returncode == 0, result.stderr
     assert calls.strip() == expected
+
+
+@pytest.mark.parametrize("address, warns", [("127.0.0.1:3000", False), ("0.0.0.0:3000", True), ("*:8000", True), ("0.0.0.0:22", False)])
+def test_status_warns_when_cloudflare_can_be_bypassed(prod, tmp_path, address, warns):
+    (tmp_path / "bin/ss").write_text(f"#!/bin/bash\necho 'LISTEN 0 511 {address} 0.0.0.0:*'\n")
+    result, _ = prod("status")
+    assert ("WARNING" in result.stdout) is warns
 
 
 def test_status_and_logs_work_when_docker_is_down(prod):

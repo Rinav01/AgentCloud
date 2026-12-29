@@ -49,6 +49,10 @@ cmd_status() {
   done
   echo "auto-deploy: $(systemctl --user is-active agentcloud-deploy.timer 2>/dev/null || true)"
   if healthy; then echo "health:      OK"; else echo "health:      FAIL (see scripts/prod.sh logs)"; rc=1; fi
+  if ss -ltnH 2>/dev/null | awk '{print $4}' | grep -E ':(3000|8000)$' | grep -qvE '^(127\.|\[::1\])'; then
+    echo "network:     WARNING the website or backend can be opened without Cloudflare."
+    echo "             Run scripts/install-frontend-service.sh; if this stays, scripts/prod.sh restart"
+  fi
   bash scripts/restart-edge.sh --verify || rc=1
   return "$rc"
 }

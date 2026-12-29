@@ -104,8 +104,8 @@ export default function ProfilePage() {
       setError("Username must be at least 3 characters.");
       return;
     }
-    if (password && password.length < 6) {
-      setError("New password must be at least 6 characters.");
+    if (password && password.length < 8) {
+      setError("New password must be at least 8 characters.");
       return;
     }
 

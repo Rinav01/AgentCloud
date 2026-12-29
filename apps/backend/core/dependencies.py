@@ -21,6 +21,11 @@ except ImportError:
     from db.session import get_db
     from models.user import User
 
+try:
+    from session_lifecycle import token_is_active
+except ImportError:
+    from apps.backend.session_lifecycle import token_is_active
+
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 oauth2_scheme_optional = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
@@ -116,40 +121,26 @@ async def _resolve_user(
             return None
 
         owner_key = f"user:{user.id}"
-        try:
-            from session_lifecycle import session_lifecycle
-            sid_ok = session_lifecycle.is_sid_active(owner_key, payload.get("sid"))
-            iat_ok = session_lifecycle.is_token_valid_for_owner(owner_key, payload.get("iat"))
-            if not sid_ok or not iat_ok:
-                if strict:
-                    raise HTTPException(
-                        status_code=status.HTTP_401_UNAUTHORIZED,
-                        detail="Session has been revoked",
-                        headers={"WWW-Authenticate": "Bearer"},
-                    )
-                return None
-        except HTTPException:
-            raise
-        except Exception:
-            pass
+        if not token_is_active(owner_key, payload.get("sid"), payload.get("iat")):
+            if strict:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Session has been revoked",
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+            return None
         return user
 
     session_rec = sessions.get(token) if sessions is not None else None
     if session_rec is not None:
-        try:
-            from session_lifecycle import session_lifecycle
-            if not session_lifecycle.is_sid_active(session_rec.owner_key, session_rec.id):
-                if strict:
-                    raise HTTPException(
-                        status_code=status.HTTP_401_UNAUTHORIZED,
-                        detail="Session has been revoked",
-                        headers={"WWW-Authenticate": "Bearer"},
-                    )
-                return None
-        except HTTPException:
-            raise
-        except Exception:
-            pass
+        if not token_is_active(session_rec.owner_key, session_rec.id, check_iat=False):
+            if strict:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Session has been revoked",
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+            return None
         user = await _resolve_user_from_session_record(session_rec, db)
         if not user.is_active:
             if strict:

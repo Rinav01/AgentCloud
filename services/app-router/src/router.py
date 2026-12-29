@@ -14,6 +14,7 @@ import ipaddress
 import json
 import logging
 import re
+import sys
 import time
 import uuid
 from collections import defaultdict, deque
@@ -60,14 +61,41 @@ def _utc_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+_ROUTE_TABLE = Path("/proc/net/route")
+_GATEWAY_CACHE_SECONDS = 10.0
+_gateway_cache: tuple[float, str | None] = (0.0, None)
+
+
+def _docker_gateway() -> str | None:
+    """This container's default gateway. Requests through the published port, so from cloudflared
+    on the host, arrive from this address; other containers connect with their own."""
+    global _gateway_cache
+    expires, gateway = _gateway_cache
+    if time.monotonic() < expires:
+        return gateway
+    gateway = None
+    try:
+        for line in _ROUTE_TABLE.read_text(encoding="ascii").splitlines()[1:]:
+            fields = line.split()
+            if len(fields) > 7 and fields[1] == "00000000" and fields[7] == "00000000":
+                raw = bytes.fromhex(fields[2])
+                gateway = str(ipaddress.IPv4Address(raw[::-1] if sys.byteorder == "little" else raw))
+                break
+    except (OSError, ValueError):
+        gateway = None
+    _gateway_cache = (time.monotonic() + _GATEWAY_CACHE_SECONDS, gateway)
+    return gateway
+
+
 def _is_loopback_or_tunnel(peer_ip: str | None) -> bool:
+    """True when the request came through the local Cloudflare tunnel, so CF-Connecting-IP is real."""
     if not peer_ip:
         return False
     try:
         addr = ipaddress.ip_address(peer_ip.split("%")[0])
-        return addr.is_loopback
     except ValueError:
         return False
+    return addr.is_loopback or str(addr) == _docker_gateway()
 
 
 def validate_upstream_host(upstream_host: str) -> str:

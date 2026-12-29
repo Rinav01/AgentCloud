@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 import deployment_routes
 import main
+import repo_access
 from config import settings
 from db import Database
 from dependencies import (
@@ -70,7 +71,11 @@ def api(monkeypatch):
     async def fake_repo(installation_id, repository_id):
         return REPO if repository_id == REPO["id"] else None
 
+    async def may_read(*args):
+        return True
+
     monkeypatch.setattr(deployment_routes, "get_installation_repository", fake_repo)
+    monkeypatch.setattr(repo_access, "can_read", may_read)  # the check itself: test_repo_access.py
     monkeypatch.setattr(main, "get_database", lambda: db)
     monkeypatch.setattr(settings, "ENVIRONMENT", "development")
     monkeypatch.setattr(settings, "GITHUB_CLIENT_ID", None)

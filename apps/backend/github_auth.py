@@ -20,6 +20,10 @@ logger = logging.getLogger("agentcloud.backend.github")
 class GitHubError(RuntimeError):
     """A GitHub API call failed. The message is safe to log (no tokens)."""
 
+    def __init__(self, message: str = "", status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status  # HTTP status, or None when GitHub didn't answer
+
 
 def _headers(token: str, scheme: str = "Bearer") -> dict[str, str]:
     return {
@@ -36,7 +40,7 @@ def _call(method: str, url: str, **kwargs: Any) -> requests.Response:
         raise GitHubError(f"GitHub request failed: {type(e).__name__}") from e
     if res.status_code >= 400:
         logger.warning("github api error", extra={"status": res.status_code, "path": url.split("github.com", 1)[-1]})
-        raise GitHubError(f"GitHub API returned {res.status_code} for {method} {url.split('?')[0]}")
+        raise GitHubError(f"GitHub API returned {res.status_code} for {method} {url.split('?')[0]}", res.status_code)
     return res
 
 

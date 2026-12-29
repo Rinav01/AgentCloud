@@ -191,7 +191,9 @@ class DeploymentRoutesWorkerTests(unittest.TestCase):
         from dependencies import get_deployment_store, get_session_store
         from deployment_store_sql import PostgresDeploymentStore
         from stores import SqlSessionStore
+        from tests.fake_github import FakeGitHub
 
+        FakeGitHub(everything_public=True).start(self)
         db = Database("sqlite://")
         db.create_all()
         sessions = SqlSessionStore(db)

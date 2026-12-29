@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+import logging
 import secrets
 import uuid
 from fastapi import Depends, Header, HTTPException, Request, Response
@@ -10,9 +11,12 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from dependencies import get_database, get_deployment_store, get_session_store
 from deployment import Deployment
+from session_lifecycle import token_is_active
 from stores import SessionRecord
 
 from config import settings as _settings
+
+logger = logging.getLogger("agentcloud.backend.session_auth")
 
 COOKIE_NAME = "__Host-agentcloud_session_token" if _settings.is_production else "agentcloud_session_token"
 LEGACY_COOKIE_NAME = "agentcloud_session_token"
@@ -80,6 +84,12 @@ def bearer_token(authorization: str = Header(default="")) -> str:
     return token.strip()
 
 
+def _cannot_check_session() -> HTTPException:
+    """The account can't be read right now, so nobody is let through or signed out."""
+    logger.exception("session check failed")
+    return HTTPException(status_code=503, detail="Couldn't check your session. Please try again.")
+
+
 def _resolve_jwt_session(token: str) -> SessionRecord | None:
     """Resolve a JWT issued by /api/auth/login into a SessionRecord backed by the users table."""
     try:
@@ -124,14 +134,8 @@ def _resolve_jwt_session(token: str) -> SessionRecord | None:
                 inst_id = 0
             role = "admin" if user.is_superuser else "user"
             owner_key = f"user:{user.id}"
-            try:
-                from session_lifecycle import session_lifecycle
-                if not session_lifecycle.is_sid_active(owner_key, payload.get("sid")):
-                    return None
-                if not session_lifecycle.is_token_valid_for_owner(owner_key, payload.get("iat")):
-                    return None
-            except Exception:
-                pass
+            if not token_is_active(owner_key, payload.get("sid"), payload.get("iat")):
+                return None
             return SessionRecord(
                 id=str(payload.get("sid") or user.id),
                 installation_id=inst_id,
@@ -139,19 +143,17 @@ def _resolve_jwt_session(token: str) -> SessionRecord | None:
                 owner_key_override=owner_key,
                 role=role,
             )
-    except Exception:
-        return None
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _cannot_check_session() from exc
 
 
 def _resolve_session_from_token(token: str, sessions) -> SessionRecord | None:
     session = sessions.get(token)
     if session is not None:
-        try:
-            from session_lifecycle import session_lifecycle
-            if not session_lifecycle.is_sid_active(session.owner_key, session.id):
-                return None
-        except Exception:
-            pass
+        if not token_is_active(session.owner_key, session.id, check_iat=False):
+            return None
         owner_key = getattr(session, "owner_key", "") or ""
         if owner_key.startswith("user:"):
             raw_uid = owner_key.split(":", 1)[1]
@@ -187,8 +189,8 @@ def _resolve_session_from_token(token: str, sessions) -> SessionRecord | None:
                                 ).scalar_one_or_none()
                                 if conn_inst:
                                     session.installation_id = int(conn_inst)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    raise _cannot_check_session() from exc
         return session
     return _resolve_jwt_session(token)
 

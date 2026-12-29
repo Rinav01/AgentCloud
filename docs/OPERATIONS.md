@@ -14,6 +14,8 @@ Browser -> Cloudflare -> tunnel (cloudflared)
 
 - The backend and website are systemd user services: `agentcloud-backend` and `agentcloud-frontend`.
 - Postgres, Redis, Traefik, app-router, docker-tester and cloudflared are Docker containers.
+- The website, backend and Traefik listen on `127.0.0.1` only, so visitors always come through Cloudflare. `scripts/prod.sh status` warns if that changes.
+- A release doesn't update the website's service file. After a change to `infrastructure/systemd/agentcloud-frontend.service`, run `scripts/install-frontend-service.sh`.
 - Settings are in `.env`. If a `.env.prod` exists, its values win. Restart the backend after a change.
 
 ## What a release does
@@ -54,9 +56,10 @@ Set `ALERT_WEBHOOK_URL` (Slack or Discord), or `ALERT_EMAIL_TO` with the `SMTP_*
 scripts/prod.sh auto-deploy off
 git switch --detach <older commit>
 source scripts/lib/node.sh && agentcloud_use_node
-(cd apps/web && npm ci && NEXT_PUBLIC_APPS_DOMAIN=kiitroboticsociety.in NODE_ENV=production npm run build)
+(cd apps/web && npm ci)
 scripts/restart-edge.sh
-systemctl --user restart agentcloud-backend agentcloud-frontend
+systemctl --user restart agentcloud-backend
+scripts/install-frontend-service.sh   # builds and restarts the website with that version's settings
 ```
 
 These are the direct commands because an older version may not have `scripts/prod.sh`. When `main` is fixed, `scripts/prod.sh deploy` puts the folder back on `main`; if the script is missing, use `scripts/deploy-production.sh`. Then turn automatic deploys on again with `scripts/prod.sh auto-deploy on`.

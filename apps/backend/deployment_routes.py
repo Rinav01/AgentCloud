@@ -40,6 +40,7 @@ from deployment import (
     set_deployment_db_meta,
 )
 from docker_tester_client import DockerTesterClient, DockerTesterError
+import repo_access
 from github_auth import GitHubError, format_repository, get_installation_repository, get_installation_token, open_pull_request
 from pipeline_queue import PipelineQueue, get_pipeline_queue
 from rate_limit import rate_limited, rate_limited_ip
@@ -737,6 +738,53 @@ def _normalize_github_repo_dict(raw_repo: dict[str, Any]) -> tuple[dict[str, Any
     return repo, extracted_branch
 
 
+def _candidate_installations(session: SessionRecord, requested: Any, store: Any) -> list[int]:
+    """GitHub installations this deployment may use, the session's own first."""
+    linked = get_linked_installation_ids(session, db=getattr(store, "db", None))
+    if requested is not None and str(requested).strip() != "":
+        try:
+            requested_id = int(requested)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="Invalid installation_id")
+        if requested_id <= 0 or requested_id not in linked:
+            raise HTTPException(status_code=403, detail="GitHub installation is not linked to your account")
+        return [requested_id]
+    own = int(getattr(session, "installation_id", None) or 0)
+    return sorted(linked, key=lambda inst: (inst != own, inst))
+
+
+async def _verify_repositories(session: SessionRecord, repo: dict[str, Any], installations: list[int], db: Any) -> int:
+    """Pick the installation that may clone ``repo`` (and its frontend repository) for this person.
+
+    The deployment keeps using that installation's token on every redeploy, so both repositories are
+    checked even when the caller sent a token, and GitHub's own details replace the submitted ones.
+    """
+    frontend = repo.get("frontend_repository")
+    targets = [repo] + ([frontend] if isinstance(frontend, dict) else [])
+    unanswered = False
+    for installation_id in installations:
+        try:
+            found = [await repo_access.resolve_repository(session, installation_id, t, db) for t in targets]
+        except repo_access.RepositoryNotAccessible:
+            continue
+        except GitHubError as exc:
+            logger.warning("Repository check unavailable for installation %s: %s", installation_id, exc)
+            unanswered = True
+            continue
+        for target, verified in zip(targets, found):
+            # The clone uses default_branch as its ref, so only a branch the caller chose may go there.
+            target.update({k: verified[k] for k in ("name", "full_name", "clone_url", "html_url", "private")})
+            if target.get("id") is not None:  # an id also groups deployments into one project, so don't add one
+                target["id"] = verified["id"]
+        return installation_id
+    if unanswered:
+        raise HTTPException(status_code=502, detail="Couldn't check this repository with GitHub. Please try again.")
+    raise HTTPException(
+        status_code=403,
+        detail="This repository isn't available through your GitHub connection",
+    )
+
+
 def _enforce_deployment_limits(store: Any, owner_key: str) -> None:
     """Apply the per-user app and concurrent-pipeline limits to every way of creating a deployment."""
     if not settings.rate_limiting_active:
@@ -778,54 +826,23 @@ async def start_orchestration(
             fe_repo["branch"] = request.frontend_revision or fe_extracted_branch
         repo["frontend_repository"] = fe_repo
 
-    if _is_demo_repo(repo):
-        inst_id = None
-    else:
-        linked_inst_ids = get_linked_installation_ids(session, db=getattr(active_sql_store, "db", None))
-        raw_req_inst = repo.get("installation_id")
-        if raw_req_inst is not None and str(raw_req_inst).strip() != "":
-            try:
-                requested_inst_id = int(raw_req_inst)
-            except (TypeError, ValueError):
-                raise HTTPException(status_code=400, detail="Invalid installation_id")
-            if requested_inst_id <= 0 or (not session.is_admin and requested_inst_id not in linked_inst_ids):
-                raise HTTPException(
-                    status_code=403,
-                    detail="GitHub installation is not linked to your account",
-                )
-            inst_id = requested_inst_id
-        else:
-            session_inst = getattr(session, "installation_id", None)
-            if session_inst and (session.is_admin or int(session_inst) in linked_inst_ids):
-                inst_id = int(session_inst)
-            elif linked_inst_ids:
-                inst_id = next(iter(sorted(linked_inst_ids)))
-            else:
-                inst_id = None
+    # A token in the repository record would be stored with the deployment; only access_token is used.
+    for item in (repo, repo.get("frontend_repository")):
+        if isinstance(item, dict):
+            item.pop("_access_token", None)
 
+    inst_id: Optional[int] = None
     access_token = request.access_token
-    if not _is_demo_repo(repo) and inst_id is not None and (not access_token or access_token == "dummy-token"):
-        try:
-            token_resp = await get_installation_token(inst_id)
-            if token_resp and "token" in token_resp:
-                repo_id_raw = repo.get("id")
-                if repo_id_raw is not None:
-                    try:
-                        repo_id_int = int(repo_id_raw)
-                    except (TypeError, ValueError):
-                        repo_id_int = None
-                    if repo_id_int is not None and repo_id_int > 0:
-                        verified_repo = await get_installation_repository(inst_id, repo_id_int)
-                        if verified_repo is None:
-                            raise HTTPException(
-                                status_code=403,
-                                detail="Repository is not accessible under your linked GitHub installation",
-                            )
-                access_token = token_resp["token"]
-        except HTTPException:
-            raise
-        except Exception as e:
-            logger.warning("Could not mint installation token: %s", e)
+    if not _is_demo_repo(repo):
+        candidates = _candidate_installations(session, repo.get("installation_id"), active_sql_store)
+        if candidates:
+            inst_id = await _verify_repositories(session, repo, candidates, getattr(active_sql_store, "db", None))
+        full_name = repo.get("full_name") or full_name
+        if inst_id is not None and (not access_token or access_token == "dummy-token"):
+            try:
+                access_token = (await get_installation_token(inst_id))["token"]
+            except Exception as e:
+                logger.warning("Could not mint installation token: %s", e)
 
     # Never pass placeholder "dummy-token" as a real GitHub Basic Auth header on public repos
     if access_token == "dummy-token":
@@ -926,6 +943,10 @@ async def create_deployment(
 
     try:
         repository = await get_installation_repository(session.installation_id, request.repository_id)
+        if repository and not await repo_access.can_read(
+            session, session.installation_id, repository, getattr(store, "db", None)
+        ):
+            repository = None
     except GitHubError:
         logger.exception("repository lookup failed")
         raise HTTPException(status_code=502, detail="Unable to reach GitHub")
