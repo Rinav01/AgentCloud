@@ -1838,7 +1838,9 @@ class AgentCloudDeploymentServices:
             res = await asyncio.to_thread(
                 tools._exec, ["python3", "-c", SANDBOX_SCRIPT, "/workspace/repository", "--fix"], 60
             )
-            for fix in json.loads(res.stdout.strip().splitlines()[-1]):
+            if res["exit_code"] != 0:
+                raise RuntimeError(((res.get("stderr") or "").strip().splitlines() or ["the check failed"])[-1])
+            for fix in json.loads(res["stdout"].strip().splitlines()[-1]):
                 self._log(
                     deployment.id,
                     f"[BUILD] Corrected import case in {fix['file']}:{fix['line']}: "

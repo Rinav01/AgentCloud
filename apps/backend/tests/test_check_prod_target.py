@@ -81,12 +81,6 @@ def test_make_checks_before_building_or_stopping_anything():
         assert "scripts/check-prod-target.sh" in out.stdout.splitlines()[0]
 
 
-def test_dev_make_targets_never_act_on_production():
-    """Plain ``docker compose`` uses the project name "agentcloud", which is the live stack."""
-    for target in ("up", "down", "logs", "ps"):
-        out = subprocess.run(["make", "-n", target], cwd=ROOT, capture_output=True, text=True, timeout=30)
-        assert out.returncode == 0, out.stderr
-        assert "scripts/dev.sh" in out.stdout and "docker" not in out.stdout
-
+def test_make_sandbox_image_keeps_the_production_tag():
     out = subprocess.run(["make", "-n", "sandbox-image"], cwd=ROOT, capture_output=True, text=True, timeout=30)
     assert "agentcloud-dev-analyzer-sandbox:latest" in out.stdout, "production's image tag must not be rebuilt"

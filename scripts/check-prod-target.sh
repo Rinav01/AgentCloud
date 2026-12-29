@@ -3,7 +3,7 @@
 #
 # `docker compose` identifies a stack by project name alone, so running docker-compose.prod.yml from a
 # second checkout REPLACES the live containers (this took production down on 2026-12-27).
-# Run by `make prod-up`, `make prod-down` and scripts/restart-edge.sh before anything is built or changed.
+# Run by `make prod-up`, `make prod-down`, scripts/prod.sh and scripts/restart-edge.sh before anything is built or changed.
 # Read-only.
 #
 #   scripts/check-prod-target.sh [compose file]   exit 0 = safe, 1 = refused (default: docker-compose.prod.yml)
@@ -49,7 +49,7 @@ if [ "${AGENTCLOUD_REPLACE_RUNNING:-}" = 1 ]; then
   exit 0
 fi
 {
-  echo "Nothing was changed. To restart the live stack, use scripts/restart-edge.sh in the folder it runs from."
+  echo "Nothing was changed. To restart the live stack, use scripts/prod.sh in the folder it runs from."
   echo "Only for a planned move, after a database backup: AGENTCLOUD_REPLACE_RUNNING=1"
 } >&2
 exit 1

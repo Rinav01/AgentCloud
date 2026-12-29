@@ -82,12 +82,10 @@ celery -A worker.celery_app worker --beat --loglevel=INFO   # or PIPELINE_EXECUT
 
 *(Or from within `apps/backend`: `uvicorn main:app --reload --port 8000`)*
 
-### Local development with `run.sh`
+### Local development with `scripts/dev.sh`
 
-`./run.sh` (repo root) starts Postgres and Redis, runs migrations, starts the API on :8000 with
-`--reload --reload-dir apps/backend` (so `node_modules` is not watched), and starts the Next.js app on
-:3000. It resolves the Postgres, Redis and docker-tester container IPs and exports
-`DOCKER_TESTER_URL` and `DOCKER_TESTER_TOKEN`.
+`scripts/dev.sh up` (from the repo root) starts the isolated test containers, runs migrations, then starts
+the API on :8100 with `--reload` and the Next.js app on :3100. See [Commands](../../docs/COMMANDS.md).
 
 Required environment (see `config.py`): `SECRETS_ENCRYPTION_KEY` (a Fernet key, otherwise saving secrets
 returns 503), `JWT_SECRET_KEY` (**change the built-in default**), `DOCKER_TESTER_URL`,

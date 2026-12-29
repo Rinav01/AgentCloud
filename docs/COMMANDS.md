@@ -1,5 +1,14 @@
 # Commands: local development and the live site
 
+There are two scripts, one for each side:
+
+| Script | For |
+|---|---|
+| `scripts/dev.sh` | Your **local test copy**. It never touches the live site. |
+| `scripts/prod.sh` | The **live site**. It refuses to run in any folder except the live one. |
+
+Run either one without a command to see what it can do.
+
 Find your row, then follow that section.
 
 | You work… | You can run | Go to |
@@ -14,7 +23,7 @@ Find your row, then follow that section.
 
 Nothing you do here can reach the live site: it runs on another machine.
 
-**You need:** Linux, or Windows with WSL2 (Ubuntu), plus Git, Python 3.11+, Node.js 20.9+ and Docker Engine with Compose v2. On Windows, install Docker Engine *inside* Ubuntu and keep the project in the Ubuntu home folder. Docker Desktop, including on a Mac, doesn't work with `./run.sh` yet, because the backend can't reach containers by their own address there. On a Mac, use a Linux virtual machine.
+**You need:** Linux, or Windows with WSL2 (Ubuntu), plus Git, Python 3.11+, Node.js 20.9+ and Docker Engine with Compose v2. On Windows, install Docker Engine *inside* Ubuntu and keep the project in the Ubuntu home folder. Docker Desktop, including on a Mac, doesn't work with `scripts/dev.sh` yet, because the backend can't reach containers by their own address there. On a Mac, use a Linux virtual machine.
 
 **First time:**
 
@@ -25,10 +34,10 @@ git switch Rinav
 python3 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
 (cd apps/web && npm ci)
-make env
+scripts/dev.sh env
 ```
 
-`make env` creates the settings files with new random passwords. Ignore `.env.prod`; you don't need it. Then fill in, if you need them:
+`scripts/dev.sh env` creates the settings files with new random passwords. Ignore `.env.prod`; you don't need it. Then fill in, if you need them:
 
 - **AI fixes:** `GEMINI_API_KEY` in `.env`.
 - **Connecting GitHub:** the test GitHub App values in `.env.dev`. See [Dev GitHub App](guides/local-development.md#dev-github-app).
@@ -40,13 +49,13 @@ Get shared values through the team's password manager, never through chat.
 | I want to… | Command |
 |---|---|
 | Get the latest code | `git pull --ff-only origin Rinav` |
-| Start | `./run.sh`, then open http://localhost:3100 |
+| Start | `scripts/dev.sh up`, then open http://localhost:3100 |
 | Stop the website and backend | Ctrl+C |
-| Stop the containers too (data is kept) | `make down` |
-| See what is running | `make ps` |
-| Follow container logs | `make logs` |
+| Stop the containers too (data is kept) | `scripts/dev.sh down` |
+| See what is running | `scripts/dev.sh status` |
+| Follow container logs | `scripts/dev.sh logs` |
 | Delete all my test data | `scripts/dev.sh reset` |
-| Run the Python tests | `make test` |
+| Run the Python tests | `scripts/dev.sh test` |
 | Run the website checks | `cd apps/web && npx tsc --noEmit && npm test -- --run` |
 
 Run the two install commands again when `requirements*.txt` or `package-lock.json` changes.
@@ -63,15 +72,42 @@ The commands are the same as in the table above. The difference is that **the li
 
 Check `pwd` before you run anything.
 
-**See the test site from another computer** that has SSH access. Keep this running, then open http://localhost:3100:
+### Start and open the test copy
 
-```bash
-ssh -N -L 3100:127.0.0.1:3100 -L 18081:127.0.0.1:18081 <account>@<server>
-```
+The steps are the same for both accounts. Only the folder is different.
+
+1. On the server, check whether it is already running:
+
+   ```bash
+   curl -sI http://localhost:3100 | head -1
+   ```
+
+   If this prints a line that starts with `HTTP`, it is running: go to step 3. If it prints nothing, go to step 2.
+
+2. Start it from your account's folder, and leave that terminal open:
+
+   | Logged in as | Commands |
+   |---|---|
+   | `mldom` | `cd /home/mldom/agentcloud-work && scripts/dev.sh up` |
+   | `appdev` | `cd /home/appdev/AgentCloud && scripts/dev.sh up` |
+
+3. In a **new terminal on your own computer** (PowerShell on Windows), connect and leave it open. Use `mldom` or `appdev` as the account, and the server address you normally connect to:
+
+   ```bash
+   ssh -N -L 3100:127.0.0.1:3100 -L 18081:127.0.0.1:18081 <account>@<server>
+   ```
+
+   After the password it prints nothing. That is normal.
+
+4. Open http://localhost:3100 in the browser on your computer. Port 18081 is for opening the apps you deploy from the test copy.
+
+If you are sitting at the server itself, skip step 3.
 
 ### Sharing the server
 
-The two test folders use **the same** test containers, database and ports, so only one person can run `./run.sh` at a time. The second person sees `port 3100 is already in use`. Ask before you stop it, run `make down` or run `scripts/dev.sh reset`: all of them affect the other person. In a shared folder, also ask before you switch branches.
+**One person starts it at a time.** `mldom` and `appdev` share the same test copy and test database. If it is already running, everyone else only needs the `ssh` command above to view it, from either account. Starting it a second time stops with `port 8100 is already in use`.
+
+The site runs the code from the folder it was started in, so changes in the other folder don't show up. Ask before you stop it, or run `scripts/dev.sh down` or `reset`: all of them affect the other person. In a shared folder, also ask before you switch branches.
 
 **To work at the same time, make your own copy.** Clone into your own folder (for example `~/dev-asha/AgentCloud`), do the first-time setup above, then change these lines in its `.env.dev` before the first start. Every person needs different values:
 
@@ -111,7 +147,7 @@ To release:
 
 1. On GitHub, open a pull request from `Rinav` into `main` and wait for its checks.
 2. Merge it with **Create a merge commit**, not squash.
-3. Wait for the checks on `main`. The live site then updates by itself if automatic deploys are on. If not, someone with server access runs [`make deploy`](#live-site).
+3. Wait for the checks on `main`. The live site then updates by itself if automatic deploys are on. If not, someone with server access runs [`scripts/prod.sh deploy`](#live-site).
 
 **No server access?** Your part ends at step 2. Ask someone with access if a release fails.
 
@@ -125,28 +161,28 @@ cd /home/mldom/Documents/AgentCloud
 
 | I want to… | Command |
 |---|---|
-| See what a release would do (changes nothing) | `make deploy-check` |
-| Release the newest `main` | `make deploy` |
-| Check that it is healthy | `curl http://127.0.0.1:8000/readyz` |
-| Check the apps and the router (changes nothing) | `scripts/restart-edge.sh --verify` |
-| Read the backend log | `journalctl --user -u agentcloud-backend -n 100 --no-pager` |
-| Read the website log | `journalctl --user -u agentcloud-frontend -n 100 --no-pager` |
-| Restart after changing `.env` | `systemctl --user restart agentcloud-backend` |
-| Turn on automatic deploys | `scripts/install-deploy-timer.sh` |
-| Turn them off | `scripts/install-deploy-timer.sh --remove` |
-| Send a test alert | `make deploy-alert-test` |
+| See what a release would do (changes nothing) | `scripts/prod.sh check` |
+| Release the newest `main` | `scripts/prod.sh deploy` |
+| Check that the site, the router and the apps are healthy (changes nothing) | `scripts/prod.sh status` |
+| Read the backend log | `scripts/prod.sh logs` (Ctrl+C to stop reading) |
+| Read the website log | `scripts/prod.sh logs website` |
+| Restart after changing `.env` | `scripts/prod.sh restart backend` |
+| Restart the router and docker-tester | `scripts/prod.sh restart-router` |
+| Turn on automatic deploys | `scripts/prod.sh auto-deploy on` |
+| Turn them off | `scripts/prod.sh auto-deploy off` |
+| Send a test alert | `scripts/prod.sh alert-test` |
 
-A release or backend restart interrupts any app that is being built. `make deploy` waits for builds; a manual restart doesn't.
+A release or backend restart interrupts any app that is being built. `scripts/prod.sh deploy` waits for builds; a manual restart doesn't.
 
-`make deploy` backs up the database first, and goes back to the old version if the new one doesn't work. For errors, rollback and how it works, see [Running the live site](OPERATIONS.md).
+`scripts/prod.sh deploy` backs up the database first, and goes back to the old version if the new one doesn't work. For errors, rollback and how it works, see [Running the live site](OPERATIONS.md).
 
 ## Never run these on the server
 
 | Command | Why |
 |---|---|
-| `docker compose up`, `down` or `restart` in **any** folder | Without extra options it acts on the live site. Use `./run.sh` and `make down`. |
+| `docker compose up`, `down` or `restart` in **any** folder | Without extra options it acts on the live site. Use `scripts/dev.sh`. |
 | `make prod-up`, `make prod-down` | They are for a different kind of server and once took the live site down. |
-| `git pull`, `git switch` or editing files in the live folder | The live site runs from those files. Use `make deploy`. |
+| `git pull`, `git switch` or editing files in the live folder | The live site runs from those files. Use `scripts/prod.sh deploy`. |
 | `make test-all` | It starts real containers next to the live ones. GitHub runs these tests for you. |
 | `docker system prune`, `docker volume prune` | They can delete live data. |
 

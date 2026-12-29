@@ -1,4 +1,5 @@
-# AgentCloud developer/operator shortcuts. Run `make help`.
+# Maintenance tasks. Run `make help`.
+# Everyday commands are in scripts/dev.sh (local test copy) and scripts/prod.sh (live site).
 SHELL := /bin/bash
 COMPOSE ?= docker compose
 # Production reads .env + .env.prod (shared/env_files.py); COMPOSE_ENV_FILES makes compose use both.
@@ -7,32 +8,13 @@ PROD := AGENTCLOUD_MODE=prod COMPOSE_ENV_FILES="$$(AGENTCLOUD_MODE=prod $(ENV_FI
 # The dev tag. Production's tag (agentcloud-analyzer-sandbox:latest) is only built by prod-up and restart-edge.sh.
 SANDBOX_IMAGE ?= agentcloud-dev-analyzer-sandbox:latest
 
-.PHONY: help env sandbox-image up down logs ps test test-all lint deploy deploy-check deploy-alert-test prod-up prod-down prod-logs backup-db repomix repomix-tree repomix-compress repomix-md repomix-mcp
+.PHONY: help sandbox-image test-all lint prod-up prod-down prod-logs backup-db repomix repomix-tree repomix-compress repomix-md repomix-mcp
 
 help:
 	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
 
-env: ## Create .env, .env.dev and .env.prod from their templates with generated keys (never overwrites)
-	@bash scripts/init-env.sh
-
 sandbox-image: ## Build the dev analyzer sandbox image
 	docker build -f Dockerfile.sandbox -t $(SANDBOX_IMAGE) .
-
-# These go through scripts/dev.sh, never plain `docker compose`: that acts on production's project.
-up: ## Start the isolated dev stack (same as ./run.sh)
-	@scripts/dev.sh up
-
-down: ## Stop the dev containers (data is kept)
-	@scripts/dev.sh down
-
-logs: ## Follow the dev containers' logs
-	@scripts/dev.sh logs
-
-ps: ## Show the dev containers
-	@scripts/dev.sh status
-
-test: ## Unit tests for every suite
-	bash scripts/run_all_tests.sh --unit
 
 test-all: ## Unit + Docker integration tests (not on the production server)
 	bash scripts/run_all_tests.sh
@@ -40,19 +22,10 @@ test-all: ## Unit + Docker integration tests (not on the production server)
 lint:
 	ruff check apps services
 
-prod-up: ## Build and start the production stack (refuses if it already runs from another folder)
+prod-up: ## For a NEW server, not the current live site: start docker-compose.prod.yml (refuses if it already runs from another folder)
 	@bash scripts/check-prod-target.sh
 	$(MAKE) sandbox-image SANDBOX_IMAGE=agentcloud-analyzer-sandbox:latest
 	DOCKER_GID=$$(stat -c %g /var/run/docker.sock) $(PROD) up -d --build
-
-deploy: ## Deploy the newest main to this production checkout (backup, build, restart, check, auto-rollback)
-	@scripts/deploy-production.sh
-
-deploy-check: ## Say what `make deploy` would do; change nothing
-	@scripts/deploy-production.sh --check
-
-deploy-alert-test: ## Send a test message to the deploy alert destinations
-	@$(if $(wildcard .venv/bin/python),.venv/bin/python,python3) scripts/notify.py --test
 
 prod-down:
 	@bash scripts/check-prod-target.sh

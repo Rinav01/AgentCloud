@@ -1,19 +1,40 @@
 #!/usr/bin/env bash
-# Isolated local development stack ("agentcloud-dev") on a host that also runs production.
+# The local test copy: every everyday command in one place. For the live site use scripts/prod.sh.
+# It runs an isolated stack ("agentcloud-dev"), also on a host that runs production.
 #
+#   scripts/dev.sh env      create the settings files with new passwords (never overwrites)
 #   scripts/dev.sh up       start dev Postgres/Redis/docker-tester/app-router, migrate the dev DB,
 #                           then run the backend and the Next.js dev server in the foreground
 #   scripts/dev.sh down     stop the dev containers (data is kept)
 #   scripts/dev.sh status   dev containers, plus apps/networks the dev docker-tester created
 #   scripts/dev.sh logs [service...]
 #   scripts/dev.sh reset    delete ALL dev data: dev apps, networks, volumes and sandbox folder
+#   scripts/dev.sh test     run the Python unit tests
 #
-# Every command first runs scripts/lib/env-guard.sh, which refuses production values. Nothing here
+# Every command that uses containers first runs scripts/lib/env-guard.sh, which refuses production values. Nothing here
 # touches the production project "agentcloud", its ports, volumes, networks or systemd units.
 # See docs/guides/local-development.md.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
+
+usage() { sed -n '2,13p' "$ROOT/scripts/dev.sh"; }
+
+# These need no settings files, so they run before the guard.
+case "${1:-}" in
+  env)
+    # A new .env.prod in the live folder would override the live settings at the next restart.
+    live="$(systemctl --user show agentcloud-backend -p WorkingDirectory --value 2>/dev/null || true)"
+    if [ -n "$live" ] && [ "$(realpath -m -- "$live")" = "$(pwd -P)" ]; then
+      echo "[dev] this is the live folder. Nothing was changed. Use your test folder." >&2
+      exit 1
+    fi
+    exec bash scripts/init-env.sh ;;
+  test) shift; exec bash scripts/run_all_tests.sh --unit "$@" ;;
+  up|down|status|logs|reset) ;;
+  help|-h|--help) usage; exit 0 ;;
+  *) usage >&2; exit 2 ;;
+esac
 
 # shellcheck source=lib/env-guard.sh
 source "$ROOT/scripts/lib/env-guard.sh"
@@ -160,5 +181,4 @@ case "${1:-}" in
   status) cmd_status ;;
   logs) shift; cmd_logs "$@" ;;
   reset) cmd_reset ;;
-  *) sed -n '2,12p' "$0"; exit 2 ;;
 esac

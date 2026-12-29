@@ -7,8 +7,8 @@ Production and development share one server and one Docker daemon. This guide se
 ## Quick start
 
 ```bash
-make env            # creates .env (shared), .env.dev and .env.prod; fill in the values marked FILL IN in .env.dev
-scripts/dev.sh up   # or ./run.sh
+scripts/dev.sh env   # creates .env (shared), .env.dev and .env.prod; fill in the values marked FILL IN in .env.dev
+scripts/dev.sh up
 ```
 
 From your laptop, forward the two dev ports, then open http://localhost:3100:
@@ -24,8 +24,8 @@ Deployed dev apps open at `http://<slug>.localhost:18081`. Browsers resolve ever
 | File | Template | Holds | Read by |
 |---|---|---|---|
 | `.env` | `.env.example` | values both environments share: GitHub API URLs, limits, AI keys | everything |
-| `.env.dev` | `.env.dev.example` | dev ports, localhost URLs, dev project and labels, dev GitHub App, dev database | `scripts/dev.sh` / `./run.sh` |
-| `.env.prod` | `.env.prod.example` | the domain, production GitHub App, production database, tokens and keys | `scripts/run-backend.sh`, `scripts/restart-edge.sh`, `make prod-*` |
+| `.env.dev` | `.env.dev.example` | dev ports, localhost URLs, dev project and labels, dev GitHub App, dev database | `scripts/dev.sh` |
+| `.env.prod` | `.env.prod.example` | the domain, production GitHub App, production database, tokens and keys | `scripts/run-backend.sh`, `scripts/prod.sh`, `make prod-*` |
 
 `AGENTCLOUD_MODE` (`dev` or `prod`) picks the overlay, and the scripts above set it for you. The overlay wins over `.env`, and variables already set in your shell win over both. The backend (`apps/backend/config.py`), the guard, the scripts, Make and Docker Compose (through `COMPOSE_ENV_FILES` and an optional second `env_file`) all use the same loader, `shared/env_files.py`. To check what a mode resolves to:
 
@@ -69,17 +69,19 @@ With no mode, or without an overlay file, only `.env` is read, so a checkout tha
 
 | Command | Does |
 |---|---|
+| `scripts/dev.sh env` | Creates the settings files with new passwords. It never overwrites one, and refuses to run in the live folder. |
 | `scripts/dev.sh up` | Builds and starts dev Postgres, Redis, docker-tester and app-router, migrates the dev database, then runs the backend (with reload) and `next dev` in the foreground. Ctrl+C stops the two servers; the containers keep running. |
 | `scripts/dev.sh status` | Shows the dev containers, plus the apps and networks the dev docker-tester created. |
 | `scripts/dev.sh logs [service…]` | Follows container logs, e.g. `scripts/dev.sh logs docker-tester`. |
 | `scripts/dev.sh down` | Stops the dev containers. Data is kept. |
 | `scripts/dev.sh reset` | Deletes all dev data: dev apps, networks, database and Redis volumes, and the sandbox folder. It asks you to type the project name first. |
+| `scripts/dev.sh test` | Runs the Python unit tests. |
 
 `dev.sh up` also writes `apps/web/.env.development.local`, so `cd apps/web && npx next dev -p 3100` works on its own too.
 
 ## Guardrails
 
-Every `dev.sh` command first runs `scripts/lib/env-guard.sh`. It refuses to start if any of these is true:
+Every `dev.sh` command that uses containers first runs `scripts/lib/env-guard.sh`. It refuses to start if any of these is true:
 
 - `COMPOSE_PROJECT_NAME` is empty or `agentcloud`
 - `ENVIRONMENT=production`
@@ -91,15 +93,16 @@ Every `dev.sh` command first runs `scripts/lib/env-guard.sh`. It refuses to star
 The code has guards of its own, separate from the script:
 
 - **Backend and Alembic:** with `AGENTCLOUD_INSTANCE` set, they refuse to use `127.0.0.1:5432` or `127.0.0.1:6379`.
+- **`scripts/prod.sh`:** refuses to run outside the folder the live site runs from.
 - **Production-only scripts:** `scripts/run-backend.sh` and `scripts/restart-edge.sh` load `.env` + `.env.prod`, and refuse to run when `AGENTCLOUD_MODE=dev` or when the env files name a project other than `agentcloud`.
 - **App URLs:** an app URL can carry a port (`APPS_DEV_PORT`) only when `AGENTCLOUD_INSTANCE` is set, so production URLs never get one.
 
 ## Never run these from a dev checkout
 
-- `docker compose up`, `down` or `restart` without `-p agentcloud-dev`. `scripts/dev.sh` and `make up`, `down`, `logs` and `ps` add it for you.
+- `docker compose up`, `down` or `restart` without `-p agentcloud-dev`. `scripts/dev.sh` adds it for you.
 - `systemctl --user restart agentcloud-backend`, or anything that frees ports 3000 or 8000.
 - `alembic upgrade` with production's `DATABASE_URL` or `POSTGRES_*` values.
-- `scripts/restart-edge.sh`, which is for production only. It refuses to run while the live containers belong to another folder.
+- `scripts/prod.sh` and `scripts/restart-edge.sh`, which are for production only. They refuse to change anything while the live containers belong to another folder.
 
 ## Dev GitHub App
 

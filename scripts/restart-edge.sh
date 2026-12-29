@@ -5,6 +5,7 @@
 #
 # It refuses if the live containers belong to another folder (scripts/check-prod-target.sh).
 #
+# Use it through scripts/prod.sh restart-router and scripts/prod.sh status.
 #   scripts/restart-edge.sh            recreate + verify
 #   scripts/restart-edge.sh --verify   verify only
 set -uo pipefail
