@@ -59,8 +59,9 @@ export default function LegalCompliancePage() {
                 AI checks or repairs a deployment. The operator of this server can choose another AI service instead.
               </li>
               <li>
-                <strong className="text-zinc-200">Hindsight</strong>, the AI memory service, receives details of failed
-                builds and short log excerpts when AI memory is in use.
+                <strong className="text-zinc-200">Hindsight</strong>, the AI memory service, receives details of your
+                deployments, their errors, short log excerpts and which fixes worked, but only if you turn AI memory on in
+                your profile. Each person has a separate memory.
               </li>
               <li>
                 <strong className="text-zinc-200">GitHub</strong> is asked for your repositories and for your access to them
@@ -81,6 +82,7 @@ export default function LegalCompliancePage() {
                 all data in that database. A database you connected yourself is not touched.
               </li>
               <li>Notifications: until you delete your account.</li>
+              <li>AI memory: until you delete it in your profile or delete your account. Turning it off keeps it.</li>
               <li>
                 Backups of our database: nightly ones for 14 days by default, and the ones made before the last 10 updates of
                 this site. Deleted data stays in them until they are replaced.

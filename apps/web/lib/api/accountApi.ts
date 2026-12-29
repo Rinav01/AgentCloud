@@ -38,6 +38,18 @@ const DELETE_TIMEOUT_MS = 10 * 60_000;
 export const accountApi = {
   exportData: () => apiRequest<unknown>("/api/users/me/export"),
 
+  // Not preferencesApi: that answers with defaults when the request fails, which would show "off" wrongly.
+  aiMemoryEnabled: async () =>
+    (await apiRequest<{ ai_memory?: unknown }>("/api/users/me/preferences")).ai_memory === true,
+
+  setAiMemory: (enabled: boolean) =>
+    apiRequest<unknown>("/api/users/me/preferences", {
+      method: "PATCH",
+      body: JSON.stringify({ ai_memory: enabled }),
+    }),
+
+  deleteAiMemory: () => apiRequest<unknown>("/api/users/me/ai-memory", { method: "DELETE" }),
+
   deletionPreview: () => apiRequest<DeletionPreview>("/api/users/me/deletion-preview"),
 
   deleteAccount: (payload: { password?: string; username?: string; app_ids: string[] }) =>

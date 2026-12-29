@@ -16,6 +16,7 @@ import {
   User as UserIcon,
 } from "lucide-react";
 import AccountDataSection from "@/components/account/AccountDataSection";
+import AiMemorySection from "@/components/account/AiMemorySection";
 import AppShell from "@/components/layout/AppShell";
 import AgentCloudLogo from "@/components/ui/AgentCloudLogo";
 import { authApi, type UserResponse } from "@/lib/api/authApi";
@@ -431,6 +432,8 @@ export default function ProfilePage() {
                 <span>Log out of session</span>
               </button>
             </section>
+
+            <AiMemorySection />
 
             <AccountDataSection username={user?.username || ""} onDeleted={handleAccountDeleted} />
           </div>

@@ -1445,27 +1445,26 @@ class AgentCloudDeploymentServices:
             f"[REMEDIATE] Attempt {attempt}/{max_attempts} in {sandbox_id} (stage={stage}, class={classified.failure_class.value})...",
         )
 
-        # 0. Hindsight memory recall (if memory_enabled)
-        memory_enabled = bool((analysis.get("_memory_enabled") if isinstance(analysis, dict) else True) is not False)
-        is_demo_mem = bool(analysis.get("_demo_memory") if isinstance(analysis, dict) else False)
+        # 0. What was learned from this person's earlier deployments, if they turned AI memory on
         recalled_memories_block = ""
         recalled_memories_payload: list[dict[str, Any]] = []
         try:
-            try:
-                from hindsight_memory import default_memory_service
-            except ImportError:
-                from apps.backend.hindsight_memory import default_memory_service
+            from ai_memory import mask_app_secrets, memory_owner, project_name
+            from hindsight_memory import RecallResult, default_memory_service
 
-            recall_res = await asyncio.to_thread(
+            memory_user = await asyncio.to_thread(memory_owner, deployment.owner_key)
+            safe = {}
+            if memory_user:
+                summary = {"error_summary": classified.short_root_cause or failure_summary}
+                safe = await asyncio.to_thread(mask_app_secrets, deployment.id, summary)
+            recall_res = RecallResult(source="disabled") if not memory_user else await asyncio.to_thread(
                 default_memory_service.recall_for_failure,
-                project_id=deployment.repo_url or deployment.id,
+                project_id=project_name(deployment),
                 framework=str(target.get("framework") or analysis.get("application_type") or "unknown"),
                 platform="docker",
                 error_class=classified.failure_class.value,
-                error_summary=classified.short_root_cause or failure_summary,
-                user_id=getattr(deployment, "user_id", None),
-                demo=is_demo_mem,
-                memory_enabled=memory_enabled,
+                user_id=memory_user,
+                **safe,
             )
             recalled_memories_block = recall_res.format_for_prompt()
             recalled_memories_payload = [
@@ -1479,9 +1478,6 @@ class AgentCloudDeploymentServices:
                 for m in recall_res.memories[:5]
             ]
             if recall_res.memories:
-                default_memory_service.record_recalled_for_ui(
-                    deployment.repo_url or deployment.id, recall_res
-                )
                 self._log(
                     deployment.id,
                     f"[MEMORY] Recalled {len(recall_res.memories)} past memory item(s) from Hindsight ({recall_res.latency_ms:.0f}ms)",
@@ -1489,7 +1485,7 @@ class AgentCloudDeploymentServices:
             elif recall_res.source == "disabled":
                 self._log(deployment.id, "[MEMORY] Memory OFF — skipping Hindsight recall")
         except Exception as mem_exc:
-            logger.debug("Hindsight recall skipped: %s", mem_exc)
+            logger.warning("Hindsight recall skipped: %s", mem_exc, extra={"deployment_id": deployment.id})
 
         context = target.get("context") or "."
         df_name = target.get("dockerfile") or "Dockerfile"

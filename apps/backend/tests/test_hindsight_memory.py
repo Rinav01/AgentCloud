@@ -130,7 +130,7 @@ def test_memory_off_skips_recall_and_retain():
 
     rec = DeploymentMemoryRecord(project_id="acme/web", framework="nextjs", outcome="failure")
     assert svc.retain_attempt(rec, memory_enabled=False) is False
-    res = svc.recall_for_failure(project_id="acme/web", framework="nextjs", memory_enabled=False)
+    res = svc.recall_for_failure(user_id="u1", project_id="acme/web", framework="nextjs", memory_enabled=False)
     assert res.source == "disabled"
     assert res.memories == []
     assert fake.retained == []
@@ -140,15 +140,15 @@ def test_memory_off_skips_recall_and_retain():
 def test_timeout_and_error_degrade_gracefully():
     slow = _FakeHindsightClient(delay_sec=0.5)
     svc_slow = HindsightMemoryService(client=slow, timeout_seconds=0.05, enabled=True)
-    res_slow = svc_slow.recall_for_failure(project_id="acme/web", framework="nextjs")
+    res_slow = svc_slow.recall_for_failure(user_id="u1", project_id="acme/web", framework="nextjs")
     assert res_slow.source == "unavailable"
     assert res_slow.memories == []
     assert "timed out" in (res_slow.error or "")
 
     broken = _FakeHindsightClient(raise_on_call=True)
     svc_broken = HindsightMemoryService(client=broken, enabled=True)
-    assert svc_broken.retain_attempt(DeploymentMemoryRecord(project_id="acme/web")) is False
-    res_broken = svc_broken.recall_for_failure(project_id="acme/web")
+    assert svc_broken.retain_attempt(DeploymentMemoryRecord(project_id="acme/web"), user_id="u1") is False
+    res_broken = svc_broken.recall_for_failure(user_id="u1", project_id="acme/web")
     assert res_broken.source == "unavailable"
 
 
@@ -156,7 +156,7 @@ def test_recall_ranks_worked_same_project_first_and_formats_prompt():
     fake = _FakeHindsightClient()
     svc = HindsightMemoryService(client=fake, enabled=True)
 
-    res = svc.recall_for_failure(project_id="acme/web", framework="nextjs", error_class="PORT_ERROR")
+    res = svc.recall_for_failure(user_id="u1", project_id="acme/web", framework="nextjs", error_class="PORT_ERROR")
     assert res.source == "hindsight"
     assert [m.memory_id for m in res.memories] == ["m-win-same", "m-win-cross", "m-fail"]
 

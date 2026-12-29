@@ -417,8 +417,8 @@ class HindsightMemoryService:
         memory_enabled: bool = True,
     ) -> bool:
         """Persist a redacted deployment/remediation attempt. No-op when memory is OFF."""
-        if not memory_enabled or not self.enabled:
-            return False
+        if not memory_enabled or not self.enabled or not (user_id or demo):
+            return False  # without an owner it would end up in a bank everyone shares
         client = self._get_client()
         if client is None:
             logger.info("Hindsight not configured/available; skipping retain.")
@@ -463,7 +463,7 @@ class HindsightMemoryService:
     ) -> RecallResult:
         """Query Hindsight for same-project and cross-project memories relevant to a failure."""
         t0 = time.monotonic()
-        if not memory_enabled or not self.enabled:
+        if not memory_enabled or not self.enabled or not (user_id or demo):
             return RecallResult(source="disabled", latency_ms=0.0)
 
         client = self._get_client()
@@ -567,6 +567,21 @@ class HindsightMemoryService:
                 latency_ms=(time.monotonic() - t0) * 1000.0,
                 error=str(exc),
             )
+
+    def delete_user_memory(self, user_id: str) -> None:
+        """Delete everything remembered for one person. Raises if it could still be there."""
+        client = self._get_client()
+        if client is None:
+            if self.api_key:
+                raise RuntimeError("AI memory is switched off on this server, so it can't be deleted now")
+            return  # never set up, so nothing was ever saved
+        bank_id = self.bank_id_for(user_id=user_id)
+        try:
+            self._run_with_timeout(client.delete_bank, bank_id=bank_id)
+        except Exception as exc:
+            if getattr(exc, "status", None) != 404 and "(404)" not in str(exc):
+                raise
+        self._ensured_banks.discard(bank_id)
 
     def reset_bank(self, *, user_id: str | None = None, demo: bool = False) -> bool:
         """Delete and clear a bank (typically the dedicated demo bank)."""

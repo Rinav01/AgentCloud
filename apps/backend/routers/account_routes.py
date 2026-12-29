@@ -21,6 +21,7 @@ except ImportError:
 
 import dependencies
 from account_data import account_apps, app_summary, delete_account_records, export_account, is_last_admin
+from ai_memory import PREFERENCE
 from deployment import IN_FLIGHT_STATES
 from rate_limit import enforce_email_rate_limit
 
@@ -44,6 +45,23 @@ def _blocked(database: Any, user: User, own: list[Any]) -> str | None:
     if building:
         return f"A build is still running ({', '.join(building)}). Wait for it to finish or cancel it first."
     return None
+
+
+@router.delete("/ai-memory", status_code=204, summary="Delete everything the AI remembers for the current user")
+def delete_my_ai_memory(current_user: Annotated[User, Depends(get_current_user)]) -> None:
+    _delete_ai_memory(current_user)
+
+
+def _delete_ai_memory(user: User) -> None:
+    from hindsight_memory import default_memory_service
+
+    try:
+        default_memory_service.delete_user_memory(str(user.id))
+    except Exception as exc:
+        logger.warning("could not delete AI memory: %s", type(exc).__name__)
+        raise HTTPException(
+            status_code=502, detail="The AI memory service did not delete your memory. Try again later."
+        ) from exc
 
 
 @router.get("/export", summary="Download everything stored about the current user")
@@ -96,6 +114,10 @@ async def delete_my_account(
         raise HTTPException(status_code=409, detail=blocked)
     if {str(r.id) for r in apps.own} - set(body.app_ids):
         raise HTTPException(status_code=409, detail="Your apps changed since you opened this. Check the list again.")
+
+    # The preference is only stored once someone has used the switch. Others never had anything saved.
+    if PREFERENCE in (current_user.preferences or {}):
+        await asyncio.to_thread(_delete_ai_memory, current_user)
 
     orchestrator = dependencies.build_orchestrator()
     for done, row in enumerate(apps.own):

@@ -103,7 +103,7 @@ All local checks mirror [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 - [GitHub Actions CI/CD Workflow](.github/workflows/ci.yml)
 ## How AgentCloud uses Hindsight memory
 
-AgentCloud uses [Hindsight](https://hindsight.vectorize.io/) persistent memory (`hindsight-client`) so its deploy-and-remediate agent remembers every deployment failure and verified fix across projects and gets faster over time.
+AgentCloud uses [Hindsight](https://hindsight.vectorize.io/) persistent memory (`hindsight-client`) so its deploy-and-remediate agent can remember deployment failures and verified fixes. It is **off until a user turns it on** in their profile, and every user has a separate memory.
 
 ```mermaid
 flowchart LR
@@ -113,12 +113,11 @@ flowchart LR
     A --> V["Rebuild & Verify in Docker"]
     V -->|Success or Failure| S["Secret Redaction & Log Truncation"]
     S --> W["Hindsight Retain (retain_async=False)"]
-    W --> UI["Memory Panel & Learning Curve UI"]
 ```
 
-- **What is stored (`retain`)**: Project/repo ID, detected framework/runtime/platform, summarized config (zero secret values), outcome (`success`/`failure`), error class & signature, head+tail truncated log excerpt, remediation action attempted, whether it worked, duration, and retries — scoped by workspace `bank_id` (and isolated `agentcloud-demo` bank for Demo Mode) with `project:*`, `framework:*`, `error:*`, and `worked:*` tags.
+- **What is stored (`retain`)**: Project/repo ID, detected framework/runtime/platform, summarized config (zero secret values), outcome (`success`/`failure`), error class & signature, head+tail truncated log excerpt, remediation action attempted, whether it worked, duration, and retries — in a separate bank per user (and an isolated `agentcloud-demo` bank for Demo Mode) with `project:*`, `framework:*`, `error:*`, and `worked:*` tags.
 - **When it is recalled (`recall`)**: Before diagnosis/remediation begins, AgentCloud queries Hindsight with the current error, framework, and platform, ranks `[WORKED]` and same-project memories first, and instructs `RemediationAgent` to cite which past memories it used and why.
-- **Safety & resilience**: All text/configs pass through `redact_memory_text` (scrubbing GitHub tokens, Groq/OpenAI/Stripe keys, DB URIs, JWTs, and `.env` secrets), calls are bounded by `HINDSIGHT_TIMEOUT_SECONDS`, and failures degrade gracefully to non-memory mode. Toggle `HINDSIGHT_ENABLED` / the UI **Memory ON / OFF** switch to compare baseline vs. memory-guided runs.
+- **Safety & resilience**: All text/configs pass through `redact_memory_text` (scrubbing GitHub tokens, Groq/OpenAI/Stripe keys, DB URIs, JWTs, and `.env` secrets), calls are bounded by `HINDSIGHT_TIMEOUT_SECONDS`, and failures degrade gracefully to non-memory mode. The app's own stored secret values are masked too. `HINDSIGHT_ENABLED=false` switches memory off for the whole server.
 
 ---
 

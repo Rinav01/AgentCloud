@@ -17,7 +17,7 @@ import { Section, SectionHeader } from "@/components/marketing/Section";
 //   scanner            services/repo-scanner
 //   sandbox            services/docker-tester
 //   repair             services/repo-scanner/agent (remediation agent)
-//   memory             apps/backend/hindsight_memory.py (HINDSIGHT_ENABLED defaults to true)
+//   memory             apps/backend/hindsight_memory.py (per user, off until turned on in the profile)
 //   live logs          apps/web/lib/hooks/useDeploymentStream.ts (EventSource)
 //   databases/secrets  repo-scanner detection + provisioning
 //   sign-off           gatekeeper (workspace artifact hash)
@@ -44,7 +44,7 @@ const CAPABILITIES = [
   {
     icon: BrainCircuit,
     title: "Agent memory",
-    body: "Fixes that worked before are recalled when a similar failure shows up again.",
+    body: "Turn it on, and fixes that worked before are recalled when a similar failure shows up again.",
     href: "/features/remediation",
     badge: "New",
   },
