@@ -1024,7 +1024,7 @@ async def list_deployments(
     seen_ids = set()
 
     # 1. User-owned SQL deployments (user:<uuid> plus installation:<id> from github_connections)
-    from session_auth import accessible_owner_keys, owns_deployment
+    from session_auth import accessible_owner_keys, owned_deployments
 
     store_db = getattr(store, "db", None)
     allowed_keys = accessible_owner_keys(session, db=store_db)
@@ -1036,8 +1036,8 @@ async def list_deployments(
             for key in sorted(allowed_keys):
                 if key != session.owner_key:
                     sql_items.extend(store.list_for_owner(key))
-        for d in sql_items:
-            if d.id in seen_ids or not owns_deployment(session, d, db=store_db):
+        for d in await asyncio.to_thread(owned_deployments, session, sql_items, store_db):
+            if d.id in seen_ids:
                 continue
             seen_ids.add(d.id)
             results.append(summarize(d))
@@ -1055,8 +1055,9 @@ async def list_deployments(
             if key not in seen_durable_keys:
                 seen_durable_keys.add(key)
                 durable_items.extend(deployment_store.list_for_owner(key))
-    for d in durable_items:
-        if d.id in seen_ids or not owns_deployment(session, d, db=store_db):
+    durable_items = [d for d in durable_items if d.id not in seen_ids]
+    for d in await asyncio.to_thread(owned_deployments, session, durable_items, store_db):
+        if d.id in seen_ids:
             continue
         repo_name = d.repository.get("name") or d.repository.get("full_name") or "app"
         slug = make_slug(repo_name, d.id)
@@ -1093,7 +1094,7 @@ async def get_deployment(
     # 1. Check DurableDeploymentStore (used by orchestrator) — strictly read-only
     record = deployment_store.get(deployment_id)
     if record is not None:
-        _require_owned_durable(record, session)
+        await asyncio.to_thread(_require_owned_durable, record, session)
 
         from live_container_inspector import inspect_live_deployment
         from demo_runtime import get_demo_process_info
@@ -1201,7 +1202,7 @@ async def get_deployment(
 
     try:
         d = store.get(deployment_id)
-        if d is not None and owns_deployment(session, d):
+        if d is not None and await asyncio.to_thread(owns_deployment, session, d):
             return d.to_dict()
     except SQLAlchemyError:
         pass
@@ -1244,7 +1245,7 @@ async def get_deployment_status(
     session: SessionRecord = Depends(get_current_session),
 ) -> DeploymentStatusResponse:
     record = deployment_store.get(deployment_id)
-    _require_owned_durable(record, session)
+    await asyncio.to_thread(_require_owned_durable, record, session)
 
     warnings_list: list[dict[str, str]] = []
     if not (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")):
@@ -1273,7 +1274,7 @@ async def stream_deployment_progress(
     session: SessionRecord = Depends(get_stream_session),
 ) -> StreamingResponse:
     record = deployment_store.get(deployment_id)
-    _require_owned_durable(record, session)
+    await asyncio.to_thread(_require_owned_durable, record, session)
 
     async def event_generator():
         from live_container_inspector import inspect_live_deployment
@@ -1326,7 +1327,7 @@ async def cancel_deployment(
 
     from session_auth import owns_deployment
 
-    if sql_dep is not None and owns_deployment(session, sql_dep):
+    if sql_dep is not None and await asyncio.to_thread(owns_deployment, session, sql_dep):
         if sql_dep.state not in IN_FLIGHT_STATES and sql_dep.state not in {DeploymentState.AWAITING_APPROVAL, DeploymentState.AWAITING_SECRETS}:
             raise HTTPException(status_code=409, detail="Only in-flight deployments can be cancelled")
         try:
@@ -1342,7 +1343,7 @@ async def cancel_deployment(
 
     record = deployment_store.get(deployment_id)
     if record is not None:
-        _require_owned_durable(record, session)
+        await asyncio.to_thread(_require_owned_durable, record, session)
         analyzer = RealAnalyzerAdapter(access_token="")
         docker_service = RealDockerTesterAdapter(
             docker_tester_url=settings.DOCKER_TESTER_URL or "http://localhost:8001",
@@ -1363,7 +1364,7 @@ async def cancel_deployment(
         await event_broker.publish(deployment_id, "CANCELLED", {"state": cancelled.state})
         return {"deployment_id": cancelled.id, "state": cancelled.state}
 
-    deployment = get_owned_deployment(deployment_id, session, store)
+    deployment = await asyncio.to_thread(get_owned_deployment, deployment_id, session, store)
     if deployment.state not in IN_FLIGHT_STATES:
         raise HTTPException(status_code=409, detail="Only in-flight deployments can be cancelled")
     try:
@@ -1390,7 +1391,7 @@ async def approve_deployment(
 
     record = deployment_store.get(deployment_id)
     if record is not None:
-        _require_owned_durable(record, session)
+        await asyncio.to_thread(_require_owned_durable, record, session)
         cur_state = record.state.value if isinstance(record.state, Enum) else str(record.state)
         if cur_state != DeploymentState.AWAITING_APPROVAL.value and body is not None and body.approver:
             if record.state in (
@@ -1460,7 +1461,7 @@ async def approve_deployment(
                 await event_broker.publish(deployment_id, "COMPLETED", {"state": DurableDeploymentState.RUNNING})
             return {"deployment_id": record.id, "state": DurableDeploymentState.DEPLOYING}
 
-    deployment = get_owned_deployment(deployment_id, session, store)
+    deployment = await asyncio.to_thread(get_owned_deployment, deployment_id, session, store)
     if deployment.state == DeploymentState.AWAITING_APPROVAL:
         _verify_repairs_fingerprint(deployment, body, jobs)
     try:

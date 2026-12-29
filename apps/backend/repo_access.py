@@ -3,6 +3,9 @@
 An installation token can read every repository the GitHub App was given, so in an organisation it
 sees more than most members do. Before a repository is listed, analysed or deployed, GitHub is asked
 what this person may do with it. Anything other than a clear "yes" from GitHub counts as "no".
+
+Apps made from an organisation's repository are shared with the members who may read it
+(``may_use_app``). There, when GitHub can't answer, the person who deployed the app keeps access.
 """
 
 from __future__ import annotations
@@ -13,6 +16,7 @@ import re
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 
@@ -24,6 +28,8 @@ from github_auth import GitHubError
 logger = logging.getLogger("agentcloud.backend.repo_access")
 
 CACHE_SECONDS = 300
+RETRY_SECONDS = 30  # after GitHub couldn't answer
+TIMEOUT_SECONDS = 10.0
 MAX_CACHE_ENTRIES = 20_000
 MAX_PARALLEL_CHECKS = 8
 _READ_LEVELS = frozenset({"read", "triage", "write", "maintain", "admin"})
@@ -57,11 +63,11 @@ def _cache_get(key: tuple) -> Any:
         return value if expires > time.monotonic() else None
 
 
-def _cache_put(key: tuple, value: Any) -> None:
+def _cache_put(key: tuple, value: Any, seconds: float = CACHE_SECONDS) -> None:
     with _cache_lock:
         if len(_cache) >= MAX_CACHE_ENTRIES:
             _cache.clear()
-        _cache[key] = (value, time.monotonic() + CACHE_SECONDS)
+        _cache[key] = (value, time.monotonic() + seconds)
 
 
 def github_identity(session: Any, installation_id: int, db: Any = None) -> GitHubIdentity | None:
@@ -102,7 +108,7 @@ def _login_for(github_user_id: int, token: str) -> str:
     login = _cache_get(key)
     if login is None:
         url = f"{settings.GITHUB_API_URL}/user/{github_user_id}"
-        user = github_auth._call("GET", url, headers=github_auth._headers(token)).json()
+        user = github_auth._call("GET", url, headers=github_auth._headers(token), timeout=TIMEOUT_SECONDS).json()
         if int(user.get("id") or 0) != github_user_id or not user.get("login"):
             raise GitHubError("GitHub returned a different account")
         login = str(user["login"])
@@ -122,7 +128,7 @@ def _can_read(repo: dict[str, Any], identity: GitHubIdentity | None, installatio
     if allowed is None:
         login = _login_for(identity.github_user_id, token)
         url = f"{settings.GITHUB_API_URL}/repos/{repo['full_name']}/collaborators/{login}/permission"
-        data = github_auth._call("GET", url, headers=github_auth._headers(token)).json()
+        data = github_auth._call("GET", url, headers=github_auth._headers(token), timeout=TIMEOUT_SECONDS).json()
         same_person = int((data.get("user") or {}).get("id") or 0) == identity.github_user_id
         allowed = same_person and data.get("permission") in _READ_LEVELS
         _cache_put(key, allowed)
@@ -179,3 +185,80 @@ async def resolve_repository(
     if not await can_read(session, installation_id, repo, db):
         raise RepositoryNotAccessible
     return github_auth.format_repository(repo)
+
+
+def app_repositories(record: Any) -> list[str | int]:
+    """The repositories an app is made of, from its stored ``repository`` record."""
+    if not isinstance(record, dict):
+        return [""]
+    parts = [record]
+    if isinstance(record.get("frontend_repository"), dict):
+        parts.append(record["frontend_repository"])
+    return [str(part.get("full_name") or "") for part in parts]
+
+
+def _stored_repository(installation_id: int, ref: str | int, token: str) -> dict[str, Any]:
+    key = ("meta", installation_id, ref)
+    repo = _cache_get(key)
+    if repo is None:
+        if isinstance(ref, int):
+            path = f"/repositories/{ref}"
+        elif _FULL_NAME_RE.fullmatch(ref) and ref.split("/")[-1] not in {".", ".."}:
+            path = f"/repos/{ref}"
+        else:
+            raise GitHubError("not a repository name")
+        url = f"{settings.GITHUB_API_URL}{path}"
+        data = github_auth._call("GET", url, headers=github_auth._headers(token), timeout=TIMEOUT_SECONDS).json()
+        repo = {k: data[k] for k in ("id", "full_name", "private")}
+        _cache_put(key, repo)
+    return repo
+
+
+def _may_read_stored(identity: GitHubIdentity, installation_id: int, ref: str | int) -> bool | None:
+    """GitHub's answer, or None when there is none (GitHub is down, or the repository is gone)."""
+    failed = ("failed", installation_id, identity.github_user_id, ref)
+    if _cache_get(failed):
+        return None
+    try:
+        token_key = ("token", installation_id)
+        token = _cache_get(token_key)
+        if token is None:
+            token = github_auth.fetch_installation_token(installation_id, timeout=TIMEOUT_SECONDS)["token"]
+            _cache_put(token_key, token)
+        return _can_read(_stored_repository(installation_id, ref, token), identity, installation_id, token)
+    except Exception as exc:
+        logger.warning("app access check failed for installation %s: %s", installation_id, type(exc).__name__)
+        _cache_put(failed, True, RETRY_SECONDS)
+        return None
+
+
+def may_use_app(
+    session: Any, installation_id: int, repositories: list[str | int], *, deployed_it: bool, db: Any = None
+) -> bool:
+    """May this person use an app shared through an installation? Call it for linked members only.
+
+    It can wait for GitHub, so async code must run it in a thread.
+    """
+    identity = github_identity(session, installation_id, db)
+    if identity is None:
+        return deployed_it
+    if identity.account_id is not None and identity.account_id == identity.github_user_id:
+        return True  # the person's own GitHub account
+    answers = [_may_read_stored(identity, int(installation_id), ref) for ref in dict.fromkeys(repositories)]
+    if any(answer is False for answer in answers):
+        return False
+    return deployed_it or (bool(answers) and all(answers))
+
+
+def prepare(session: Any, apps: list[tuple[int, list[str | int]]], db: Any = None) -> None:
+    """Ask GitHub about many apps at once, so that checking them one by one afterwards is quick."""
+    identities = {inst: github_identity(session, inst, db) for inst in {int(i) for i, _ in apps}}
+    questions = {
+        (identities[int(inst)], int(inst), ref)
+        for inst, refs in apps
+        for ref in refs
+        if (who := identities[int(inst)]) is not None and who.account_id != who.github_user_id
+    }
+    if questions:
+        with ThreadPoolExecutor(MAX_PARALLEL_CHECKS) as pool:
+            list(pool.map(lambda q: _may_read_stored(*q), questions))

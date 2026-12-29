@@ -34,8 +34,9 @@ def _headers(token: str, scheme: str = "Bearer") -> dict[str, str]:
 
 
 def _call(method: str, url: str, **kwargs: Any) -> requests.Response:
+    kwargs.setdefault("timeout", 30.0)
     try:
-        res = requests.request(method, url, timeout=30.0, **kwargs)
+        res = requests.request(method, url, **kwargs)
     except requests.RequestException as e:
         raise GitHubError(f"GitHub request failed: {type(e).__name__}") from e
     if res.status_code >= 400:
@@ -48,15 +49,15 @@ def _call(method: str, url: str, **kwargs: Any) -> requests.Response:
 # App / installation auth
 # ---------------------------------------------------------------------------
 
+def fetch_installation_token(installation_id: int, **kwargs: Any) -> dict:
+    url = f"{settings.GITHUB_API_URL}/app/installations/{installation_id}/access_tokens"
+    return _call("POST", url, headers=_headers(generate_app_jwt()), **kwargs).json()
+
+
 async def get_installation_token(
     installation_id: int,
 ) -> dict:
-    url = f"{settings.GITHUB_API_URL}/app/installations/{installation_id}/access_tokens"
-
-    def _fetch():
-        return _call("POST", url, headers=_headers(generate_app_jwt())).json()
-
-    return await asyncio.to_thread(_fetch)
+    return await asyncio.to_thread(fetch_installation_token, installation_id)
 
 
 async def get_installation_repositories(

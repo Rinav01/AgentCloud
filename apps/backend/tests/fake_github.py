@@ -28,6 +28,7 @@ class FakeGitHub:
         self.users: dict[int, str] = {}
         self.permissions: dict[tuple[str, str], str] = {}
         self.broken_paths: set[str] = set()
+        self.down = False
         self.calls: list[str] = []
         self.tokens_minted: list[int] = []
 
@@ -40,6 +41,11 @@ class FakeGitHub:
         }
 
     async def token(self, installation_id):
+        return self.sync_token(installation_id)
+
+    def sync_token(self, installation_id, **kwargs):
+        if self.down:
+            raise GitHubError("GitHub request failed: ConnectTimeout")
         self.tokens_minted.append(installation_id)
         return {"token": f"ghs_{installation_id}", "expires_at": "2099-01-01T00:00:00Z"}
 
@@ -47,7 +53,7 @@ class FakeGitHub:
         path = url.removeprefix(settings.GITHUB_API_URL)
         self.calls.append(path)
         installation = int((headers or {})["Authorization"].rsplit("_", 1)[1])
-        if path in self.broken_paths:
+        if self.down or path in self.broken_paths:
             raise GitHubError("GitHub request failed: ConnectTimeout")
         if path == "/installation/repositories":
             return _Response({"repositories": self.repos.get(installation, [])})
@@ -55,6 +61,10 @@ class FakeGitHub:
             user_id = int(path.split("/")[2])
             if user_id in self.users:
                 return _Response({"id": user_id, "login": self.users[user_id]})
+        elif path.startswith("/repositories/"):
+            repo = next((r for r in self.repos.get(installation, []) if r["id"] == int(path.split("/")[2])), None)
+            if repo:
+                return _Response(repo)
         elif path.startswith("/repos/"):
             owner, name, *rest = path.removeprefix("/repos/").split("/")
             full_name = f"{owner}/{name}"
@@ -75,6 +85,7 @@ class FakeGitHub:
         return [
             patch("github_auth._call", self.call),
             patch("github_auth.get_installation_token", self.token),
+            patch("github_auth.fetch_installation_token", self.sync_token),
             patch("deployment_routes.get_installation_token", self.token),
             patch("main.get_installation_token", self.token),
         ]

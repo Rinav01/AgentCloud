@@ -26,6 +26,8 @@ from github_linking import (  # noqa: E402
 from main import app  # noqa: E402
 from models.github_connection import GitHubConnection  # noqa: E402
 from models.user import User  # noqa: E402
+import repo_access  # noqa: E402
+from tests.fake_github import FakeGitHub  # noqa: E402
 from session_auth import accessible_owner_keys, owns_deployment  # noqa: E402
 from deployment_store_sql import PostgresDeploymentStore  # noqa: E402
 from stores import SessionRecord  # noqa: E402
@@ -131,7 +133,14 @@ def test_forged_installation_id_rejected_by_callback(tmp_path, monkeypatch):
         assert rows == []
 
 
-def test_org_multi_user_shared_installation_and_cross_user_isolation(tmp_path):
+def test_org_multi_user_shared_installation_and_cross_user_isolation(tmp_path, monkeypatch):
+    fake = FakeGitHub()  # both colleagues may read the private repository
+    fake.repos[163588437] = [fake.repo(5001, "acme-org/paypal")]
+    fake.users = {101: "alice", 102: "bob"}
+    fake.permissions = {("acme-org/paypal", "alice"): "admin", ("acme-org/paypal", "bob"): "read"}
+    monkeypatch.setattr("github_auth._call", fake.call)
+    monkeypatch.setattr("github_auth.fetch_installation_token", fake.sync_token)
+    repo_access.clear_cache()
     db = _TestDB(tmp_path)
     u_alice = uuid.uuid4()
     u_bob = uuid.uuid4()
