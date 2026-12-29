@@ -282,7 +282,7 @@ const STATE_MAP: Record<DeploymentState, DeploymentStateDescriptor> = {
     headline: "Sandbox verification passed — promoting to production",
     explanation:
       "All checks passed. Getting ready to switch visitors to the new version without downtime.",
-    badgeLabel: "Verified",
+    badgeLabel: "Test passed, still deploying",
     accent: "emerald",
     scene: "gatekeeper-seal",
     isTerminal: false,

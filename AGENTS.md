@@ -27,3 +27,8 @@ Before performing any file search or codebase exploration in a task:
 ### 4. Hygiene
 - `repomix-tree.txt` respects `.gitignore` and `.repomixignore` (automatically excluding secrets, caches, build outputs, and agent skill bundles).
 - Never commit `repomix-tree.txt` or any `repomix-output.*` files (they are gitignored).
+
+# Production App Links
+
+Never change the production link format `https://<slug>.kiitroboticsociety.in`, its domain or its URL settings.
+The local dev stack uses `http://<slug>.localhost:18081`; say so when sharing a dev link, since it is not a production link.

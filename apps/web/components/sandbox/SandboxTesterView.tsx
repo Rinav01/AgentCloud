@@ -226,6 +226,11 @@ export default function SandboxTesterView({
                 <span className="rounded-full border border-blue-500/30 bg-blue-500/10 px-2.5 py-0.5 font-mono text-xs text-blue-300">
                   Isolated test build
                 </span>
+                {["PASSED", "DEPLOYING", "HEALTH_CHECKING"].includes(pipelineState) && (
+                  <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 font-mono text-xs text-amber-300">
+                    Test passed, still deploying
+                  </span>
+                )}
                 <span className="rounded-full border border-line bg-canvas px-2.5 py-0.5 font-mono text-xs text-zinc-300 tabular-nums">
                   {result.port || activePort ? `Port ${result.port || activePort}` : "Port not reported"}
                 </span>
