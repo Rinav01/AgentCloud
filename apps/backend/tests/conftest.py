@@ -8,6 +8,7 @@ import tempfile
 os.environ.setdefault("AGENTCLOUD_TEST_MODE", "1")
 os.environ.setdefault("APPS_DOMAIN", "apps.example.com")  # URL config has no defaults
 os.environ.setdefault("APPS_SCHEME", "https")
+os.environ.setdefault("CONTROL_PLANE_HOST", "agentcloud.example.com")  # empty makes "https://", which httpx2 refuses
 # Tests run as production-like by default even when the developer's .env describes a dev stack
 # (config.py loads .env with override=False, so an explicit empty value wins).
 os.environ["AGENTCLOUD_INSTANCE"] = ""
