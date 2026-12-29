@@ -386,8 +386,25 @@ export function useDeploymentStream(
         error: null,
         sessionClosed: false,
       });
+    } else if (
+      prevInit !== initialState &&
+      !isTerminalDeploymentState(prevInit) &&
+      isTerminalDeploymentState(initialState)
+    ) {
+      // The saved record finished before the stream said so, and the stream is about to close.
+      // Drop its last step, or it keeps overriding the final state on screen.
+      patchDeployment(deploymentId, { state: initialState });
+      setConnectionStatus(deploymentId, "disconnected");
+      // The closing stream may not have delivered the last log lines either.
+      deploymentsApi
+        .getLogs(deploymentId, 500)
+        .then((text) => {
+          if (typeof text !== "string") return;
+          mergeHistoricalLogs(deploymentId, text.split("\n").map((ln) => ln.trimEnd()).filter(Boolean));
+        })
+        .catch(() => {});
     }
-  }, [deploymentId, initialState, shouldAutoConnect, initDeployment, patchDeployment]);
+  }, [deploymentId, initialState, shouldAutoConnect, initDeployment, patchDeployment, setConnectionStatus, mergeHistoricalLogs]);
 
   // Reset connection refs when deploymentId changes
   useEffect(() => {

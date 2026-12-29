@@ -37,7 +37,7 @@ const STATE_CONFIG: Record<string, StateStyleConfig> = {
     pulsing: false,
   },
   PASSED: {
-    label: "PASSED",
+    label: "TEST PASSED, STILL DEPLOYING",
     badgeClass: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
     dotClass: "bg-emerald-400",
     pulsing: false,
