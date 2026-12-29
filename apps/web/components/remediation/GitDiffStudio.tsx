@@ -18,6 +18,8 @@ import {
   useMotionEngine,
 } from "@/lib/motion-engine";
 import { useToast } from "@/components/ui/ToastProvider";
+import { downloadFile } from "@/lib/downloadFile";
+import { buildPatch } from "@/lib/remediation/buildPatch";
 
 interface GitDiffStudioProps {
   changes: RemediationChangeFile[];
@@ -53,19 +55,19 @@ export default function GitDiffStudio({
   };
 
   const handleDownloadPatch = () => {
-    const fullPatch = changes
-      .map(
-        (c) =>
-          `--- a/${c.file_path}\n+++ b/${c.file_path}\n${c.diff}`
-      )
-      .join("\n\n");
-    const blob = new Blob([fullPatch], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "remediation.patch";
-    a.click();
-    URL.revokeObjectURL(url);
+    const { patch, skipped } = buildPatch(changes);
+    if (!patch) {
+      toast({ tone: "error", title: "Nothing to download", description: "These changes can't be saved as a patch file." });
+      return;
+    }
+    downloadFile("agentcloud-fix.patch", patch, "text/plain;charset=utf-8");
+    toast({
+      tone: skipped.length ? "warning" : "success",
+      title: "Fix downloaded",
+      description: skipped.length
+        ? `Not included, change by hand: ${skipped.join(", ")}`
+        : "In your repository, run: git apply agentcloud-fix.patch",
+    });
   };
 
   // For split view: separate deletions/context on left, additions/context on right
@@ -171,7 +173,7 @@ export default function GitDiffStudio({
             className="inline-flex h-7 items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 text-xs text-zinc-300 transition-colors hover:border-zinc-700 hover:text-white"
           >
             <Download className="h-3 w-3 text-zinc-400" />
-            <span>Download .patch</span>
+            <span>Download fix</span>
           </button>
 
           {onOpenPr && changes.length > 0 && (

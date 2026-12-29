@@ -180,6 +180,7 @@ export const authApi = {
     username?: string;
     email?: string;
     password?: string;
+    current_password?: string;
   }): Promise<UserResponse> => {
     const res = await apiRequest<UserResponse>("/api/users/me", {
       method: "PATCH",

@@ -31,7 +31,7 @@ logger = logging.getLogger("agentcloud.backend.alerting")
 # Sweeps run every minute; without a longer cooldown one unhealthy app would send an email a minute.
 _ALERT_COOLDOWN_SECONDS = 1800.0
 _SWEEP_INTERVAL_SECONDS = 60
-_METRIC_RETENTION = timedelta(days=7)
+_RETENTION = timedelta(days=7)
 _last_alert_at: dict[tuple[str, str], float] = {}
 
 
@@ -320,18 +320,29 @@ def run_scheduled_alert_sweep(
             report["errors"] += 1
             logger.warning("Scheduled alert sweep failed for '%s': %s", dep.id, exc)
 
-    _purge_old_metric_samples(database)
+    _purge_old_records(database)
     return report
 
 
-def _purge_old_metric_samples(database=None) -> None:
-    """Every sweep adds a row per app, so drop the ones past retention."""
+def _purge_old_records(database=None) -> None:
+    """Drop usage samples and alerts past the retention period that the legal page promises."""
+    cutoff = datetime.now(timezone.utc) - _RETENTION
     try:
         with (database or get_database()).session() as s:
-            s.execute(delete(MetricSample).where(MetricSample.recorded_at < datetime.now(timezone.utc) - _METRIC_RETENTION))
+            s.execute(delete(MetricSample).where(MetricSample.recorded_at < cutoff))
+            s.execute(delete(AlertEvent).where(AlertEvent.created_at < cutoff))
             s.commit()
     except Exception as exc:
-        logger.warning("Metric sample cleanup failed: %s", exc)
+        logger.warning("Metric and alert cleanup failed: %s", exc)
+
+
+def delete_app_records(deployment_id: str, database=None) -> None:
+    """Remove the usage, alert and AI usage records of one deleted app."""
+    with (database or get_database()).session() as s:
+        s.execute(delete(MetricSample).where(MetricSample.target_id == deployment_id))
+        s.execute(delete(AlertEvent).where(AlertEvent.target_id == deployment_id))
+        s.execute(delete(LlmUsageLog).where(LlmUsageLog.deployment_id == deployment_id))
+        s.commit()
 
 
 async def periodic_alert_loop(interval_seconds: int = _SWEEP_INTERVAL_SECONDS) -> None:

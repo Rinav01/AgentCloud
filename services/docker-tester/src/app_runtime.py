@@ -17,6 +17,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Iterator, Literal
 
+import docker.errors
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from sandbox.config import parse_memory_to_bytes
@@ -579,27 +580,22 @@ class DatabaseProvisioner:
     def cleanup(self, deployment_id: str) -> dict[str, Any]:
         """Permanently delete the database, data included. Only for deleting a deployment."""
         container_name, network_name, volume_name = self.resource_names(deployment_id)
-        removed_container = removed_volume = removed_network = False
-        try:
-            self.client.containers.get(container_name).remove(force=True)
-            removed_container = True
-        except Exception:
-            pass
-        try:
-            self.client.networks.get(network_name).remove()
-            removed_network = True
-        except Exception:
-            pass
-        try:
-            self.client.volumes.get(volume_name).remove(force=True)
-            removed_volume = True
-        except Exception:
-            pass
-        return {
-            "removed_container": removed_container,
-            "removed_network": removed_network,
-            "removed_volume": removed_volume,
-        }
+        report: dict[str, Any] = {"failed": []}
+        for kind, name, find, options in (
+            ("container", container_name, self.client.containers.get, {"force": True}),
+            ("network", network_name, self.client.networks.get, {}),
+            ("volume", volume_name, self.client.volumes.get, {"force": True}),
+        ):
+            report[f"removed_{kind}"] = False
+            try:
+                find(name).remove(**options)
+                report[f"removed_{kind}"] = True
+            except docker.errors.NotFound:
+                pass
+            except Exception as exc:
+                logger.warning("could not remove database %s %s: %s", kind, name, exc)
+                report["failed"].append(kind)
+        return report
 
 
 def _db_probe_failure_detail(host: str, port: int, masked_url: str, err_detail: str) -> tuple[str, str]:
@@ -1379,7 +1375,7 @@ class AppDeployer:
             tenant_nets = [n for n in nets if n.startswith(instance.tenant_network_prefix())]
         except LookupError:
             container = None
-        self._remove_container(instance.app_container_name(slug))
+        gone = self._remove_container(instance.app_container_name(slug))
         self._sync_app_router("delete", slug)
         for net_name in tenant_nets:
             self._cleanup_tenant_network_if_unused(net_name)
@@ -1388,7 +1384,7 @@ class AppDeployer:
                 self.client.images.remove(image, force=True)
             except Exception:
                 pass
-        return {"slug": slug, "removed": container is not None}
+        return {"slug": slug, "removed": container is not None and gone, "failed": not gone}
 
     def logs(self, slug: str, tail: int = 200) -> str:
         return self._get(slug).logs(tail=max(1, min(tail, 5000)), timestamps=True).decode("utf-8", errors="replace")
@@ -1452,11 +1448,16 @@ class AppDeployer:
         except Exception as exc:
             raise LookupError(f"App '{slug}' not found") from exc
 
-    def _remove_container(self, name: str) -> None:
+    def _remove_container(self, name: str) -> bool:
+        """Whether the container is gone afterwards."""
         try:
             self.client.containers.get(name).remove(force=True)
-        except Exception:
+        except docker.errors.NotFound:
             pass
+        except Exception as exc:
+            logger.warning("could not remove container %s: %s", name, exc)
+            return False
+        return True
 
 
 def reconcile_orphans(client: Any, workspace_root: str | None) -> dict[str, Any]:

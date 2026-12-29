@@ -124,7 +124,7 @@ export function NotificationsPopover({
                   )}
                 </div>
                 {n.body && (
-                  <p className="text-[11px] leading-relaxed text-zinc-400">
+                  <p className="whitespace-pre-line break-words text-[11px] leading-relaxed text-zinc-400">
                     {n.body}
                   </p>
                 )}

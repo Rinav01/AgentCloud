@@ -68,6 +68,7 @@ const quickJumpCommands = [
   { label: "Platform Health & Status", href: "/status", category: "Platform", icon: Activity },
   { label: "About AgentCloud", href: "/about", category: "Platform", icon: BookOpen },
   { label: "Privacy & Legal", href: "/legal", category: "Platform", icon: ShieldCheck },
+  { label: "Report abuse", href: "/report-abuse", category: "Platform", icon: ShieldCheck },
   { label: "Account Profile & Settings", href: "/profile", category: "Account", icon: User, authOnly: true },
   { label: "Account Sign In", href: "/login", category: "Account", icon: User, guestOnly: true },
 ];

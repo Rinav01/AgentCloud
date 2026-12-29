@@ -63,6 +63,53 @@ def create_notification(
         return None
 
 
+# The user did these themselves, so there is nothing to tell them.
+_OWN_ACTIONS = ("Deployment cancelled by user", "Remediation rejected by user")
+
+
+def notify_state_change(database: Any, deployment: Any, previous: Any, target: Any, error: str | None = None) -> None:
+    """Tell the person who started a deployment that it is live, failed, or waits for them.
+
+    Called by the deployment store after each saved state change, so once per change. Never raises.
+    """
+    try:
+        owner = str(getattr(deployment, "owner_key", "") or "")
+        if not owner.startswith("user:"):
+            return
+        before, now = str(getattr(previous, "value", previous)), str(getattr(target, "value", target))
+        repository = getattr(deployment, "repository", None) or {}
+        name = str(repository.get("name") or getattr(deployment, "slug", "") or "Your app")
+        page = f"/projects/{deployment.id}"
+        if now in {"LIVE", "RUNNING"}:
+            if before in {"LIVE", "RUNNING", "STOPPED"}:
+                return  # started again by hand, not a new deployment
+            message = ("success", f"{name} is live", "The deployment finished and the app is running.", f"{page}/live")
+        elif now in {"FAILED", "ERROR"}:
+            if error in _OWN_ACTIONS:
+                return
+            lines = (error or "").strip().splitlines()
+            reason = lines[0][:300] if lines else "Open the deployment to see what went wrong."
+            message = ("error", f"{name} failed to deploy", reason, page)
+        elif now == "AWAITING_APPROVAL":
+            message = (
+                "warning", f"{name} needs your approval",
+                "The AI prepared a fix. Review it to continue; it expires after 24 hours.", f"{page}/fixes",
+            )
+        elif now == "AWAITING_SECRETS":
+            message = (
+                "warning", f"{name} needs settings",
+                "Add the missing secret values to continue; it expires after 24 hours.", page,
+            )
+        else:
+            return
+        kind, title, body, href = message
+        create_notification(
+            database, user_id=owner.removeprefix("user:"), kind=kind, title=title, body=body, href=href
+        )
+    except Exception:
+        logger.warning("could not notify about a state change", exc_info=True)
+
+
 def list_notifications(database: Any, user_id: str, limit: int = 50) -> dict[str, Any]:
     """Return recent notifications and unread count scoped strictly to ``user_id``."""
     try:

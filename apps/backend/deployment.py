@@ -1791,18 +1791,27 @@ class DeploymentOrchestrator:
             commit_sha=None,
         )
 
-    async def destroy(self, deployment_id: str) -> None:
+    async def destroy(self, deployment_id: str, *, strict: bool = False) -> None:
+        """Remove an app and everything it owns.
+
+        With ``strict``, anything left behind raises before the records are deleted, so the app
+        can still be found and removed later.
+        """
         deployment = self.store.get(deployment_id)
         if deployment is None:
             return
-        await self._cleanup(deployment_id)
-        cleanup_db_fn = getattr(self.services, "cleanup_database", None)
-        if cleanup_db_fn is not None:
-            try:
-                await cleanup_db_fn(deployment)
-            except Exception:
-                pass
-        await self.services.remove_app(deployment)
+        if strict:
+            await self.services.cleanup(deployment)
+            await self.services.remove_app_strict(deployment)
+        else:
+            await self._cleanup(deployment_id)
+            cleanup_db_fn = getattr(self.services, "cleanup_database", None)
+            if cleanup_db_fn is not None:
+                try:
+                    await cleanup_db_fn(deployment)
+                except Exception:
+                    pass
+            await self.services.remove_app(deployment)
         self.secrets.delete_all(deployment_id)
         delete_jobs = getattr(self.remediation_jobs, "delete_for", None)
         if delete_jobs:

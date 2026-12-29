@@ -2139,19 +2139,30 @@ async def teardown_deployment_by_id(
     orchestrator: DeploymentOrchestrator,
     *,
     is_durable: bool = True,
+    strict: bool = False,
 ) -> None:
-    """Stop demo process, tear down containers/sandboxes/DBs/secrets, and remove deployment records."""
+    """Stop demo process, tear down containers/sandboxes/DBs/secrets, and remove deployment records.
+
+    ``strict`` raises 502 if anything could not be removed, instead of deleting the records anyway.
+    """
+    from services.alerting import delete_app_records
     from demo_runtime import stop_demo_process
     from slugs import slug_registry
 
     stop_demo_process(deployment_id)
     dep_obj = orchestrator.store.get(deployment_id)
     try:
-        await orchestrator.destroy(deployment_id)
+        if strict:
+            await orchestrator.destroy(deployment_id, strict=True)
+        else:
+            await orchestrator.destroy(deployment_id)
     except DockerTesterError:
         logger.exception("delete failed", extra={"deployment_id": deployment_id})
         raise HTTPException(status_code=502, detail="Could not remove the app container; try again")
     except Exception:
+        if strict:
+            logger.exception("delete failed", extra={"deployment_id": deployment_id})
+            raise HTTPException(status_code=502, detail="Could not remove everything the app uses; try again")
         if not is_durable:
             raise
         if dep_obj is not None:
@@ -2169,6 +2180,10 @@ async def teardown_deployment_by_id(
         deployment_store.delete(deployment_id)
     except Exception:
         pass
+    try:
+        await asyncio.to_thread(delete_app_records, deployment_id)
+    except Exception:
+        logger.warning("could not remove usage records", extra={"deployment_id": deployment_id}, exc_info=True)
     if slug:
         slug_registry.mark_deleted(slug)
 

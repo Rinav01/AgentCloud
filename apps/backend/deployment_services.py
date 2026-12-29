@@ -2265,6 +2265,18 @@ class AgentCloudDeploymentServices:
                 pass
         return res
 
+    async def remove_app_strict(self, deployment: Deployment) -> None:
+        """Remove the app containers and then the database; raise if any of it is still there."""
+        for slug in filter(None, (deployment.slug, (deployment.deployment_result or {}).get("backend_slug"))):
+            if (await asyncio.to_thread(self.client.remove_app, slug)).get("failed"):
+                raise RuntimeError("Could not remove the app container")
+        _DB_NETWORKS.pop(deployment.id, None)
+        # After the app: Docker refuses to remove a network that a container still uses.
+        report = await asyncio.to_thread(self.client.cleanup_database, deployment.id)
+        left = [kind for kind in report.get("failed", []) if kind != "network"]
+        if left:
+            raise RuntimeError(f"Could not remove the database {' and '.join(left)}")
+
     @staticmethod
     def _sandbox(deployment: Deployment) -> str:
         if not deployment.sandbox_id:

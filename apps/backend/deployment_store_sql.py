@@ -16,6 +16,7 @@ from db import Database
 from db_models import AppSecretRow, DeploymentEventRow, DeploymentRow, RemediationJobRow
 from deployment import ALLOWED_TRANSITIONS, Deployment, DeploymentState, InvalidStateTransition, make_slug
 from events import publish_deployment_event
+from notifications import notify_state_change
 from stores import as_utc
 
 _MUTABLE_FIELDS = {
@@ -251,4 +252,5 @@ class PostgresDeploymentStore:
             "error": error,
             "timestamp": deployment.updated_at.isoformat(),
         })
+        notify_state_change(self.db, deployment, current, target, error)
         return deployment
