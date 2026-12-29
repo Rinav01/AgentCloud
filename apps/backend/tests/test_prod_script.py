@@ -10,14 +10,14 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
-CHANGES = (["deploy"], ["restart"], ["restart-router"], ["auto-deploy", "on"])
-READS = (["check"], ["logs"], ["status"], ["auto-deploy", "off"], ["alert-test"])
+CHANGES = (["deploy"], ["restart"], ["backup", "on"], ["backup", "now"], ["restart-router"], ["auto-deploy", "on"])
+READS = (["check"], ["logs"], ["status"], ["auto-deploy", "off"], ["alert-test"], ["backup", "list"])
 
 
 @pytest.fixture
 def prod(tmp_path):
     repo, fakes, calls = tmp_path / "repo", tmp_path / "bin", tmp_path / "calls"
-    for name in ("scripts/prod.sh", "scripts/check-prod-target.sh", "scripts/lib/env-files.sh", "shared/env_files.py"):
+    for name in ("scripts/prod.sh", "scripts/check-prod-target.sh", "scripts/lib/env-files.sh", "scripts/lib/running-builds.sh", "shared/env_files.py"):
         (repo / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / name, repo / name)
     (repo / ".env").write_text("")
@@ -29,17 +29,22 @@ def prod(tmp_path):
 
     for name in ("deploy-production", "restart-edge", "install-deploy-timer"):
         script(repo / f"scripts/{name}.sh", f'echo "{name} $*" >> "{calls}"')
+    script(repo / "scripts/backup.sh", f'[ "$1" = age ] || echo "backup $*" >> "{calls}"')
     script(repo / ".venv/bin/python", f'[[ "$1" != *notify.py ]] || {{ echo "notify $2" >> "{calls}"; exit; }}\n'
                                       f'exec "{sys.executable}" "$@"')
     for name in ("curl", "sleep", "git", "ss"):
         script(fakes / name, "")
     script(fakes / "journalctl", f'echo "journalctl $*" >> "{calls}"')
 
-    def run(*args: str, service: Path | str = repo, containers: Path | str = repo, docker_exit: int = 0, **env: str):
+    def run(*args: str, service: Path | str = repo, containers: Path | str = repo, docker_exit: int = 0, builds: str = "0", **env: str):
         calls.write_text("")
         script(fakes / "systemctl", f'case "$*" in *WorkingDirectory*) echo "{service}";; *is-active*) echo active;; '
                                     f'*) echo "systemctl $*" >> "{calls}";; esac')
-        script(fakes / "docker", f'echo "agentcloud-app-router-1|{containers}|{containers}/docker-compose.yml"; exit {docker_exit}')
+        # $builds: one answer per question about running builds; "?" is a database that doesn't answer.
+        (tmp_path / "builds").write_text("\n".join(builds.split()) + "\n")
+        script(fakes / "docker", f'if [[ "$*" == *psql* ]]; then answer=$(head -n 1 "{tmp_path}/builds"); '
+                                 f'sed -i 1d "{tmp_path}/builds"; [ "$answer" != "?" ] || exit 1; echo "$answer"; exit; fi\n'
+                                 f'echo "agentcloud-app-router-1|{containers}|{containers}/docker-compose.yml"; exit {docker_exit}')
         result = subprocess.run(["bash", str(repo / "scripts/prod.sh"), *args], capture_output=True, text=True, timeout=30,
                                 env={"PATH": f"{fakes}:/usr/bin:/bin", "HOME": str(tmp_path), **env})
         return result, calls.read_text()
@@ -71,6 +76,9 @@ def test_changes_need_matching_containers_and_no_override(prod, args):
     (["logs", "website"], "journalctl --user -u agentcloud-frontend -n 100 -f"),
     (["restart", "backend"], "systemctl --user restart agentcloud-backend"),
     (["restart"], "systemctl --user restart agentcloud-backend agentcloud-frontend"),
+    (["restart", "backend", "--now"], "systemctl --user restart agentcloud-backend"),
+    (["backup", "on"], "backup on"),
+    (["backup", "test"], "backup test"),
     (["restart-router"], "restart-edge"),
     (["auto-deploy", "on"], "install-deploy-timer"),
     (["auto-deploy", "off"], "install-deploy-timer --remove"),
@@ -80,6 +88,26 @@ def test_runs_the_right_command_in_the_live_folder(prod, args, expected):
     result, calls = prod(*args)
     assert result.returncode == 0, result.stderr
     assert calls.strip() == expected
+
+
+def test_restart_waits_for_running_builds(prod):
+    result, calls = prod("restart", builds="2 1 0")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.count("waiting:") == 2
+    assert "systemctl --user restart" in calls
+
+
+def test_restart_gives_up_when_builds_never_finish(prod):
+    result, calls = prod("restart", "backend", builds="1 " * 180)
+    assert result.returncode == 1 and "Nothing was restarted" in result.stderr
+    assert calls == ""
+
+
+@pytest.mark.parametrize("args, builds", [(["restart", "--now"], "1"), (["restart", "website"], "1"), (["restart"], "?")], ids=str)
+def test_restart_does_not_wait_when_it_should_not(prod, args, builds):
+    result, calls = prod(*args, builds=builds)
+    assert result.returncode == 0, result.stderr
+    assert "waiting:" not in result.stdout and "systemctl --user restart" in calls
 
 
 @pytest.mark.parametrize("address, warns", [("127.0.0.1:3000", False), ("0.0.0.0:3000", True), ("*:8000", True), ("0.0.0.0:22", False)])
@@ -95,6 +123,6 @@ def test_status_and_logs_work_when_docker_is_down(prod):
 
 
 def test_unknown_commands_change_nothing(prod):
-    for args in ([], ["nonsense"], ["restart", "postgres"], ["auto-deploy"]):
+    for args in ([], ["nonsense"], ["restart", "postgres"], ["restart", "backend", "website"], ["auto-deploy"], ["backup"], ["backup", "nightly"]):
         result, calls = prod(*args)
         assert result.returncode != 0 and calls == ""

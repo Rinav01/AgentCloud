@@ -170,13 +170,8 @@ source "$ROOT/scripts/lib/node.sh"
 agentcloud_use_node || die "no usable Node.js; nothing was changed"
 
 pg_user="$(agentcloud_env_get POSTGRES_USER)"; pg_db="$(agentcloud_env_get POSTGRES_DB)"
-# Same states as IN_FLIGHT_STATES in apps/backend/deployment.py (a test compares them). Rows untouched for an
-# hour are abandoned, not running, so they cannot block releases.
-IN_FLIGHT="'QUEUED','REPOSITORIES_UPLOADED','CLONING','INSTALLING','SCANNING','CONFIGURATION_READY','REMEDIATING','BUILDING','TESTING','PASSED','DEPLOYING','HEALTH_CHECKING'"
-running_builds() {
-  docker exec agentcloud-postgres-1 psql -U "${pg_user:-agentcloud}" -d "${pg_db:-agentcloud}" -Atc \
-    "select count(*) from deployments where state in ($IN_FLIGHT) and updated_at > now() - interval '1 hour'"
-}
+# shellcheck source=lib/running-builds.sh
+source "$ROOT/scripts/lib/running-builds.sh"
 missing_units() {
   local s
   for s in agentcloud-backend agentcloud-frontend; do [ -f "$UNIT_DIR/$s.service" ] || echo "$s"; done

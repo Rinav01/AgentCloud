@@ -64,11 +64,40 @@ scripts/install-frontend-service.sh   # builds and restarts the website with tha
 
 These are the direct commands because an older version may not have `scripts/prod.sh`. When `main` is fixed, `scripts/prod.sh deploy` puts the folder back on `main`; if the script is missing, use `scripts/deploy-production.sh`. Then turn automatic deploys on again with `scripts/prod.sh auto-deploy on`.
 
-Restore a backup only if data was damaged, and talk to the team first: it replaces everything saved since that backup.
+If data was damaged, see [Restore](#restore).
+
+## Backups
+
+`scripts/prod.sh backup on` saves every database at 03:15 each night to `~/agentcloud-backups/nightly/`: AgentCloud's own, and those AgentCloud made for apps. `scripts/prod.sh status` shows how old the newest one is. Releases also save the main database first.
+
+- **Databases someone made by hand** are only included if you list their containers in `.env`, for example `BACKUP_EXTRA_CONTAINERS=paypal-db`.
+- Backups are kept for 14 days. Change this with `BACKUP_KEEP_DAYS`.
+- A stopped database is skipped, and its last backup is kept.
+- Run `scripts/prod.sh backup test` once a month. It restores the newest backup into a temporary container, without touching live data.
+
+**What this doesn't protect against:** the backups are on the same disk as the site, so if the disk or the server fails, both are lost.
+
+**Keep `SECRETS_ENCRYPTION_KEY` in the team's password manager.** It isn't in the backups, and without it the saved secrets in them can't be read.
+
+### Restore
+
+Do this only if data was damaged, and talk to the team first: it replaces everything saved since that backup.
 
 ```bash
-docker exec -i agentcloud-postgres-1 pg_restore --clean --if-exists -U agentcloud -d agentcloud < ~/agentcloud-backups/<file>.dump
+scripts/prod.sh auto-deploy off
+scripts/prod.sh backup now
+systemctl --user stop agentcloud-backend
+docker exec -i agentcloud-postgres-1 pg_restore --clean --if-exists --single-transaction -U agentcloud -d agentcloud < ~/agentcloud-backups/nightly/<file>.dump
+systemctl --user start agentcloud-backend
+scripts/prod.sh status
+scripts/prod.sh auto-deploy on
 ```
+
+With `--single-transaction`, a restore that fails changes nothing. For an app's database, stop the app first, then use its container name (the start of the file name) and its own user and database name.
+
+## Weekly package check
+
+GitHub runs the "Dependency check" workflow every Monday. If it fails, a package has a known security problem: update it on `Rinav`, run the tests and release as usual. It never blocks a release.
 
 ## Logs
 

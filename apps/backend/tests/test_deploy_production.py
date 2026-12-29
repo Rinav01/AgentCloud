@@ -16,7 +16,7 @@ from deployment import IN_FLIGHT_STATES
 ROOT = Path(__file__).resolve().parents[3]
 UNITS = ("agentcloud-backend.service", "agentcloud-frontend.service")
 SHIPPED = [
-    "scripts/deploy-production.sh", "scripts/lib/env-files.sh", "scripts/lib/node.sh", "shared/env_files.py", "scripts/notify.py",
+    "scripts/deploy-production.sh", "scripts/lib/env-files.sh", "scripts/lib/node.sh", "scripts/lib/running-builds.sh", "shared/env_files.py", "scripts/notify.py",
     *(f"infrastructure/systemd/{u}" for u in UNITS),
 ]
 
@@ -144,7 +144,7 @@ def test_waits_for_a_running_build(server):
 
 
 def test_build_states_match_the_backend():
-    script = (ROOT / "scripts/deploy-production.sh").read_text()
+    script = (ROOT / "scripts/lib/running-builds.sh").read_text()
     listed = re.search(r'^IN_FLIGHT="(.*)"$', script, re.M).group(1)
     assert set(re.findall(r"'(\w+)'", listed)) == {state.value for state in IN_FLIGHT_STATES}
 
