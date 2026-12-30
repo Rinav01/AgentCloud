@@ -40,3 +40,22 @@ def test_an_administrator_can_still_open_someone_elses_project(world):  # noqa: 
     client = world.client(root)
     other = next(p for p in client.get("/api/projects?everyone=true").json() if p["name"] == "shop")
     assert client.get(f"/api/projects/{other['id']}").status_code == 200
+
+
+def test_the_users_table_counts_projects_deployed_through_github(world):  # noqa: F811
+    root, asha = _people(world)
+    world.connect(root, 77)
+    world.app(root, "team-app", installation=77, repo_id=3)
+    world.app(root, "team-site", installation=77, repo_id=4, state="FAILED")
+    client = world.client(root)
+
+    rows = {u["name"]: (u["projects"], u["deployments_running"]) for u in client.get("/api/admin/users").json()["users"]}
+    assert rows == {"root": (3, 2), "asha": (1, 1)}
+
+
+def test_the_support_view_lists_the_same_projects_as_the_count(world):  # noqa: F811
+    root, asha = _people(world)
+    world.connect(asha, 77)
+    world.app(asha, "team-app", installation=77, repo_id=3)
+    view = world.client(root).get(f"/api/admin/users/{asha.id}/projects").json()
+    assert {p["name"] for p in view["projects"]} == {"shop", "team-app"}

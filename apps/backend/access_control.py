@@ -145,6 +145,33 @@ async def accessible_projects_async(user: Any, db: Any) -> list[Any]:
     return list(res.scalars().all())
 
 
+async def project_owners_async(db: Any) -> dict[str, str]:
+    """Project id -> id of the person it counts for, for administrators' lists and totals.
+
+    Projects of a GitHub installation have no owner of their own, so they count for
+    whoever started the latest deployment.
+    """
+    from sqlalchemy import select
+
+    try:
+        from apps.backend.models.project import Project
+    except ImportError:
+        from models.project import Project
+    from db_models import DeploymentRow
+
+    starters: dict[str, str | None] = {}
+    deployments = await db.execute(
+        select(DeploymentRow.project_id, DeploymentRow.triggered_by_user_id)
+        .where(DeploymentRow.project_id.is_not(None))
+        .order_by(DeploymentRow.updated_at.desc())
+    )
+    for project_id, starter in deployments.all():
+        starters.setdefault(str(project_id), starter)
+    projects = await db.execute(select(Project.id, Project.user_id))
+    owners = {str(pid): user_id or starters.get(str(pid)) for pid, user_id in projects.all()}
+    return {pid: str(owner) for pid, owner in owners.items() if owner}
+
+
 async def can_access_project_async(user: Any, project: Any, db: Any) -> bool:
     """AsyncSession variant of ``can_access_project``."""
     if getattr(user, "is_superuser", False):
