@@ -108,6 +108,9 @@ export function ProjectInspector({
               <span className="truncate">{project.repo}</span>
             </p>
           )}
+          {project.owner && !project.owner.isMe && (
+            <p className="text-xs text-amber-300">This is {project.owner.name}&apos;s app, not yours.</p>
+          )}
         </div>
 
         <Link

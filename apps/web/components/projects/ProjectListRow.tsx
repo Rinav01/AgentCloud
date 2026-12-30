@@ -199,6 +199,11 @@ export function ProjectListRow({
         <p className="truncate pl-[18px] text-xs text-zinc-400">
           {project.repo || project.description}
         </p>
+        {project.owner && (
+          <p className={`truncate pl-[18px] text-xs ${project.owner.isMe ? "text-zinc-500" : "text-amber-300"}`}>
+            Owner: {project.owner.isMe ? "you" : project.owner.name}
+          </p>
+        )}
       </div>
 
       {/* Column 2: Endpoint */}

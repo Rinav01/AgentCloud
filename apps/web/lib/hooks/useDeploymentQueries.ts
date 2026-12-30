@@ -33,7 +33,9 @@ export function isTerminalDeploymentState(
 
 export const projectKeys = {
   all: ["projects"] as const,
+  /** Also matches the "everyone" list when used to invalidate. */
   list: () => ["projects", "list"] as const,
+  everyone: () => ["projects", "list", "everyone"] as const,
   detail: (id: string) => ["projects", "detail", id] as const,
   preferences: () => ["user", "preferences"] as const,
 };
@@ -290,10 +292,10 @@ export function useDeploymentRemediationQueries(
   };
 }
 
-export function useProjectsListQuery() {
+export function useProjectsListQuery(everyone = false) {
   return useQuery<Project[]>({
-    queryKey: projectKeys.list(),
-    queryFn: ({ signal }) => projectsApi.list(signal),
+    queryKey: everyone ? projectKeys.everyone() : projectKeys.list(),
+    queryFn: ({ signal }) => projectsApi.list(signal, everyone),
     refetchIntervalInBackground: false,
   });
 }
@@ -361,7 +363,7 @@ export function useProjectLifecycleMutations() {
       deploymentId?: string;
     }) => projectsApi.delete(projectId, deploymentId),
     onSuccess: (_data, variables) => {
-      queryClient.setQueryData<Project[]>(projectKeys.list(), (prev) =>
+      queryClient.setQueriesData<Project[]>({ queryKey: projectKeys.list() }, (prev) =>
         prev ? prev.filter((p) => p.id !== variables.projectId) : prev
       );
       void queryClient.invalidateQueries({ queryKey: projectKeys.list() });

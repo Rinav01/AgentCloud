@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -85,8 +85,11 @@ async def create_project(
 async def list_projects(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
+    everyone: Annotated[bool, Query(description="Administrators only: every person's projects")] = False,
 ) -> list[ProjectResponse]:
-    """Retrieve all projects accessible to the authenticated user via access_control."""
+    """The projects this person can use. Administrators get the same list, unless they ask for everyone's."""
+    if everyone and not current_user.is_superuser:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required")
     from access_control import accessible_projects_async
     from db_models import DeploymentRow
 
@@ -100,7 +103,8 @@ async def list_projects(
     except Exception:
         pass
 
-    projects = await accessible_projects_async(current_user, db)
+    viewer = SimpleNamespace(id=current_user.id, is_superuser=everyone)
+    projects = await accessible_projects_async(viewer, db)
     if not projects:
         return []
 
@@ -112,7 +116,7 @@ async def list_projects(
     )
     dep_rows = list(dep_res.scalars().all())
     allowed = await asyncio.to_thread(
-        _may_use_projects, current_user.id, projects, dep_rows, bool(current_user.is_superuser)
+        _may_use_projects, current_user.id, projects, dep_rows, everyone
     )
     projects = [p for p in projects if p.id in allowed]
     latest_by_proj: dict[str, DeploymentRow] = {}
@@ -120,6 +124,18 @@ async def list_projects(
         pid = str(dep.project_id)
         if pid not in latest_by_proj:
             latest_by_proj[pid] = dep
+
+    def owner_of(p: Project) -> str | None:
+        """Projects of a GitHub installation have no owner, so whoever started the latest deployment counts."""
+        dep = latest_by_proj.get(str(p.id))
+        owner = p.user_id or (dep.triggered_by_user_id if dep else None)
+        return str(owner) if owner else None
+
+    names: dict[str, str] = {}
+    if current_user.is_superuser:
+        owner_ids = {UUID(o) for p in projects if (o := owner_of(p))}
+        users = await db.execute(select(User.id, User.username).where(User.id.in_(owner_ids)))
+        names = {str(uid): name for uid, name in users.all()}
 
     out: list[ProjectResponse] = []
     for p in projects:
@@ -139,6 +155,8 @@ async def list_projects(
                 deployment_state=dep.state if dep else None,
                 url=dep.url if dep else None,
                 repo_full_name=repo_full,
+                owner_name=names.get(owner_of(p) or ""),
+                owned_by_me=owner_of(p) == str(current_user.id) if current_user.is_superuser else None,
                 created_at=p.created_at,
                 updated_at=p.updated_at,
             )
