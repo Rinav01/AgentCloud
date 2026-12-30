@@ -210,6 +210,39 @@ def _builder_stage_uses_alpine(df: str) -> bool:
     return "-alpine" in stages[0][0].lower()
 
 
+# First version of each parent that ships linux-x64 binaries as the packages checked below.
+# Older releases (e.g. rollup 2 in Create React App) have none, so their absence means nothing.
+_NATIVE_SINCE: dict[str, tuple[int, int, int]] = {
+    "rollup": (4, 0, 0),
+    "esbuild": (0, 15, 18),
+    "sharp": (0, 33, 0),
+}
+
+
+def _predates_native_packages(parent: str, pkgs: dict[str, Any], deps: dict[str, Any]) -> bool:
+    """True only when every locked version of `parent` is known to be older than its native packages."""
+    since = _NATIVE_SINCE.get(parent)
+    if not since:
+        return False
+    entries = [v for k, v in pkgs.items() if k == f"node_modules/{parent}" or k.endswith(f"/node_modules/{parent}")]
+    if not entries:
+        # bun.lock keys packages by name, with "name@version" as the first item of each value.
+        entries = [
+            {"version": str(v[0]).rsplit("@", 1)[-1]}
+            for k, v in pkgs.items()
+            if (k == parent or k.endswith(f"/{parent}")) and isinstance(v, list) and v
+            and str(v[0]).rsplit("@", 1)[0] == parent
+        ]
+    entries = entries or ([deps[parent]] if parent in deps else [])
+    versions = []
+    for entry in entries:
+        match = re.match(r"(\d+)\.(\d+)\.(\d+)", str((entry or {}).get("version") or ""))
+        if not match:
+            return False
+        versions.append(tuple(int(part) for part in match.groups()))
+    return bool(versions) and all(v < since for v in versions)
+
+
 def preflight_native_lockfile(
     repo_files: dict[str, str],
     *,
@@ -229,6 +262,7 @@ def preflight_native_lockfile(
     parse_note = ""
     all_keys: list[str] = []
     deps: dict[str, Any] = {}
+    pkgs: dict[str, Any] = {}
     try:
         cleaned_json = re.sub(r",(\s*[}\]])", r"\1", lock_raw)
         lock = json.loads(cleaned_json)
@@ -263,7 +297,7 @@ def preflight_native_lockfile(
             )
         else:
             has_parent = f'"node_modules/{parent}"' in all_keys_joined or f'"{parent}"' in all_keys_joined
-        if has_parent:
+        if has_parent and not _predates_native_packages(parent, pkgs, deps):
             native_parents.append(parent)
             if not any(marker in all_keys_joined for marker in linux_markers):
                 missing_linux.append(parent)
