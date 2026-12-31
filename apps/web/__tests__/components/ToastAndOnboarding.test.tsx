@@ -2,6 +2,7 @@ import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ToastProvider, useToast } from "@/components/ui/ToastProvider";
+import GettingStartedCard from "@/components/onboarding/GettingStartedCard";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 
 function ToastTrigger() {
@@ -22,7 +23,7 @@ function ToastTrigger() {
   );
 }
 
-describe("ToastProvider and ConfirmDialog", () => {
+describe("ToastProvider, GettingStartedCard, and ConfirmDialog", () => {
   it("renders accessible toast notifications when triggered", () => {
     render(
       <ToastProvider>
@@ -36,6 +37,30 @@ describe("ToastProvider and ConfirmDialog", () => {
     expect(screen.getByText("Sandbox verification has started.")).toBeInTheDocument();
   });
 
+  it("computes real completion progress and dismisses GettingStartedCard", () => {
+    const onDismiss = vi.fn();
+    render(
+      <GettingStartedCard
+        githubConnected={true}
+        projects={[
+          {
+            id: "p1",
+            name: "my-app",
+            description: "App",
+            status: "Deployed",
+            updated: "Just now",
+            repo: "github.com/u/my-app",
+            url: "https://my-app.example.com",
+          },
+        ]}
+        onDismiss={onDismiss}
+      />
+    );
+
+    expect(screen.getByText(/4 of 4 complete/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(/Dismiss getting started guide/i));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
 
   it("enforces requireText confirmation before enabling ConfirmDialog submit", () => {
     const onConfirm = vi.fn();

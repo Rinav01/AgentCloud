@@ -33,8 +33,6 @@ export interface RepoPickerCardProps {
   onConnectGithub: () => void;
   onUseDemoRepos: () => void;
   onDisconnect: () => void;
-  isDemo?: boolean;
-  onExitDemo?: () => void;
   manualPlaceholder?: string;
   /** Shown under the manual URL field when what was typed isn't a usable repository. */
   manualUrlError?: string | null;
@@ -58,8 +56,6 @@ export default function RepoPickerCard({
   onConnectGithub,
   onUseDemoRepos,
   onDisconnect,
-  isDemo = false,
-  onExitDemo,
   manualPlaceholder = "https://github.com/organization/service-repo",
   manualUrlError,
 }: RepoPickerCardProps) {
@@ -153,40 +149,29 @@ export default function RepoPickerCard({
                 <div className="flex items-center gap-2">
                   <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
                   <span className="text-zinc-300">
-                    {isDemo
-                      ? "Demo repositories"
-                      : `Connected${githubLogin ? ` as @${githubLogin}` : " to GitHub App"}`}
+                    Connected
+                    {githubLogin ? ` as @${githubLogin}` : " to GitHub App"}
                   </span>
                 </div>
-                {isDemo ? (
+                <div className="flex items-center gap-3">
+                  <a
+                    href="https://github.com/apps/agentcloud-dev-a34656/installations/new"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-xs text-zinc-400 transition-colors hover:text-zinc-200"
+                  >
+                    <span>Manage Repos</span>
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
                   <button
                     type="button"
-                    onClick={onExitDemo}
-                    className="text-xs font-medium text-zinc-200 underline underline-offset-4 hover:text-white cursor-pointer"
+                    onClick={onDisconnect}
+                    className="inline-flex items-center gap-1 text-xs text-zinc-400 transition-colors hover:text-rose-400 cursor-pointer"
                   >
-                    Use my own repositories
+                    <Unlink className="h-3 w-3" />
+                    <span>Disconnect</span>
                   </button>
-                ) : (
-                  <div className="flex items-center gap-3">
-                    <a
-                      href="https://github.com/apps/agentcloud-dev-a34656/installations/new"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-xs text-zinc-400 transition-colors hover:text-zinc-200"
-                    >
-                      <span>Manage Repos</span>
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
-                    <button
-                      type="button"
-                      onClick={onDisconnect}
-                      className="inline-flex items-center gap-1 text-xs text-zinc-400 transition-colors hover:text-rose-400 cursor-pointer"
-                    >
-                      <Unlink className="h-3 w-3" />
-                      <span>Disconnect</span>
-                    </button>
-                  </div>
-                )}
+                </div>
               </div>
 
               <div className="relative mb-3">

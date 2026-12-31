@@ -6,7 +6,9 @@ import { describe, expect, it, vi } from "vitest";
 import LandingHero from "@/components/landing/LandingHero";
 import BentoIntelligence from "@/components/landing/BentoIntelligence";
 import PipelineShowcase from "@/components/landing/PipelineShowcase";
+import { ProjectInspector } from "@/components/projects/ProjectInspector";
 import { MotionEngineProvider } from "@/lib/motion-engine";
+import type { Project } from "@/lib/api/types";
 
 describe("Phase 3 & Phase 4 Complex Animations", () => {
   it("LandingHero renders the headline, both CTAs and the example deployment timeline", () => {
@@ -59,6 +61,62 @@ describe("Phase 3 & Phase 4 Complex Animations", () => {
     expect(screen.getByRole("tabpanel")).toHaveAttribute("aria-labelledby", goLive.id);
   });
 
+  it("ProjectInspector renders SpringCounter % complete and updates cleanly across project swaps", () => {
+    const projA: Project = {
+      id: "p-a",
+      name: "alpha-api",
+      description: "Alpha service",
+      status: "Deployed",
+      updated: "18/12/2026",
+      repo: "github.com/acme/alpha-api",
+      deployment_id: "dep-a",
+      state: "LIVE",
+    };
+    const projB: Project = {
+      id: "p-b",
+      name: "beta-worker",
+      description: "Beta worker",
+      status: "Processing",
+      updated: "18/12/2026",
+      repo: "github.com/acme/beta-worker",
+      deployment_id: "dep-b",
+      state: "BUILDING",
+    };
+
+    const noop = vi.fn();
+    const { rerender } = render(
+      <MotionEngineProvider>
+        <ProjectInspector
+          project={projA}
+          onStart={noop}
+          onRedeploy={noop}
+          onRequestDelete={noop}
+          isStarting={false}
+          isRedeploying={false}
+          isDeleting={false}
+        />
+      </MotionEngineProvider>
+    );
+
+    expect(screen.getByText("100% complete")).toBeInTheDocument();
+
+    rerender(
+      <MotionEngineProvider>
+        <ProjectInspector
+          project={projB}
+          onStart={noop}
+          onRedeploy={noop}
+          onRequestDelete={noop}
+          isStarting={false}
+          isRedeploying={false}
+          isDeleting={false}
+        />
+      </MotionEngineProvider>
+    );
+
+    expect(screen.getByText("beta-worker")).toBeInTheDocument();
+    expect(screen.getByText(/% complete/)).toBeInTheDocument();
+  });
 
   it("hydrates LandingHero, BentoIntelligence, and PipelineShowcase with zero mismatch when prefers-reduced-motion is enabled", async () => {
     const originalMatchMedia = window.matchMedia;

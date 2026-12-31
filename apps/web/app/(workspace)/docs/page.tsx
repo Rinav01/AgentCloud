@@ -65,10 +65,6 @@ export default function DeveloperDocsPage() {
   return (
     <AppShell>
       <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 space-y-10">
-        <nav aria-label="Platform pages" className="flex gap-4 text-xs">
-          <Link href="/services" className="text-indigo-300 underline underline-offset-4">Service map</Link>
-          <Link href="/status" className="text-indigo-300 underline underline-offset-4">System status</Link>
-        </nav>
         <header className="border-b border-zinc-800 pb-6">
           <div className="inline-flex items-center gap-2 rounded-full border border-blue-500/30 bg-blue-500/10 px-3 py-1 text-[11px] font-mono text-blue-300 mb-3">
             <BookOpen className="h-3.5 w-3.5" />

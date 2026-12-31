@@ -53,14 +53,12 @@ All colors are Tailwind v4 theme tokens declared in `app/globals.css` (`@theme`)
 - **Origin-Aware Popovers & Tooltips:** Popovers scale from their trigger anchor. Tooltips delay `300ms` on initial hover and open instantaneously (`data-instant="true"`) when moving across adjacent controls.
 - **Reduced Motion:** `MotionEngineProvider` wraps `<MotionConfig reducedMotion="user">` and disables non-essential movement cleanly.
 
-## 5. Dashboard (`/projects`)
+## 5. Locked Dashboard Architecture (Option B)
 
-**One list, only what is needed:**
-- Sidebar: Projects, New deployment, Documentation, Profile (Admin Console for admins). Service Map and System Status are reached from Documentation.
-- Top bar: search, notifications, account. "New session" is in the account menu.
-- Each row: name, status, address when live, Open. No side panel, gauge, preview or counters.
-- Search, status filter and sort appear only with more than 5 projects.
-- No projects: one screen with one "Deploy your first app" button.
+**Split Master-Detail Operations Console (`/projects`):**
+- Persistent collapsible desktop sidebar (`AppShell`) + compact `44px` contextual top bar.
+- Single-row compact page header with inline clickable status counts (`Total`, `Live`, `Active`, `Attention`).
+- 2-column split on desktop (`lg:grid-cols-12`): filterable/sortable FLIP-animated deployment list (`7 cols`) paired with a sticky Live Project Inspector (`5 cols`) surfacing stage progress, plain-language diagnosis, HTTPS URL copy, and 1-click actions. Stacks cleanly on tablet/mobile.
 
 ## 6. Persuade Mode (`/`, `/features/*`, `/about`, auth)
 

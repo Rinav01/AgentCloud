@@ -70,8 +70,6 @@ export default function RepositoryStep({
         onConnectGithub={github.handleConnectGithub}
         onUseDemoRepos={github.handleUseDemoRepos}
         onDisconnect={github.handleDisconnect}
-        isDemo={github.isDemo}
-        onExitDemo={github.handleExitDemo}
         manualPlaceholder={
           archMode === "DUAL"
             ? "https://github.com/organization/backend-repo"
@@ -98,8 +96,6 @@ export default function RepositoryStep({
           onConnectGithub={github.handleConnectGithub}
           onUseDemoRepos={github.handleUseDemoRepos}
           onDisconnect={github.handleDisconnect}
-          isDemo={github.isDemo}
-          onExitDemo={github.handleExitDemo}
           manualPlaceholder="https://github.com/organization/frontend-repo"
           manualUrlError={view.manualFrontendError}
         />

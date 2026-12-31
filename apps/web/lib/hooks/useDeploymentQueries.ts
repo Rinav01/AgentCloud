@@ -296,8 +296,6 @@ export function useProjectsListQuery(everyone = false) {
   return useQuery<Project[]>({
     queryKey: everyone ? projectKeys.everyone() : projectKeys.list(),
     queryFn: ({ signal }) => projectsApi.list(signal, everyone),
-    refetchInterval: (query) =>
-      query.state.data?.some((p) => p.state && p.status === "Processing") ? 5000 : false,
     refetchIntervalInBackground: false,
   });
 }
