@@ -11,6 +11,7 @@ import DatabaseUrlPrompt from "@/components/settings/DatabaseUrlPrompt";
 import SecretsSection, { type SecretsFeedback } from "@/components/settings/SecretsSection";
 import DeploymentRulesSection from "@/components/settings/DeploymentRulesSection";
 import GeneralSection from "@/components/settings/GeneralSection";
+import IdleSleepSection from "@/components/settings/IdleSleepSection";
 import DangerZone from "@/components/settings/DangerZone";
 import { deploymentsApi } from "@/lib/api/deploymentsApi";
 import { buildSecretRows, isMissingRow } from "@/lib/settings/secretRows";
@@ -210,6 +211,8 @@ function ProjectSettingsContent() {
             onSaveSecrets={handleSaveSecrets}
             onDeleteSecret={handleDeleteSecret}
           />
+
+          {(effectiveState === "LIVE" || effectiveState === "RUNNING") && <IdleSleepSection deploymentId={id} />}
 
           <details>
             <summary className="cursor-pointer text-sm text-zinc-400 hover:text-zinc-200">

@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import AppShell from "@/components/layout/AppShell";
 import ProjectWorkspaceHeader from "@/components/deployment/ProjectWorkspaceHeader";
+import SleepingNotice from "@/components/deployment/overview/SleepingNotice";
 import FinalDeploymentView from "@/components/deployment/FinalDeploymentView";
 import WorkspaceCockpitSkeleton from "@/components/skeletons/WorkspaceCockpitSkeleton";
 import { ConfettiBurst } from "@/components/services/DeploymentOrchestrationView";
@@ -179,6 +180,7 @@ function LiveDeploymentConfirmationContent() {
                 )}
               </div>
 
+              <SleepingNotice deploymentId={id} />
               {/* Health, CPU and memory; Stop and Redeploy are under More. */}
               <FinalDeploymentView
                 deploymentId={id}

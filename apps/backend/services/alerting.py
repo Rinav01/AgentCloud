@@ -295,7 +295,15 @@ def run_scheduled_alert_sweep(
     report = {"checked": 0, "alerts_emitted": 0, "errors": 0}
 
     active = store.list_by_state({DeploymentState.RUNNING, DeploymentState.LIVE})
+    try:
+        asleep = {a.get("deployment_id") for a in client.list_apps() if a.get("status") == "sleeping"}
+    except Exception as exc:
+        logger.warning("Could not list apps for the alert sweep: %s", exc)
+        asleep = set()
     for dep in active:
+        # A sleeping app is stopped on purpose: nothing to measure or warn about.
+        if dep.id in asleep:
+            continue
         report["checked"] += 1
         repo_name = None
         if getattr(dep, "repository", None):

@@ -182,6 +182,9 @@ class DockerTesterClient:
     def start_app(self, slug: str) -> dict[str, Any]:
         return self._request("POST", f"/apps/{slug}/start")
 
+    def set_idle_policy(self, slug: str, enabled: bool) -> dict[str, Any]:
+        return self._request("PUT", f"/apps/{slug}/idle-policy", json={"enabled": enabled})
+
     def remove_app(self, slug: str) -> dict[str, Any]:
         return self._request("DELETE", f"/apps/{slug}")
 
