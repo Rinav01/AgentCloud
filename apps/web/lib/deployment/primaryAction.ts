@@ -20,11 +20,8 @@ export function resolvePrimaryAction(
   return describeDeploymentState(state).primaryAction;
 }
 
-/**
- * True when the sticky next-action bar is showing, and so owns the primary action:
- * the state card below it then shows no second copy of the same button.
- */
-export function actionBarOwnsAction(state: DeploymentState): boolean {
+/** True when a person has to do something: approve, add secrets, or retry. */
+export function needsUserAction(state: DeploymentState): boolean {
   const desc = describeDeploymentState(state);
   return desc.isActionRequired || state === "FAILED" || state === "BLOCKED";
 }

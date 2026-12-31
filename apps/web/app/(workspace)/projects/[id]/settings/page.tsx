@@ -156,7 +156,6 @@ function ProjectSettingsContent() {
           project={project}
           deployment={deployment}
           overrideState={effectiveState}
-          onRefresh={refresh}
         />
 
         <section className="max-w-5xl space-y-6 py-5 pb-20">
@@ -191,10 +190,12 @@ function ProjectSettingsContent() {
               </Link>
             </div>
           )}
-          <SecretsVaultHero
-            state={deployment?.state}
-            missingSecretsCount={secretsList.filter(isMissingRow).length}
-          />
+          {secretsList.some(isMissingRow) && (
+            <SecretsVaultHero
+              state={deployment?.state}
+              missingSecretsCount={secretsList.filter(isMissingRow).length}
+            />
+          )}
 
           {/* Guided Bring-Your-Own Database Onboarding Banner */}
           {missingDbSecret && (
@@ -210,11 +211,16 @@ function ProjectSettingsContent() {
             onDeleteSecret={handleDeleteSecret}
           />
 
-          <DeploymentRulesSection requiresManualApproval={deployment?.requires_manual_approval} />
-
-          <GeneralSection projectId={id} project={project} editable={hasProjectRow} />
-
-          <DangerZone projectId={id} project={project} deployment={deployment} />
+          <details>
+            <summary className="cursor-pointer text-sm text-zinc-400 hover:text-zinc-200">
+              Deployment rules, name and delete
+            </summary>
+            <div className="mt-4 space-y-6">
+              <DeploymentRulesSection requiresManualApproval={deployment?.requires_manual_approval} />
+              <GeneralSection projectId={id} project={project} editable={hasProjectRow} />
+              <DangerZone projectId={id} project={project} deployment={deployment} />
+            </div>
+          </details>
         </section>
       </div>
     </AppShell>

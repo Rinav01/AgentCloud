@@ -40,7 +40,6 @@ function DeployPipelineContent() {
   const { toast } = useToast();
 
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
-  const [showSandboxPostDeploy, setShowSandboxPostDeploy] = useState(false);
 
   const {
     data: deployment = null,
@@ -115,6 +114,18 @@ function DeployPipelineContent() {
     }
   };
 
+  const sandboxLogs = (
+    <SandboxTesterView
+      deploymentId={id}
+      sandboxId={activeSandboxId}
+      detectedPort={detectedPort}
+      pipelineState={currentState}
+      testResult={deployment?.last_test_result}
+      logs={rawLogs}
+      onRerunTests={loadDeployment}
+    />
+  );
+
   return (
     <AppShell>
       <div className="mx-auto max-w-[1440px] px-4 sm:px-6">
@@ -123,7 +134,6 @@ function DeployPipelineContent() {
           activeTab="deploy"
           deployment={deployment}
           overrideState={currentState}
-          onRefresh={loadDeployment}
         />
 
         <section className="space-y-5 py-5 pb-20">
@@ -154,50 +164,17 @@ function DeployPipelineContent() {
           />
 
           {isPostDeploy ? (
-            <>
-              {/* Logs only: the live address, health and Stop/Redeploy are on the Live tab. */}
-              <FinalDeploymentView
-                deploymentId={id}
-                deployment={deployment}
-                onRefresh={loadDeployment}
-                variant="pipeline"
-              />
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => setShowSandboxPostDeploy((v) => !v)}
-                  className="rounded-lg border border-zinc-800 bg-surface px-3 py-1.5 font-mono text-xs text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-200 cursor-pointer"
-                >
-                  {showSandboxPostDeploy
-                    ? "Hide Sandbox Verification Logs"
-                    : "Inspect Sandbox Verification Logs"}
-                </button>
-              </div>
-              {showSandboxPostDeploy && (
-                <SandboxTesterView
-                  deploymentId={id}
-                  sandboxId={activeSandboxId}
-                  detectedPort={detectedPort}
-                  pipelineState={currentState}
-                  testResult={deployment?.last_test_result}
-                  logs={rawLogs}
-                  onRerunTests={loadDeployment}
-                />
-              )}
-            </>
-          ) : (
-            <SandboxTesterView
+            <FinalDeploymentView
               deploymentId={id}
-              sandboxId={activeSandboxId}
-              detectedPort={detectedPort}
-              pipelineState={currentState}
-              testResult={deployment?.last_test_result}
-              logs={rawLogs}
-              onRerunTests={loadDeployment}
+              deployment={deployment}
+              onRefresh={loadDeployment}
+              variant="logs"
             />
+          ) : (
+            sandboxLogs
           )}
 
-          {/* Technical details, under the logs: for people who look for them */}
+          {/* For people who look for them: stage history, test logs, IDs and the live connection. */}
           <TechnicalDetailsDrawer
             streamStatus={connectionStatus}
             streamError={streamError}
@@ -214,8 +191,19 @@ function DeployPipelineContent() {
                 value: detectedPort ? `:${detectedPort}` : "Auto-detect",
               },
             ]}
-          />
-
+          >
+            {isPostDeploy && (
+              <>
+                <FinalDeploymentView
+                  deploymentId={id}
+                  deployment={deployment}
+                  onRefresh={loadDeployment}
+                  variant="history"
+                />
+                {sandboxLogs}
+              </>
+            )}
+          </TechnicalDetailsDrawer>
         </section>
       </div>
 

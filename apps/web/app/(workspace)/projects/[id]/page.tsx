@@ -13,7 +13,6 @@ import {
   ProjectNotFound,
   SessionClosedBanner,
 } from "@/components/deployment/overview/ProjectLoadStates";
-import NextActionBar from "@/components/deployment/overview/NextActionBar";
 import DatabaseFixPanel from "@/components/deployment/overview/DatabaseFixPanel";
 import FailureNextSteps from "@/components/deployment/overview/FailureNextSteps";
 import LocalhostUrlWarning from "@/components/deployment/overview/LocalhostUrlWarning";
@@ -32,7 +31,6 @@ import { useGuidedSecrets } from "@/lib/hooks/useGuidedSecrets";
 import { deploymentFromProject } from "@/lib/deployment/projectRecord";
 import { resolveEffectiveDeploymentState } from "@/lib/deployment/deploymentStateModel";
 import { useElapsedSeconds } from "@/lib/deployment/useElapsedSeconds";
-import { actionBarOwnsAction } from "@/lib/deployment/primaryAction";
 import { recordRecentProject } from "@/lib/recentProjects";
 import { DeploymentRecord } from "@/lib/api/types";
 import { deployedBranchLabel, deployedCommit } from "@/lib/deployment/revision";
@@ -126,6 +124,22 @@ function ProjectDetailContent() {
     prevStateRef.current = deployment.state;
   }, [id, deployment?.state]);
 
+  const scanNeedsAttention = (d: DeploymentRecord) =>
+    d.state === "BLOCKED" ||
+    (d.scan_report?.blocking_count ?? 0) > 0 ||
+    (d.scan_report?.warning_count ?? 0) > 0;
+  const renderScan = (d: DeploymentRecord) => (
+    <ScanSummary
+      projectId={id}
+      deployment={d}
+      onRefresh={refresh}
+      onOpenApprovalGate={() => setGateModalOpen(true)}
+      missingSecrets={
+        secretsQuery.data ? guided.visibleMissingSecrets.map((m) => m.key) : undefined
+      }
+    />
+  );
+
   return (
     <AppShell>
       <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6">
@@ -154,21 +168,12 @@ function ProjectDetailContent() {
               project={project}
               deployment={deployment}
               overrideState={effectiveState}
-              onRefresh={refresh}
             />
 
             <section className="space-y-6 py-6 pb-20">
               {sessionClosed && <SessionClosedBanner />}
 
-              <NextActionBar
-                projectId={id}
-                deployment={deployment}
-                overrideState={effectiveState}
-                onOpenGateModal={() => setGateModalOpen(true)}
-                onRetry={handleRetry}
-              />
-
-              {/* State-Reactive Animated SVG Hero & Single Primary Next-Action Guide */}
+              {/* The one card for this state: what is happening and the one thing to do */}
               {deployment && (
                 <DeploymentProgressHero
                   projectId={id}
@@ -183,7 +188,6 @@ function ProjectDetailContent() {
                       ?.scrollIntoView({ behavior: "smooth" });
                   }}
                   onRetry={handleRetry}
-                  primaryActionInBar={actionBarOwnsAction(effectiveState || deployment.state)}
                   onCancel={async () => {
                     try {
                       await deploymentsApi.cancel(id);
@@ -248,18 +252,18 @@ function ProjectDetailContent() {
                 />
               )}
 
-              {/* The code scan in one line; the full scanner opens from here. */}
-              {deployment && (
-                <ScanSummary
-                  projectId={id}
-                  deployment={deployment}
-                  onRefresh={refresh}
-                  onOpenApprovalGate={() => setGateModalOpen(true)}
-                  missingSecrets={
-                    secretsQuery.data ? guided.visibleMissingSecrets.map((m) => m.key) : undefined
-                  }
-                />
-              )}
+              {/* The code scan is shown only when it found something; otherwise it waits under Details. */}
+              {deployment &&
+                (scanNeedsAttention(deployment) ? (
+                  renderScan(deployment)
+                ) : (
+                  <details>
+                    <summary className="cursor-pointer text-xs text-zinc-400 hover:text-zinc-200">
+                      Details
+                    </summary>
+                    <div className="pt-3">{renderScan(deployment)}</div>
+                  </details>
+                ))}
             </section>
 
             <GatekeeperModal

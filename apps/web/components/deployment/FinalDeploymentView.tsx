@@ -13,7 +13,6 @@ import {
   History,
   Activity,
   Cpu,
-  HardDrive,
   ShieldCheck,
   Search,
   Filter,
@@ -53,11 +52,12 @@ interface FinalDeploymentViewProps {
   /**
    * What to show. Each tab owns one job, so each shows only its part:
    * - "full": everything (pipeline history, live card, runtime card, runtime log).
-   * - "pipeline": pipeline history and the runtime log (Pipeline & Logs tab).
-   * - "runtime": health, usage and Stop/Redeploy, without a second title or address (Live tab).
+   * - "logs": only the runtime log (Logs tab).
+   * - "history": only the pipeline history (under Technical details on the Logs tab).
+   * - "runtime": health, usage and Stop/Redeploy, without a second title or address (Monitoring tab).
    * - "summary": only the live card and links.
    */
-  variant?: "full" | "summary" | "pipeline" | "runtime";
+  variant?: "full" | "summary" | "logs" | "history" | "runtime";
 }
 
 export default function FinalDeploymentView({
@@ -68,11 +68,11 @@ export default function FinalDeploymentView({
   variant = "full",
 }: FinalDeploymentViewProps) {
   const isSummary = variant === "summary";
-  const showPipelineHistory = variant === "full" || variant === "pipeline";
+  const showPipelineHistory = variant === "full" || variant === "history";
   const showRuntimeCard = variant === "full" || variant === "runtime";
   // The runtime card's own title, address and Open button; the Live tab's hero already has them.
   const showRuntimeHeader = variant === "full";
-  const showRuntimeLog = variant === "full" || variant === "pipeline";
+  const showRuntimeLog = variant === "full" || variant === "logs";
   const showLive = showLiveCard && (variant === "full" || variant === "summary");
   const isLiveState =
     deployment?.state === "RUNNING" || deployment?.state === "LIVE";
@@ -621,13 +621,13 @@ export default function FinalDeploymentView({
 
       {isSummary && isLiveState && (
         <p className="text-xs text-zinc-400" data-testid="live-summary-links">
-          Logs, restart and stop controls are on{" "}
+          Logs are on{" "}
           <Link href={`/projects/${deploymentId}/deploy`} className="text-zinc-200 underline underline-offset-4 hover:text-white">
-            Pipeline &amp; Logs
+            Logs
           </Link>
-          . Runtime details are on{" "}
+          . Health, restart and stop are on{" "}
           <Link href={`/projects/${deploymentId}/live`} className="text-zinc-200 underline underline-offset-4 hover:text-white">
-            Live
+            Monitoring
           </Link>
           .
         </p>
@@ -702,23 +702,7 @@ export default function FinalDeploymentView({
         )}
 
         {/* Telemetry Metrics Grid */}
-        <div className={`${showRuntimeHeader ? "mt-6" : ""} grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4`}>
-          <div className="rounded-md border border-zinc-800 bg-canvas p-4">
-            <div className="flex items-center justify-between text-xs text-zinc-400">
-              <span>Container ID</span>
-              <HardDrive className="h-4 w-4 text-emerald-400" />
-            </div>
-            <div className="mt-2 font-mono text-sm font-semibold text-zinc-100 truncate">
-              {containerId}
-            </div>
-            <div className="mt-1 flex items-center justify-between text-xs text-gray-500">
-              <span>Docker rootless runtime</span>
-              <Link href="/metrics" className="text-xs text-blue-400 hover:underline">
-                Live Telemetry →
-              </Link>
-            </div>
-          </div>
-
+        <div className={`${showRuntimeHeader ? "mt-6" : ""} grid grid-cols-1 gap-3 sm:grid-cols-3`}>
           <div className="rounded-md border border-zinc-800 bg-canvas p-4">
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Health Status</span>
@@ -758,13 +742,17 @@ export default function FinalDeploymentView({
           </div>
         </div>
 
-        {/* Operational Controls Bar */}
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-zinc-800 pt-4">
-          <div className="text-xs text-zinc-400">
-            Stop the app, or redeploy the latest version of your code.
-          </div>
-
-          <div className="flex items-center gap-3">
+        <details className="mt-4 border-t border-zinc-800 pt-3 text-xs">
+          <summary className="cursor-pointer text-zinc-400 hover:text-zinc-200">More</summary>
+          <p className="mt-3 text-zinc-400">
+            Container ID: <span className="font-mono text-zinc-200">{containerId}</span>
+          </p>
+          <p className="mt-1">
+            <Link href="/metrics" className="text-blue-400 hover:underline">
+              Metrics history →
+            </Link>
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-3">
             <button
               onClick={handleToggleState}
               disabled={isActionPending || !deployment}
@@ -786,7 +774,7 @@ export default function FinalDeploymentView({
               Redeploy Latest
             </button>
           </div>
-        </div>
+        </details>
       </div>
       )}
 
