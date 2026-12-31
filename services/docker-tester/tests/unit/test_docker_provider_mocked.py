@@ -214,3 +214,21 @@ class TestDockerSandboxProviderMocked:
 
         # 3. Second call to destroy must still succeed cleanly
         provider.destroy()
+
+    def test_restricted_egress_with_proxy_enforces_internal_network(self, mock_docker_client, tmp_path):
+        config = SandboxConfig(
+            workspace_root=str(tmp_path),
+            network_policy="restricted_egress",
+            egress_allowlist=["pypi.org", "github.com"],
+            egress_proxy_url="http://172.24.0.10:3128",
+        )
+        provider = DockerSandboxProvider(docker_client=mock_docker_client)
+        provider.create(config)
+
+        net_kwargs = mock_docker_client.networks.create.call_args.kwargs
+        assert net_kwargs["internal"] is True
+        assert net_kwargs["labels"]["agentcloud.egress.allowlist"] == "pypi.org,github.com"
+
+        cnt_kwargs = mock_docker_client.containers.create.call_args.kwargs
+        assert cnt_kwargs["environment"]["HTTP_PROXY"] == "http://172.24.0.10:3128"
+        assert cnt_kwargs["environment"]["AGENTCLOUD_EGRESS_ALLOWLIST"] == "pypi.org,github.com"

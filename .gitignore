@@ -8,5 +8,47 @@ venv311/
 __pycache__/
 *.pyc
 
-# Environment variables
+# Databases & local stores
+*.db
+*.sqlite
+*.sqlite3
+
+# Environment variables & private keys
 .env
+.env.*
+!.env.example
+!.env.dev.example
+!.env.prod.example
+*.pem
+
+# Node / Frontend build outputs
+node_modules/
+**/node_modules/
+.next/
+**/.next/
+out/
+build/
+dist/
+next-env.d.ts
+.turbo/
+
+
+# Local state
+*.db
+backups/
+ci.env
+.agentcloud.runtime.secrets.json
+logs/
+apps/web/test-results/
+apps/web/playwright-report/
+videos
+.agents/skills
+
+# Repomix generated outputs
+repomix-output.*
+repomix-*.xml
+repomix-*.md
+repomix-*.txt
+
+# Audit screenshots (local only)
+docs/audits/2026-12-26-flow-declutter/

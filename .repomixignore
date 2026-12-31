@@ -1,0 +1,36 @@
+# Repomix generated outputs
+repomix-output.*
+repomix-*.xml
+repomix-*.md
+repomix-*.txt
+
+# Agent skill bundles and local tool caches
+.agent/**
+.agents/**
+.impeccable/**
+skills-lock.json
+
+# Secrets & local runtime state (defense-in-depth)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.agentcloud.runtime.secrets.json
+*.db
+*.sqlite*
+
+# Logs, diffs, scratch scripts, and caches
+logs/**
+tmp/**
+*.diff
+*.tsbuildinfo
+.pytest_cache/**
+.ruff_cache/**
+backups/**
+
+# Binary/static visual assets & test reports
+docs/screenshots/**
+apps/web/public/**
+apps/web/test-results/**
+apps/web/playwright-report/**

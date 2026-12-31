@@ -1,0 +1,6 @@
+# docker-tester: the only AgentCloud service with access to the Docker socket.
+fastapi==0.141.1
+uvicorn[standard]==0.53.0
+pydantic==2.13.5
+docker==7.2.0
+requests==2.34.2

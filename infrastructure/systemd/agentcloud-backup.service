@@ -1,0 +1,12 @@
+[Unit]
+Description=AgentCloud nightly database backup
+After=docker.service
+
+[Service]
+Type=oneshot
+# __ROOT__ is substituted by scripts/backup.sh on
+WorkingDirectory=__ROOT__
+Environment=AGENTCLOUD_MODE=prod
+ExecStart=__ROOT__/scripts/backup.sh nightly
+TimeoutStartSec=2h
+Nice=10

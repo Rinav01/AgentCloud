@@ -55,6 +55,42 @@ The **Docker Tester** service (`services/docker-tester`) is the isolated executi
 
 ---
 
+## HTTP Service (`src/api.py`)
+
+docker-tester is the **only** AgentCloud service with access to `/var/run/docker.sock`. Backend
+and worker call it over HTTP. Every route except `GET /healthz` requires
+`Authorization: Bearer $DOCKER_TESTER_TOKEN`, and the port is never published outside the compose
+network. Run it with `uvicorn api:app --port 9999` from `src/` (settings: `src/settings.py`).
+
+| Route | Purpose |
+|---|---|
+| `POST /workspaces` `{repo_full_name, clone_url, ref, github_token}` | Long-lived sandbox from `agentcloud-analyzer-sandbox`; clones into `/workspace/repository` with a one-shot `http.extraheader` passed via the exec environment (never the URL or `.git/config`), then disconnects the sandbox from every network. Returns `{sandbox_id, commit_sha}` |
+| `POST /workspaces/{id}/analyze` | Runs the analyzer inside the sandbox and returns its JSON |
+| `POST /workspaces/{id}/exec` `{argv, timeout, workdir}` | argv only, never a shell string |
+| `GET/PUT/DELETE /workspaces/{id}/files?path=` | Path-traversal-checked file access (writes into `.git` refused, 1 MB cap) |
+| `GET /workspaces/{id}/diff`, `GET /workspaces/{id}/changes` | Unified diff (including new files) and full change set |
+| `POST /workspaces/{id}/build` `{deployment_id, commit_sha, context, dockerfile}` | docker-py build tagged `agentcloud/app-<id>:<sha>`, with timeout, memory cap and logs streamed into the observability store |
+| `DELETE /workspaces/{id}` | Destroy the workspace |
+| `POST /test` `{image, env, port, exposed_ports, test_command}` | Runs the image on an internal network and waits for HTTP < 500 (probe container) or a healthy HEALTHCHECK, then runs the optional test command. Always removes the containers. Returns `{passed, logs, duration, failure_reason, port}` |
+| `POST /deploy` `{image, slug, port, env}` | Long-lived `app-<slug>` on `agentcloud-apps`: restart `unless-stopped`, `AppRuntimeConfig` limits, non-root, `no-new-privileges`, all capabilities dropped. Returns `{url, container_id}` |
+| `GET /apps`, `POST /apps/{slug}/stop`, `POST /apps/{slug}/start`, `DELETE /apps/{slug}`, `GET /apps/{slug}/logs?tail&follow` | App management |
+| `GET /traefik/dynamic?token=` | Route table polled by Traefik's HTTP provider (separate `TRAEFIK_PROVIDER_TOKEN`) |
+| `GET /sandboxes/{id}[/metrics|/processes|/logs|/timeline|/security|/events]` | Read-only observability (the SSE stream accepts `max_seconds`) |
+| `GET /metrics/server?history=&limit=` | Host CPU/RAM/disk/load and per-container samples (20 s interval, 120 retained) |
+| `GET /metrics/components` and `GET /metrics/components/{name}/processes` | Latest component snapshot and the process list inside one container |
+
+Workspace IDs are resolved through `SandboxManager`. Any ID it did not create returns 404, so callers cannot `docker exec` into
+arbitrary host containers. On start-up the service removes orphaned sandboxes, test containers, their networks
+and workspace directories. App containers are left running.
+
+When the service itself runs in a container, `SANDBOX_WORKSPACE_ROOT` must be a host directory
+mounted at the **same path** inside the container (compose uses `/var/lib/agentcloud/sandboxes`),
+because sandboxes bind-mount sub-directories of it by host path.
+
+**Network policy:** `none` uses an internal network. `restricted_egress` is **not** an allow-list:
+workspace sandboxes have egress only for the clone and are disconnected right after it.
+`SandboxConfig.setup_commands` defaults to `[]`, since the analyzer image already ships git.
+
 ## Lifecycle State Machine
 
 ```

@@ -73,3 +73,5 @@ class RemediationResult(BaseModel):
     git_diff: str = ""
     post_analysis: Optional[dict[str, Any]] = None
     error: Optional[str] = None
+    agent_summary: Optional[str] = None
+    memory_citations: list[str] = Field(default_factory=list)

@@ -163,7 +163,17 @@ class FrontendDetector:
         framework = self._detect_framework()
         package_manager = self._detect_package_manager()
         build_cmd = self.bag.scripts.get("build")
-        start_cmd = self.bag.scripts.get("dev") or self.bag.scripts.get("start")
+        start_cmd = (
+            self.bag.scripts.get("start")
+            or self.bag.scripts.get("serve")
+            or self.bag.scripts.get("preview")
+            or self.bag.scripts.get("dev")
+        )
+        if framework and framework.lower() in {"next.js", "nextjs", "next"}:
+            if start_cmd and "next dev" in start_cmd.lower() and not self.bag.scripts.get("start"):
+                start_cmd = "next start"
+
+        detected_port = self._detect_port(framework, start_cmd)
 
         return ComponentDetectionResult(
             component_type="frontend",
@@ -174,9 +184,29 @@ class FrontendDetector:
             package_manager=package_manager,
             build_command=build_cmd,
             start_command=start_cmd,
-            port=None,
+            port=detected_port,
             evidence=collected,
         )
+
+    @staticmethod
+    def _detect_port(framework: Optional[str], start_cmd: Optional[str]) -> int:
+        if start_cmd:
+            import re as _re
+            match = _re.search(r"(?:--port|-p|PORT=)\s*(\d{2,5})", start_cmd)
+            if match:
+                port_val = int(match.group(1))
+                if 1 <= port_val <= 65535:
+                    return port_val
+        fw = (framework or "").lower()
+        if "vite" in fw:
+            return 5173
+        if "angular" in fw:
+            return 4200
+        if "astro" in fw:
+            return 4321
+        if "gatsby" in fw:
+            return 8000
+        return 3000
 
     # ------------------------------------------------------------------
     # Scoring helpers

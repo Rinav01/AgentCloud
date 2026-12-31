@@ -18,14 +18,27 @@ def real_docker_client():
     try:
         client = docker.from_env()
         client.ping()
-        return client
     except Exception as e:
         pytest.skip(f"Docker daemon is not available: {e}")
+
+    # Clean runners (e.g. GitHub Actions) don't have the default sandbox base image cached.
+    image = SandboxConfig().base_image
+    try:
+        client.images.get(image)
+    except docker.errors.ImageNotFound:
+        try:
+            client.images.pull(image)
+        except Exception as e:
+            pytest.skip(f"Cannot pull sandbox base image {image}: {e}")
+    return client
 
 
 @pytest.fixture
 def clean_manager(real_docker_client):
-    """Provides a SandboxManager instance that automatically tears down any remaining sandboxes after each test."""
+    """Provides a SandboxManager instance that automatically tears down its own sandboxes after each test.
+
+    It never touches other sandboxes: on a shared machine they belong to a running AgentCloud.
+    """
     manager = SandboxManager(
         provider_factory=lambda: DockerSandboxProvider(docker_client=real_docker_client)
     )
@@ -156,6 +169,7 @@ class TestDockerIntegration:
     def test_exceeding_max_concurrent_sandboxes_enforced(self, clean_manager, real_docker_client):
         """6. Exceeding max_concurrent_sandboxes raises expected exception and does not leave partial resources."""
         config = SandboxConfig(max_concurrent_sandboxes=2)
+        already_there = {c.id for c in real_docker_client.containers.list()}
 
         sb1 = clean_manager.create_sandbox(config)
         sb2 = clean_manager.create_sandbox(config)
@@ -170,7 +184,7 @@ class TestDockerIntegration:
         # Verify Docker daemon only has 2 active sandbox containers
         active_sb_containers = [
             c for c in real_docker_client.containers.list()
-            if c.name.startswith("sbx-cnt-")
+            if c.name.startswith("sbx-cnt-") and c.id not in already_there
         ]
         assert len(active_sb_containers) == 2
 

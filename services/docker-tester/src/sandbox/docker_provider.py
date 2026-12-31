@@ -13,12 +13,15 @@ from typing import IO
 import docker
 import docker.errors
 
+import instance
+
 from sandbox.base import SandboxProvider, ExecutionResult, SandboxMetrics, SandboxLogs
 from sandbox.config import SandboxConfig
 from sandbox.exceptions import (
     SandboxResourceError,
     SandboxExecutionError,
     SandboxSecurityError,
+    SandboxNotFoundError,
 )
 
 
@@ -73,6 +76,20 @@ class DockerSandboxProvider(SandboxProvider):
         """Underlying Docker network instance (if created)."""
         return self._network
 
+    def attach(self, sandbox_id: str) -> None:
+        """Attach to an existing active container for this sandbox."""
+        self._sandbox_id = sandbox_id
+        cnt_name = sandbox_id if sandbox_id.startswith("sbx-cnt-") else f"sbx-cnt-{sandbox_id}"
+        try:
+            self._container = self.client.containers.get(cnt_name)
+            self._is_active = True
+        except Exception:
+            try:
+                self._container = self.client.containers.get(sandbox_id)
+                self._is_active = True
+            except Exception as e:
+                raise SandboxNotFoundError(f"Sandbox container for '{sandbox_id}' not found") from e
+
     def create(self, config: SandboxConfig) -> str:
         """Provision the isolated Docker sandbox environment.
         
@@ -100,10 +117,13 @@ class DockerSandboxProvider(SandboxProvider):
             self._workspace_path.mkdir(parents=True, exist_ok=True)
 
             # 2. Create isolated Docker network
-            is_internal = config.network_policy == "none"
+            is_internal = config.network_policy == "none" or (
+                config.network_policy == "restricted_egress" and bool(config.egress_proxy_url)
+            )
             network_driver_opts = {
                 "com.docker.network.bridge.enable_icc": "false"  # Prevent inter-container chatter
             }
+            allowlist_csv = ",".join(config.egress_allowlist)
             self._network = self.client.networks.create(
                 name=network_name,
                 driver="bridge",
@@ -111,8 +131,9 @@ class DockerSandboxProvider(SandboxProvider):
                 options=network_driver_opts,
                 labels={
                     "agentcloud.sandbox.id": self._sandbox_id,
-                    "agentcloud.managed": "true",
-                    "agentcloud.network_policy": config.network_policy
+                    **instance.managed_labels(),
+                    "agentcloud.network_policy": config.network_policy,
+                    "agentcloud.egress.allowlist": allowlist_csv,
                 }
             )
 
@@ -128,11 +149,22 @@ class DockerSandboxProvider(SandboxProvider):
                 if "docker.sock" in host_source.lower():
                     raise SandboxSecurityError("Mounting docker.sock into sandbox containers is strictly forbidden.")
 
+            sandbox_env = {"HOME": "/tmp"}
+            if config.network_policy == "restricted_egress":
+                sandbox_env["AGENTCLOUD_EGRESS_ALLOWLIST"] = allowlist_csv
+                if config.egress_proxy_url:
+                    sandbox_env["HTTP_PROXY"] = config.egress_proxy_url
+                    sandbox_env["HTTPS_PROXY"] = config.egress_proxy_url
+                    sandbox_env["NO_PROXY"] = "localhost,127.0.0.1"
+
             # 4. Create and start container with explicit resource limits from SandboxConfig
+            optional_kwargs = {"user": config.run_as_user} if config.run_as_user else {}
             self._container = self.client.containers.create(
                 image=config.base_image,
                 name=container_name,
-                command=["sh", "-c", "trap 'exit 0' TERM INT; sleep infinity & wait"],
+                # Loop so PID 1 survives the `kill -9 -1` issued on exec timeouts
+                # (that kills the sleep child; a bare `wait` would then exit).
+                command=["sh", "-c", "trap 'exit 0' TERM INT; while :; do sleep infinity & wait; done"],
                 working_dir="/workspace",
                 volumes=volumes,
                 network=network_name,
@@ -140,12 +172,17 @@ class DockerSandboxProvider(SandboxProvider):
                 mem_limit=config.memory_limit_bytes,
                 pids_limit=config.pids_limit,
                 privileged=False,
+                cap_drop=["ALL"],
                 security_opt=["no-new-privileges:true"],
                 labels={
                     "agentcloud.sandbox.id": self._sandbox_id,
-                    "agentcloud.managed": "true"
+                    **instance.managed_labels(),
+                    "agentcloud.network_policy": config.network_policy,
+                    "agentcloud.egress.allowlist": allowlist_csv,
                 },
-                detach=True
+                environment=sandbox_env,
+                detach=True,
+                **optional_kwargs,
             )
 
             self._container.start()
@@ -166,30 +203,18 @@ class DockerSandboxProvider(SandboxProvider):
                 raise
             raise SandboxResourceError(f"Failed to create Docker sandbox '{self._sandbox_id}': {e}") from e
 
-    def attach(self, sandbox_id: str) -> None:
-        """Attach to an existing Docker sandbox container using its label."""
-        try:
-            containers = self.client.containers.list(filters={"label": f"agentcloud.sandbox.id={sandbox_id}"})
-            if not containers:
-                containers = self.client.containers.list(filters={"name": sandbox_id})
-            if not containers:
-                raise SandboxResourceError(f"Cannot attach: no container found for sandbox '{sandbox_id}'")
-            
-            self._sandbox_id = sandbox_id
-            self._container = containers[0]
-            self._is_active = True
-            
-            # Reconstruct workspace path from container mounts
-            for mount in self._container.attrs.get("Mounts", []):
-                if mount.get("Destination") == "/workspace":
-                    self._workspace_path = Path(mount["Source"])
-                    break
-                    
-        except docker.errors.APIError as e:
-            raise SandboxResourceError(f"Failed to query Docker daemon for sandbox '{sandbox_id}': {e}") from e
+    def execute(
+        self,
+        command: str | list[str],
+        timeout_seconds: int | None = None,
+        environment: dict[str, str] | None = None,
+        workdir: str | None = None,
+    ) -> ExecutionResult:
+        """Execute a command inside the sandbox container with timeout enforcement.
 
-    def execute(self, command: str | list[str], timeout_seconds: int | None = None) -> ExecutionResult:
-        """Execute a command inside the sandbox container with timeout enforcement."""
+        ``environment`` is passed to the exec call only (never persisted in the container
+        config), which is how one-shot credentials reach git without touching argv or disk.
+        """
         if not self._is_active or self._container is None:
             raise SandboxExecutionError("Cannot execute command: sandbox container is not active.")
 
@@ -204,53 +229,57 @@ class DockerSandboxProvider(SandboxProvider):
 
         def _run_exec():
             # exec_run with demux=True separates stdout and stderr streams
+            exec_kwargs = {"environment": environment} if environment else {}
             exec_res = self._container.exec_run(
                 cmd=cmd,
-                workdir="/workspace",
-                demux=True
+                workdir=workdir or "/workspace",
+                demux=True,
+                **exec_kwargs,
             )
             return exec_res
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-            future = executor.submit(_run_exec)
+        executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        future = executor.submit(_run_exec)
+        try:
+            exec_result = future.result(timeout=effective_timeout)
+            duration = round(time.monotonic() - start_time, 4)
+
+            exit_code = exec_result.exit_code
+            stdout_bytes, stderr_bytes = exec_result.output or (b"", b"")
+            stdout = stdout_bytes.decode("utf-8", errors="replace") if stdout_bytes else ""
+            stderr = stderr_bytes.decode("utf-8", errors="replace") if stderr_bytes else ""
+
+            return ExecutionResult(
+                exit_code=exit_code,
+                stdout=stdout,
+                stderr=stderr,
+                duration_seconds=duration,
+                timed_out=False
+            )
+
+        except concurrent.futures.TimeoutError:
+            duration = round(time.monotonic() - start_time, 4)
+            # Kill running child processes inside container on timeout
             try:
-                exec_result = future.result(timeout=effective_timeout)
-                duration = round(time.monotonic() - start_time, 4)
-
-                exit_code = exec_result.exit_code
-                stdout_bytes, stderr_bytes = exec_result.output or (b"", b"")
-                stdout = stdout_bytes.decode("utf-8", errors="replace") if stdout_bytes else ""
-                stderr = stderr_bytes.decode("utf-8", errors="replace") if stderr_bytes else ""
-
-                return ExecutionResult(
-                    exit_code=exit_code,
-                    stdout=stdout,
-                    stderr=stderr,
-                    duration_seconds=duration,
-                    timed_out=False
+                self._container.exec_run(
+                    cmd=["sh", "-c", "kill -9 -1 || true"],
+                    workdir="/workspace"
                 )
+            except Exception:
+                pass
 
-            except concurrent.futures.TimeoutError:
-                duration = round(time.monotonic() - start_time, 4)
-                # Kill running child processes inside container on timeout
-                try:
-                    self._container.exec_run(
-                        cmd=["sh", "-c", "kill -9 -1 || true"],
-                        workdir="/workspace"
-                    )
-                except Exception:
-                    pass
-
-                return ExecutionResult(
-                    exit_code=124,  # Standard timeout exit code
-                    stdout="",
-                    stderr=f"Command timed out and was killed after exceeding limit of {effective_timeout}s.",
-                    duration_seconds=duration,
-                    timed_out=True
-                )
-            except Exception as e:
-                duration = round(time.monotonic() - start_time, 4)
-                raise SandboxExecutionError(f"Command execution error: {e}") from e
+            return ExecutionResult(
+                exit_code=124,  # Standard timeout exit code
+                stdout="",
+                stderr=f"Command timed out and was killed after exceeding limit of {effective_timeout}s.",
+                duration_seconds=duration,
+                timed_out=True
+            )
+        except Exception as e:
+            duration = round(time.monotonic() - start_time, 4)
+            raise SandboxExecutionError(f"Command execution error: {e}") from e
+        finally:
+            executor.shutdown(wait=False, cancel_futures=True)
 
     def upload_file(self, source: bytes | str | Path | IO, destination_path: str) -> None:
         """Upload file content into the sandbox workspace directory."""
@@ -296,6 +325,27 @@ class DockerSandboxProvider(SandboxProvider):
             if isinstance(e, SandboxSecurityError):
                 raise
             raise SandboxResourceError(f"Failed to upload file to '{destination_path}': {e}") from e
+
+    def isolate_network(self) -> None:
+        """Disconnect the container from every network, leaving it with loopback only.
+
+        Used after cloning: the agent and analyzer never need egress, so this is what makes
+        ``restricted_egress`` actually restrictive once the repository is on disk.
+        """
+        if self._container is None:
+            return
+        try:
+            self._container.reload()
+            attached = list((self._container.attrs.get("NetworkSettings", {}).get("Networks") or {}).keys())
+        except Exception:
+            attached = []
+        if self._network is not None and self._network.name not in attached:
+            attached.append(self._network.name)
+        for name in attached:
+            try:
+                self.client.networks.get(name).disconnect(self._container, force=True)
+            except Exception:
+                pass
 
     def collect_logs(self) -> SandboxLogs:
         """Retrieve stdout and stderr logs from the container."""

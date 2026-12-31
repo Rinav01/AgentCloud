@@ -1,30 +1,41 @@
-# import time
-# import jwt
-# from config import settings
-
-# def generate_app_jwt() -> str:
-#     if settings.GITHUB_PRIVATE_KEY_PATH is None:
-#         raise ValueError("GITHUB_PRIVATE_KEY_PATH must be set")
-    
-#     with open(settings.GITHUB_PRIVATE_KEY_PATH, "r") as f:
-#         private_key = f.read()
-
-#     now = int(time.time())
-#     payload = {
-#         "iat": now - 60,
-#         "exp": now + (10 * 60),
-#         "iss": settings.GITHUB_APP_ID,
-#     }
-
-#     token = jwt.encode(payload, private_key, algorithm="RS256")
-#     return token
-
 import time
-from pathlib import Path
 
 import jwt
 
 from config import settings
+
+try:
+    from env_validation import resolve_private_key_path
+except ImportError:
+    from apps.backend.env_validation import resolve_private_key_path
+
+
+def load_private_key() -> str:
+    """GitHub App private key from GITHUB_PRIVATE_KEY (PEM contents) or GITHUB_PRIVATE_KEY_PATH.
+
+    Errors name the variable and the file path only, never key material.
+    """
+    if settings.GITHUB_PRIVATE_KEY:
+        # Env files often store the PEM with literal "\n" sequences.
+        return settings.GITHUB_PRIVATE_KEY.replace("\\n", "\n")
+
+    if not settings.GITHUB_PRIVATE_KEY_PATH:
+        raise ValueError("Set GITHUB_PRIVATE_KEY or GITHUB_PRIVATE_KEY_PATH")
+
+    private_key_path = resolve_private_key_path(settings.GITHUB_PRIVATE_KEY_PATH)
+    if not private_key_path.exists():
+        raise FileNotFoundError(f"GitHub App private key file not found (checked: {private_key_path})")
+
+    try:
+        key = private_key_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ValueError(
+            f"GitHub App private key file could not be read (GITHUB_PRIVATE_KEY_PATH={private_key_path}: "
+            f"{type(exc).__name__})"
+        ) from None
+    if "PRIVATE KEY" not in key:
+        raise ValueError(f"GITHUB_PRIVATE_KEY_PATH file is not a PEM private key ({private_key_path})")
+    return key
 
 
 def generate_app_jwt() -> str:
@@ -37,24 +48,6 @@ def generate_app_jwt() -> str:
     - iat slightly in the past to tolerate clock drift
     - exp <= 10 minutes from iat
     """
-
-    # pyrefly: ignore [bad-argument-type]
-    private_key_path = Path(settings.GITHUB_PRIVATE_KEY_PATH)
-
-    # If the .env contains only a filename, resolve it relative
-    # to the backend working directory.
-    if not private_key_path.is_absolute():
-        private_key_path = Path.cwd() / private_key_path
-
-    if not private_key_path.exists():
-        raise FileNotFoundError(
-            f"GitHub App private key not found: {private_key_path}"
-        )
-
-    private_key = private_key_path.read_text(
-        encoding="utf-8"
-    )
-
     now = int(time.time())
 
     payload = {
@@ -63,10 +56,4 @@ def generate_app_jwt() -> str:
         "iss": str(settings.GITHUB_APP_ID),
     }
 
-    token = jwt.encode(
-        payload,
-        private_key,
-        algorithm="RS256",
-    )
-
-    return token
+    return jwt.encode(payload, load_private_key(), algorithm="RS256")

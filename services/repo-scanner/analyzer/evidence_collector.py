@@ -182,6 +182,9 @@ class EvidenceCollector:
         self._parse_package_json(bag)
         self._parse_requirements_txt(bag)
         self._parse_pyproject_toml(bag)
+        self._parse_go_mod(bag)
+        self._parse_cargo_toml(bag)
+        self._parse_java_manifests(bag)
 
     def _parse_package_json(self, bag: EvidenceBag) -> None:
         pkg_path = self.root / "package.json"
@@ -273,6 +276,52 @@ class EvidenceCollector:
             if name and not name.startswith("["):
                 bag.dependencies.setdefault(name, "")
                 bag.dependency_sources.setdefault(name, source)
+
+    def _parse_go_mod(self, bag: EvidenceBag) -> None:
+        go_mod = self.root / "go.mod"
+        if not go_mod.is_file():
+            return
+        try:
+            text = self._read_text_safe(go_mod)
+        except OSError:
+            return
+        frameworks = {
+            "github.com/gin-gonic/gin": "gin",
+            "github.com/gofiber/fiber": "fiber",
+            "github.com/labstack/echo": "echo",
+            "github.com/go-chi/chi": "chi",
+        }
+        for mod_prefix, dep_key in frameworks.items():
+            if mod_prefix in text:
+                bag.dependencies[dep_key] = mod_prefix
+                bag.dependency_sources[dep_key] = "go.mod"
+
+    def _parse_cargo_toml(self, bag: EvidenceBag) -> None:
+        cargo = self.root / "Cargo.toml"
+        if not cargo.is_file():
+            return
+        try:
+            text = self._read_text_safe(cargo)
+        except OSError:
+            return
+        for crate in ("actix-web", "axum", "rocket", "warp", "tokio"):
+            if re.search(rf"(?m)^\s*{re.escape(crate)}\s*=", text):
+                bag.dependencies[crate] = crate
+                bag.dependency_sources[crate] = "Cargo.toml"
+
+    def _parse_java_manifests(self, bag: EvidenceBag) -> None:
+        for fname in ("pom.xml", "build.gradle"):
+            fpath = self.root / fname
+            if not fpath.is_file():
+                continue
+            try:
+                text = self._read_text_safe(fpath).lower()
+            except OSError:
+                continue
+            for dep in ("spring-boot-starter-web", "quarkus", "micronaut", "ktor"):
+                if dep in text:
+                    bag.dependencies[dep] = dep
+                    bag.dependency_sources[dep] = fname
 
     # ------------------------------------------------------------------
     # Level 5 — directory structure

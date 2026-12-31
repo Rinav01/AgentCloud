@@ -77,6 +77,20 @@ class SandboxConfig(BaseModel):
         default="restricted_egress",
         description="Network isolation policy for the sandbox container."
     )
+    egress_allowlist: list[str] = Field(
+        default_factory=lambda: [
+            "pypi.org",
+            "files.pythonhosted.org",
+            "registry.npmjs.org",
+            "github.com",
+            "objects.githubusercontent.com",
+        ],
+        description="Domains allowed when network_policy is restricted_egress.",
+    )
+    egress_proxy_url: str | None = Field(
+        default=None,
+        description="Optional egress allowlist HTTP proxy URL; enforces internal=True Docker network when configured.",
+    )
     max_concurrent_sandboxes: int = Field(
         default=5,
         gt=0,
@@ -96,8 +110,18 @@ class SandboxConfig(BaseModel):
         description="Security boundary flag: must never be True."
     )
     setup_commands: list[str] = Field(
-        default_factory=lambda: ["apt-get update -y", "apt-get install -y git"],
-        description="A list of shell commands to run sequentially immediately upon sandbox creation (e.g., 'apt-get install -y git')."
+        default_factory=list,
+        description=(
+            "Shell commands to run sequentially immediately upon sandbox creation. Empty by default: "
+            "the analyzer sandbox image already ships git and the analyzer."
+        )
+    )
+    run_as_user: str | None = Field(
+        default=None,
+        description=(
+            "Optional 'uid:gid' the sandbox container runs as. The docker-tester sets this to its own uid so "
+            "workspace files stay readable/removable by the service without root."
+        )
     )
 
     @field_validator("memory_limit")

@@ -60,15 +60,26 @@ BACKEND_SIGNALS: dict[tuple[str, str], float] = {
     ("dependency", "adonis"):           5.0,
     ("dependency", "@adonisjs/core"):   5.0,
 
-    # --- Go manifests ---
+    # --- Go manifests & frameworks ---
     ("manifest", "go.mod"):             3.0,
+    ("dependency", "gin"):              5.0,
+    ("dependency", "fiber"):            5.0,
+    ("dependency", "echo"):             5.0,
+    ("dependency", "chi"):              5.0,
 
-    # --- Java manifests ---
+    # --- Java manifests & frameworks ---
     ("manifest", "pom.xml"):            3.0,
     ("manifest", "build.gradle"):       3.0,
+    ("dependency", "spring-boot-starter-web"): 5.0,
+    ("dependency", "quarkus"):          5.0,
+    ("dependency", "micronaut"):        5.0,
 
-    # --- Rust manifests ---
+    # --- Rust manifests & frameworks ---
     ("manifest", "Cargo.toml"):         2.0,
+    ("dependency", "actix-web"):        5.0,
+    ("dependency", "axum"):             5.0,
+    ("dependency", "rocket"):           5.0,
+    ("dependency", "warp"):             4.0,
 
     # --- directory patterns ---
     ("directory", "routes"):            2.0,
@@ -111,6 +122,17 @@ FRAMEWORK_NAMES: dict[str, str] = {
     "feathers":         "Feathers",
     "@loopback/core":   "LoopBack",
     "@adonisjs/core":   "AdonisJS",
+    "gin":              "Gin",
+    "fiber":            "Fiber",
+    "echo":             "Echo",
+    "chi":              "Chi",
+    "actix-web":        "Actix Web",
+    "axum":             "Axum",
+    "rocket":           "Rocket",
+    "warp":             "Warp",
+    "spring-boot-starter-web": "Spring Boot",
+    "quarkus":          "Quarkus",
+    "micronaut":        "Micronaut",
 }
 
 # Dependency → package manager inference
@@ -170,6 +192,7 @@ class BackendDetector:
         framework = self._detect_framework()
         package_manager = self._detect_package_manager(framework)
         start_cmd = self._detect_start_command(package_manager)
+        detected_port = self._detect_port(framework, start_cmd)
 
         return ComponentDetectionResult(
             component_type="backend",
@@ -180,9 +203,29 @@ class BackendDetector:
             package_manager=package_manager,
             build_command=self.bag.scripts.get("build"),
             start_command=start_cmd,
-            port=None,
+            port=detected_port,
             evidence=collected,
         )
+
+    @staticmethod
+    def _detect_port(framework: Optional[str], start_cmd: Optional[str]) -> int:
+        if start_cmd:
+            import re as _re
+            match = _re.search(r"(?:--port|-p|PORT=)\s*(\d{2,5})", start_cmd)
+            if match:
+                port_val = int(match.group(1))
+                if 1 <= port_val <= 65535:
+                    return port_val
+        fw = (framework or "").lower()
+        if fw in {"fastapi", "django", "starlette", "uvicorn"}:
+            return 8000
+        if fw == "flask":
+            return 5000
+        if fw in {"go", "gin", "fiber", "echo"}:
+            return 8080
+        if fw in {"express", "nestjs", "fastify", "hono", "koa"}:
+            return 3000
+        return 8000
 
     # ------------------------------------------------------------------
     # Scoring helpers
@@ -308,4 +351,12 @@ class BackendDetector:
             cmd = self.bag.scripts.get(key)
             if cmd:
                 return cmd
+        if package_manager == "go":
+            return "go run ."
+        if package_manager == "cargo":
+            return "cargo run --release"
+        if package_manager == "maven":
+            return "mvn spring-boot:run"
+        if package_manager == "gradle":
+            return "./gradlew bootRun"
         return None

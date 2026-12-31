@@ -2,8 +2,10 @@
 
 import logging
 import threading
+import time
+from pathlib import Path
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable, Generator
 
 from sandbox.base import SandboxProvider, ExecutionResult, SandboxMetrics as LegacySandboxMetrics, SandboxLogs
@@ -45,6 +47,8 @@ class SandboxInstance:
     config: SandboxConfig
     provider: SandboxProvider
     lifecycle: SandboxLifecycle
+    created_at: float = field(default_factory=time.monotonic)
+    last_used_at: float = field(default_factory=time.monotonic)
 
 
 class SandboxManager:
@@ -72,6 +76,7 @@ class SandboxManager:
         self._warning_engine = warning_engine or WarningEngine()
         self._lock = threading.Lock()
         self._active_sandboxes: dict[str, SandboxInstance] = {}
+        self._pending_creations: int = 0
         self._lifecycle_history_store: dict[str, SandboxLifecycle] = {}
 
     @property
@@ -108,13 +113,20 @@ class SandboxManager:
         """
         effective_config = config or self._default_config
 
-        # 1. Enforce max_concurrent_sandboxes cap
+        # 1. Enforce max_concurrent_sandboxes cap (auto-reaping dead/idle sandboxes first)
         with self._lock:
-            if len(self._active_sandboxes) >= effective_config.max_concurrent_sandboxes:
+            at_capacity = (len(self._active_sandboxes) + self._pending_creations) >= effective_config.max_concurrent_sandboxes
+        if at_capacity:
+            reaped = self.cleanup_stale_sandboxes(idle_ttl_seconds=900.0)
+            if reaped:
+                logger.info("Auto-reaped %d stale/dead sandbox(es) before provisioning: %s", len(reaped), reaped)
+        with self._lock:
+            if (len(self._active_sandboxes) + self._pending_creations) >= effective_config.max_concurrent_sandboxes:
                 raise MaxSandboxesExceededError(
-                    current_count=len(self._active_sandboxes),
+                    current_count=len(self._active_sandboxes) + self._pending_creations,
                     max_limit=effective_config.max_concurrent_sandboxes
                 )
+            self._pending_creations += 1
 
         provider = self._provider_factory()
         sandbox_id: str | None = None
@@ -167,14 +179,23 @@ class SandboxManager:
                 with self._lock:
                     self._lifecycle_history_store[sid] = lifecycle
             raise
+        finally:
+            with self._lock:
+                self._pending_creations = max(0, self._pending_creations - 1)
 
     def execute_in_sandbox(
         self,
         sandbox_id: str,
         command: str | list[str],
-        timeout_seconds: int | None = None
+        timeout_seconds: int | None = None,
+        environment: dict[str, str] | None = None,
+        workdir: str | None = None,
     ) -> ExecutionResult:
-        """Execute a command inside an active sandbox."""
+        """Execute a command inside an active sandbox.
+
+        ``environment``/``workdir`` are only forwarded when set, so providers that implement
+        the minimal ``execute(command, timeout_seconds)`` contract keep working.
+        """
         instance = self._get_active_instance(sandbox_id)
         lifecycle = instance.lifecycle
 
@@ -183,7 +204,12 @@ class SandboxManager:
             lifecycle.transition_to(SandboxState.RUNNING, reason="Resuming execution from collecting state")
 
         try:
-            result = instance.provider.execute(command, timeout_seconds=timeout_seconds)
+            extra = {}
+            if environment:
+                extra["environment"] = environment
+            if workdir:
+                extra["workdir"] = workdir
+            result = instance.provider.execute(command, timeout_seconds=timeout_seconds, **extra)
             return result
         except Exception as e:
             logger.error("Execution error in sandbox '%s': %s", sandbox_id, e)
@@ -453,6 +479,29 @@ class SandboxManager:
         instance = self._get_active_instance(sandbox_id)
         instance.provider.upload_file(source, destination_path)
 
+    def owns(self, sandbox_id: str) -> bool:
+        """True only for active sandboxes created by this manager (never arbitrary containers)."""
+        with self._lock:
+            return sandbox_id in self._active_sandboxes
+
+    def get_workspace_path(self, sandbox_id: str) -> Path:
+        """Host path bind-mounted at /workspace inside the sandbox."""
+        instance = self._get_active_instance(sandbox_id)
+        path = getattr(instance.provider, "workspace_path", None)
+        if path is None:
+            raise SandboxNotFoundError(f"Sandbox '{sandbox_id}' has no workspace directory.")
+        return Path(path)
+
+    def get_config(self, sandbox_id: str) -> SandboxConfig:
+        return self._get_active_instance(sandbox_id).config
+
+    def isolate_network(self, sandbox_id: str) -> None:
+        """Cut all network access for a sandbox (e.g. once cloning has finished)."""
+        instance = self._get_active_instance(sandbox_id)
+        isolate = getattr(instance.provider, "isolate_network", None)
+        if isolate is not None:
+            isolate()
+
     def destroy_sandbox(self, sandbox_id: str) -> None:
         """Destroy an active sandbox and reclaim all resources.
         
@@ -495,10 +544,62 @@ class SandboxManager:
         finally:
             self.destroy_sandbox(sandbox_id)
 
+    def _is_instance_dead_or_idle(self, instance: SandboxInstance, now: float, idle_ttl_seconds: float | None) -> bool:
+        if not getattr(instance.provider, "is_active", True):
+            return True
+        container = getattr(instance.provider, "container", None)
+        if container is not None:
+            status = getattr(container, "status", None)
+            if isinstance(status, str):
+                reload_fn = getattr(container, "reload", None)
+                if callable(reload_fn):
+                    try:
+                        reload_fn()
+                        status = getattr(container, "status", status)
+                    except Exception:
+                        return True
+                if isinstance(status, str) and status.lower() in {"exited", "dead", "removing"}:
+                    return True
+        if idle_ttl_seconds is not None and (now - instance.last_used_at) >= idle_ttl_seconds:
+            return True
+        return False
+
+    def list_sandboxes_info(self) -> list[dict[str, float | str]]:
+        now = time.monotonic()
+        with self._lock:
+            return [
+                {
+                    "sandbox_id": sid,
+                    "age_seconds": round(max(0.0, now - inst.created_at), 2),
+                    "idle_seconds": round(max(0.0, now - inst.last_used_at), 2),
+                }
+                for sid, inst in self._active_sandboxes.items()
+            ]
+
+    def cleanup_stale_sandboxes(self, idle_ttl_seconds: float | None = 900.0) -> list[str]:
+        """Destroy any active sandboxes whose container exited or exceeded idle_ttl_seconds."""
+        now = time.monotonic()
+        with self._lock:
+            candidates = [
+                sid
+                for sid, inst in self._active_sandboxes.items()
+                if self._is_instance_dead_or_idle(inst, now, idle_ttl_seconds)
+            ]
+        cleaned: list[str] = []
+        for sid in candidates:
+            try:
+                self.destroy_sandbox(sid)
+                cleaned.append(sid)
+            except Exception as exc:
+                logger.warning("Failed reaping stale sandbox '%s': %s", sid, exc)
+        return cleaned
+
     def _get_active_instance(self, sandbox_id: str) -> SandboxInstance:
         """Retrieve active instance or raise SandboxNotFoundError."""
         with self._lock:
             instance = self._active_sandboxes.get(sandbox_id)
+            if instance is not None:
+                instance.last_used_at = time.monotonic()
 
         if instance is None:
             raise SandboxNotFoundError(

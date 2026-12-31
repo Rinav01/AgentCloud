@@ -109,7 +109,6 @@ class SandboxProvider(ABC):
         """
         pass
 
-    @abstractmethod
     def attach(self, sandbox_id: str) -> None:
         """Attach to an existing, active sandbox environment.
         

@@ -1,13 +1,14 @@
-import pytest
+import shutil
 import sys
 from pathlib import Path
+import pytest
 
 # Add repo-scanner dir to path for imports
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from analyzer.repository_analyzer import RepositoryAnalyzer
 
-def test_readiness_integration_on_backend_app():
+def test_readiness_integration_on_backend_app(tmp_path: Path):
     """
     End-to-End integration test of the Phase 2 Readiness Analyzer.
     We point the analyzer at the known 'apps/backend' directory of AgentCloud
@@ -20,12 +21,24 @@ def test_readiness_integration_on_backend_app():
     repo_scanner_dir = tests_dir.parent
     services_dir = repo_scanner_dir.parent
     agentcloud_dir = services_dir.parent
-    
-    backend_app_dir = agentcloud_dir / "apps" / "backend"
-    
+
+    source_backend_dir = agentcloud_dir / "apps" / "backend"
+
     # Pre-flight check
-    assert backend_app_dir.is_dir(), f"Expected backend directory at {backend_app_dir}"
-    assert (backend_app_dir / "main.py").is_file(), "main.py should exist"
+    assert source_backend_dir.is_dir(), f"Expected backend directory at {source_backend_dir}"
+    assert (source_backend_dir / "main.py").is_file(), "main.py should exist"
+
+    # Copy into tmp_path and always seed a synthetic .env so local and clean CI checkouts behave identically
+    backend_app_dir = tmp_path / "backend"
+    shutil.copytree(
+        source_backend_dir,
+        backend_app_dir,
+        ignore=shutil.ignore_patterns(".venv", "__pycache__", ".pytest_cache", "*.db*", ".env"),
+    )
+    (backend_app_dir / ".env").write_text(
+        "BACKEND_URL=http://localhost:8000\nGITHUB_PRIVATE_KEY_PATH=/tmp/test-key.pem\n",
+        encoding="utf-8",
+    )
     
     # Run the full analysis pipeline
     analyzer = RepositoryAnalyzer(backend_app_dir)
