@@ -162,13 +162,13 @@ describe("Auth/Session Navigation & Shell Boundaries", () => {
     await waitFor(() => {
       expect(screen.getByTestId("navbar-account-menu")).toBeInTheDocument();
     });
-    expect(screen.getByTestId("new-session-btn")).toBeInTheDocument();
     expect(screen.getByTestId("navbar-account-menu")).toHaveTextContent("devtest");
 
     fireEvent.click(screen.getByTestId("navbar-account-menu"));
     const accountMenu = screen.getByRole("menu", { name: "Account options" });
     expect(within(accountMenu).getByText("devtest@agentcloud.dev")).toBeInTheDocument();
     expect(within(accountMenu).getByText("Admin")).toBeInTheDocument();
+    expect(within(accountMenu).getByTestId("new-session-btn")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Open command palette" }));
     expect(screen.queryByText("Account Sign In")).not.toBeInTheDocument();

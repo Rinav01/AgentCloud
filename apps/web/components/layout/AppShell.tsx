@@ -4,10 +4,8 @@ import React, { createContext, useContext, useEffect, useRef, useState } from "r
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  Activity,
   BookOpen,
   FolderGit2,
-  Network,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
@@ -39,55 +37,13 @@ interface NavGroup {
 
 const NAV_GROUPS: NavGroup[] = [
   {
-    label: "Workspace",
+    label: "Menu",
     items: [
-      {
-        label: "Projects",
-        href: "/projects",
-        icon: FolderGit2,
-      },
-      {
-        label: "New Deployment",
-        href: "/projects/new",
-        icon: Plus,
-      },
-      {
-        label: "Service Map",
-        href: "/services",
-        icon: Network,
-      },
-    ],
-  },
-  {
-    label: "Platform",
-    items: [
-      {
-        label: "Documentation",
-        href: "/docs",
-        icon: BookOpen,
-      },
-      {
-        label: "System Status",
-        href: "/status",
-        icon: Activity,
-      },
-      {
-        label: "Admin Console",
-        href: "/admin",
-        icon: ShieldCheck,
-        adminOnly: true,
-        matchPrefix: true,
-      },
-    ],
-  },
-  {
-    label: "Account",
-    items: [
-      {
-        label: "Profile & GitHub",
-        href: "/profile",
-        icon: User,
-      },
+      { label: "Projects", href: "/projects", icon: FolderGit2 },
+      { label: "New Deployment", href: "/projects/new", icon: Plus },
+      { label: "Documentation", href: "/docs", icon: BookOpen },
+      { label: "Admin Console", href: "/admin", icon: ShieldCheck, adminOnly: true, matchPrefix: true },
+      { label: "Profile & GitHub", href: "/profile", icon: User },
     ],
   },
 ];
@@ -171,7 +127,7 @@ function AppShellInner({ children, contentClassName }: AppShellProps) {
       <aside
         aria-label="Workspace sidebar"
         className={cn(
-          "sticky top-0 hidden h-screen shrink-0 flex-col justify-between border-r border-line bg-sidebar transition-[width] duration-200 ease-[var(--ease-out)] lg:flex",
+          "sticky top-0 hidden h-screen shrink-0 flex-col border-r border-line bg-sidebar transition-[width] duration-200 ease-[var(--ease-out)] lg:flex",
           collapsed ? "w-[60px]" : "w-[228px]"
         )}
       >
@@ -227,11 +183,6 @@ function AppShellInner({ children, contentClassName }: AppShellProps) {
 
               return (
                 <div key={group.label} className="space-y-1">
-                  {!collapsed && (
-                    <div className="px-2.5 pb-1 text-[11px] font-medium text-zinc-500">
-                      {group.label}
-                    </div>
-                  )}
                   <div className="space-y-0.5">
                     {visibleItems.map((item) => {
                       const Icon = item.icon;
@@ -298,23 +249,6 @@ function AppShellInner({ children, contentClassName }: AppShellProps) {
           </nav>
         </div>
 
-        {/* Rail Footer */}
-        <div className="border-t border-line px-3 py-2.5">
-          {collapsed ? (
-            <div className="flex justify-center">
-              <kbd className="rounded border border-line bg-surface px-1.5 py-0.5 font-mono text-[11px] text-zinc-400">
-                ⌘K
-              </kbd>
-            </div>
-          ) : (
-            <div className="flex items-center justify-between text-[11px] text-zinc-500">
-              <span>Command palette</span>
-              <kbd className="rounded border border-line bg-surface px-1.5 py-0.5 font-mono text-[11px] text-zinc-400">
-                ⌘K
-              </kbd>
-            </div>
-          )}
-        </div>
       </aside>
 
       {/* Right Workspace Column */}

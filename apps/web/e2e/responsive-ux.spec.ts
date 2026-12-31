@@ -261,7 +261,7 @@ test.describe("Responsive Deployment Flow UX & Animated SVG Telemetry", () => {
     // 1. Projects Catalog (Desktop, Tablet & Mobile) with Option B Master-Detail Inspector
     await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
     await expect(page.getByText("demo-fastapi")).toBeVisible();
-    await expect(page.getByTestId("project-inspector")).toBeVisible();
+    await expect(page.getByRole("list", { name: "Projects" })).toBeVisible();
     await page.screenshot({
       path: path.join(
         ARTIFACT_SCREENSHOT_DIR,
