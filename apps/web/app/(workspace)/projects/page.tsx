@@ -547,7 +547,7 @@ export default function ProjectsPage() {
               <div
                 role="listbox"
                 aria-label="Projects"
-                className="divide-y divide-line-subtle"
+                className="flex flex-1 flex-col divide-y divide-line-subtle"
               >
                 {filteredProjects.map((project, idx) => (
                   <ProjectListRow
