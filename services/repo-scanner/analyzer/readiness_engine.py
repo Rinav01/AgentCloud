@@ -515,8 +515,8 @@ def build_readiness_checklist(
             "label": "Build command found",
             "status": "warn",
             "explanation": "No explicit build script detected; standard dependency install will be used.",
-            "action_type": "fix_automatically",
-            "action_label": "Fix automatically",
+            "action_type": "none",
+            "action_label": None,
         }
 
     # 2. Start command
@@ -536,8 +536,8 @@ def build_readiness_checklist(
             "label": "Start command",
             "status": "warn",
             "explanation": "No explicit start script detected; AgentCloud can synthesize a server CMD for the container.",
-            "action_type": "fix_automatically",
-            "action_label": "Fix automatically",
+            "action_type": "none",
+            "action_label": None,
         }
 
     # 3. Dockerfile or detected framework
@@ -566,8 +566,8 @@ def build_readiness_checklist(
             "label": "Dockerfile or framework",
             "status": "warn",
             "explanation": f"Detected {framework} without a Dockerfile; AgentCloud will generate one automatically.",
-            "action_type": "fix_automatically",
-            "action_label": "Fix automatically",
+            "action_type": "none",
+            "action_label": None,
         }
     else:
         fw_item = {
@@ -623,8 +623,8 @@ def build_readiness_checklist(
             "label": "Listening port",
             "status": "warn",
             "explanation": "No fixed port found; runtime will inject PORT=8000 (or 3000 for web).",
-            "action_type": "fix_automatically",
-            "action_label": "Fix automatically",
+            "action_type": "none",
+            "action_label": None,
         }
 
     # 6. Health endpoint
@@ -645,8 +645,8 @@ def build_readiness_checklist(
             "label": "Health endpoint",
             "status": "warn",
             "explanation": "No explicit HEALTHCHECK instruction; platform will probe GET /healthz and GET / after deploy.",
-            "action_type": "fix_automatically",
-            "action_label": "Fix automatically",
+            "action_type": "none",
+            "action_label": None,
         }
 
     # 7. Lockfile
