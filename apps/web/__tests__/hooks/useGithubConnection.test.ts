@@ -51,4 +51,23 @@ describe("useGithubConnection", () => {
     await waitFor(() => expect(result.current.loadingRepos).toBe(false));
     expect(onClearSelection).toHaveBeenCalledWith({ frontend: false });
   });
+
+  it("leaves demo mode and forgets the demo choice", async () => {
+    vi.mocked(servicesApi.getGithubWhoami).mockResolvedValue({} as never);
+    vi.mocked(projectsApi.listRepositories).mockResolvedValue([]);
+    const onClearSelection = vi.fn();
+    const { result } = renderHook(() => useGithubConnection({ searchParams: noParams, onClearSelection }));
+    await waitFor(() => expect(result.current.loadingRepos).toBe(false));
+    act(() => result.current.handleUseDemoRepos());
+    expect(result.current.isDemo).toBe(true);
+
+    act(() => result.current.handleExitDemo());
+
+    await waitFor(() => expect(result.current.loadingRepos).toBe(false));
+    expect(result.current.isDemo).toBe(false);
+    expect(result.current.isConnectedGithub).toBe(false);
+    expect(result.current.repositories).toEqual([]);
+    expect(onClearSelection).toHaveBeenCalledWith({ frontend: true });
+    expect(servicesApi.disconnectGithub).not.toHaveBeenCalled();
+  });
 });

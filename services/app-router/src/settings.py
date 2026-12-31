@@ -24,6 +24,9 @@ class RouterSettings:
     max_concurrent_per_app: int = 200
     state_path: str = ""
     reconcile_interval_seconds: float = 30.0
+    # Apps that opted in are stopped after this long without traffic (0 turns sleeping off).
+    idle_sleep_seconds: float = 1800.0
+    wake_timeout_seconds: float = 60.0
 
     @property
     def listen_host(self) -> str:
@@ -65,4 +68,5 @@ class RouterSettings:
             max_concurrent_per_app=int(env.get("MAX_CONCURRENT_PER_APP", "200")),
             state_path=env.get("APP_ROUTER_STATE_PATH", "").strip(),
             reconcile_interval_seconds=max(5.0, float(env.get("RECONCILE_INTERVAL_SECONDS", "30"))),
+            idle_sleep_seconds=max(0.0, float(env.get("APPS_IDLE_SLEEP_MINUTES") or "30") * 60),
         )

@@ -174,7 +174,7 @@ describe("Secrets & Settings page", () => {
     it(`offers no way to approve or start a deployment (${state})`, async () => {
       deploymentState = state;
       await renderSettings();
-      await screen.findByTestId("secrets-vault-hero");
+      await screen.findByTestId("deployment-rules");
 
       expect(screen.queryByRole("button", { name: /approve|continue to deploy|start/i })).not.toBeInTheDocument();
       expect(deploymentsApi.approve).not.toHaveBeenCalled();

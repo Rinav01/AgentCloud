@@ -1985,6 +1985,46 @@ async def retry_from_last_good_image(
 
 # -- runtime control -------------------------------------------------------------------
 
+class IdlePolicyBody(BaseModel):
+    sleep_when_idle: bool
+
+
+def _app_slugs(deployment: Deployment) -> list[str]:
+    """The app and, for a monorepo, its backend: they sleep and wake together."""
+    backend_slug = (deployment.deployment_result or {}).get("backend_slug")
+    return [s for s in (deployment.slug, backend_slug) if s]
+
+
+@router.get("/{deployment_id}/idle-policy")
+async def get_idle_policy(
+    deployment: Deployment = Depends(get_owned_deployment),
+    client: DockerTesterClient = Depends(get_docker_tester),
+):
+    apps = await asyncio.to_thread(client.list_apps)
+    app = next((a for a in apps if a.get("slug") == deployment.slug), None)
+    return {
+        "available": app is not None,
+        "sleep_when_idle": bool(app and app.get("sleep_when_idle")),
+        "sleeping": bool(app and app.get("status") == "sleeping"),
+    }
+
+
+@router.put("/{deployment_id}/idle-policy")
+async def set_idle_policy(
+    body: IdlePolicyBody,
+    deployment: Deployment = Depends(get_owned_deployment),
+    client: DockerTesterClient = Depends(get_docker_tester),
+):
+    apps = await asyncio.to_thread(client.list_apps)
+    deployed = {a.get("slug") for a in apps}
+    if deployment.slug not in deployed:
+        raise HTTPException(status_code=409, detail="This app isn't running yet.")
+    for slug in _app_slugs(deployment):
+        if slug in deployed:
+            await asyncio.to_thread(client.set_idle_policy, slug, body.sleep_when_idle)
+    return {"available": True, "sleep_when_idle": body.sleep_when_idle, "sleeping": False}
+
+
 @router.post("/{deployment_id}/stop")
 async def stop_deployment(deployment: Deployment = Depends(get_owned_deployment), orchestrator: DeploymentOrchestrator = Depends(get_orchestrator)):
     from demo_runtime import stop_demo_process

@@ -6,7 +6,6 @@ import { describe, expect, it, vi } from "vitest";
 import LandingHero from "@/components/landing/LandingHero";
 import BentoIntelligence from "@/components/landing/BentoIntelligence";
 import PipelineShowcase from "@/components/landing/PipelineShowcase";
-import PipelineStageStepper from "@/components/deployment/PipelineStageStepper";
 import { ProjectInspector } from "@/components/projects/ProjectInspector";
 import { MotionEngineProvider } from "@/lib/motion-engine";
 import type { Project } from "@/lib/api/types";
@@ -117,16 +116,6 @@ describe("Phase 3 & Phase 4 Complex Animations", () => {
 
     expect(screen.getByText("beta-worker")).toBeInTheDocument();
     expect(screen.getByText(/% complete/)).toBeInTheDocument();
-  });
-
-  it("PipelineStageStepper renders LIVE milestone celebration check when state is LIVE", () => {
-    render(
-      <MotionEngineProvider>
-        <PipelineStageStepper currentState="LIVE" projectId="dep-1" />
-      </MotionEngineProvider>
-    );
-
-    expect(screen.getByTestId("live-milestone-check")).toBeInTheDocument();
   });
 
   it("hydrates LandingHero, BentoIntelligence, and PipelineShowcase with zero mismatch when prefers-reduced-motion is enabled", async () => {

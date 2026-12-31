@@ -191,6 +191,9 @@ class RouteEntry:
     last_health_status: str = "unknown"
     last_health_at: str | None = None
     last_request_at: str | None = None
+    group: str = ""  # deployment id: a frontend and its backend sleep and wake together
+    sleep_when_idle: bool = False
+    sleeping: bool = False
     updated_at: str = field(default_factory=_utc_iso)
 
 
@@ -198,6 +201,8 @@ class RouteTable:
     """In-memory route table with audit log, rate-limit tracking, and concurrency counters."""
 
     def __init__(self, state_path: str = "") -> None:
+        self._last_active: dict[str, float] = {}
+        self._wake_locks: dict[str, asyncio.Lock] = {}
         self._routes: dict[str, RouteEntry] = {}
         self._audit: deque[dict[str, Any]] = deque(maxlen=500)
         self._ip_hits: dict[str, deque[float]] = defaultdict(deque)
@@ -243,6 +248,9 @@ class RouteTable:
         *,
         network: str = "",
         suspended: bool = False,
+        group: str = "",
+        sleep_when_idle: bool = False,
+        sleeping: bool = False,
         actor: str = "pipeline",
     ) -> RouteEntry:
         entry = RouteEntry(
@@ -251,7 +259,12 @@ class RouteTable:
             port=int(port),
             network=network,
             suspended=suspended or (slug in self._suspended_slugs),
+            group=group,
+            sleep_when_idle=sleep_when_idle,
+            sleeping=sleeping,
         )
+        # A new route (or a restarted router) starts its idle clock now.
+        self._last_active.setdefault(slug, time.monotonic())
         if suspended:
             self._suspended_slugs.add(slug)
             self._save_state()
@@ -347,6 +360,106 @@ class RouteTable:
             "detail": detail,
         })
 
+    # -- idle sleep -------------------------------------------------------------
+
+    def touch(self, slug: str) -> None:
+        self._last_active[slug] = time.monotonic()
+
+    def wake_lock(self, slug: str) -> asyncio.Lock:
+        return self._wake_locks.setdefault(slug, asyncio.Lock())
+
+    def group_of(self, route: RouteEntry) -> list[RouteEntry]:
+        if not route.group:
+            return [route]
+        return [r for r in self._routes.values() if r.group == route.group] or [route]
+
+    def needs_wake(self, route: RouteEntry) -> bool:
+        return any(r.sleeping or self.wake_lock(r.slug).locked() for r in self.group_of(route))
+
+    async def sleep_idle(self, settings: RouterSettings, client: aiohttp.ClientSession | None = None) -> list[str]:
+        """Stop opted-in apps with no open connection and no traffic for the idle period."""
+        if not settings.idle_sleep_seconds or not settings.docker_tester_token:
+            return []
+        now = time.monotonic()
+
+        def idle(r: RouteEntry) -> bool:
+            return (
+                r.sleep_when_idle
+                and not r.sleeping
+                and not r.suspended
+                and not self._active_conns.get(r.slug)
+                and not self.wake_lock(r.slug).locked()
+                and now - self._last_active.get(r.slug, now) >= settings.idle_sleep_seconds
+            )
+
+        slept: list[str] = []
+        own = client is None
+        client = client or aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30))
+        try:
+            for route in list(self._routes.values()):
+                group = self.group_of(route)
+                if route.slug in slept or not all(idle(r) for r in group):
+                    continue
+                for member in group:
+                    async with self.wake_lock(member.slug):
+                        # Marked before the call, so a request arriving now waits and then wakes it.
+                        member.sleeping = True
+                        if await self._tester_post(client, settings, f"/apps/{member.slug}/sleep", "slept"):
+                            slept.append(member.slug)
+                            self._record_audit("sleep", member.slug, "idle", {})
+                        else:
+                            member.sleeping = False
+        finally:
+            if own:
+                await client.close()
+        return slept
+
+    async def wake(self, route: RouteEntry, settings: RouterSettings, client: aiohttp.ClientSession) -> bool:
+        """Start the app (and its pair) and wait until each accepts connections."""
+        results = await asyncio.gather(*(self._wake_one(r.slug, settings, client) for r in self.group_of(route)))
+        return all(results)
+
+    async def _wake_one(self, slug: str, settings: RouterSettings, client: aiohttp.ClientSession) -> bool:
+        async with self.wake_lock(slug):
+            route = self._routes.get(slug)
+            if route is None or not route.sleeping:
+                return route is not None
+            if not await self._tester_post(client, settings, f"/apps/{slug}/start"):
+                return False
+            deadline = time.monotonic() + settings.wake_timeout_seconds
+            while True:
+                try:
+                    _, writer = await asyncio.wait_for(asyncio.open_connection(route.upstream_host, route.port), 2.0)
+                    writer.close()
+                    break
+                except (OSError, asyncio.TimeoutError):
+                    if time.monotonic() >= deadline:
+                        # Marked asleep again, so the next request retries.
+                        self._routes[slug].sleeping = True
+                        return False
+                    await asyncio.sleep(0.25)
+            self._routes[slug].sleeping = False
+            self.touch(slug)
+            self._record_audit("wake", slug, "request", {})
+            return True
+
+    async def _tester_post(
+        self, client: aiohttp.ClientSession, settings: RouterSettings, path: str, expect: str = ""
+    ) -> bool:
+        try:
+            async with client.post(
+                f"{settings.docker_tester_url}{path}",
+                headers={"Authorization": f"Bearer {settings.docker_tester_token}"},
+                timeout=aiohttp.ClientTimeout(total=30),
+            ) as resp:
+                if resp.status != 200:
+                    logger.warning("docker-tester %s returned HTTP %s", path, resp.status)
+                    return False
+                return bool((await resp.json()).get(expect)) if expect else True
+        except Exception as exc:
+            logger.warning("docker-tester %s failed: %s", path, exc)
+            return False
+
     async def rebuild_from_docker_tester(self, docker_tester_url: str, token: str) -> int:
         if not docker_tester_url or not token:
             return 0
@@ -364,13 +477,24 @@ class RouteTable:
 
         count = 0
         for item in data.get("apps") or []:
-            if item.get("status") != "running":
+            status = item.get("status")
+            if status not in {"running", "sleeping"}:
                 continue
             slug = item.get("slug")
             port = item.get("port")
             name = item.get("name") or (f"app-{slug}" if slug else "")
-            if slug and port and name:
-                self.upsert(slug, name, int(port), network=item.get("network", ""), actor="startup-rebuild")
+            # An app being put to sleep or woken right now is left alone.
+            if slug and port and name and not self.wake_lock(slug).locked():
+                self.upsert(
+                    slug,
+                    name,
+                    int(port),
+                    network=item.get("network", ""),
+                    group=str(item.get("deployment_id") or ""),
+                    sleep_when_idle=bool(item.get("sleep_when_idle")),
+                    sleeping=status == "sleeping",
+                    actor="startup-rebuild",
+                )
                 count += 1
         logger.info("Rebuilt %d route(s) from docker-tester", count)
         return count
@@ -505,8 +629,19 @@ def create_public_app(settings: RouterSettings, table: RouteTable, client_sessio
             return _error_response(503, "App busy", "Too many concurrent connections to this application.", request_id)
 
         route.last_request_at = _utc_iso()
+        table.touch(slug)
 
         try:
+            if table.needs_wake(route):
+                if not await table.wake(route, settings, app["client"]):
+                    return _error_response(
+                        503,
+                        "App is waking up",
+                        "This app was asleep and is taking a while to start. Reload in a few seconds.",
+                        request_id,
+                    )
+                route = table.get(slug) or route
+
             fwd_headers: dict[str, str] = {}
             for k, v in request.headers.items():
                 if k.lower() in _HOP_BY_HOP_REQ:
@@ -612,6 +747,7 @@ def create_public_app(settings: RouterSettings, table: RouteTable, client_sessio
                 upstream_resp.release()
         finally:
             table.release_conn(slug)
+            table.touch(slug)
 
     app.router.add_route("*", "/{tail:.*}", _proxy_handler)
     return app
@@ -657,7 +793,17 @@ def create_control_app(settings: RouterSettings, table: RouteTable) -> web.Appli
         port = int(body["port"])
         network = str(body.get("network") or "")
         suspended = bool(body.get("suspended", False))
-        entry = table.upsert(slug, upstream_host, port, network=network, suspended=suspended, actor="api")
+        entry = table.upsert(
+            slug,
+            upstream_host,
+            port,
+            network=network,
+            suspended=suspended,
+            group=str(body.get("group") or ""),
+            sleep_when_idle=bool(body.get("sleep_when_idle", False)),
+            sleeping=bool(body.get("sleeping", False)),
+            actor="api",
+        )
         return web.json_response({"route": asdict(entry)})
 
     async def delete_route(request: web.Request) -> web.Response:

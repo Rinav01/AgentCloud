@@ -81,7 +81,6 @@ function RemediationFixesContent() {
           activeTab="fixes"
           deployment={deployment}
           overrideState={effectiveState}
-          onRefresh={loadData}
         />
 
         <section className="py-5 pb-20">

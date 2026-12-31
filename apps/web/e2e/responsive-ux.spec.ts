@@ -335,12 +335,12 @@ test.describe("Responsive Deployment Flow UX & Animated SVG Telemetry", () => {
     });
 
     // 3. BUILDING state. Overview owns status and the next action (state card + one-line scan
-    // summary, no stage picture); Pipeline & Logs owns logs (status strip + technical drawer).
+    // summary under Details, no stage picture); Logs owns logs (status strip + technical drawer).
     currentState = "BUILDING";
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/projects/${depId}`, { waitUntil: "networkidle" });
     await expect(page.getByTestId("deployment-progress-hero")).toBeVisible();
-    await expect(page.getByTestId("scan-summary")).toBeVisible();
+    await expect(page.getByTestId("scan-summary")).toBeHidden();
     await expect(page.locator('[data-testid^="stage-canvas-"]')).toHaveCount(0);
     await page.goto(`/projects/${depId}/deploy`, { waitUntil: "networkidle" });
     await expect(page.getByTestId("pipeline-status-strip")).toBeVisible();
@@ -365,16 +365,17 @@ test.describe("Responsive Deployment Flow UX & Animated SVG Telemetry", () => {
       fullPage: false,
     });
 
-    // 4. Interactive Stage Navigation -> Click "3. AI Remediation" in Stepper -> navigates to /fixes
+    // 4. Tab navigation: AI fixes appears when there are fixes; attempts are under Details
     currentState = "AWAITING_APPROVAL";
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.reload({ waitUntil: "networkidle" });
     await page
-      .getByRole("link", { name: /3\. AI Remediation/i })
+      .getByRole("link", { name: /AI fixes/i })
       .click();
     await page.waitForURL(new RegExp(`/projects/${depId}/fixes`), {
       timeout: 15_000,
     });
+    await page.locator("summary", { hasText: "Details" }).click();
     await expect(page.getByText(/Attempt #1 of 3/i)).toBeVisible();
     await page.screenshot({
       path: path.join(ARTIFACT_SCREENSHOT_DIR, "08-ai-fixes-desktop.png"),
@@ -395,7 +396,7 @@ test.describe("Responsive Deployment Flow UX & Animated SVG Telemetry", () => {
     });
     // Nothing is missing in this mock, so the vault picture (which shows "N needed")
     // stays hidden and the header is one line (declutter D5).
-    await expect(page.getByTestId("secrets-vault-hero")).toBeVisible();
+    await expect(page.getByTestId("secrets-vault-hero")).toHaveCount(0);
     await expect(page.getByTestId("stage-canvas-secrets-vault")).toHaveCount(0);
     await expect(page.getByText("••••5432")).toBeVisible();
     await page.screenshot({
@@ -421,9 +422,7 @@ test.describe("Responsive Deployment Flow UX & Animated SVG Telemetry", () => {
     await expect(
       page.getByTestId("deployment-confirmation-card")
     ).toBeVisible();
-    await expect(
-      page.getByTestId("stage-canvas-live-ingress")
-    ).toBeVisible();
+    await expect(page.getByTestId("stage-canvas-live-ingress")).toHaveCount(0);
     await page.screenshot({
       path: path.join(ARTIFACT_SCREENSHOT_DIR, "11-live-ingress-desktop.png"),
       fullPage: false,

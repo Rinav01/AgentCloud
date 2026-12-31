@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import StatusBadge from "../../components/ui/StatusBadge";
-import PipelineStageStepper from "../../components/deployment/PipelineStageStepper";
 import AnsiTerminal from "../../components/sandbox/AnsiTerminal";
 import GitDiffStudio from "../../components/remediation/GitDiffStudio";
 import GatekeeperModal from "../../components/deployment/GatekeeperModal";
@@ -23,25 +22,6 @@ describe("Redesign Real-World UI Primitives", () => {
   it("StatusBadge renders semantic state label accurately", () => {
     render(<StatusBadge state="REMEDIATING" />);
     expect(screen.getByTestId("status-badge")).toHaveTextContent("REMEDIATING");
-  });
-
-  it("PipelineStageStepper groups states into 4 milestone stages and handles gate action", () => {
-    const onOpenGate = vi.fn();
-    render(
-      <PipelineStageStepper
-        currentState="AWAITING_APPROVAL"
-        onOpenGateModal={onOpenGate}
-      />
-    );
-
-    expect(screen.getByText("1. Repository Scan")).toBeInTheDocument();
-    expect(screen.getByText("2. Sandbox & Tests")).toBeInTheDocument();
-    expect(screen.getByText("3. AI Remediation")).toBeInTheDocument();
-    expect(screen.getByText("4. Production Deploy")).toBeInTheDocument();
-
-    const gateBtn = screen.getByRole("button", { name: /Review Gate/i });
-    fireEvent.click(gateBtn);
-    expect(onOpenGate).toHaveBeenCalledTimes(1);
   });
 
   it("AnsiTerminal filters logs and shows occurrence counter [1/1]", () => {
@@ -147,16 +127,6 @@ describe("Redesign Real-World UI Primitives", () => {
       expect(screen.getByText("OPENAI_API_KEY")).toBeInTheDocument();
       expect(onSave).toHaveBeenCalledWith({ OPENAI_API_KEY: "sk_test_999" });
     });
-  });
-
-  it("PipelineStageStepper keeps Sandbox & Tests pending during REMEDIATING", () => {
-    render(<PipelineStageStepper currentState="REMEDIATING" />);
-
-    expect(screen.getByText("1. Repository Scan")).toBeInTheDocument();
-    const sandboxTitle = screen.getByText("2. Sandbox & Tests");
-    const sandboxCard = sandboxTitle.closest("div.rounded-lg");
-    expect(sandboxCard?.className).not.toContain("border-emerald-500/30");
-    expect(screen.getByText(/Attempt 1\/3: REMEDIATING/i)).toBeInTheDocument();
   });
 
   it("AnsiTerminal filters logs by severity chips and surfaces Next Error button", () => {

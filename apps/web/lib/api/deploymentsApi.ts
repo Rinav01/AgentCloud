@@ -54,7 +54,25 @@ export interface PreviewPreflightResult {
   cached?: boolean;
 }
 
+export interface IdlePolicy {
+  /** False until the app has a container. */
+  available: boolean;
+  sleep_when_idle: boolean;
+  sleeping: boolean;
+}
+
 export const deploymentsApi = {
+  getIdlePolicy(id: string): Promise<IdlePolicy> {
+    return apiRequest<IdlePolicy>(`/deployments/${id}/idle-policy`);
+  },
+
+  setIdlePolicy(id: string, sleepWhenIdle: boolean): Promise<IdlePolicy> {
+    return apiRequest<IdlePolicy>(`/deployments/${id}/idle-policy`, {
+      method: "PUT",
+      body: JSON.stringify({ sleep_when_idle: sleepWhenIdle }),
+    });
+  },
+
   // Trigger deployment orchestration
   orchestrate: (options: OrchestrateOptions) =>
     apiRequest<OrchestrationResponse>("/deployments/orchestrate", {

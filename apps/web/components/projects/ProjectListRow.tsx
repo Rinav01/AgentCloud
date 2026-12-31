@@ -182,7 +182,7 @@ export function ProjectListRow({
           onSelect();
         }
       }}
-      className={`group grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-4 py-3.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500/60 ${PROJECT_LIST_DESKTOP_COLS} ${
+      className={`group grid flex-1 cursor-pointer content-center grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-4 py-3.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500/60 ${PROJECT_LIST_DESKTOP_COLS} ${
         selected
           ? "bg-elevated ring-1 ring-inset ring-indigo-500/40"
           : "hover:bg-raised"

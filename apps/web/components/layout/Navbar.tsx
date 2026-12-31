@@ -26,7 +26,7 @@ import {
   LogOut,
 } from "lucide-react";
 import AgentCloudLogo from "@/components/ui/AgentCloudLogo";
-import { API_BASE_URL, ApiError } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/client";
 import { useAuth } from "@/context/AuthContext";
 import {
   CommandPaletteModal,
@@ -95,7 +95,6 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
   };
   const [query, setQuery] = useState("");
   const [accountOpen, setAccountOpen] = useState(false);
-  const [apiHealthy, setApiHealthy] = useState<boolean | null>(null);
   const [startingSession, setStartingSession] = useState(false);
   const [recentProjects, setRecentProjects] = useState<RecentProjectEntry[]>([]);
   const [paletteProjects, setPaletteProjects] = useState<Project[]>([]);
@@ -105,22 +104,6 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
 
   const authState = useAuth();
   const isAdmin = authState.isAdmin;
-
-  useEffect(() => {
-    let cancelled = false;
-
-    fetch(`${API_BASE_URL}/healthz`)
-      .then((res) => {
-        if (!cancelled) setApiHealthy(res.ok);
-      })
-      .catch(() => {
-        if (!cancelled) setApiHealthy(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [pathname, authState.authenticated]);
 
   useEffect(() => {
     let cancelled = false;
@@ -433,28 +416,6 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
               }`}
             />
 
-            <div
-              className="hidden items-center gap-1.5 rounded-full border border-zinc-800 bg-surface px-2.5 py-0.5 text-[11px] text-zinc-400 xl:flex"
-              title="Live backend /healthz status"
-            >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  apiHealthy === true
-                    ? "bg-emerald-500"
-                    : apiHealthy === false
-                      ? "bg-rose-500"
-                      : "bg-zinc-500"
-                }`}
-              />
-              <span>
-                {apiHealthy === true
-                  ? "API Healthy"
-                  : apiHealthy === false
-                    ? "API Offline"
-                    : "Checking API..."}
-              </span>
-            </div>
-
             {/* Mobile/Tablet Search Icon Trigger */}
             <button
               type="button"
@@ -467,28 +428,6 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
 
             {authState.authenticated && (
               <>
-                <button
-                  type="button"
-                  onClick={handleStartNewSession}
-                  disabled={startingSession}
-                  data-testid="new-session-btn"
-                  title="Close active session, cancel in-flight jobs, and start fresh"
-                  className="inline-flex h-8 sm:h-7 items-center gap-1.5 rounded-md border border-zinc-800 bg-surface px-2 sm:px-2.5 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-white disabled:opacity-50 cursor-pointer"
-                >
-                  <RotateCcw
-                    className={`h-3 w-3 ${startingSession ? "animate-spin" : ""}`}
-                  />
-                  <span className="hidden lg:inline">New Session</span>
-                </button>
-
-                <Link
-                  href="/projects/new"
-                  className="inline-flex h-8 sm:h-7 items-center gap-1.5 rounded-md bg-zinc-100 px-2.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-white"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">New Project</span>
-                </Link>
-
                 {/* In-App Notifications Bell */}
                 <NotificationsPopover
                   authenticated={authState.authenticated}
@@ -501,16 +440,6 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
                 />
               </>
             )}
-
-            <button
-              type="button"
-              onClick={() => setShortcutsOpen(true)}
-              aria-label="Keyboard shortcuts"
-              title="Keyboard shortcuts (?)"
-              className="hidden h-7 w-7 items-center justify-center rounded-md border border-zinc-800 bg-surface text-xs font-mono text-zinc-400 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-white lg:flex cursor-pointer"
-            >
-              ?
-            </button>
 
             {authState.authenticated ? (
               <div className="relative">
@@ -566,6 +495,18 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
                       <User className="h-3.5 w-3.5 text-zinc-400" />
                       <span>Profile &amp; GitHub</span>
                     </Link>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-testid="new-session-btn"
+                      disabled={startingSession}
+                      onClick={handleStartNewSession}
+                      title="Close active session, cancel in-flight jobs, and start fresh"
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-zinc-200 transition-colors hover:bg-zinc-800/80 hover:text-white disabled:opacity-50 cursor-pointer"
+                    >
+                      <RotateCcw className={`h-3.5 w-3.5 text-zinc-400 ${startingSession ? "animate-spin" : ""}`} />
+                      <span>New session</span>
+                    </button>
                     <button
                       type="button"
                       role="menuitem"
@@ -648,25 +589,7 @@ function NavbarContent({ mode = "standalone" }: NavbarProps) {
                   })}
                 </nav>
 
-                <div className="flex items-center justify-between rounded-lg border border-zinc-800/80 bg-surface px-3 py-2 text-[11px] font-mono text-zinc-400">
-                  <span className="flex items-center gap-2">
-                    <span
-                      className={`h-2 w-2 rounded-full ${
-                        apiHealthy === true
-                          ? "bg-emerald-500"
-                          : apiHealthy === false
-                            ? "bg-rose-500"
-                            : "bg-zinc-500"
-                      }`}
-                    />
-                    <span>
-                      {apiHealthy === true
-                        ? "Platform API Healthy"
-                        : apiHealthy === false
-                          ? "Platform API Offline"
-                          : "Checking Platform API..."}
-                    </span>
-                  </span>
+                <div className="flex justify-end rounded-lg border border-zinc-800/80 bg-surface px-3 py-2 text-xs text-zinc-400">
                   <Link
                     href={authState.authenticated ? "/projects/new" : "/login"}
                     onClick={() => setMobileMenuOpen(false)}

@@ -86,6 +86,10 @@ class DeployRequest(BaseModel):
     health_endpoint: str | None = None
 
 
+class IdlePolicyRequest(BaseModel):
+    enabled: bool
+
+
 class ProvisionDatabaseRequest(BaseModel):
     deployment_id: str = Field(..., pattern=r"^[a-z0-9-]{1,64}$")
     db_name: str = "app"
@@ -406,6 +410,14 @@ def _build_router() -> APIRouter:
     @router.post("/apps/{slug}/stop")
     def stop_app(slug: str, request: Request) -> dict[str, Any]:
         return request.app.state.deployer.stop(slug)
+
+    @router.post("/apps/{slug}/sleep")
+    def sleep_app(slug: str, request: Request) -> dict[str, Any]:
+        return request.app.state.deployer.sleep(slug)
+
+    @router.put("/apps/{slug}/idle-policy")
+    def set_idle_policy(slug: str, body: IdlePolicyRequest, request: Request) -> dict[str, Any]:
+        return request.app.state.deployer.set_idle_policy(slug, body.enabled)
 
     @router.post("/apps/{slug}/rollback")
     def rollback_app(slug: str, body: dict[str, Any], request: Request) -> dict[str, Any]:
