@@ -26,6 +26,8 @@ export function useGithubConnection({
   onClearSelection: (opts: { frontend: boolean }) => void;
 }) {
   const [isConnectedGithub, setIsConnectedGithub] = useState(false);
+  // Demo mode only pretends to be connected, so it needs its own way out.
+  const [isDemo, setIsDemo] = useState(false);
   const [githubLogin, setGithubLogin] = useState<string | null>(null);
   const [installationId, setInstallationId] = useState<number | null>(null);
   const [isExchangingCode, setIsExchangingCode] = useState(false);
@@ -169,10 +171,23 @@ export function useGithubConnection({
   }, [searchParams]);
 
   const handleUseDemoRepos = () => {
+    setIsDemo(true);
+    setRepoLoadError(null);
     applyRepoList(DEMO_REPOS);
     setIsConnectedGithub(true);
     setGithubLogin("demo-user");
     setConnectSuccessNotice("Loaded demo repositories — select one below.");
+  };
+
+  const handleExitDemo = () => {
+    setIsDemo(false);
+    setIsConnectedGithub(false);
+    setGithubLogin(null);
+    setConnectSuccessNotice(null);
+    setRepositories([]);
+    setLoadingRepos(true);
+    onClearSelection({ frontend: true });
+    void checkExistingSession();
   };
 
   const handleConnectGithub = () => {
@@ -205,6 +220,7 @@ export function useGithubConnection({
 
   return {
     isConnectedGithub,
+    isDemo,
     githubLogin,
     installationId,
     isExchangingCode,
@@ -216,6 +232,7 @@ export function useGithubConnection({
     repoLoadError,
     retryLoadRepositories: () => void loadRepositories(isConnectedGithub),
     handleUseDemoRepos,
+    handleExitDemo,
     handleConnectGithub,
     handleTransferGithub,
     handleDisconnect,
