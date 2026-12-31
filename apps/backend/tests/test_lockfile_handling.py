@@ -85,6 +85,28 @@ def test_healthy_lockfile_falls_back_only_when_install_fails(package_manager, in
     assert ok, err
 
 
+@pytest.mark.parametrize("package_manager, lockfile", [("pnpm", "pnpm-lock.yaml"), ("yarn", "yarn.lock")])
+def test_pnpm_and_yarn_lockfiles_are_regenerated_when_install_fails(package_manager, lockfile):
+    files = {"package.json": PKG, lockfile: "x"}
+    assert _should_try_lockfile_first(files, select_package_manager(files)) is True
+    df = _df(lockfile_try_first=True, package_manager=package_manager)
+    assert f"{package_manager} install --frozen-lockfile || (" in df
+    assert f"rm -rf node_modules {lockfile}" in df
+    ok, err = _validate_shell_syntax(df)
+    assert ok, err
+
+
+@pytest.mark.parametrize("has_prisma", [False, True])
+def test_openssl_is_installed_only_for_prisma_apps(has_prisma):
+    assert ("openssl" in _df(has_prisma=has_prisma)) is has_prisma
+
+
+@pytest.mark.parametrize("try_first", [False, True])
+def test_pnpm_runs_dependency_build_scripts(try_first):
+    df = _df(lockfile_try_first=try_first, package_manager="pnpm")
+    assert df.index("dangerously_allow_all_builds=true") < df.index("pnpm install")
+
+
 @pytest.mark.parametrize("pkg, pinned", [
     (PKG, True),
     ('{"dependencies": {"react-scripts": "5.0.1", "typescript": "4.9.5"}, "scripts": {"build": "x"}}', False),

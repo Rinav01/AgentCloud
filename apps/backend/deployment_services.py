@@ -195,7 +195,7 @@ def _should_try_lockfile_first(pm_files: dict[str, str], selection: Any) -> bool
     Without one, missing Linux binaries would only surface when the app crashes, so a lockfile that
     is in sync but lacks them is regenerated up front.
     """
-    if selection.package_manager not in ("npm", "bun") or not selection.lockfile:
+    if not selection.lockfile:
         return False
     if selection.healthy or '"build"' in pm_files.get("package.json", ""):
         return True
@@ -264,6 +264,18 @@ def _build_default_dockerfile(
             "ARG UV_THREADPOOL_SIZE=4\n"
             'ARG NODE_OPTIONS="--max-old-space-size=2048"\n'
         )
+        # Prisma's engines need OpenSSL, which the slim images don't include.
+        openssl_line = (
+            "RUN apt-get update && apt-get install -y --no-install-recommends openssl "
+            "&& rm -rf /var/lib/apt/lists/*\n"
+            if has_prisma
+            else ""
+        )
+        # pnpm refuses to run dependency build scripts unless told to; npm and Yarn run them.
+        pnpm_env = (
+            "ENV COREPACK_HOME=/opt/corepack\n"
+            "ENV pnpm_config_dangerously_allow_all_builds=true npm_config_dangerously_allow_all_builds=true\n"
+        )
         if package_manager == "bun":
             builder_from = "FROM oven/bun:1-slim AS builder\n"
             copy_lock = "COPY package.json bun.lock* bun.lockb* ./\n"
@@ -279,7 +291,7 @@ def _build_default_dockerfile(
             # Keep the downloaded pnpm where the non-root runtime user can read it; otherwise
             # corepack tries to fetch it again when the container starts.
             install_line = (
-                "ENV COREPACK_HOME=/opt/corepack\n"
+                f"{pnpm_env}"
                 f"RUN corepack enable && {env_sp}pnpm install --frozen-lockfile\n"
             )
             build_cmd = f"RUN {env_sp}pnpm run build\n"
@@ -312,8 +324,18 @@ def _build_default_dockerfile(
         # A committed lockfile is used first and regenerated only if installing with it fails. The
         # health check can be wrong either way, so this applies to healthy-looking lockfiles too.
         # For a flagged lockfile, a failed build also triggers regeneration.
-        if lockfile_try_first and package_manager in ("npm", "bun"):
-            if package_manager == "bun":
+        if lockfile_try_first:
+            setup = ""
+            if package_manager == "pnpm":
+                setup = pnpm_env
+                install = f"corepack enable && {env_sp}pnpm install --frozen-lockfile"
+                regenerate = f"rm -rf node_modules pnpm-lock.yaml && {env_sp}pnpm install --no-frozen-lockfile"
+                build = f"{env_sp}pnpm run build"
+            elif package_manager == "yarn":
+                install = f"{env_sp}yarn install --frozen-lockfile"
+                regenerate = f"rm -rf node_modules yarn.lock && {env_sp}yarn install"
+                build = f"{env_sp}yarn build"
+            elif package_manager == "bun":
                 install = f"{env_sp}bun install --frozen-lockfile"
                 regenerate = f"rm -rf node_modules bun.lock bun.lockb && {env_sp}bun install"
                 build = f"{env_sp}bun run build"
@@ -324,7 +346,7 @@ def _build_default_dockerfile(
                     f"{env_sp}npm install --include=optional{ignore_scripts_flag} --no-audit --no-fund"
                 )
                 build = f"{env_sp}npm run build"
-            install_line = (
+            install_line = setup + (
                 f'RUN {install} || (echo "[BUILD] Install failed with the committed lockfile; '
                 f'regenerating it." && {regenerate})\n'
             )
@@ -342,6 +364,7 @@ def _build_default_dockerfile(
         if ts_pin:
             install_line += f"RUN {ts_pin}\n"
 
+        builder_from += openssl_line
         if is_static_spa:
             resolved_port = int(port or 80)
             out_dir = rt.output_dir or "dist"
@@ -373,6 +396,7 @@ def _build_default_dockerfile(
                 f"{prisma_gen_step}"
                 f"{build_cmd}\n"
                 "FROM node:22-slim\n"
+                f"{openssl_line}"
                 "WORKDIR /app\n"
                 "COPY --from=builder /app/.output ./.output\n"
                 "ENV NODE_ENV=production\n"
@@ -396,6 +420,7 @@ def _build_default_dockerfile(
         single_from = "FROM oven/bun:1-slim\n" if package_manager == "bun" else "FROM node:22-slim\n"
         return (
             f"{single_from}"
+            f"{openssl_line}"
             "WORKDIR /app\n"
             f"{arg_lines}"
             f"{env_lines}"

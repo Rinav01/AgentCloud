@@ -61,8 +61,35 @@ def _make_stale(d):
     """package.json gains a dependency the lockfile does not have."""
     path = d / "package.json"
     pkg = json.loads(path.read_text())
-    pkg["dependencies"]["ms"] = "2.1.3"
+    # Not already in the lockfile as a dependency of something else.
+    pkg["dependencies"]["left-pad"] = "1.3.0"
     path.write_text(json.dumps(pkg, indent=2))
+
+
+def _prisma(provider="postgresql"):
+    return {
+        "package.json": _pkg({"start": "node server.js"}, {"@prisma/client": "6.1.0", "prisma": "6.1.0"}),
+        "prisma/schema.prisma": 'generator client {\n  provider = "prisma-client-js"\n}\ndatasource db {\n'
+                                f'  provider = "{provider}"\n  url = env("DATABASE_URL")\n}}\n'
+                                "model Note {\n  id Int @id @default(autoincrement())\n}\n",
+        "server.js": "const http=require('http');const {PrismaClient}=require('@prisma/client');const db=new PrismaClient();\n"
+                     "http.createServer((q,r)=>db.$queryRawUnsafe('SELECT 1').then(()=>r.end('sample-ok'))"
+                     ".catch(e=>{console.error(e);r.statusCode=500;r.end()})).listen(process.env.PORT||3000,'0.0.0.0')\n",
+    }
+
+
+def _repo(backend, frontend):
+    """One repository holding a backend/ and a frontend/ app."""
+    return {f"{folder}/{rel}": text for folder, files in (("backend", backend), ("frontend", frontend))
+            for rel, text in files.items()}
+
+
+# A Vite front end needs a config file (or a framework) for the scanner to recognise it.
+VITE_FOLDER = {**VITE, "vite.config.js": "export default {}\n"}
+
+
+def _make_backend_stale(d):
+    _make_stale(d / "backend")
 
 
 NPM = ("node:22-slim", "npm install --package-lock-only --no-audit --no-fund")
@@ -90,6 +117,17 @@ SAMPLES = {
     "express-pnpm": (_express(), PNPM, None),
     "express-yarn": (_express(), YARN, None),
     "express-bun": (_express(), BUN, None),
+    "express-pnpm-stale-lockfile": (_express(), PNPM, _make_stale),
+    "express-yarn-stale-lockfile": (_express(), YARN, _make_stale),
+    "prisma-npm": (_prisma(), NPM, None),
+    "prisma-pnpm": (_prisma(), PNPM, None),
+    "prisma-yarn": (_prisma(), YARN, None),
+    # Lockfiles in monorepo samples are made per folder.
+    "monorepo-express-vite": (_repo(_express(), VITE_FOLDER), NPM, None),
+    "monorepo-stale-backend-lockfile": (_repo(_express(), VITE_FOLDER), NPM, _make_backend_stale),
+    "monorepo-fastapi-vite": (_repo({"requirements.txt": "fastapi\nuvicorn\n",
+                                     "main.py": "from fastapi import FastAPI\napp=FastAPI()\n@app.get('/')\ndef r(): return 'sample-ok'\n"},
+                                    VITE_FOLDER), NPM, None),
     "plain-node": ({"package.json": _pkg({"start": "node server.js"}), "server.js": SERVER}, NPM, None),
     "nitro": ({"package.json": _pkg({"build": "nitro build"}, {"nitropack": "2.10.4"}),
                "routes/index.ts": "export default defineEventHandler(()=>'sample-ok')\n"}, NPM, None),
@@ -144,9 +182,10 @@ def test_sample_deploys_and_answers(name, tmp_path, monkeypatch):
         (tmp_path / rel).write_text(text)
     if locker:
         image, command = locker
-        made = _sh("docker", "run", "--rm", "--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp",
-                   "-v", f"{tmp_path}:/w", "-w", "/w", image, "sh", "-c", command)
-        assert made.returncode == 0, made.stderr[-2000:]
+        for folder in sorted({p.parent for p in tmp_path.rglob("package.json")}):
+            made = _sh("docker", "run", "--rm", "--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp",
+                       "-v", f"{folder}:/w", "-w", "/w", image, "sh", "-c", command)
+            assert made.returncode == 0, made.stderr[-2000:]
     if mutate:
         mutate(tmp_path)
 
@@ -169,30 +208,48 @@ def test_sample_deploys_and_answers(name, tmp_path, monkeypatch):
     deployment.analysis = analysis.model_dump() if hasattr(analysis, "model_dump") else analysis
     asyncio.run(service.verify_in_sandbox(deployment, {}))
 
-    dockerfile = tmp_path / "Dockerfile"
-    assert dockerfile.is_file(), "\n".join(logs)
+    folders = [tmp_path / "backend", tmp_path / "frontend"] if name.startswith("monorepo") else [tmp_path]
+    for folder in folders:
+        assert (folder / "Dockerfile").is_file(), "\n".join(logs)
+        _build_and_request(name, folder)
 
-    tag = f"agc-e2e-{name}"
+
+def _build_and_request(name, folder):
+    dockerfile = folder / "Dockerfile"
+    tag = f"agc-e2e-{name}-{folder.name}".lower().replace("_", "-")
+    database = f"{tag}-db"
     try:
-        built = _sh("docker", "build", "-t", tag, str(tmp_path))
+        built = _sh("docker", "build", "-t", tag, str(folder))
         assert built.returncode == 0, dockerfile.read_text() + (built.stdout + built.stderr)[-4000:]
         output = (built.stdout + built.stderr).splitlines()
         # The message the build printed, not the RUN line that contains its echo command.
         regenerated = any("[BUILD] " in line and "committed lockfile" in line and "echo" not in line for line in output)
         if name in ("create-react-app", "vite", "next", "express-npm", "express-bun"):
             assert not regenerated, "a working committed lockfile was thrown away"
-        if name in ("create-react-app-broken-lockfile", "express-stale-lockfile"):
+        stale = name.endswith("stale-lockfile") or (name.endswith("stale-backend-lockfile") and folder.name == "backend")
+        if name == "create-react-app-broken-lockfile" or stale:
             assert regenerated, "a lockfile that cannot install was not regenerated"
         if name in ("create-react-app", "vite"):
             assert "npm run build ||" not in dockerfile.read_text(), "a healthy lockfile was flagged"
 
         # The restrictions app containers run under.
-        _sh("docker", "rm", "-f", tag)
-        _sh("docker", "run", "-d", "--name", tag, "--network", "none", "--user", "10001:10001",
+        _sh("docker", "rm", "-f", tag, database)
+        network = ["--network", "none"]
+        if name.startswith("prisma"):
+            # A throwaway database sharing a network with the app only, with no way out.
+            _sh("docker", "run", "-d", "--name", database, "--network", "none",
+                "-e", "POSTGRES_PASSWORD=sample", "postgres:16-alpine")
+            for _ in range(60):
+                if _sh("docker", "exec", database, "pg_isready", "-h", "127.0.0.1").returncode == 0:
+                    break
+                time.sleep(1)
+            network = ["--network", f"container:{database}",
+                       "-e", "DATABASE_URL=postgresql://postgres:sample@127.0.0.1:5432/postgres"]
+        _sh("docker", "run", "-d", "--name", tag, *network, "--user", "10001:10001",
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", tag)
         port = next(l.split()[1] for l in dockerfile.read_text().splitlines() if l.startswith("EXPOSE "))
         url = f"http://127.0.0.1:{port}/"
-        python = "django" in name or name in ("fastapi", "flask")
+        python = (folder / "requirements.txt").is_file()
         if "FROM nginx" in dockerfile.read_text():
             probe = ["wget", "-qO-", url]
         elif python:
@@ -209,5 +266,5 @@ def test_sample_deploys_and_answers(name, tmp_path, monkeypatch):
         assert got.returncode == 0, (container_log.stdout + container_log.stderr)[-3000:]
         assert "sample-ok" in got.stdout, got.stdout[:500]
     finally:
-        _sh("docker", "rm", "-f", tag)
+        _sh("docker", "rm", "-f", tag, database)
         _sh("docker", "rmi", "-f", tag)
