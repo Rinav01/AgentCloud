@@ -224,3 +224,14 @@ def test_migrate_script_skips_without_prisma(tmp_path: Path):
     assert no_cli.returncode == 0 and "AGENTCLOUD_MIGRATION_SKIPPED" in no_cli.stdout
     no_schema, calls = _run_migrate_script(tmp_path / "b", npx="exit 0", migrations=False, schema=False)
     assert no_schema.returncode == 0 and calls == ""
+
+
+def test_cleanup_reports_what_is_left_but_not_what_never_existed():
+    import docker.errors
+
+    client = MagicMock()
+    client.containers.get.side_effect = docker.errors.NotFound("no container")
+    client.volumes.get.return_value.remove.side_effect = docker.errors.APIError("volume is in use")
+    report = DatabaseProvisioner(lambda: client, TesterSettings()).cleanup("dep-123")
+    assert report["failed"] == ["volume"]
+    assert report["removed_volume"] is False and report["removed_network"] is True

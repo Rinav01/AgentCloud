@@ -174,7 +174,7 @@ def reconcile_apps():
 
     for deployment in store.list_by_state({DeploymentState.RUNNING, DeploymentState.LIVE}):
         app = apps.get(deployment.slug) or primary_by_id.get(deployment.id)
-        if app is None or app.get("status") not in {"running", "restarting"}:
+        if app is None or app.get("status") not in {"running", "restarting", "sleeping"}:
             store.transition(deployment.id, DeploymentState.STOPPED, error="App container is not running")
             report["marked_stopped"].append(deployment.id)
 

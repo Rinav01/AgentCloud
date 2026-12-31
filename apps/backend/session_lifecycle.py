@@ -29,6 +29,15 @@ class SessionLifecycleManager:
         self._revoked_before_by_owner: dict[str, float] = {}
         self._redis = None
         self._redis_retry_after: float = 0.0
+        self._redis_warn_after: float = 0.0
+
+    def _redis_failed(self, exc: Exception) -> None:
+        """People stay signed in when only Redis is down, but sign-outs from before a restart are not
+        seen until it is back. Say so in the log, at most every 30 seconds."""
+        now = time.monotonic()
+        if now >= self._redis_warn_after:
+            self._redis_warn_after = now + 30.0
+            logger.error("Redis is unavailable, sign-outs can't be fully checked: %s", type(exc).__name__)
 
     def _get_redis(self):
         if self._redis is not None:
@@ -50,9 +59,10 @@ class SessionLifecycleManager:
             client = redis.Redis.from_url(settings.REDIS_URL, decode_responses=True, socket_connect_timeout=1)
             client.ping()
             self._redis = client
-        except Exception:
+        except Exception as exc:
             self._redis = None
             self._redis_retry_after = now + 30.0
+            self._redis_failed(exc)
         return self._redis
 
     def _ttl_seconds(self) -> int:
@@ -67,16 +77,16 @@ class SessionLifecycleManager:
         if r is not None:
             try:
                 r.setex(f"agentcloud:revoked_sid:{sid}", self._ttl_seconds(), "1")
-            except Exception:
-                pass
+            except Exception as exc:
+                self._redis_failed(exc)
 
     def _is_sid_closed_in_redis(self, sid: str) -> bool:
         r = self._get_redis()
         if r is not None:
             try:
                 return bool(r.exists(f"agentcloud:revoked_sid:{sid}"))
-            except Exception:
-                pass
+            except Exception as exc:
+                self._redis_failed(exc)
         return False
 
     def revoke_all_for_owner(self, owner_key: str) -> None:
@@ -93,8 +103,8 @@ class SessionLifecycleManager:
             try:
                 r.setex(f"agentcloud:revoked_before:{owner_key}", self._ttl_seconds(), str(now_ts))
                 r.delete(f"agentcloud:active_sid:{owner_key}")
-            except Exception:
-                pass
+            except Exception as exc:
+                self._redis_failed(exc)
 
     def is_token_valid_for_owner(self, owner_key: str, iat: Any) -> bool:
         """Return False if owner_key had all tokens revoked after this token's iat."""
@@ -107,8 +117,8 @@ class SessionLifecycleManager:
                     raw = r.get(f"agentcloud:revoked_before:{owner_key}")
                     if raw is not None:
                         cutoff = float(raw)
-                except Exception:
-                    cutoff = None
+                except Exception as exc:
+                    self._redis_failed(exc)
         if cutoff is None:
             return True
         if iat is None:
@@ -140,8 +150,8 @@ class SessionLifecycleManager:
         if r is not None:
             try:
                 r.setex(f"agentcloud:active_sid:{owner_key}", self._ttl_seconds(), new_sid)
-            except Exception:
-                pass
+            except Exception as exc:
+                self._redis_failed(exc)
 
         # Close persistent session rows in SqlSessionStore / InMemorySessionStore
         if session_store is not None and hasattr(session_store, "close_for_owner"):
@@ -176,8 +186,8 @@ class SessionLifecycleManager:
                 redis_active = r.get(f"agentcloud:active_sid:{owner_key}")
                 if redis_active and redis_active != sid:
                     return False
-            except Exception:
-                pass
+            except Exception as exc:
+                self._redis_failed(exc)
         return True
 
     def close_sid(self, sid: str, owner_key: str | None = None) -> None:
@@ -197,3 +207,16 @@ _peer_name = "apps.backend.session_lifecycle" if __name__ == "session_lifecycle"
 _peer = _sys.modules.get(_peer_name)
 session_lifecycle = getattr(_peer, "session_lifecycle", None) or SessionLifecycleManager()
 
+
+
+def token_is_active(owner_key: str, sid: str | None, iat: object = None, *, check_iat: bool = True) -> bool:
+    """False when this session was signed out or replaced. Answers 503 if that can't be determined."""
+    from fastapi import HTTPException
+
+    try:
+        return session_lifecycle.is_sid_active(owner_key, sid) and (
+            not check_iat or session_lifecycle.is_token_valid_for_owner(owner_key, iat)
+        )
+    except Exception as exc:
+        logger.exception("session check failed")
+        raise HTTPException(status_code=503, detail="Couldn't check your session. Please try again.") from exc

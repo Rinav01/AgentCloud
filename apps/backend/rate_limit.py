@@ -16,10 +16,11 @@ from session_auth import get_current_session
 from stores import SessionRecord
 
 MAX_MEMORY_BUCKETS = 10_000
+# This machine and Docker's own networks. Not 10.x: that is the campus network, where anyone could
+# send a made-up X-Forwarded-For.
 _DEFAULT_TRUSTED_PROXY_NETS = (
     ipaddress.ip_network("127.0.0.0/8"),
     ipaddress.ip_network("::1/128"),
-    ipaddress.ip_network("10.0.0.0/8"),
     ipaddress.ip_network("172.16.0.0/12"),
     ipaddress.ip_network("192.168.0.0/16"),
 )

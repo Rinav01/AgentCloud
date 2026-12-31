@@ -10,7 +10,8 @@ export interface CreateProjectPayload {
 
 export const projectsApi = {
   // List projects (single source of truth: GET /api/projects)
-  list: async (signal?: AbortSignal): Promise<Project[]> => {
+  // `everyone` is for administrators only; without it they get their own list like anyone else.
+  list: async (signal?: AbortSignal, everyone = false): Promise<Project[]> => {
     const res = await apiRequest<Array<{
       id: string;
       name: string;
@@ -21,10 +22,12 @@ export const projectsApi = {
       deployment_state?: string | null;
       url?: string | null;
       repo_full_name?: string | null;
+      owner_name?: string | null;
+      owned_by_me?: boolean | null;
       created_at?: string;
       updated_at?: string;
       repositories?: Array<{ name: string; url: string }>;
-    }>>("/api/projects", { signal });
+    }>>(everyone ? "/api/projects?everyone=true" : "/api/projects", { signal });
 
     if (!Array.isArray(res)) {
       return [];
@@ -50,6 +53,9 @@ export const projectsApi = {
         deployment_id: p.deployment_id || undefined,
         url: p.url || undefined,
         state: depState as DeploymentState | undefined,
+        ...(typeof p.owned_by_me === "boolean"
+          ? { owner: { name: p.owner_name || "unknown", isMe: p.owned_by_me } }
+          : {}),
       };
     });
   },

@@ -75,9 +75,7 @@ export default function RepositoryScannerView({
   const [isPromoting, setIsPromoting] = useState(false);
   const [promoteError, setPromoteError] = useState<string | null>(null);
   const [isSkippingDb, setIsSkippingDb] = useState(false);
-  const [autoFixingId, setAutoFixingId] = useState<string | null>(null);
   const [expandedHowToId, setExpandedHowToId] = useState<string | null>(null);
-  const [checklistActionNotice, setChecklistActionNotice] = useState<string | null>(null);
 
   const isPendingScan =
     !scanReport &&
@@ -704,12 +702,6 @@ export default function RepositoryScannerView({
               </span>
             </div>
 
-            {checklistActionNotice && (
-              <div className="rounded-md border border-indigo-500/30 bg-indigo-950/30 px-3 py-2 text-xs text-indigo-200">
-                {checklistActionNotice}
-              </div>
-            )}
-
             <div className="divide-y divide-zinc-800/80 rounded-lg border border-zinc-800 bg-canvas">
               {report.raw_analysis.readiness.checklist.map((item) => {
                 const isHowToOpen = expandedHowToId === item.id;
@@ -757,38 +749,9 @@ export default function RepositoryScannerView({
                         </button>
                       )}
 
+                      {/* Reports saved earlier mark these "fix_automatically": the build handles them, so there is nothing to click. */}
                       {item.action_type === "fix_automatically" && (
-                        <button
-                          type="button"
-                          disabled={autoFixingId === item.id}
-                          onClick={async () => {
-                            setAutoFixingId(item.id);
-                            setChecklistActionNotice(null);
-                            try {
-                              await deploymentsApi.rerunRemediation(deploymentId);
-                              setChecklistActionNotice(
-                                `Automatic remediation queued for: ${item.label}`
-                              );
-                              if (onRefresh) await onRefresh();
-                            } catch (err: unknown) {
-                              setChecklistActionNotice(
-                                err instanceof Error
-                                  ? err.message
-                                  : "Unable to queue automatic remediation right now."
-                              );
-                            } finally {
-                              setAutoFixingId(null);
-                            }
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
-                        >
-                          <Sparkles className="h-3.5 w-3.5" />
-                          <span>
-                            {autoFixingId === item.id
-                              ? "Fixing..."
-                              : item.action_label || "Fix automatically"}
-                          </span>
-                        </button>
+                        <span className="shrink-0 text-xs text-zinc-400">Handled automatically</span>
                       )}
 
                       {item.action_type === "how_to_fix" && (

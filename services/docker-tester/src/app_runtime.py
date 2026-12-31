@@ -17,10 +17,12 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Iterator, Literal
 
+import docker.errors
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from sandbox.config import parse_memory_to_bytes
 import instance
+from idle_state import IdleState
 from settings import TesterSettings
 from shared.public_url import validate_slug as _shared_validate_slug
 
@@ -579,27 +581,22 @@ class DatabaseProvisioner:
     def cleanup(self, deployment_id: str) -> dict[str, Any]:
         """Permanently delete the database, data included. Only for deleting a deployment."""
         container_name, network_name, volume_name = self.resource_names(deployment_id)
-        removed_container = removed_volume = removed_network = False
-        try:
-            self.client.containers.get(container_name).remove(force=True)
-            removed_container = True
-        except Exception:
-            pass
-        try:
-            self.client.networks.get(network_name).remove()
-            removed_network = True
-        except Exception:
-            pass
-        try:
-            self.client.volumes.get(volume_name).remove(force=True)
-            removed_volume = True
-        except Exception:
-            pass
-        return {
-            "removed_container": removed_container,
-            "removed_network": removed_network,
-            "removed_volume": removed_volume,
-        }
+        report: dict[str, Any] = {"failed": []}
+        for kind, name, find, options in (
+            ("container", container_name, self.client.containers.get, {"force": True}),
+            ("network", network_name, self.client.networks.get, {}),
+            ("volume", volume_name, self.client.volumes.get, {"force": True}),
+        ):
+            report[f"removed_{kind}"] = False
+            try:
+                find(name).remove(**options)
+                report[f"removed_{kind}"] = True
+            except docker.errors.NotFound:
+                pass
+            except Exception as exc:
+                logger.warning("could not remove database %s %s: %s", kind, name, exc)
+                report["failed"].append(kind)
+        return report
 
 
 def _db_probe_failure_detail(host: str, port: int, masked_url: str, err_detail: str) -> tuple[str, str]:
@@ -888,6 +885,7 @@ class AppDeployer:
     def __init__(self, client_provider: Callable[[], Any], settings: TesterSettings) -> None:
         self._client_provider = client_provider
         self.settings = settings
+        self.idle = IdleState(getattr(settings, "workspace_root", None))
 
     @property
     def client(self) -> Any:
@@ -952,7 +950,7 @@ class AppDeployer:
                     if net_name not in nets:
                         self.client.networks.get(net_name).connect(router)
                         attached.append(net_name)
-            if app["status"] == "running" and app["slug"] and app["port"]:
+            if app["status"] in {"running", "sleeping"} and app["slug"] and app["port"]:
                 self._sync_app_router("upsert", app["slug"], upstream_host=app["name"], port=app["port"], network=app["network"])
         return {"healed_networks": sorted(set(healed)), "router_attached": sorted(set(attached))}
 
@@ -1258,6 +1256,7 @@ class AppDeployer:
                 "pids_limit": self.settings.app_pids_limit,
             },
         }
+        self.idle.set(slug, sleeping=False)
         self._sync_app_router("upsert", slug, upstream_host=name, port=port, network=target_network)
         return payload
 
@@ -1292,17 +1291,45 @@ class AppDeployer:
     def stop(self, slug: str) -> dict[str, Any]:
         container = self._get(slug)
         container.stop(timeout=10)
+        self.idle.set(slug, sleeping=False)
         self._sync_app_router("delete", slug)
         return {"slug": slug, "status": "stopped"}
 
     def start(self, slug: str) -> dict[str, Any]:
         container = self._get(slug)
         container.start()
+        self.idle.set(slug, sleeping=False)
         labels = container.labels or {}
         port = int(labels.get(LABEL_PORT) or 0)
         if port:
             self._sync_app_router("upsert", slug, upstream_host=instance.app_container_name(slug), port=port)
         return {"slug": slug, "status": "running"}
+
+    def sleep(self, slug: str) -> dict[str, Any]:
+        """Stop an idle app that opted in. The router keeps its route and starts it on the next request."""
+        container = self._get(slug)
+        if not self.idle.enabled(slug) or container.status != "running":
+            return {"slug": slug, "status": container.status, "slept": False}
+        # Marked first: the app is never seen stopped without also being seen as asleep.
+        self.idle.set(slug, sleeping=True)
+        try:
+            container.stop(timeout=10)
+        except Exception:
+            self.idle.set(slug, sleeping=False)
+            raise
+        return {"slug": slug, "status": "sleeping", "slept": True}
+
+    def set_idle_policy(self, slug: str, enabled: bool) -> dict[str, Any]:
+        container = self._get(slug)
+        was_sleeping = self.idle.sleeping(slug)
+        self.idle.set(slug, enabled=enabled)
+        if not enabled and was_sleeping:
+            self.start(slug)
+        elif container.status == "running" or was_sleeping:
+            port = int((container.labels or {}).get(LABEL_PORT) or 0)
+            if port:
+                self._sync_app_router("upsert", slug, upstream_host=instance.app_container_name(slug), port=port)
+        return {"slug": slug, "sleep_when_idle": enabled}
 
     def _remove_tenant_egress_firewall(self, network_name: str, net_id: str) -> None:
         if not net_id:
@@ -1379,7 +1406,9 @@ class AppDeployer:
             tenant_nets = [n for n in nets if n.startswith(instance.tenant_network_prefix())]
         except LookupError:
             container = None
-        self._remove_container(instance.app_container_name(slug))
+        gone = self._remove_container(instance.app_container_name(slug))
+        if gone:
+            self.idle.forget(slug)
         self._sync_app_router("delete", slug)
         for net_name in tenant_nets:
             self._cleanup_tenant_network_if_unused(net_name)
@@ -1388,7 +1417,7 @@ class AppDeployer:
                 self.client.images.remove(image, force=True)
             except Exception:
                 pass
-        return {"slug": slug, "removed": container is not None}
+        return {"slug": slug, "removed": container is not None and gone, "failed": not gone}
 
     def logs(self, slug: str, tail: int = 200) -> str:
         return self._get(slug).logs(tail=max(1, min(tail, 5000)), timestamps=True).decode("utf-8", errors="replace")
@@ -1413,9 +1442,21 @@ class AppDeployer:
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         try:
             if action == "upsert":
+                group = ""
+                try:
+                    group = (self.client.containers.get(instance.app_container_name(slug)).labels or {}).get(LABEL_DEPLOYMENT, "")
+                except Exception:
+                    pass
                 _requests.put(
                     f"{router_url}/_router/routes/{slug}",
-                    json={"upstream_host": upstream_host, "port": port, "network": network},
+                    json={
+                        "upstream_host": upstream_host,
+                        "port": port,
+                        "network": network,
+                        "group": str(group or ""),
+                        "sleep_when_idle": self.idle.enabled(slug),
+                        "sleeping": self.idle.sleeping(slug),
+                    },
                     headers=headers,
                     timeout=3,
                 )
@@ -1440,7 +1481,8 @@ class AppDeployer:
                 "port": int(labels.get(LABEL_PORT) or 0),
                 "container_id": c.id,
                 "network": nets[0] if nets else "",
-                "status": c.status,
+                "status": "sleeping" if c.status != "running" and self.idle.sleeping(labels.get(LABEL_SLUG, "")) else c.status,
+                "sleep_when_idle": self.idle.enabled(labels.get(LABEL_SLUG, "")),
                 "url": self.settings.app_url(labels.get(LABEL_SLUG, "")),
             })
         return apps
@@ -1452,11 +1494,16 @@ class AppDeployer:
         except Exception as exc:
             raise LookupError(f"App '{slug}' not found") from exc
 
-    def _remove_container(self, name: str) -> None:
+    def _remove_container(self, name: str) -> bool:
+        """Whether the container is gone afterwards."""
         try:
             self.client.containers.get(name).remove(force=True)
-        except Exception:
+        except docker.errors.NotFound:
             pass
+        except Exception as exc:
+            logger.warning("could not remove container %s: %s", name, exc)
+            return False
+        return True
 
 
 def reconcile_orphans(client: Any, workspace_root: str | None) -> dict[str, Any]:

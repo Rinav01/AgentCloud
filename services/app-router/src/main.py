@@ -19,6 +19,7 @@ async def _periodic_reconcile(table: RouteTable, settings: RouterSettings) -> No
         await asyncio.sleep(settings.reconcile_interval_seconds)
         try:
             await table.rebuild_from_docker_tester(settings.docker_tester_url, settings.docker_tester_token)
+            await table.sleep_idle(settings)
         except Exception as exc:
             logger.warning("Periodic route reconciliation error: %s", exc)
 

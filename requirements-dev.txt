@@ -3,4 +3,6 @@
 -r services/docker-tester/requirements.txt
 -r services/app-router/requirements.txt
 pytest==9.1.1
+pytest-asyncio==1.5.0
+httpx2==2.18.4
 ruff==0.13.3

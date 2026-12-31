@@ -3,15 +3,14 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import {
+  Check,
+  Copy,
   ExternalLink,
   KeyRound,
   ShieldCheck,
   Sparkles,
   RotateCw,
   Terminal,
-  Clock,
-  XCircle,
-  CheckCircle2,
 } from "lucide-react";
 import { DeploymentRecord, DeploymentState } from "@/lib/api/types";
 import {
@@ -20,9 +19,7 @@ import {
 } from "@/lib/deployment/stateCopy";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { formatDuration } from "@/lib/deployment/formatDuration";
-import { resolvePrimaryAction } from "@/lib/deployment/primaryAction";
-import { useCelebrateOnce } from "@/lib/deployment/useCelebrateOnce";
-import { ConfettiBurst } from "@/components/services/DeploymentOrchestrationView";
+import { needsUserAction, resolvePrimaryAction } from "@/lib/deployment/primaryAction";
 
 export interface DeploymentProgressHeroProps {
   projectId: string;
@@ -37,8 +34,6 @@ export interface DeploymentProgressHeroProps {
   onRetry?: () => void;
   onCancel?: () => Promise<void> | void;
   hideViewLogsAction?: boolean;
-  /** The sticky next-action bar is showing this state's primary action: don't repeat it. */
-  primaryActionInBar?: boolean;
 }
 
 const ACCENT_STYLES = {
@@ -83,10 +78,11 @@ export default function DeploymentProgressHero({
   onRetry,
   onCancel,
   hideViewLogsAction = false,
-  primaryActionInBar = false,
 }: DeploymentProgressHeroProps) {
   const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   const activeState: DeploymentState =
     overrideState || deployment?.state || "QUEUED";
@@ -95,8 +91,7 @@ export default function DeploymentProgressHero({
 
   const resolvedUrl = liveUrl || deployment?.url || null;
   const isLive = activeState === "LIVE" || activeState === "RUNNING";
-  // First time this browser sees the deployment live (shared with the Live tab).
-  const celebrate = useCelebrateOnce(deployment?.id || projectId, isLive);
+  const needsUser = needsUserAction(activeState);
   const canCancel =
     Boolean(onCancel) &&
     !descriptor.isTerminal &&
@@ -121,8 +116,29 @@ export default function DeploymentProgressHero({
     }
   };
 
+  const runRetry = async () => {
+    setRetrying(true);
+    try {
+      await onRetry?.();
+    } finally {
+      setRetrying(false);
+    }
+  };
+
+  const copyUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(resolvedUrl ?? "");
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Clipboard blocked: the address stays selectable.
+    }
+  };
+
+  // Marks the one button a person has to press.
+  const ctaTestId = needsUser ? "next-action-button" : undefined;
+
   const renderPrimaryCta = () => {
-    if (primaryActionInBar) return null;
     const action = resolvePrimaryAction(activeState, deployment?.block_reason);
     if (!action) return null;
     if (action.kind === "view-logs" && hideViewLogsAction) return null;
@@ -134,7 +150,7 @@ export default function DeploymentProgressHero({
 
     if (action.kind === "review-gate" && onOpenGateModal) {
       return (
-        <button type="button" onClick={onOpenGateModal} className={btnClass}>
+        <button type="button" data-testid={ctaTestId} onClick={onOpenGateModal} className={btnClass}>
           {renderActionIcon(action.kind)}
           <span>{action.label}</span>
         </button>
@@ -146,6 +162,7 @@ export default function DeploymentProgressHero({
         return (
           <button
             type="button"
+            data-testid={ctaTestId}
             onClick={onConfigureSecretsClick}
             className={btnClass}
           >
@@ -155,7 +172,7 @@ export default function DeploymentProgressHero({
         );
       }
       return (
-        <Link href={`/projects/${projectId}/settings`} className={btnClass}>
+        <Link data-testid={ctaTestId} href={`/projects/${projectId}/settings`} className={btnClass}>
           {renderActionIcon(action.kind)}
           <span>{action.label}</span>
         </Link>
@@ -164,9 +181,9 @@ export default function DeploymentProgressHero({
 
     if (action.kind === "retry" && onRetry) {
       return (
-        <button type="button" onClick={onRetry} className={btnClass}>
+        <button type="button" data-testid={ctaTestId} disabled={retrying} onClick={() => void runRetry()} className={btnClass}>
           {renderActionIcon(action.kind)}
-          <span>{action.label}</span>
+          <span>{retrying ? "Starting…" : action.label}</span>
         </button>
       );
     }
@@ -174,6 +191,7 @@ export default function DeploymentProgressHero({
     if (action.hrefSuffix) {
       return (
         <Link
+          data-testid={ctaTestId}
           href={`/projects/${projectId}${action.hrefSuffix}`}
           className={btnClass}
         >
@@ -201,114 +219,90 @@ export default function DeploymentProgressHero({
     <>
       <section
         data-testid="deployment-progress-hero"
-        className={`relative overflow-hidden rounded-2xl border bg-surface p-4 sm:p-6 shadow-xl ${palette.border}`}
+        className={`space-y-4 rounded-2xl border bg-surface p-5 sm:p-8 ${palette.border}`}
       >
-        <ConfettiBurst active={celebrate} />
         {/* Announces state changes only. The whole card isn't live: its timer ticks every second. */}
         <p role="status" className="sr-only" data-testid="hero-status-announcer">
           {descriptor.headline}
         </p>
-        <div>
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <span
-                className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 font-mono text-xs font-semibold ${palette.pill}`}
-              >
-                <span aria-hidden="true"
-                  className={`h-2 w-2 rounded-full ${palette.dot} ${
-                    descriptor.isTerminal ? "" : "animate-pulse"
-                  }`}
-                />
-                <span>{descriptor.stepLabel.toUpperCase()}</span>
-              </span>
 
-              {elapsedLabel && !isLive && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-canvas px-2.5 py-1 font-mono text-xs text-zinc-400">
-                  <Clock className="h-3 w-3 text-zinc-400" />
-                  <span>{elapsedLabel}</span>
-                </span>
-              )}
-
-              {isLive && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-mono text-xs text-emerald-300">
-                  <CheckCircle2 className="h-3 w-3 text-emerald-400" />
-                  <span>{deployment?.last_test_result?.probe_status ? "Health check passed" : "Live"}</span>
-                </span>
-              )}
-            </div>
-
-            <div className="space-y-1.5">
-              <h2 className="font-heading text-lg font-bold tracking-tight text-zinc-50 sm:text-2xl">
-                {descriptor.headline}
-              </h2>
-              <p className="max-w-2xl text-xs leading-relaxed text-zinc-400 sm:text-sm">
-                {descriptor.explanation}
-              </p>
-
-              {deployment?.error &&
-                (activeState === "FAILED" || activeState === "ERROR") && (
-                  <div className="mt-2 rounded-lg border border-rose-500/30 bg-rose-950/25 px-3 py-2 font-mono text-xs text-rose-200">
-                    <span className="font-semibold text-rose-300">
-                      Diagnosis:{" "}
-                    </span>
-                    <span className="break-words">{deployment.error}</span>
-                  </div>
-                )}
-            </div>
-
-            {isLive && resolvedUrl && (
-              <p data-testid="hero-live-url" className="text-sm text-zinc-300">
-                Live at{" "}
-                <a
-                  href={resolvedUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-mono text-emerald-300 underline-offset-2 hover:underline"
-                >
-                  {resolvedUrl.replace(/^https?:\/\//, "")}
-                </a>
-              </p>
-            )}
-
-            {/* Primary CTA & Contextual Quick Navigation */}
-            <div className="flex flex-wrap items-center gap-2.5 pt-1">
-              {renderPrimaryCta()}
-
-              {isLive && resolvedUrl && (
-                <Link
-                  href={`/projects/${projectId}/live`}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-800 bg-canvas px-3.5 py-2 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:text-white"
-                >
-                  <span>Live app details</span>
-                </Link>
-              )}
-
-              {(deployment?.remediation_timeline?.length || 0) > 0 && (
-                <Link
-                  href={`/projects/${projectId}/fixes`}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-3.5 py-2 text-xs font-medium text-indigo-300 transition-colors hover:bg-indigo-500/20"
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>
-                    View AI Fixes ({deployment?.remediation_timeline?.length})
-                  </span>
-                </Link>
-              )}
-
-              {canCancel && (
-                <button
-                  type="button"
-                  onClick={() => setConfirmCancelOpen(true)}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-800 bg-canvas px-3 py-2 text-xs font-medium text-zinc-400 transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300 cursor-pointer"
-                >
-                  <XCircle className="h-3.5 w-3.5" />
-                  <span>Cancel Run</span>
-                </button>
-              )}
-            </div>
-          </div>
-
+        <div className="space-y-1.5">
+          <h2 className="font-heading text-lg font-bold tracking-tight text-zinc-50 sm:text-2xl">
+            {descriptor.headline}
+          </h2>
+          <p className="max-w-2xl text-xs leading-relaxed text-zinc-400 sm:text-sm">
+            {descriptor.explanation}
+          </p>
         </div>
+
+        {!descriptor.isTerminal && !needsUser && (
+          <div className="max-w-xl space-y-1.5">
+            <div
+              role="progressbar"
+              aria-label="Deployment progress"
+              aria-valuenow={descriptor.progressPct}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800"
+            >
+              <div
+                className={`h-full rounded-full transition-[width] duration-500 ${palette.bar}`}
+                style={{ width: `${descriptor.progressPct}%` }}
+              />
+            </div>
+            <p className="flex justify-between text-xs text-zinc-400">
+              <span>{descriptor.stepLabel}</span>
+              {elapsedLabel && <span className="font-mono">{elapsedLabel}</span>}
+            </p>
+          </div>
+        )}
+
+        {deployment?.error && (activeState === "FAILED" || activeState === "ERROR") && (
+          <details className="text-xs">
+            <summary className="cursor-pointer text-zinc-400 hover:text-zinc-200">Show the error</summary>
+            <p className="mt-2 break-words rounded-lg border border-rose-500/30 bg-rose-950/25 px-3 py-2 font-mono text-rose-200">
+              {deployment.error}
+            </p>
+          </details>
+        )}
+
+        {isLive && resolvedUrl && (
+          <div className="flex flex-wrap items-center gap-2">
+            <p data-testid="hero-live-url" className="min-w-0 text-sm text-zinc-300">
+              <a
+                href={resolvedUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="break-all font-mono text-emerald-300 underline underline-offset-4 hover:text-emerald-200 sm:text-base"
+              >
+                {resolvedUrl.replace(/^https?:\/\//, "")}
+              </a>
+            </p>
+            <button
+              type="button"
+              onClick={() => void copyUrl()}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-800 bg-canvas px-3 text-xs text-zinc-300 hover:border-zinc-700 hover:text-white cursor-pointer"
+            >
+              {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? "Copied" : "Copy"}
+            </button>
+          </div>
+        )}
+
+        {!isLive && (
+          <div className="flex flex-wrap items-center gap-4">
+            {renderPrimaryCta()}
+            {canCancel && (
+              <button
+                type="button"
+                onClick={() => setConfirmCancelOpen(true)}
+                className="text-xs text-zinc-400 underline underline-offset-4 hover:text-rose-300 cursor-pointer"
+              >
+                Cancel Run
+              </button>
+            )}
+          </div>
+        )}
       </section>
 
       <ConfirmDialog

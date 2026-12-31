@@ -40,6 +40,7 @@ from deployment import (
     set_deployment_db_meta,
 )
 from docker_tester_client import DockerTesterClient, DockerTesterError
+import repo_access
 from github_auth import GitHubError, format_repository, get_installation_repository, get_installation_token, open_pull_request
 from pipeline_queue import PipelineQueue, get_pipeline_queue
 from rate_limit import rate_limited, rate_limited_ip
@@ -737,6 +738,53 @@ def _normalize_github_repo_dict(raw_repo: dict[str, Any]) -> tuple[dict[str, Any
     return repo, extracted_branch
 
 
+def _candidate_installations(session: SessionRecord, requested: Any, store: Any) -> list[int]:
+    """GitHub installations this deployment may use, the session's own first."""
+    linked = get_linked_installation_ids(session, db=getattr(store, "db", None))
+    if requested is not None and str(requested).strip() != "":
+        try:
+            requested_id = int(requested)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="Invalid installation_id")
+        if requested_id <= 0 or requested_id not in linked:
+            raise HTTPException(status_code=403, detail="GitHub installation is not linked to your account")
+        return [requested_id]
+    own = int(getattr(session, "installation_id", None) or 0)
+    return sorted(linked, key=lambda inst: (inst != own, inst))
+
+
+async def _verify_repositories(session: SessionRecord, repo: dict[str, Any], installations: list[int], db: Any) -> int:
+    """Pick the installation that may clone ``repo`` (and its frontend repository) for this person.
+
+    The deployment keeps using that installation's token on every redeploy, so both repositories are
+    checked even when the caller sent a token, and GitHub's own details replace the submitted ones.
+    """
+    frontend = repo.get("frontend_repository")
+    targets = [repo] + ([frontend] if isinstance(frontend, dict) else [])
+    unanswered = False
+    for installation_id in installations:
+        try:
+            found = [await repo_access.resolve_repository(session, installation_id, t, db) for t in targets]
+        except repo_access.RepositoryNotAccessible:
+            continue
+        except GitHubError as exc:
+            logger.warning("Repository check unavailable for installation %s: %s", installation_id, exc)
+            unanswered = True
+            continue
+        for target, verified in zip(targets, found):
+            # The clone uses default_branch as its ref, so only a branch the caller chose may go there.
+            target.update({k: verified[k] for k in ("name", "full_name", "clone_url", "html_url", "private")})
+            if target.get("id") is not None:  # an id also groups deployments into one project, so don't add one
+                target["id"] = verified["id"]
+        return installation_id
+    if unanswered:
+        raise HTTPException(status_code=502, detail="Couldn't check this repository with GitHub. Please try again.")
+    raise HTTPException(
+        status_code=403,
+        detail="This repository isn't available through your GitHub connection",
+    )
+
+
 def _enforce_deployment_limits(store: Any, owner_key: str) -> None:
     """Apply the per-user app and concurrent-pipeline limits to every way of creating a deployment."""
     if not settings.rate_limiting_active:
@@ -778,54 +826,23 @@ async def start_orchestration(
             fe_repo["branch"] = request.frontend_revision or fe_extracted_branch
         repo["frontend_repository"] = fe_repo
 
-    if _is_demo_repo(repo):
-        inst_id = None
-    else:
-        linked_inst_ids = get_linked_installation_ids(session, db=getattr(active_sql_store, "db", None))
-        raw_req_inst = repo.get("installation_id")
-        if raw_req_inst is not None and str(raw_req_inst).strip() != "":
-            try:
-                requested_inst_id = int(raw_req_inst)
-            except (TypeError, ValueError):
-                raise HTTPException(status_code=400, detail="Invalid installation_id")
-            if requested_inst_id <= 0 or (not session.is_admin and requested_inst_id not in linked_inst_ids):
-                raise HTTPException(
-                    status_code=403,
-                    detail="GitHub installation is not linked to your account",
-                )
-            inst_id = requested_inst_id
-        else:
-            session_inst = getattr(session, "installation_id", None)
-            if session_inst and (session.is_admin or int(session_inst) in linked_inst_ids):
-                inst_id = int(session_inst)
-            elif linked_inst_ids:
-                inst_id = next(iter(sorted(linked_inst_ids)))
-            else:
-                inst_id = None
+    # A token in the repository record would be stored with the deployment; only access_token is used.
+    for item in (repo, repo.get("frontend_repository")):
+        if isinstance(item, dict):
+            item.pop("_access_token", None)
 
+    inst_id: Optional[int] = None
     access_token = request.access_token
-    if not _is_demo_repo(repo) and inst_id is not None and (not access_token or access_token == "dummy-token"):
-        try:
-            token_resp = await get_installation_token(inst_id)
-            if token_resp and "token" in token_resp:
-                repo_id_raw = repo.get("id")
-                if repo_id_raw is not None:
-                    try:
-                        repo_id_int = int(repo_id_raw)
-                    except (TypeError, ValueError):
-                        repo_id_int = None
-                    if repo_id_int is not None and repo_id_int > 0:
-                        verified_repo = await get_installation_repository(inst_id, repo_id_int)
-                        if verified_repo is None:
-                            raise HTTPException(
-                                status_code=403,
-                                detail="Repository is not accessible under your linked GitHub installation",
-                            )
-                access_token = token_resp["token"]
-        except HTTPException:
-            raise
-        except Exception as e:
-            logger.warning("Could not mint installation token: %s", e)
+    if not _is_demo_repo(repo):
+        candidates = _candidate_installations(session, repo.get("installation_id"), active_sql_store)
+        if candidates:
+            inst_id = await _verify_repositories(session, repo, candidates, getattr(active_sql_store, "db", None))
+        full_name = repo.get("full_name") or full_name
+        if inst_id is not None and (not access_token or access_token == "dummy-token"):
+            try:
+                access_token = (await get_installation_token(inst_id))["token"]
+            except Exception as e:
+                logger.warning("Could not mint installation token: %s", e)
 
     # Never pass placeholder "dummy-token" as a real GitHub Basic Auth header on public repos
     if access_token == "dummy-token":
@@ -926,6 +943,10 @@ async def create_deployment(
 
     try:
         repository = await get_installation_repository(session.installation_id, request.repository_id)
+        if repository and not await repo_access.can_read(
+            session, session.installation_id, repository, getattr(store, "db", None)
+        ):
+            repository = None
     except GitHubError:
         logger.exception("repository lookup failed")
         raise HTTPException(status_code=502, detail="Unable to reach GitHub")
@@ -1003,7 +1024,7 @@ async def list_deployments(
     seen_ids = set()
 
     # 1. User-owned SQL deployments (user:<uuid> plus installation:<id> from github_connections)
-    from session_auth import accessible_owner_keys, owns_deployment
+    from session_auth import accessible_owner_keys, owned_deployments
 
     store_db = getattr(store, "db", None)
     allowed_keys = accessible_owner_keys(session, db=store_db)
@@ -1015,8 +1036,8 @@ async def list_deployments(
             for key in sorted(allowed_keys):
                 if key != session.owner_key:
                     sql_items.extend(store.list_for_owner(key))
-        for d in sql_items:
-            if d.id in seen_ids or not owns_deployment(session, d, db=store_db):
+        for d in await asyncio.to_thread(owned_deployments, session, sql_items, store_db):
+            if d.id in seen_ids:
                 continue
             seen_ids.add(d.id)
             results.append(summarize(d))
@@ -1034,8 +1055,9 @@ async def list_deployments(
             if key not in seen_durable_keys:
                 seen_durable_keys.add(key)
                 durable_items.extend(deployment_store.list_for_owner(key))
-    for d in durable_items:
-        if d.id in seen_ids or not owns_deployment(session, d, db=store_db):
+    durable_items = [d for d in durable_items if d.id not in seen_ids]
+    for d in await asyncio.to_thread(owned_deployments, session, durable_items, store_db):
+        if d.id in seen_ids:
             continue
         repo_name = d.repository.get("name") or d.repository.get("full_name") or "app"
         slug = make_slug(repo_name, d.id)
@@ -1072,7 +1094,7 @@ async def get_deployment(
     # 1. Check DurableDeploymentStore (used by orchestrator) — strictly read-only
     record = deployment_store.get(deployment_id)
     if record is not None:
-        _require_owned_durable(record, session)
+        await asyncio.to_thread(_require_owned_durable, record, session)
 
         from live_container_inspector import inspect_live_deployment
         from demo_runtime import get_demo_process_info
@@ -1180,7 +1202,7 @@ async def get_deployment(
 
     try:
         d = store.get(deployment_id)
-        if d is not None and owns_deployment(session, d):
+        if d is not None and await asyncio.to_thread(owns_deployment, session, d):
             return d.to_dict()
     except SQLAlchemyError:
         pass
@@ -1223,7 +1245,7 @@ async def get_deployment_status(
     session: SessionRecord = Depends(get_current_session),
 ) -> DeploymentStatusResponse:
     record = deployment_store.get(deployment_id)
-    _require_owned_durable(record, session)
+    await asyncio.to_thread(_require_owned_durable, record, session)
 
     warnings_list: list[dict[str, str]] = []
     if not (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")):
@@ -1252,7 +1274,7 @@ async def stream_deployment_progress(
     session: SessionRecord = Depends(get_stream_session),
 ) -> StreamingResponse:
     record = deployment_store.get(deployment_id)
-    _require_owned_durable(record, session)
+    await asyncio.to_thread(_require_owned_durable, record, session)
 
     async def event_generator():
         from live_container_inspector import inspect_live_deployment
@@ -1305,7 +1327,7 @@ async def cancel_deployment(
 
     from session_auth import owns_deployment
 
-    if sql_dep is not None and owns_deployment(session, sql_dep):
+    if sql_dep is not None and await asyncio.to_thread(owns_deployment, session, sql_dep):
         if sql_dep.state not in IN_FLIGHT_STATES and sql_dep.state not in {DeploymentState.AWAITING_APPROVAL, DeploymentState.AWAITING_SECRETS}:
             raise HTTPException(status_code=409, detail="Only in-flight deployments can be cancelled")
         try:
@@ -1321,7 +1343,7 @@ async def cancel_deployment(
 
     record = deployment_store.get(deployment_id)
     if record is not None:
-        _require_owned_durable(record, session)
+        await asyncio.to_thread(_require_owned_durable, record, session)
         analyzer = RealAnalyzerAdapter(access_token="")
         docker_service = RealDockerTesterAdapter(
             docker_tester_url=settings.DOCKER_TESTER_URL or "http://localhost:8001",
@@ -1342,7 +1364,7 @@ async def cancel_deployment(
         await event_broker.publish(deployment_id, "CANCELLED", {"state": cancelled.state})
         return {"deployment_id": cancelled.id, "state": cancelled.state}
 
-    deployment = get_owned_deployment(deployment_id, session, store)
+    deployment = await asyncio.to_thread(get_owned_deployment, deployment_id, session, store)
     if deployment.state not in IN_FLIGHT_STATES:
         raise HTTPException(status_code=409, detail="Only in-flight deployments can be cancelled")
     try:
@@ -1369,7 +1391,7 @@ async def approve_deployment(
 
     record = deployment_store.get(deployment_id)
     if record is not None:
-        _require_owned_durable(record, session)
+        await asyncio.to_thread(_require_owned_durable, record, session)
         cur_state = record.state.value if isinstance(record.state, Enum) else str(record.state)
         if cur_state != DeploymentState.AWAITING_APPROVAL.value and body is not None and body.approver:
             if record.state in (
@@ -1439,7 +1461,7 @@ async def approve_deployment(
                 await event_broker.publish(deployment_id, "COMPLETED", {"state": DurableDeploymentState.RUNNING})
             return {"deployment_id": record.id, "state": DurableDeploymentState.DEPLOYING}
 
-    deployment = get_owned_deployment(deployment_id, session, store)
+    deployment = await asyncio.to_thread(get_owned_deployment, deployment_id, session, store)
     if deployment.state == DeploymentState.AWAITING_APPROVAL:
         _verify_repairs_fingerprint(deployment, body, jobs)
     try:
@@ -1963,6 +1985,46 @@ async def retry_from_last_good_image(
 
 # -- runtime control -------------------------------------------------------------------
 
+class IdlePolicyBody(BaseModel):
+    sleep_when_idle: bool
+
+
+def _app_slugs(deployment: Deployment) -> list[str]:
+    """The app and, for a monorepo, its backend: they sleep and wake together."""
+    backend_slug = (deployment.deployment_result or {}).get("backend_slug")
+    return [s for s in (deployment.slug, backend_slug) if s]
+
+
+@router.get("/{deployment_id}/idle-policy")
+async def get_idle_policy(
+    deployment: Deployment = Depends(get_owned_deployment),
+    client: DockerTesterClient = Depends(get_docker_tester),
+):
+    apps = await asyncio.to_thread(client.list_apps)
+    app = next((a for a in apps if a.get("slug") == deployment.slug), None)
+    return {
+        "available": app is not None,
+        "sleep_when_idle": bool(app and app.get("sleep_when_idle")),
+        "sleeping": bool(app and app.get("status") == "sleeping"),
+    }
+
+
+@router.put("/{deployment_id}/idle-policy")
+async def set_idle_policy(
+    body: IdlePolicyBody,
+    deployment: Deployment = Depends(get_owned_deployment),
+    client: DockerTesterClient = Depends(get_docker_tester),
+):
+    apps = await asyncio.to_thread(client.list_apps)
+    deployed = {a.get("slug") for a in apps}
+    if deployment.slug not in deployed:
+        raise HTTPException(status_code=409, detail="This app isn't running yet.")
+    for slug in _app_slugs(deployment):
+        if slug in deployed:
+            await asyncio.to_thread(client.set_idle_policy, slug, body.sleep_when_idle)
+    return {"available": True, "sleep_when_idle": body.sleep_when_idle, "sleeping": False}
+
+
 @router.post("/{deployment_id}/stop")
 async def stop_deployment(deployment: Deployment = Depends(get_owned_deployment), orchestrator: DeploymentOrchestrator = Depends(get_orchestrator)):
     from demo_runtime import stop_demo_process
@@ -2117,19 +2179,30 @@ async def teardown_deployment_by_id(
     orchestrator: DeploymentOrchestrator,
     *,
     is_durable: bool = True,
+    strict: bool = False,
 ) -> None:
-    """Stop demo process, tear down containers/sandboxes/DBs/secrets, and remove deployment records."""
+    """Stop demo process, tear down containers/sandboxes/DBs/secrets, and remove deployment records.
+
+    ``strict`` raises 502 if anything could not be removed, instead of deleting the records anyway.
+    """
+    from services.alerting import delete_app_records
     from demo_runtime import stop_demo_process
     from slugs import slug_registry
 
     stop_demo_process(deployment_id)
     dep_obj = orchestrator.store.get(deployment_id)
     try:
-        await orchestrator.destroy(deployment_id)
+        if strict:
+            await orchestrator.destroy(deployment_id, strict=True)
+        else:
+            await orchestrator.destroy(deployment_id)
     except DockerTesterError:
         logger.exception("delete failed", extra={"deployment_id": deployment_id})
         raise HTTPException(status_code=502, detail="Could not remove the app container; try again")
     except Exception:
+        if strict:
+            logger.exception("delete failed", extra={"deployment_id": deployment_id})
+            raise HTTPException(status_code=502, detail="Could not remove everything the app uses; try again")
         if not is_durable:
             raise
         if dep_obj is not None:
@@ -2147,6 +2220,10 @@ async def teardown_deployment_by_id(
         deployment_store.delete(deployment_id)
     except Exception:
         pass
+    try:
+        await asyncio.to_thread(delete_app_records, deployment_id)
+    except Exception:
+        logger.warning("could not remove usage records", extra={"deployment_id": deployment_id}, exc_info=True)
     if slug:
         slug_registry.mark_deleted(slug)
 

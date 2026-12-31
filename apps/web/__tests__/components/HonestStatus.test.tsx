@@ -46,10 +46,6 @@ vi.mock("../../components/layout/AppShell", () => ({
   default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 vi.mock("../../components/deployment/ProjectWorkspaceHeader", () => ({ default: () => null }));
-// The Live tab's diagram shows the port; render what it is given, to check nothing is invented.
-vi.mock("../../components/deployment/DeploymentStageCanvas", () => ({
-  default: ({ port }: { port?: number | null }) => <p data-testid="canvas-port">{port ? `:${port}` : "no port"}</p>,
-}));
 vi.mock("../../components/deployment/FinalDeploymentView", () => ({ default: () => null }));
 vi.mock("../../components/services/DeploymentOrchestrationView", () => ({ ConfettiBurst: () => null }));
 vi.mock("../../components/ui/TechnicalDetailsDrawer", () => ({
@@ -78,7 +74,7 @@ describe("Live tab", () => {
     await screen.findAllByText(/org\/app/);
   }
 
-  it("doesn't invent a health result, port or container when none was reported", async () => {
+  it("doesn't invent a health result or port when none was reported", async () => {
     liveDeployment = {
       id: "dep-1",
       state: "RUNNING",
@@ -91,28 +87,8 @@ describe("Live tab", () => {
 
     expect(screen.queryByText(/HTTP 200 OK/)).not.toBeInTheDocument();
     expect(screen.queryByText(/HEALTH VERIFIED/)).not.toBeInTheDocument();
-    expect(screen.getAllByText("Health check not reported").length).toBeGreaterThan(0);
-    // No port reported: the diagram gets none (no made-up :3000). The container ID is
-    // covered by FinalDeploymentView's tests ("Not reported").
-    expect(screen.getByTestId("canvas-port")).toHaveTextContent("no port");
+    // Health and the container ID are covered by FinalDeploymentView's tests.
     expect(screen.queryByText(":3000")).not.toBeInTheDocument();
-  });
-
-  it("shows the reported health check when there is one", async () => {
-    liveDeployment = {
-      id: "dep-1",
-      state: "RUNNING",
-      version: 5,
-      slug: "app",
-      url: "https://app.example.test",
-      repository: { full_name: "org/app" },
-      last_test_result: { passed: true, probe_status: "HTTP 200 OK", probe_latency_ms: 42, port: 8080 },
-    };
-    await renderLive();
-
-    expect(screen.getByText(/HEALTH VERIFIED/)).toBeInTheDocument();
-    expect(screen.getAllByText("HTTP 200 OK (42ms)").length).toBeGreaterThan(0);
-    expect(screen.getByTestId("canvas-port")).toHaveTextContent(":8080");
   });
 
   it("says so when copying the link fails", async () => {

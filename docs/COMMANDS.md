@@ -170,9 +170,12 @@ cd /home/mldom/Documents/AgentCloud
 | Restart the router and docker-tester | `scripts/prod.sh restart-router` |
 | Turn on automatic deploys | `scripts/prod.sh auto-deploy on` |
 | Turn them off | `scripts/prod.sh auto-deploy off` |
+| Turn on the nightly database backup | `scripts/prod.sh backup on` |
+| Back up now, or see the backups | `scripts/prod.sh backup now`, `scripts/prod.sh backup list` |
+| Check that the newest backup can be restored | `scripts/prod.sh backup test` |
 | Send a test alert | `scripts/prod.sh alert-test` |
 
-A release or backend restart interrupts any app that is being built. `scripts/prod.sh deploy` waits for builds; a manual restart doesn't.
+A release or backend restart interrupts any app that is being built, so both wait until no build is running. To interrupt a build anyway, use `scripts/prod.sh restart --now`.
 
 `scripts/prod.sh deploy` backs up the database first, and goes back to the old version if the new one doesn't work. For errors, rollback and how it works, see [Running the live site](OPERATIONS.md).
 

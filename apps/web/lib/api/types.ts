@@ -282,6 +282,8 @@ export interface Project {
   state?: DeploymentState;
   issues_count?: number;
   fixed_count?: number;
+  /** Who started it. Only administrators get this. */
+  owner?: { name: string; isMe: boolean };
 }
 
 export interface RepositoryOption {

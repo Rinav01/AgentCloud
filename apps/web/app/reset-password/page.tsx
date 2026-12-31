@@ -30,8 +30,8 @@ function ResetPasswordContent() {
       return;
     }
 
-    if (newPassword.length < 6) {
-      setError("Use at least 6 characters for your password.");
+    if (newPassword.length < 8) {
+      setError("Use at least 8 characters for your password.");
       return;
     }
 
@@ -104,7 +104,7 @@ function ResetPasswordContent() {
             required
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
-            hint="At least 6 characters."
+            hint="At least 8 characters."
             rightSlot={
               <PasswordToggle shown={showPassword} onToggle={() => setShowPassword((v) => !v)} />
             }

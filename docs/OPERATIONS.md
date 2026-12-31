@@ -14,6 +14,8 @@ Browser -> Cloudflare -> tunnel (cloudflared)
 
 - The backend and website are systemd user services: `agentcloud-backend` and `agentcloud-frontend`.
 - Postgres, Redis, Traefik, app-router, docker-tester and cloudflared are Docker containers.
+- The website, backend and Traefik listen on `127.0.0.1` only, so visitors always come through Cloudflare. `scripts/prod.sh status` warns if that changes.
+- A release doesn't update the website's service file. After a change to `infrastructure/systemd/agentcloud-frontend.service`, run `scripts/install-frontend-service.sh`.
 - Settings are in `.env`. If a `.env.prod` exists, its values win. Restart the backend after a change.
 
 ## What a release does
@@ -54,18 +56,48 @@ Set `ALERT_WEBHOOK_URL` (Slack or Discord), or `ALERT_EMAIL_TO` with the `SMTP_*
 scripts/prod.sh auto-deploy off
 git switch --detach <older commit>
 source scripts/lib/node.sh && agentcloud_use_node
-(cd apps/web && npm ci && NEXT_PUBLIC_APPS_DOMAIN=kiitroboticsociety.in NODE_ENV=production npm run build)
+(cd apps/web && npm ci)
 scripts/restart-edge.sh
-systemctl --user restart agentcloud-backend agentcloud-frontend
+systemctl --user restart agentcloud-backend
+scripts/install-frontend-service.sh   # builds and restarts the website with that version's settings
 ```
 
 These are the direct commands because an older version may not have `scripts/prod.sh`. When `main` is fixed, `scripts/prod.sh deploy` puts the folder back on `main`; if the script is missing, use `scripts/deploy-production.sh`. Then turn automatic deploys on again with `scripts/prod.sh auto-deploy on`.
 
-Restore a backup only if data was damaged, and talk to the team first: it replaces everything saved since that backup.
+If data was damaged, see [Restore](#restore).
+
+## Backups
+
+`scripts/prod.sh backup on` saves every database at 03:15 each night to `~/agentcloud-backups/nightly/`: AgentCloud's own, and those AgentCloud made for apps. `scripts/prod.sh status` shows how old the newest one is. Releases also save the main database first.
+
+- **Databases someone made by hand** are only included if you list their containers in `.env`, for example `BACKUP_EXTRA_CONTAINERS=paypal-db`.
+- Backups are kept for 14 days. Change this with `BACKUP_KEEP_DAYS`.
+- A stopped database is skipped, and its last backup is kept.
+- Run `scripts/prod.sh backup test` once a month. It restores the newest backup into a temporary container, without touching live data.
+
+**What this doesn't protect against:** the backups are on the same disk as the site, so if the disk or the server fails, both are lost.
+
+**Keep `SECRETS_ENCRYPTION_KEY` in the team's password manager.** It isn't in the backups, and without it the saved secrets in them can't be read.
+
+### Restore
+
+Do this only if data was damaged, and talk to the team first: it replaces everything saved since that backup.
 
 ```bash
-docker exec -i agentcloud-postgres-1 pg_restore --clean --if-exists -U agentcloud -d agentcloud < ~/agentcloud-backups/<file>.dump
+scripts/prod.sh auto-deploy off
+scripts/prod.sh backup now
+systemctl --user stop agentcloud-backend
+docker exec -i agentcloud-postgres-1 pg_restore --clean --if-exists --single-transaction -U agentcloud -d agentcloud < ~/agentcloud-backups/nightly/<file>.dump
+systemctl --user start agentcloud-backend
+scripts/prod.sh status
+scripts/prod.sh auto-deploy on
 ```
+
+With `--single-transaction`, a restore that fails changes nothing. For an app's database, stop the app first, then use its container name (the start of the file name) and its own user and database name.
+
+## Weekly package check
+
+GitHub runs the "Dependency check" workflow every Monday. If it fails, a package has a known security problem: update it on `Rinav`, run the tests and release as usual. It never blocks a release.
 
 ## Logs
 

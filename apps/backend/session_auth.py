@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+import logging
 import secrets
 import uuid
 from fastapi import Depends, Header, HTTPException, Request, Response
@@ -10,9 +11,12 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from dependencies import get_database, get_deployment_store, get_session_store
 from deployment import Deployment
+from session_lifecycle import token_is_active
 from stores import SessionRecord
 
 from config import settings as _settings
+
+logger = logging.getLogger("agentcloud.backend.session_auth")
 
 COOKIE_NAME = "__Host-agentcloud_session_token" if _settings.is_production else "agentcloud_session_token"
 LEGACY_COOKIE_NAME = "agentcloud_session_token"
@@ -80,6 +84,12 @@ def bearer_token(authorization: str = Header(default="")) -> str:
     return token.strip()
 
 
+def _cannot_check_session() -> HTTPException:
+    """The account can't be read right now, so nobody is let through or signed out."""
+    logger.exception("session check failed")
+    return HTTPException(status_code=503, detail="Couldn't check your session. Please try again.")
+
+
 def _resolve_jwt_session(token: str) -> SessionRecord | None:
     """Resolve a JWT issued by /api/auth/login into a SessionRecord backed by the users table."""
     try:
@@ -124,14 +134,8 @@ def _resolve_jwt_session(token: str) -> SessionRecord | None:
                 inst_id = 0
             role = "admin" if user.is_superuser else "user"
             owner_key = f"user:{user.id}"
-            try:
-                from session_lifecycle import session_lifecycle
-                if not session_lifecycle.is_sid_active(owner_key, payload.get("sid")):
-                    return None
-                if not session_lifecycle.is_token_valid_for_owner(owner_key, payload.get("iat")):
-                    return None
-            except Exception:
-                pass
+            if not token_is_active(owner_key, payload.get("sid"), payload.get("iat")):
+                return None
             return SessionRecord(
                 id=str(payload.get("sid") or user.id),
                 installation_id=inst_id,
@@ -139,19 +143,17 @@ def _resolve_jwt_session(token: str) -> SessionRecord | None:
                 owner_key_override=owner_key,
                 role=role,
             )
-    except Exception:
-        return None
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _cannot_check_session() from exc
 
 
 def _resolve_session_from_token(token: str, sessions) -> SessionRecord | None:
     session = sessions.get(token)
     if session is not None:
-        try:
-            from session_lifecycle import session_lifecycle
-            if not session_lifecycle.is_sid_active(session.owner_key, session.id):
-                return None
-        except Exception:
-            pass
+        if not token_is_active(session.owner_key, session.id, check_iat=False):
+            return None
         owner_key = getattr(session, "owner_key", "") or ""
         if owner_key.startswith("user:"):
             raw_uid = owner_key.split(":", 1)[1]
@@ -187,8 +189,8 @@ def _resolve_session_from_token(token: str, sessions) -> SessionRecord | None:
                                 ).scalar_one_or_none()
                                 if conn_inst:
                                     session.installation_id = int(conn_inst)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    raise _cannot_check_session() from exc
         return session
     return _resolve_jwt_session(token)
 
@@ -294,8 +296,41 @@ def accessible_owner_keys(session: SessionRecord, db: Any = None) -> set[str]:
     return keys
 
 
+def _may_use_shared(session: SessionRecord, deployment: Any, installation_id: int, db: Any) -> bool:
+    import repo_access
+
+    return repo_access.may_use_app(
+        session,
+        installation_id,
+        repo_access.app_repositories(getattr(deployment, "repository", None)),
+        deployed_it=(getattr(deployment, "owner_key", None) or "") == session.owner_key,
+        db=db,
+    )
+
+
+def owned_deployments(session: SessionRecord, deployments: list[Any], db: Any = None) -> list[Any]:
+    """The deployments this session may use. Asks GitHub about them in parallel first."""
+    if not session.is_admin:
+        import repo_access
+
+        repo_access.prepare(
+            session,
+            [
+                (d.installation_id, repo_access.app_repositories(d.repository))
+                for d in deployments
+                if getattr(d, "installation_id", None)
+            ],
+            db,
+        )
+    return [d for d in deployments if owns_deployment(session, d, db=db)]
+
+
 def owns_deployment(session: SessionRecord, deployment: Any, db: Any = None) -> bool:
-    """Return True if session owns deployment via Project access rule, owner_key, or admin role."""
+    """Return True if session owns deployment via Project access rule, owner_key, or admin role.
+
+    Apps shared through a GitHub installation also need read access to their repository on GitHub.
+    That can wait for the network, so async code must run this in a thread.
+    """
     if session.is_admin:
         return True
     try:
@@ -315,10 +350,13 @@ def owns_deployment(session: SessionRecord, deployment: Any, db: Any = None) -> 
             database = db or get_database()
             with database.session() as s:
                 proj = s.get(Project, uuid.UUID(str(proj_id)))
-                if proj is not None:
-                    return can_access_project(session, proj, s)
+                found = proj is not None
+                allowed = found and can_access_project(session, proj, s)
+                inst_id = getattr(proj, "github_installation_id", None)
         except Exception:
-            pass
+            found = False
+        if found:
+            return allowed and (inst_id is None or _may_use_shared(session, deployment, int(inst_id), db))
 
     dep_owner = getattr(deployment, "owner_key", None) or ""
     if dep_owner.startswith("user:"):
@@ -326,10 +364,12 @@ def owns_deployment(session: SessionRecord, deployment: Any, db: Any = None) -> 
 
     allowed_keys = accessible_owner_keys(session, db=db)
     if dep_owner and dep_owner in allowed_keys:
+        if dep_owner.startswith("installation:"):
+            return _may_use_shared(session, deployment, int(dep_owner.split(":", 1)[1]), db)
         return True
     dep_inst = getattr(deployment, "installation_id", None)
     if not dep_owner and dep_inst and int(dep_inst) in get_linked_installation_ids(session, db=db):
-        return True
+        return _may_use_shared(session, deployment, int(dep_inst), db)
     return False
 
 
@@ -342,8 +382,10 @@ def get_owned_deployment(
     # 1. Check primary Postgres/SQL store first so full analysis/build_result/sandbox metadata are preserved
     try:
         deployment = store.get(deployment_id)
-        if deployment is not None and owns_deployment(session, deployment, db=store_db):
-            return deployment
+        if deployment is not None:
+            if owns_deployment(session, deployment, db=store_db):
+                return deployment
+            raise HTTPException(status_code=404, detail="Deployment not found")
     except SQLAlchemyError:
         pass
 

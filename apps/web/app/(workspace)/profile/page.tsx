@@ -15,6 +15,8 @@ import {
   ShieldCheck,
   User as UserIcon,
 } from "lucide-react";
+import AccountDataSection from "@/components/account/AccountDataSection";
+import AiMemorySection from "@/components/account/AiMemorySection";
 import AppShell from "@/components/layout/AppShell";
 import AgentCloudLogo from "@/components/ui/AgentCloudLogo";
 import { authApi, type UserResponse } from "@/lib/api/authApi";
@@ -30,6 +32,7 @@ export default function ProfilePage() {
   const [username, setUsername] = useState<string>("");
   const [email, setEmail] = useState<string>("");
   const [password, setPassword] = useState<string>("");
+  const [currentPassword, setCurrentPassword] = useState<string>("");
   const [showPassword, setShowPassword] = useState<boolean>(false);
 
   const [saving, setSaving] = useState<boolean>(false);
@@ -69,8 +72,14 @@ export default function ProfilePage() {
   }, []);
 
   const handleLogout = () => {
-    authApi.logout();
+    // Without telling the backend the session cookie stays valid and /login sends you straight back.
+    authApi.logout({ notifyBackend: true });
     router.push("/login");
+  };
+
+  const handleAccountDeleted = () => {
+    authApi.logout();
+    router.push("/");
   };
 
   const handleDisconnectGithub = async () => {
@@ -104,17 +113,20 @@ export default function ProfilePage() {
       setError("Username must be at least 3 characters.");
       return;
     }
-    if (password && password.length < 6) {
-      setError("New password must be at least 6 characters.");
+    if (password && password.length < 8) {
+      setError("New password must be at least 8 characters.");
       return;
     }
 
     setSaving(true);
     try {
-      const payload: { username?: string; email?: string; password?: string } = {
+      const payload: Parameters<typeof authApi.updateProfile>[0] = {
         username: trimmedUsername,
         email: trimmedEmail,
       };
+      if (currentPassword) {
+        payload.current_password = currentPassword;
+      }
       if (password.trim()) {
         payload.password = password;
       }
@@ -123,6 +135,7 @@ export default function ProfilePage() {
       setUsername(updated.username || "");
       setEmail(updated.email || "");
       setPassword("");
+      setCurrentPassword("");
       setMessage("Profile updated successfully.");
     } catch (err: unknown) {
       const msg =
@@ -291,6 +304,28 @@ export default function ProfilePage() {
                 </div>
               </div>
 
+              {(password || email.trim() !== (user?.email || "")) && (
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="profile-current-password"
+                    className="block font-mono text-xs font-medium uppercase tracking-wider text-zinc-300"
+                  >
+                    Current password
+                  </label>
+                  <input
+                    id="profile-current-password"
+                    type="password"
+                    autoComplete="current-password"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    className="w-full rounded-xl border border-line bg-canvas px-4 py-2.5 text-sm text-white outline-none transition-colors focus:border-brand focus:ring-1 focus:ring-brand"
+                  />
+                  <p className="text-xs text-zinc-500">
+                    Needed to change your email or password. Leave empty if you only ever signed in with GitHub.
+                  </p>
+                </div>
+              )}
+
               <button
                 type="submit"
                 disabled={saving}
@@ -386,7 +421,7 @@ export default function ProfilePage() {
                 Sign Out of AgentCloud
               </h3>
               <p className="mt-1 text-xs text-zinc-400 leading-relaxed">
-                Clears your local session token and cookie from this browser and returns you to the login screen.
+                Signs you out on all your devices and returns you to the login screen.
               </p>
               <button
                 type="button"
@@ -397,6 +432,10 @@ export default function ProfilePage() {
                 <span>Log out of session</span>
               </button>
             </section>
+
+            <AiMemorySection />
+
+            <AccountDataSection username={user?.username || ""} onDeleted={handleAccountDeleted} />
           </div>
         </div>
       </div>

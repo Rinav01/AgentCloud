@@ -57,7 +57,7 @@ def toggle_memory(body: ToggleMemoryRequest) -> dict[str, Any]:
     return {"enabled": default_memory_service.enabled}
 
 
-# The workspace bank is shared by every customer, so its contents are for operators only.
+# The workspace bank holds no one's memory: each person has their own bank, which administrators can't list here.
 @router.get("/items", dependencies=[Depends(require_admin)])
 def list_memories(
     demo: bool = Query(default=False),

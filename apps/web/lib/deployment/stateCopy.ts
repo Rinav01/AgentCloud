@@ -388,7 +388,7 @@ const STATE_MAP: Record<DeploymentState, DeploymentStateDescriptor> = {
     progressPct: 100,
     headline: "Deployment could not complete automatically",
     explanation:
-      "Review the plain-language root cause and AI repair summary below, adjust secrets or code if needed, and retry.",
+      "Fix the cause in your code or settings, then retry. The error is shown here.",
     badgeLabel: "Failed",
     accent: "rose",
     scene: "fault-diagnostic",

@@ -899,10 +899,6 @@ class DeploymentOrchestrator:
             if dep_obj is None:
                 return
             analysis_obj = dep_obj.analysis or {}
-            memory_enabled = bool((analysis_obj.get("_memory_enabled") if isinstance(analysis_obj, dict) else True) is not False)
-            if not memory_enabled:
-                return
-            is_demo_mem = bool(analysis_obj.get("_demo_memory") if isinstance(analysis_obj, dict) else False)
             comp = dep_obj.primary_component or {}
             framework = str(comp.get("framework") or analysis_obj.get("application_type") or "unknown")
             runtime = str(comp.get("language") or "unknown")
@@ -913,40 +909,46 @@ class DeploymentOrchestrator:
                 "db_mode": dep_obj.db_mode,
             }
             try:
-                try:
-                    from hindsight_memory import DeploymentMemoryRecord, default_memory_service
-                except ImportError:
-                    from apps.backend.hindsight_memory import DeploymentMemoryRecord, default_memory_service
+                from ai_memory import mask_app_secrets, memory_owner, project_name
+                from hindsight_memory import DeploymentMemoryRecord, default_memory_service
 
+                user_id = await asyncio.to_thread(memory_owner, dep_obj.owner_key)
+                if user_id is None:
+                    return
+                # The excerpt can start in the middle of a secret, which masking would then miss.
+                if len(log_excerpt) >= 1200:
+                    log_excerpt = log_excerpt.partition("\n")[2]
+                cfg_summary = await asyncio.to_thread(mask_app_secrets, dep_obj.id, cfg_summary)
+                safe = await asyncio.to_thread(
+                    mask_app_secrets,
+                    dep_obj.id,
+                    {
+                        "error_signature": error_signature,
+                        "log_excerpt": log_excerpt,
+                        "remediation_action": remediation_action,
+                    },
+                )
                 rec = DeploymentMemoryRecord(
-                    project_id=dep_obj.repo_url or dep_obj.id,
+                    project_id=project_name(dep_obj),
                     framework=framework,
                     runtime=runtime,
                     platform="docker",
                     config_summary=cfg_summary,
                     outcome=outcome,
                     error_class=error_class,
-                    error_signature=error_signature,
-                    log_excerpt=log_excerpt,
-                    remediation_action=remediation_action,
+                    **safe,
                     remediation_worked=remediation_worked,
                     duration_sec=duration_sec,
                     retries=retries,
                     deployment_id=dep_obj.id,
                 )
-                ok = await asyncio.to_thread(
-                    default_memory_service.retain_attempt,
-                    rec,
-                    user_id=getattr(dep_obj, "user_id", None),
-                    demo=is_demo_mem,
-                    memory_enabled=memory_enabled,
-                )
+                ok = await asyncio.to_thread(default_memory_service.retain_attempt, rec, user_id=user_id)
                 if ok:
                     _emit(
                         f"[MEMORY] Retained deploy memory to Hindsight (outcome={outcome}, worked={remediation_worked})"
                     )
             except Exception:
-                pass
+                logger.warning("could not save AI memory", extra={"deployment_id": deployment_id}, exc_info=True)
 
         def _should_provision_db(dep_obj: Deployment | None) -> bool:
             if not dep_obj:
@@ -1791,18 +1793,27 @@ class DeploymentOrchestrator:
             commit_sha=None,
         )
 
-    async def destroy(self, deployment_id: str) -> None:
+    async def destroy(self, deployment_id: str, *, strict: bool = False) -> None:
+        """Remove an app and everything it owns.
+
+        With ``strict``, anything left behind raises before the records are deleted, so the app
+        can still be found and removed later.
+        """
         deployment = self.store.get(deployment_id)
         if deployment is None:
             return
-        await self._cleanup(deployment_id)
-        cleanup_db_fn = getattr(self.services, "cleanup_database", None)
-        if cleanup_db_fn is not None:
-            try:
-                await cleanup_db_fn(deployment)
-            except Exception:
-                pass
-        await self.services.remove_app(deployment)
+        if strict:
+            await self.services.cleanup(deployment)
+            await self.services.remove_app_strict(deployment)
+        else:
+            await self._cleanup(deployment_id)
+            cleanup_db_fn = getattr(self.services, "cleanup_database", None)
+            if cleanup_db_fn is not None:
+                try:
+                    await cleanup_db_fn(deployment)
+                except Exception:
+                    pass
+            await self.services.remove_app(deployment)
         self.secrets.delete_all(deployment_id)
         delete_jobs = getattr(self.remediation_jobs, "delete_for", None)
         if delete_jobs:

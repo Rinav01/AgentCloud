@@ -34,6 +34,7 @@ from deployment_state import DeploymentState
 from deployment_store_sql import PostgresDeploymentStore
 from docker_tester_client import DockerTesterClient
 from session_auth import get_current_session
+from tests.fake_github import FakeGitHub
 from stores import InMemoryRemediationJobStore, InMemorySecretStore, SessionRecord, SqlSessionStore
 
 
@@ -79,6 +80,7 @@ class MockDeploymentServices:
 
 class DeploymentRoutesTests(unittest.TestCase):
     def setUp(self):
+        FakeGitHub(everything_public=True).start(self)
         self.db = Database("sqlite://")
         self.db.create_all()
         self.sessions = SqlSessionStore(self.db)

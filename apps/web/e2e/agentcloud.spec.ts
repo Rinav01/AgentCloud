@@ -205,6 +205,7 @@ test.describe("AgentCloud YC Demo End-to-End Flow", () => {
     await page.goto(`/projects/${brokenDeploymentId}/fixes`, {
       waitUntil: "domcontentloaded",
     });
+    await page.locator("summary", { hasText: "Details" }).click();
     await expect(page.getByText(/Remediation Attempts Timeline/i)).toBeVisible({
       timeout: 15_000,
     });
@@ -216,6 +217,7 @@ test.describe("AgentCloud YC Demo End-to-End Flow", () => {
     });
 
     // 6. Session Switch ("New Session" closes old session & revokes old token)
+    await page.getByTestId("navbar-account-menu").click();
     const newSessionBtn = page.getByTestId("new-session-btn");
     await expect(newSessionBtn).toBeVisible();
     await newSessionBtn.click();

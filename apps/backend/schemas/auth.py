@@ -1,14 +1,29 @@
 import uuid
 from datetime import datetime
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field
+
+MIN_PASSWORD_LENGTH = 8
+MAX_PASSWORD_BYTES = 72  # bcrypt can't use more
+
+
+def _fits_bcrypt(password: str) -> str:
+    if len(password.encode("utf-8")) > MAX_PASSWORD_BYTES:
+        raise ValueError(f"Password must be at most {MAX_PASSWORD_BYTES} characters (fewer with accents or emoji)")
+    return password
+
+
+# For choosing a password. Signing in accepts any, so older, shorter passwords keep working.
+NewPassword = Annotated[str, Field(min_length=MIN_PASSWORD_LENGTH), AfterValidator(_fits_bcrypt)]
+
 
 class UserRegisterRequest(BaseModel):
     """Schema for user registration request."""
 
     email: EmailStr = Field(..., max_length=255, description="User email address")
     username: str = Field(..., min_length=3, max_length=100, description="Unique username")
-    password: str = Field(..., min_length=6, description="Plain text password")
+    password: NewPassword = Field(..., description="Plain text password")
 
 
 class UserLoginRequest(BaseModel):
@@ -48,7 +63,7 @@ class ResetPasswordRequest(BaseModel):
     """Schema for resetting password with verification token."""
 
     token: str = Field(..., description="Password reset verification token")
-    new_password: str = Field(..., min_length=6, description="New plain text password")
+    new_password: NewPassword = Field(..., description="New plain text password")
 
 
 class PasswordResetResponse(BaseModel):

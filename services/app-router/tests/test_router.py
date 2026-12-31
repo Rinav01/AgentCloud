@@ -15,6 +15,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+import router  # noqa: E402
 from router import (  # noqa: E402
     RouteTable,
     create_control_app,
@@ -290,3 +291,115 @@ async def test_operator_can_unsuspend_a_stopped_app():
         missing = await client.post("/_router/routes/nope/suspend", json={"suspended": False}, headers=hdrs)
         assert missing.status == 404
     assert table.upsert("app-a", "app-a", 3000).suspended is False
+
+
+def test_only_the_local_tunnel_may_name_the_visitor(tmp_path, monkeypatch):
+    """Requests from cloudflared arrive from this container's own gateway; other containers don't."""
+    table = tmp_path / "route"
+    header = "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\n"
+    table.write_text(header + "eth0\t000018AC\t00000000\t0001\t0\t0\t0\t0000FFFF\n"
+                     "eth0\t00000000\t010018AC\t0003\t0\t0\t0\t00000000\n", encoding="ascii")
+    monkeypatch.setattr(router, "_ROUTE_TABLE", table)
+    monkeypatch.setattr(router, "_gateway_cache", (0.0, None))
+    assert router._is_loopback_or_tunnel("172.24.0.1")
+    assert router._is_loopback_or_tunnel("127.0.0.1")
+    for other in ("172.24.0.7", "172.25.0.1", "10.0.0.5", "", None, "nonsense"):
+        assert not router._is_loopback_or_tunnel(other)
+
+    monkeypatch.setattr(router, "_ROUTE_TABLE", tmp_path / "missing")
+    monkeypatch.setattr(router, "_gateway_cache", (0.0, None))
+    assert not router._is_loopback_or_tunnel("172.24.0.1")
+
+
+class _FakeTester:
+    """docker-tester's sleep/start endpoints."""
+
+    def __init__(self):
+        self.calls: list[str] = []
+
+    def app(self) -> web.Application:
+        async def handle(request: web.Request) -> web.Response:
+            self.calls.append(f"{request.match_info['action']} {request.match_info['slug']}")
+            await asyncio.sleep(0.05)
+            return web.json_response({"slept": True})
+
+        app = web.Application()
+        app.router.add_post("/apps/{slug}/{action}", handle)
+        return app
+
+
+def _idle_settings(url: str, **kw) -> RouterSettings:
+    return RouterSettings(docker_tester_url=url, docker_tester_token="t", idle_sleep_seconds=0.01, **kw)
+
+
+@pytest.mark.asyncio
+async def test_only_opted_in_idle_apps_without_open_connections_sleep():
+    tester = _FakeTester()
+    async with TestServer(tester.app()) as server:
+        settings = _idle_settings(str(server.make_url("")).rstrip("/"))
+        table = RouteTable()
+        table.upsert("opted-in", "app-opted-in", 3000, sleep_when_idle=True)
+        table.upsert("default", "app-default", 3000)
+        table.upsert("busy", "app-busy", 3000, sleep_when_idle=True)
+        assert table.try_acquire_conn("busy", 10)  # an open websocket or event stream
+        await asyncio.sleep(0.02)
+
+        assert await table.sleep_idle(settings) == ["opted-in"]
+        assert tester.calls == ["sleep opted-in"]
+        assert table.get("opted-in").sleeping
+        assert not table.get("default").sleeping and not table.get("busy").sleeping
+
+
+@pytest.mark.asyncio
+async def test_frontend_and_backend_sleep_only_together():
+    tester = _FakeTester()
+    async with TestServer(tester.app()) as server:
+        settings = _idle_settings(str(server.make_url("")).rstrip("/"))
+        table = RouteTable()
+        table.upsert("web", "app-web", 3000, group="dep1", sleep_when_idle=True)
+        table.upsert("api", "app-api", 8000, group="dep1", sleep_when_idle=True)
+        assert table.try_acquire_conn("api", 10)
+        await asyncio.sleep(0.02)
+        assert await table.sleep_idle(settings) == []
+
+        table.release_conn("api")
+        assert sorted(await table.sleep_idle(settings)) == ["api", "web"]
+
+
+@pytest.mark.asyncio
+async def test_concurrent_requests_wake_a_sleeping_app_once_and_are_both_served():
+    tester = _FakeTester()
+
+    async def hello(request: web.Request) -> web.Response:
+        return web.Response(text=await request.text())
+
+    upstream = web.Application()
+    upstream.router.add_post("/", hello)
+    async with TestServer(tester.app()) as control, TestServer(upstream) as app_server:
+        settings = _idle_settings(str(control.make_url("")).rstrip("/"))
+        table = RouteTable()
+        table.upsert("demo", "127.0.0.1", app_server.port, sleep_when_idle=True, sleeping=True)
+        async with TestClient(TestServer(create_public_app(settings, table))) as client:
+            headers = {"Host": "demo.kiitroboticsociety.in"}
+            first, second = await asyncio.gather(
+                client.post("/", data="one", headers=headers),
+                client.post("/", data="two", headers=headers),
+            )
+            assert (first.status, await first.text()) == (200, "one")
+            assert (second.status, await second.text()) == (200, "two")
+        assert tester.calls == ["start demo"]
+        assert not table.get("demo").sleeping
+
+
+@pytest.mark.asyncio
+async def test_app_that_does_not_come_up_returns_503_and_stays_asleep():
+    tester = _FakeTester()
+    async with TestServer(tester.app()) as control:
+        settings = _idle_settings(str(control.make_url("")).rstrip("/"), wake_timeout_seconds=0.3)
+        table = RouteTable()
+        table.upsert("demo", "127.0.0.1", 1, sleeping=True)  # nothing listens on port 1
+        async with TestClient(TestServer(create_public_app(settings, table))) as client:
+            resp = await client.get("/", headers={"Host": "demo.kiitroboticsociety.in"})
+            assert resp.status == 503
+            assert "waking up" in await resp.text()
+        assert table.get("demo").sleeping

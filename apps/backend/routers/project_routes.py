@@ -1,8 +1,10 @@
+import asyncio
 import re
+from types import SimpleNamespace
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -83,12 +85,13 @@ async def create_project(
 async def list_projects(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
+    everyone: Annotated[bool, Query(description="Administrators only: every person's projects")] = False,
 ) -> list[ProjectResponse]:
-    """Retrieve all projects accessible to the authenticated user via access_control."""
-    from access_control import accessible_projects_async
+    """The projects this person can use. Administrators get the same list, unless they ask for everyone's."""
+    if everyone and not current_user.is_superuser:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required")
+    from access_control import accessible_projects_async, project_owners_async
     from db_models import DeploymentRow
-
-    import asyncio
 
     try:
         from services.runtime_reconciler import reconcile_runtime_states_async
@@ -100,7 +103,8 @@ async def list_projects(
     except Exception:
         pass
 
-    projects = await accessible_projects_async(current_user, db)
+    viewer = SimpleNamespace(id=current_user.id, is_superuser=everyone)
+    projects = await accessible_projects_async(viewer, db)
     if not projects:
         return []
 
@@ -110,11 +114,24 @@ async def list_projects(
         .where(DeploymentRow.project_id.in_(proj_ids))
         .order_by(DeploymentRow.updated_at.desc())
     )
+    dep_rows = list(dep_res.scalars().all())
+    allowed = await asyncio.to_thread(
+        _may_use_projects, current_user.id, projects, dep_rows, everyone
+    )
+    projects = [p for p in projects if p.id in allowed]
     latest_by_proj: dict[str, DeploymentRow] = {}
-    for dep in dep_res.scalars().all():
+    for dep in dep_rows:
         pid = str(dep.project_id)
         if pid not in latest_by_proj:
             latest_by_proj[pid] = dep
+
+    owners: dict[str, str] = {}
+    names: dict[str, str] = {}
+    if current_user.is_superuser:
+        owners = await project_owners_async(db)
+        owner_ids = {UUID(owners[str(p.id)]) for p in projects if str(p.id) in owners}
+        users = await db.execute(select(User.id, User.username).where(User.id.in_(owner_ids)))
+        names = {str(uid): name for uid, name in users.all()}
 
     out: list[ProjectResponse] = []
     for p in projects:
@@ -134,11 +151,54 @@ async def list_projects(
                 deployment_state=dep.state if dep else None,
                 url=dep.url if dep else None,
                 repo_full_name=repo_full,
+                owner_name=names.get(owners.get(str(p.id), "")),
+                owned_by_me=owners.get(str(p.id)) == str(current_user.id) if current_user.is_superuser else None,
                 created_at=p.created_at,
                 updated_at=p.updated_at,
             )
         )
     return out
+
+
+def _may_use_projects(user_id: UUID, projects: list, deployments: list, superuser: bool) -> set[UUID]:
+    """Ids of the projects whose repositories this person may read. Waits for GitHub: run it in a thread."""
+    if superuser:
+        return {p.id for p in projects}
+    import repo_access
+
+    person = SimpleNamespace(owner_key=f"user:{user_id}")
+    shared: dict[UUID, tuple[int, list, bool]] = {}
+    for p in projects:
+        if p.github_installation_id is None:
+            continue
+        rows = [d for d in deployments if str(d.project_id) == str(p.id)]
+        refs = [ref for d in rows for ref in repo_access.app_repositories(d.repository)]
+        if not refs and p.github_repo_id is not None:
+            refs = [int(p.github_repo_id)]
+        deployed_it = p.user_id == user_id or any(str(d.triggered_by_user_id) == str(user_id) for d in rows)
+        shared[p.id] = (int(p.github_installation_id), refs, deployed_it)
+    repo_access.prepare(person, [(inst, refs) for inst, refs, _ in shared.values()])
+    return {
+        p.id
+        for p in projects
+        if p.id not in shared
+        or repo_access.may_use_app(person, shared[p.id][0], shared[p.id][1], deployed_it=shared[p.id][2])
+    }
+
+
+async def _get_accessible_project(project_id: UUID, user: User, db: AsyncSession) -> Project:
+    """The project, or 404 when it doesn't exist or this person may not use it."""
+    from access_control import can_access_project_async
+    from db_models import DeploymentRow
+
+    project = (await db.execute(select(Project).where(Project.id == project_id))).scalar_one_or_none()
+    if project is not None and await can_access_project_async(user, project, db):
+        rows = (
+            await db.execute(select(DeploymentRow).where(DeploymentRow.project_id == str(project_id)))
+        ).scalars().all()
+        if await asyncio.to_thread(_may_use_projects, user.id, [project], list(rows), bool(user.is_superuser)):
+            return project
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
 
 
 @router.get(
@@ -151,16 +211,8 @@ async def get_project(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> Project:
-    """Retrieve a project by ID ensuring access via can_access_project (returns 404 otherwise)."""
-    from access_control import can_access_project_async
-
-    result = await db.execute(select(Project).where(Project.id == project_id))
-    project = result.scalar_one_or_none()
-    if project is None or not await can_access_project_async(current_user, project, db):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Project not found",
-        )
+    """Retrieve a project by ID ensuring access (returns 404 otherwise)."""
+    project = await _get_accessible_project(project_id, current_user, db)
     return project
 
 
@@ -176,15 +228,7 @@ async def update_project(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> Project:
     """Update project metadata or status for an accessible project."""
-    from access_control import can_access_project_async
-
-    result = await db.execute(select(Project).where(Project.id == project_id))
-    project = result.scalar_one_or_none()
-    if project is None or not await can_access_project_async(current_user, project, db):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Project not found",
-        )
+    project = await _get_accessible_project(project_id, current_user, db)
 
     if project_update.slug is not None and project_update.slug != project.slug:
         existing = await db.execute(
@@ -225,20 +269,13 @@ async def delete_project(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> Response:
     """Delete an accessible project, tear down its containers/deployments, and remove all records."""
-    from sqlalchemy import delete as sa_delete, text
-    from access_control import can_access_project_async
+    from sqlalchemy import delete as sa_delete
     from db_models import DeploymentRow
     from dependencies import build_orchestrator
     from deployment_routes import teardown_deployment_by_id
     from models.repository import Repository
 
-    result = await db.execute(select(Project).where(Project.id == project_id))
-    project = result.scalar_one_or_none()
-    if project is None or not await can_access_project_async(current_user, project, db):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Project not found",
-        )
+    project = await _get_accessible_project(project_id, current_user, db)
 
     dep_rows = (
         await db.execute(
@@ -249,22 +286,8 @@ async def delete_project(
     ).all()
 
     orchestrator = build_orchestrator()
-    dep_ids: list[str] = []
     for dep_id, dep_slug in dep_rows:
-        dep_id_str = str(dep_id)
-        dep_ids.append(dep_id_str)
-        await teardown_deployment_by_id(dep_id_str, dep_slug, orchestrator, is_durable=True)
-
-    for dep_id_str in dep_ids:
-        for tbl in ("metric_samples", "alert_events", "llm_usage_logs"):
-            try:
-                async with db.begin_nested():
-                    await db.execute(
-                        text(f"DELETE FROM {tbl} WHERE deployment_id = :did"),
-                        {"did": dep_id_str},
-                    )
-            except Exception:
-                pass
+        await teardown_deployment_by_id(str(dep_id), dep_slug, orchestrator, is_durable=True)
 
     await db.execute(
         sa_delete(DeploymentRow).where(DeploymentRow.project_id == str(project_id))

@@ -188,6 +188,24 @@ def _default_python_start(framework: str, port: int) -> tuple[str, str]:
     )
 
 
+def _should_try_lockfile_first(pm_files: dict[str, str], selection: Any) -> bool:
+    """Whether to use the committed lockfile first, regenerating it only if that fails.
+
+    For a flagged lockfile, a build script lets a bad lockfile show itself (the build fails and triggers regeneration).
+    Without one, missing Linux binaries would only surface when the app crashes, so a lockfile that
+    is in sync but lacks them is regenerated up front.
+    """
+    if not selection.lockfile:
+        return False
+    if selection.healthy or '"build"' in pm_files.get("package.json", ""):
+        return True
+    try:
+        from playbooks import check_lockfile_health
+    except ImportError:
+        from apps.backend.playbooks import check_lockfile_health
+    return selection.package_manager == "npm" and not check_lockfile_health(pm_files).in_sync
+
+
 def _build_default_dockerfile(
     comp: dict[str, Any],
     *,
@@ -201,6 +219,7 @@ def _build_default_dockerfile(
     include_database_url: bool | None = None,
     include_session_secret: bool | None = None,
     lockfile_healthy: bool = True,
+    lockfile_try_first: bool = False,
     package_manager: str = "npm",
     pkg_text: str = "",
 ) -> str:
@@ -245,6 +264,18 @@ def _build_default_dockerfile(
             "ARG UV_THREADPOOL_SIZE=4\n"
             'ARG NODE_OPTIONS="--max-old-space-size=2048"\n'
         )
+        # Prisma's engines need OpenSSL, which the slim images don't include.
+        openssl_line = (
+            "RUN apt-get update && apt-get install -y --no-install-recommends openssl "
+            "&& rm -rf /var/lib/apt/lists/*\n"
+            if has_prisma
+            else ""
+        )
+        # pnpm refuses to run dependency build scripts unless told to; npm and Yarn run them.
+        pnpm_env = (
+            "ENV COREPACK_HOME=/opt/corepack\n"
+            "ENV pnpm_config_dangerously_allow_all_builds=true npm_config_dangerously_allow_all_builds=true\n"
+        )
         if package_manager == "bun":
             builder_from = "FROM oven/bun:1-slim AS builder\n"
             copy_lock = "COPY package.json bun.lock* bun.lockb* ./\n"
@@ -260,7 +291,7 @@ def _build_default_dockerfile(
             # Keep the downloaded pnpm where the non-root runtime user can read it; otherwise
             # corepack tries to fetch it again when the container starts.
             install_line = (
-                "ENV COREPACK_HOME=/opt/corepack\n"
+                f"{pnpm_env}"
                 f"RUN corepack enable && {env_sp}pnpm install --frozen-lockfile\n"
             )
             build_cmd = f"RUN {env_sp}pnpm run build\n"
@@ -281,7 +312,59 @@ def _build_default_dockerfile(
                     f"RUN rm -f package-lock.json && {env_sp}npm install --include=optional{ignore_scripts_flag} --no-audit --no-fund\n"
                 )
             build_cmd = f"RUN {env_sp}npm run build\n"
+        # react-scripts 5 predates TypeScript 5, but a fresh resolve can install a much newer one as an
+        # optional peer, which breaks its lint step ('Environment key "jest/globals" is unknown').
+        ts_pin = ""
+        if package_manager == "npm" and '"react-scripts"' in (pkg_text or "") and '"typescript"' not in pkg_text:
+            ts_pin = (
+                "if node -p 'require(\"typescript/package.json\").version' 2>/dev/null | grep -qvE '^[1-4][.]'; "
+                f"then npm install --no-save{ignore_scripts_flag} --no-audit --no-fund typescript@4.9.5; fi"
+            )
 
+        # A committed lockfile is used first and regenerated only if installing with it fails. The
+        # health check can be wrong either way, so this applies to healthy-looking lockfiles too.
+        # For a flagged lockfile, a failed build also triggers regeneration.
+        if lockfile_try_first:
+            setup = ""
+            if package_manager == "pnpm":
+                setup = pnpm_env
+                install = f"corepack enable && {env_sp}pnpm install --frozen-lockfile"
+                regenerate = f"rm -rf node_modules pnpm-lock.yaml && {env_sp}pnpm install --no-frozen-lockfile"
+                build = f"{env_sp}pnpm run build"
+            elif package_manager == "yarn":
+                install = f"{env_sp}yarn install --frozen-lockfile"
+                regenerate = f"rm -rf node_modules yarn.lock && {env_sp}yarn install"
+                build = f"{env_sp}yarn build"
+            elif package_manager == "bun":
+                install = f"{env_sp}bun install --frozen-lockfile"
+                regenerate = f"rm -rf node_modules bun.lock bun.lockb && {env_sp}bun install"
+                build = f"{env_sp}bun run build"
+            else:
+                install = f"{env_sp}npm ci --include=optional{ignore_scripts_flag} --no-audit --no-fund"
+                regenerate = (
+                    "npm install -g npm@11.6.0 && rm -rf node_modules package-lock.json && "
+                    f"{env_sp}npm install --include=optional{ignore_scripts_flag} --no-audit --no-fund"
+                )
+                build = f"{env_sp}npm run build"
+            install_line = setup + (
+                f'RUN {install} || (echo "[BUILD] Install failed with the committed lockfile; '
+                f'regenerating it." && {regenerate})\n'
+            )
+            if has_prisma:
+                regenerate += f" && {env_sp}npx --no-install prisma generate"
+            if ts_pin:
+                regenerate += f" && {{ {ts_pin}; }}"
+            # A healthy lockfile that installs but will not build points at the app's own code.
+            if not lockfile_healthy:
+                build_cmd = (
+                    f'RUN {build} || (echo "[BUILD] Build failed with the committed lockfile; '
+                    f'regenerating it and retrying." && {regenerate} && {build})\n'
+                )
+
+        if ts_pin:
+            install_line += f"RUN {ts_pin}\n"
+
+        builder_from += openssl_line
         if is_static_spa:
             resolved_port = int(port or 80)
             out_dir = rt.output_dir or "dist"
@@ -313,6 +396,7 @@ def _build_default_dockerfile(
                 f"{prisma_gen_step}"
                 f"{build_cmd}\n"
                 "FROM node:22-slim\n"
+                f"{openssl_line}"
                 "WORKDIR /app\n"
                 "COPY --from=builder /app/.output ./.output\n"
                 "ENV NODE_ENV=production\n"
@@ -329,10 +413,14 @@ def _build_default_dockerfile(
             cmd = "npm run start"
         elif not cmd:
             cmd = "npm start"
+        if package_manager == "bun":
+            # The Bun image has no npm.
+            cmd = re.sub(r"^npm (run )?", "bun run ", cmd)
         cmd_json = json.dumps(["sh", "-c", cmd])
         single_from = "FROM oven/bun:1-slim\n" if package_manager == "bun" else "FROM node:22-slim\n"
         return (
             f"{single_from}"
+            f"{openssl_line}"
             "WORKDIR /app\n"
             f"{arg_lines}"
             f"{env_lines}"
@@ -876,7 +964,7 @@ class AgentCloudDeploymentServices:
                     if not lh.healthy:
                         self._log(
                             deployment.id,
-                            f"[SCAN:WARN] Lockfile health check failed ({lh.reason}); generated Dockerfile will regenerate package-lock.json cleanly during build.",
+                            f"[SCAN:WARN] Lockfile health check failed ({lh.reason}); generated Dockerfile will account for it during build.",
                             level="WARN",
                         )
             except Exception as exc:
@@ -1217,6 +1305,7 @@ class AgentCloudDeploymentServices:
                 db_need = detect_database_need(analysis, {"package.json": pkg_text})
                 needs_sess = detect_session_secret_need(analysis, {"package.json": pkg_text})
                 lh_healthy = True
+                lh_try_first = False
                 chosen_pm = "npm"
                 if is_node and pkg_text:
                     pm_files: dict[str, str] = {"package.json": pkg_text}
@@ -1235,6 +1324,7 @@ class AgentCloudDeploymentServices:
                     pm_sel = select_package_manager(pm_files)
                     chosen_pm = pm_sel.package_manager
                     lh_healthy = pm_sel.healthy
+                    lh_try_first = _should_try_lockfile_first(pm_files, pm_sel)
                     self._log(
                         deployment.id,
                         f"[SANDBOX:PKG] Chosen package manager: {chosen_pm} (lockfile={pm_sel.lockfile}, {pm_sel.reason})",
@@ -1242,7 +1332,9 @@ class AgentCloudDeploymentServices:
                     if not lh_healthy:
                         self._log(
                             deployment.id,
-                            f"[SANDBOX:WARN] Lockfile unhealthy ({pm_sel.reason}); pinning npm@11.6.0 + clean install in {rel_df}",
+                            f"[SANDBOX:WARN] Lockfile looks unhealthy ({pm_sel.reason}); "
+                            + ("using it first" if lh_try_first else "pinning npm@11.6.0 + clean install")
+                            + f" in {rel_df}",
                             level="WARN",
                         )
                     rt_spec = detect_node_runtime_and_output(comp, pkg_text)
@@ -1263,6 +1355,7 @@ class AgentCloudDeploymentServices:
                     include_database_url=(has_prisma or db_need != "none"),
                     include_session_secret=needs_sess,
                     lockfile_healthy=lh_healthy,
+                    lockfile_try_first=lh_try_first,
                     package_manager=chosen_pm,
                     pkg_text=pkg_text,
                 )
@@ -1445,27 +1538,26 @@ class AgentCloudDeploymentServices:
             f"[REMEDIATE] Attempt {attempt}/{max_attempts} in {sandbox_id} (stage={stage}, class={classified.failure_class.value})...",
         )
 
-        # 0. Hindsight memory recall (if memory_enabled)
-        memory_enabled = bool((analysis.get("_memory_enabled") if isinstance(analysis, dict) else True) is not False)
-        is_demo_mem = bool(analysis.get("_demo_memory") if isinstance(analysis, dict) else False)
+        # 0. What was learned from this person's earlier deployments, if they turned AI memory on
         recalled_memories_block = ""
         recalled_memories_payload: list[dict[str, Any]] = []
         try:
-            try:
-                from hindsight_memory import default_memory_service
-            except ImportError:
-                from apps.backend.hindsight_memory import default_memory_service
+            from ai_memory import mask_app_secrets, memory_owner, project_name
+            from hindsight_memory import RecallResult, default_memory_service
 
-            recall_res = await asyncio.to_thread(
+            memory_user = await asyncio.to_thread(memory_owner, deployment.owner_key)
+            safe = {}
+            if memory_user:
+                summary = {"error_summary": classified.short_root_cause or failure_summary}
+                safe = await asyncio.to_thread(mask_app_secrets, deployment.id, summary)
+            recall_res = RecallResult(source="disabled") if not memory_user else await asyncio.to_thread(
                 default_memory_service.recall_for_failure,
-                project_id=deployment.repo_url or deployment.id,
+                project_id=project_name(deployment),
                 framework=str(target.get("framework") or analysis.get("application_type") or "unknown"),
                 platform="docker",
                 error_class=classified.failure_class.value,
-                error_summary=classified.short_root_cause or failure_summary,
-                user_id=getattr(deployment, "user_id", None),
-                demo=is_demo_mem,
-                memory_enabled=memory_enabled,
+                user_id=memory_user,
+                **safe,
             )
             recalled_memories_block = recall_res.format_for_prompt()
             recalled_memories_payload = [
@@ -1479,9 +1571,6 @@ class AgentCloudDeploymentServices:
                 for m in recall_res.memories[:5]
             ]
             if recall_res.memories:
-                default_memory_service.record_recalled_for_ui(
-                    deployment.repo_url or deployment.id, recall_res
-                )
                 self._log(
                     deployment.id,
                     f"[MEMORY] Recalled {len(recall_res.memories)} past memory item(s) from Hindsight ({recall_res.latency_ms:.0f}ms)",
@@ -1489,7 +1578,7 @@ class AgentCloudDeploymentServices:
             elif recall_res.source == "disabled":
                 self._log(deployment.id, "[MEMORY] Memory OFF — skipping Hindsight recall")
         except Exception as mem_exc:
-            logger.debug("Hindsight recall skipped: %s", mem_exc)
+            logger.warning("Hindsight recall skipped: %s", mem_exc, extra={"deployment_id": deployment.id})
 
         context = target.get("context") or "."
         df_name = target.get("dockerfile") or "Dockerfile"
@@ -2264,6 +2353,18 @@ class AgentCloudDeploymentServices:
             except Exception:
                 pass
         return res
+
+    async def remove_app_strict(self, deployment: Deployment) -> None:
+        """Remove the app containers and then the database; raise if any of it is still there."""
+        for slug in filter(None, (deployment.slug, (deployment.deployment_result or {}).get("backend_slug"))):
+            if (await asyncio.to_thread(self.client.remove_app, slug)).get("failed"):
+                raise RuntimeError("Could not remove the app container")
+        _DB_NETWORKS.pop(deployment.id, None)
+        # After the app: Docker refuses to remove a network that a container still uses.
+        report = await asyncio.to_thread(self.client.cleanup_database, deployment.id)
+        left = [kind for kind in report.get("failed", []) if kind != "network"]
+        if left:
+            raise RuntimeError(f"Could not remove the database {' and '.join(left)}")
 
     @staticmethod
     def _sandbox(deployment: Deployment) -> str:

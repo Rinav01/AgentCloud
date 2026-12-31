@@ -5,7 +5,6 @@ import { describeDeploymentState } from "../../lib/deployment/stateCopy";
 import { clearWizardDraft, loadWizardDraft, saveWizardDraft, type WizardDraft } from "../../lib/projects/wizardDraft";
 import GatekeeperModal from "../../components/deployment/GatekeeperModal";
 import SecretsTable from "../../components/settings/SecretsTable";
-import PipelineStageStepper from "../../components/deployment/PipelineStageStepper";
 import { TestQueryProvider } from "../testUtils";
 
 // Plain-language and accessibility pass from the project-flow UX audit.
@@ -172,15 +171,6 @@ describe("form labels", () => {
     render(<SecretsTable initialSecrets={[]} onSaveSecrets={vi.fn()} onDeleteSecret={vi.fn()} />);
     expect(screen.getByLabelText("Key")).toBeInTheDocument();
     expect(screen.getByLabelText("Value")).toBeInTheDocument();
-  });
-});
-
-describe("pipeline stepper", () => {
-  it("says each stage's status in words, not only with icons", () => {
-    render(<PipelineStageStepper currentState="BUILDING" />);
-    expect(screen.getAllByText("completed").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("in progress").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("not started").length).toBeGreaterThan(0);
   });
 });
 

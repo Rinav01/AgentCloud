@@ -10,10 +10,13 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
+from sqlalchemy import or_
+
 from db import Database
 from db_models import AppSecretRow, DeploymentEventRow, DeploymentRow, RemediationJobRow
 from deployment import ALLOWED_TRANSITIONS, Deployment, DeploymentState, InvalidStateTransition, make_slug
 from events import publish_deployment_event
+from notifications import notify_state_change
 from stores import as_utc
 
 _MUTABLE_FIELDS = {
@@ -169,14 +172,10 @@ class PostgresDeploymentStore:
         with self.db.session() as s:
             if owner_key.startswith("user:"):
                 uid = _as_uuid(owner_key)
-                all_rows = s.query(DeploymentRow).order_by(DeploymentRow.created_at.desc()).all()
-                uid_str = str(uid) if uid else None
-                matching = [
-                    r
-                    for r in all_rows
-                    if (uid_str and r.triggered_by_user_id is not None and str(r.triggered_by_user_id) == uid_str)
-                    or (isinstance(r.repository_info, dict) and r.repository_info.get("_owner_key") == owner_key)
-                ]
+                mine = DeploymentRow.repository_info["_owner_key"].as_string() == owner_key
+                if uid is not None:
+                    mine = or_(DeploymentRow.triggered_by_user_id == uid, mine)
+                matching = s.query(DeploymentRow).filter(mine).order_by(DeploymentRow.created_at.desc()).all()
                 return self._load_many(s, matching)
             if owner_key.startswith("installation:"):
                 try:
@@ -253,4 +252,5 @@ class PostgresDeploymentStore:
             "error": error,
             "timestamp": deployment.updated_at.isoformat(),
         })
+        notify_state_change(self.db, deployment, current, target, error)
         return deployment

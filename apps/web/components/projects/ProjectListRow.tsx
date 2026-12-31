@@ -182,7 +182,7 @@ export function ProjectListRow({
           onSelect();
         }
       }}
-      className={`group grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-4 py-3.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500/60 ${PROJECT_LIST_DESKTOP_COLS} ${
+      className={`group grid flex-1 cursor-pointer content-center grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-4 py-3.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500/60 ${PROJECT_LIST_DESKTOP_COLS} ${
         selected
           ? "bg-elevated ring-1 ring-inset ring-indigo-500/40"
           : "hover:bg-raised"
@@ -199,6 +199,11 @@ export function ProjectListRow({
         <p className="truncate pl-[18px] text-xs text-zinc-400">
           {project.repo || project.description}
         </p>
+        {project.owner && (
+          <p className={`truncate pl-[18px] text-xs ${project.owner.isMe ? "text-zinc-500" : "text-amber-300"}`}>
+            Owner: {project.owner.isMe ? "you" : project.owner.name}
+          </p>
+        )}
       </div>
 
       {/* Column 2: Endpoint */}

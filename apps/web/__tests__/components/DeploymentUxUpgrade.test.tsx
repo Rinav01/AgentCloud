@@ -3,7 +3,6 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describeDeploymentState } from "../../lib/deployment/stateCopy";
 import DeploymentProgressHero from "../../components/deployment/DeploymentProgressHero";
 import TechnicalDetailsDrawer from "../../components/ui/TechnicalDetailsDrawer";
-import PipelineStageStepper from "../../components/deployment/PipelineStageStepper";
 import WizardTopologySvg from "../../components/projects/new/WizardTopologySvg";
 import Navbar from "../../components/layout/Navbar";
 
@@ -129,26 +128,6 @@ describe("Deployment UX Upgrade — State Intelligence, SVG Scenes & Responsive 
 
     fireEvent.click(screen.getByRole("button", { name: /^Reconnect$/i }));
     expect(onReconnect).toHaveBeenCalledTimes(1);
-  });
-
-  it("links PipelineStageStepper cards directly to matching workspace views", () => {
-    render(
-      <PipelineStageStepper
-        currentState="BUILDING"
-        projectId="dep-123"
-        activeTab="overview"
-      />
-    );
-
-    const remediationLink = screen.getByRole("link", {
-      name: /3\. AI Remediation/i,
-    });
-    expect(remediationLink).toHaveAttribute("href", "/projects/dep-123/fixes");
-
-    const deployLink = screen.getByRole("link", {
-      name: /4\. Production Deploy/i,
-    });
-    expect(deployLink).toHaveAttribute("href", "/projects/dep-123/live");
   });
 
   it("renders WizardTopologySvg dynamically for MONO and DUAL repository layouts", () => {

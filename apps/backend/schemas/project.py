@@ -31,6 +31,9 @@ class ProjectResponse(BaseModel):
     deployment_state: str | None = None
     url: str | None = None
     repo_full_name: str | None = None
+    # Only filled in for administrators, who can also see other people's projects.
+    owner_name: str | None = None
+    owned_by_me: bool | None = None
     created_at: datetime
     updated_at: datetime
 

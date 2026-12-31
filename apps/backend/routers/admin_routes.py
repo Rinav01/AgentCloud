@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any
 from uuid import UUID
@@ -27,6 +28,7 @@ except ImportError:
     from models.project import Project
     from models.user import User
 
+from access_control import project_owners_async
 from db_models import DeploymentRow
 from dependencies import get_database, get_docker_tester
 from docker_tester_client import DockerTesterClient, DockerTesterError
@@ -55,10 +57,8 @@ async def list_platform_users(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> dict[str, Any]:
     """List real registered users with project counts, GitHub link state, and running deployment counts (admin only)."""
-    counts_res = await db.execute(
-        select(Project.user_id, func.count(Project.id)).group_by(Project.user_id)
-    )
-    project_counts = {row[0]: int(row[1]) for row in counts_res.all()}
+    owners = await project_owners_async(db)
+    project_counts = Counter(owners.values())
 
     gh_map: dict[UUID, str | None] = {}
     try:
@@ -73,19 +73,10 @@ async def list_platform_users(
     except Exception:
         gh_map = {}
 
-    running_by_user: dict[UUID, int] = {}
-    try:
-        proj_owner_res = await db.execute(select(Project.id, Project.user_id))
-        proj_to_owner = {str(pid): uid for pid, uid in proj_owner_res.all()}
-        dep_res = await db.execute(
-            select(DeploymentRow.project_id).where(DeploymentRow.state.in_(("RUNNING", "LIVE")))
-        )
-        for (pid,) in dep_res.all():
-            owner_uid = proj_to_owner.get(str(pid)) if pid else None
-            if owner_uid is not None:
-                running_by_user[owner_uid] = running_by_user.get(owner_uid, 0) + 1
-    except Exception:
-        running_by_user = {}
+    running = await db.execute(
+        select(DeploymentRow.project_id).where(DeploymentRow.state.in_(("RUNNING", "LIVE"))).distinct()
+    )
+    running_by_user = Counter(owners[str(pid)] for (pid,) in running.all() if str(pid) in owners)
 
     users_res = await db.execute(select(User).order_by(User.created_at.desc()))
     users = []
@@ -97,12 +88,12 @@ async def list_platform_users(
             "name": u.username,
             "email": u.email,
             "role": "Admin" if u.is_superuser else "Developer",
-            "projects": project_counts.get(u.id, 0),
+            "projects": project_counts[str(u.id)],
             "is_active": bool(u.is_active),
             "status": "Active" if u.is_active else "Inactive",
             "github_linked": gh_linked,
             "github_login": gh_login,
-            "deployments_running": running_by_user.get(u.id, 0),
+            "deployments_running": running_by_user[str(u.id)],
             "created_at": u.created_at.isoformat() if u.created_at else None,
         })
     return {"users": users}
@@ -651,8 +642,9 @@ async def get_user_projects_read_only(
     if target is None:
         raise HTTPException(status_code=404, detail="Target user not found")
 
+    owned = [UUID(pid) for pid, owner in (await project_owners_async(db)).items() if owner == str(target_uuid)]
     projs = (
-        await db.execute(select(Project).where(Project.user_id == target_uuid).order_by(Project.created_at.desc()))
+        await db.execute(select(Project).where(Project.id.in_(owned)).order_by(Project.created_at.desc()))
     ).scalars().all()
     proj_ids = [str(p.id) for p in projs]
 

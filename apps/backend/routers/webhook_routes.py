@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import json
 import logging
+import threading
+import time
+from collections import OrderedDict
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, status
@@ -43,6 +47,58 @@ def _verify_signature(secret: str, payload: bytes, signature_header: str) -> Non
         )
 
 
+class _SeenDeliveries:
+    """GitHub sends a delivery again when we answer too slowly. Remember each one for a day."""
+
+    KEEP_SECONDS = 86_400
+    MAX_IN_MEMORY = 1_000
+
+    def __init__(self) -> None:
+        self._memory: OrderedDict[str, float] = OrderedDict()
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def _redis():
+        from env_validation import is_test_mode
+
+        if is_test_mode() or not settings.REDIS_URL:
+            return None
+        import redis
+
+        return redis.Redis.from_url(settings.REDIS_URL, socket_connect_timeout=0.5, socket_timeout=1.0)
+
+    def claim(self, delivery_id: str) -> bool:
+        """False when this delivery was already handled. Without Redis, only this process remembers."""
+        try:
+            client = self._redis()
+            if client is not None:
+                return bool(client.set(f"agentcloud:webhook:{delivery_id}", "1", nx=True, ex=self.KEEP_SECONDS))
+        except Exception as exc:
+            logger.warning("Redis is unavailable for webhook deliveries: %s", type(exc).__name__)
+        now = time.monotonic()
+        with self._lock:
+            if self._memory.get(delivery_id, 0.0) > now:
+                return False
+            self._memory[delivery_id] = now + self.KEEP_SECONDS
+            while len(self._memory) > self.MAX_IN_MEMORY:
+                self._memory.popitem(last=False)
+        return True
+
+    def release(self, delivery_id: str) -> None:
+        """Handling it failed, so a repeat must be tried again."""
+        with self._lock:
+            self._memory.pop(delivery_id, None)
+        try:
+            client = self._redis()
+            if client is not None:
+                client.delete(f"agentcloud:webhook:{delivery_id}")
+        except Exception as exc:
+            logger.warning("Redis is unavailable for webhook deliveries: %s", type(exc).__name__)
+
+
+seen_deliveries = _SeenDeliveries()
+
+
 def _matches_repo(candidate_repo: dict[str, Any], repo_id: Any, full_name: str | None) -> bool:
     if not isinstance(candidate_repo, dict):
         return False
@@ -60,6 +116,7 @@ async def github_webhook(
     background_tasks: BackgroundTasks,
     x_github_event: str = Header(default="", alias="X-GitHub-Event"),
     x_hub_signature_256: str = Header(default="", alias="X-Hub-Signature-256"),
+    x_github_delivery: str = Header(default="", alias="X-GitHub-Delivery", max_length=100),
     store=Depends(get_deployment_store),
     orchestrator: DeploymentOrchestrator = Depends(get_orchestrator),
     queue: PipelineQueue = Depends(get_pipeline_queue),
@@ -75,6 +132,24 @@ async def github_webhook(
     if x_github_event == "ping":
         return {"status": "pong"}
 
+    if x_github_delivery and not await asyncio.to_thread(seen_deliveries.claim, x_github_delivery):
+        return {"status": "ignored", "reason": "already_handled"}
+    try:
+        return await _handle_event(x_github_event, payload, background_tasks, store, orchestrator, queue)
+    except Exception:
+        if x_github_delivery:
+            await asyncio.to_thread(seen_deliveries.release, x_github_delivery)
+        raise
+
+
+async def _handle_event(
+    x_github_event: str,
+    payload: dict[str, Any],
+    background_tasks: BackgroundTasks,
+    store: Any,
+    orchestrator: DeploymentOrchestrator,
+    queue: PipelineQueue,
+) -> dict[str, Any]:
     if x_github_event == "installation":
         action = str(payload.get("action") or "")
         inst_id = (payload.get("installation") or {}).get("id")
@@ -147,13 +222,16 @@ async def github_webhook(
             return {"status": "ignored", "reason": f"branch_{pushed_branch}_not_default_{default_branch}"}
 
         triggered: list[str] = []
+        known: set[str] = set()  # handled here, so step 2 must not start a second app for them
 
         # 1. Trigger redeploy for matching DeploymentStore apps
         all_states = set(DeploymentState)
         for dep in store.list_by_state(all_states):
             if not _matches_repo(dep.repository, repo_id, full_name):
                 continue
+            known.add(dep.id)
             if dep.state in IN_FLIGHT_STATES:
+                logger.info("Push to %s ignored for %s: it is already being built", full_name, dep.id)
                 continue
             try:
                 await orchestrator.prepare_redeploy(dep.id)
@@ -167,7 +245,7 @@ async def github_webhook(
         durable_store = get_durable_deployment_store()
         seen_owners: set[str] = set()
         for rec in durable_store.list_all():
-            if rec.id in triggered or not _matches_repo(rec.repository, repo_id, full_name):
+            if rec.id in known or not _matches_repo(rec.repository, repo_id, full_name):
                 continue
             if rec.owner_key and rec.owner_key in seen_owners:
                 continue

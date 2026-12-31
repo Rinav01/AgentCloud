@@ -9,11 +9,10 @@ Type=simple
 WorkingDirectory=__ROOT__/apps/web
 Environment=NODE_ENV=production
 Environment=PORT=3000
-Environment=HOSTNAME=0.0.0.0
 Environment=BACKEND_INTERNAL_URL=http://127.0.0.1:8000
 Environment=NEXT_PUBLIC_APPS_DOMAIN=kiitroboticsociety.in
 Environment=PATH=__NODE_BIN__:/usr/local/bin:/usr/bin:/bin
-ExecStart=__NODE_BIN__/npm run start
+ExecStart=__NODE_BIN__/npm run start -- -H 127.0.0.1
 Restart=always
 RestartSec=3
 

@@ -34,6 +34,7 @@ import {
   useUpdatePreferencesMutation,
   useUserPreferencesQuery,
 } from "@/lib/hooks/useDeploymentQueries";
+import { useAuth } from "@/context/AuthContext";
 import { useWorkspaceStore } from "@/lib/stores/workspaceStore";
 import { useHotkeys } from "@/hooks/useHotkeys";
 import {
@@ -76,7 +77,11 @@ export default function ProjectsPage() {
     onSearch: () => searchInputRef.current?.focus(),
   });
 
-  const projectsListQuery = useProjectsListQuery();
+  // Not remembered on purpose: administrators always start with their own apps.
+  const { isAdmin } = useAuth();
+  const [wantsEveryone, setWantsEveryone] = useState(false);
+  const everyone = isAdmin && wantsEveryone;
+  const projectsListQuery = useProjectsListQuery(everyone);
   const prefsQuery = useUserPreferencesQuery();
   const updatePrefsMutation = useUpdatePreferencesMutation();
   const { startMutation, redeployMutation, deleteMutation } =
@@ -136,7 +141,8 @@ export default function ProjectsPage() {
       const matchesSearch =
         p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
         p.description.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (p.repo && p.repo.toLowerCase().includes(searchTerm.toLowerCase()));
+        (p.repo && p.repo.toLowerCase().includes(searchTerm.toLowerCase())) ||
+        (p.owner && p.owner.name.toLowerCase().includes(searchTerm.toLowerCase()));
       const needsAttention =
         p.status === "Failed" ||
         p.state === "AWAITING_SECRETS" ||
@@ -389,6 +395,30 @@ export default function ProjectsPage() {
         {/* Search, Status Filter Pills & Sort Toolbar */}
         <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <div className="flex flex-1 flex-wrap items-center gap-2.5">
+            {isAdmin && (
+              <div
+                role="group"
+                aria-label="Whose projects"
+                className="flex items-center gap-1 rounded-lg border border-line bg-surface p-1 font-mono text-xs"
+              >
+                {[
+                  { label: "Mine", value: false },
+                  { label: "Everyone", value: true },
+                ].map((opt) => (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    aria-pressed={everyone === opt.value}
+                    onClick={() => setWantsEveryone(opt.value)}
+                    className={`rounded-md px-3 py-1 transition-colors cursor-pointer ${
+                      everyone === opt.value ? "bg-line font-semibold text-white" : "text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="relative w-full sm:w-64">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
               <input
@@ -517,7 +547,7 @@ export default function ProjectsPage() {
               <div
                 role="listbox"
                 aria-label="Projects"
-                className="divide-y divide-line-subtle"
+                className="flex flex-1 flex-col divide-y divide-line-subtle"
               >
                 {filteredProjects.map((project, idx) => (
                   <ProjectListRow
@@ -706,7 +736,11 @@ export default function ProjectsPage() {
       <ConfirmDialog
         isOpen={Boolean(projectPendingDelete)}
         title={`Delete ${projectPendingDelete?.name || "project"}?`}
-        description="This permanently tears down any running container, removes encrypted environment secrets, and deletes deployment history for this project."
+        description={`${
+          projectPendingDelete?.owner && !projectPendingDelete.owner.isMe
+            ? `This app belongs to ${projectPendingDelete.owner.name}, not to you. `
+            : ""
+        }This permanently tears down any running container, removes encrypted environment secrets, and deletes deployment history for this project.`}
         confirmLabel={
           deletingId ? "Deleting Project..." : "Hold to Delete Project"
         }

@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   XCircle,
   RotateCcw,
-  GitPullRequest,
   Terminal,
   Check,
   Database,
@@ -502,9 +501,6 @@ export default function RemediationAgentView({
                     </>
                   )}
                 </div>
-                <p className="mt-1 text-xs leading-relaxed text-zinc-400">
-                  When a build or health probe fails in the sandbox, our AI SWE agent diagnoses the root cause, applies a minimal Git patch, and re-verifies automatically.
-                </p>
               </div>
             </div>
 
@@ -525,16 +521,6 @@ export default function RemediationAgentView({
 
             {canApproveOrReject && (
               <>
-                <button
-                  type="button"
-                  onClick={handleOpenPr}
-                  disabled={isOpeningPr || approvedSuccess}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-800 disabled:opacity-50"
-                >
-                  <GitPullRequest className="h-3.5 w-3.5" />
-                  <span>Open PR</span>
-                </button>
-
                 <button
                   type="button"
                   onClick={() => setRejectDialogOpen(true)}
@@ -622,6 +608,19 @@ export default function RemediationAgentView({
 
       {hasFixActivity && (
       <>
+      {/* The change itself */}
+      <div id="git-diff-studio">
+        <GitDiffStudio
+          changes={changes.changes}
+          onOpenPr={handleOpenPr}
+          prPending={isOpeningPr}
+        />
+      </div>
+
+      {/* How the agent got there */}
+      <details>
+        <summary className="cursor-pointer text-xs text-zinc-400 hover:text-zinc-200">Details</summary>
+        <div className="space-y-4 pt-3">
       {/* 4-Stage Agent Reasoning Strip */}
       <div
         data-testid="agent-reasoning-flow"
@@ -853,10 +852,8 @@ export default function RemediationAgentView({
         )}
       </div>
 
-      {/* Main Grid: Git Diff Studio on Top/Right + Agent Audit Stream on Left */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         {/* Tool Call Audit Stream */}
-        <div className="rounded-xl border border-line bg-surface p-4 lg:col-span-4">
+        <div className="rounded-xl border border-line bg-surface p-4">
           <div className="flex items-center justify-between border-b border-zinc-800 pb-2.5">
             <span className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-300">
               <Terminal className="h-3.5 w-3.5 text-zinc-400" />
@@ -929,16 +926,8 @@ export default function RemediationAgentView({
             )}
           </div>
         </div>
-
-        {/* Git Diff Studio */}
-        <div id="git-diff-studio" className="lg:col-span-8">
-          <GitDiffStudio
-            changes={changes.changes}
-            onOpenPr={handleOpenPr}
-            prPending={isOpeningPr}
-          />
         </div>
-      </div>
+      </details>
       </>
       )}
 

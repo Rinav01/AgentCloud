@@ -1,7 +1,6 @@
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import PipelineStageStepper from "@/components/deployment/PipelineStageStepper";
 import ProjectWorkspaceHeader from "@/components/deployment/ProjectWorkspaceHeader";
 import RemediationAgentView from "@/components/remediation/RemediationAgentView";
 import StatusBadge from "@/components/ui/StatusBadge";
@@ -83,7 +82,7 @@ describe("Canonical deploymentStateModel & Workspace Status Consistency", () => 
     expect(getDeploymentPhaseSummary("BLOCKED").showSignOffGate).toBe(true);
   });
 
-  it("renders workspace activity pill and Prev version live pill during REMEDIATING with live_container_running", () => {
+  it("renders the AI fixes tab and the previous-version link during REMEDIATING with live_container_running", () => {
     render(
       <MotionEngineProvider>
         <ProjectWorkspaceHeader
@@ -113,31 +112,13 @@ describe("Canonical deploymentStateModel & Workspace Status Consistency", () => 
     );
 
     expect(screen.getByTestId("status-badge")).toHaveTextContent("REMEDIATING");
-    expect(screen.getByTestId("workspace-activity-pill")).toHaveTextContent(
-      "AI Agent working"
-    );
+    expect(screen.getByRole("link", { name: /AI fixes/i })).toHaveAttribute("href", "/projects/dep-wt/fixes");
+    expect(screen.getByRole("link", { name: /Monitoring/i })).toBeInTheDocument();
     expect(screen.getByTestId("prev-live-pill")).toHaveAttribute(
       "href",
       "https://youth-watchtower-pact-6043d1.kiitroboticsociety.in"
     );
     expect(screen.queryByText("Sign-Off Gate")).not.toBeInTheDocument();
-  });
-
-  it("renders PipelineStageStepper without 4/3 overflow and keeps Stage 3 pending during BUILDING", () => {
-    const { rerender } = render(
-      <MotionEngineProvider>
-        <PipelineStageStepper currentState="BUILDING" remediationAttempt={0} />
-      </MotionEngineProvider>
-    );
-    expect(screen.getByText("Runs if build/test fails")).toBeInTheDocument();
-
-    rerender(
-      <MotionEngineProvider>
-        <PipelineStageStepper currentState="RUNNING" remediationAttempt={4} maxAttempts={3} />
-      </MotionEngineProvider>
-    );
-    expect(screen.getByText("Verified (4 attempts)")).toBeInTheDocument();
-    expect(screen.queryByText("Verified (4/3)")).not.toBeInTheDocument();
   });
 
   it("StatusBadge covers STOPPED, CANCELLING, CANCELLED, and REPOSITORIES_UPLOADED", () => {
