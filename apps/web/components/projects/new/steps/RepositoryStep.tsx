@@ -1,5 +1,6 @@
 "use client";
 
+import Button from "@/components/ui/Button";
 import { useState } from "react";
 import { ArrowRight, ChevronDown, ChevronUp, FolderGit2, Layers } from "lucide-react";
 import RepoPickerCard from "@/components/projects/new/RepoPickerCard";
@@ -180,15 +181,14 @@ export default function RepositoryStep({
           )}
         </div>
 
-        <button
-          type="button"
+        <Button
           disabled={!view.canContinueStep1}
           onClick={() => dispatch({ type: "goToStep", step: 2 })}
-          className="inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-zinc-100 px-5 text-xs font-semibold text-zinc-950 transition-[color,background-color,transform] duration-150 hover:bg-white active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto cursor-pointer"
+          rightIcon={<ArrowRight className="h-3.5 w-3.5" />}
+          className="w-full sm:w-auto"
         >
-          <span>Continue</span>
-          <ArrowRight className="h-3.5 w-3.5" />
-        </button>
+          Continue
+        </Button>
       </div>
     </div>
   );

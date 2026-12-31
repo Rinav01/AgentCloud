@@ -72,8 +72,10 @@ beforeEach(() => {
 });
 
 describe("Overview after decluttering", () => {
-  it("while building: the state card and a one-line scan summary, nothing else", async () => {
+  it("while building: the state card alone, with the scan one step back", async () => {
     await renderOverview(deployment({ state: "BUILDING" }));
+    expect(screen.queryByTestId("scan-summary")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Analyse/ }));
     expect(screen.getByTestId("scan-summary-line")).toHaveTextContent(
       "Scan results aren't available for this deployment"
     );
@@ -204,6 +206,7 @@ describe("Overview after decluttering", () => {
         missing: ["STRIPE_SECRET_KEY"],
         items: [],
       });
+      fireEvent.click(screen.getByRole("button", { name: /Analyse/ }));
       fireEvent.click(screen.getByRole("button", { name: /View scan details/i }));
       expect(await screen.findByText("Repository Scanner")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /Manage Secrets/i })).not.toBeInTheDocument();

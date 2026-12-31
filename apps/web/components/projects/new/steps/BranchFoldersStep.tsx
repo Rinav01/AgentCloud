@@ -1,6 +1,7 @@
 "use client";
 
-import type { ReactNode } from "react";
+import Button from "@/components/ui/Button";
+import { useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, FolderTree } from "lucide-react";
 import BranchPicker from "@/components/projects/new/BranchPicker";
 import type { Step2Field } from "@/lib/projects/wizardState";
@@ -63,6 +64,12 @@ export default function BranchFoldersStep({
   const setField = (field: FolderField | "branch" | "frontendBranch") => (value: string) =>
     dispatch({ type: "set", field, value });
 
+  // Folders are rarely needed, so they start closed unless one is already filled in or wrong.
+  const folderError = Boolean(fieldError("rootDir") || fieldError("backendDir") || fieldError("frontendDir"));
+  const [foldersOpen, setFoldersOpen] = useState(
+    () => Boolean(state.backendDir || state.frontendDir) || !["", "./"].includes(state.rootDir)
+  );
+
   const handleContinue = () => {
     if (view.canContinueStep2) {
       dispatch({ type: "goToStep", step: 3 });
@@ -80,7 +87,7 @@ export default function BranchFoldersStep({
           Branch &amp; Folders
         </h2>
         <p className="mt-0.5 text-xs text-zinc-400">
-          Defaults come from your repository. Leave the folders blank to let the scanner find them.
+          Defaults come from your repository.
         </p>
       </div>
 
@@ -111,7 +118,16 @@ export default function BranchFoldersStep({
       </div>
 
       {archMode === "MONO" && (
-        <div className="space-y-3 pt-1">
+        <details
+          open={foldersOpen || folderError}
+          onToggle={(e) => setFoldersOpen(e.currentTarget.open)}
+          onFocus={() => setFoldersOpen(true)}
+        >
+          <summary className="cursor-pointer text-xs text-zinc-400 hover:text-zinc-100">
+            Folders (optional)
+          </summary>
+          <div className="space-y-3 pt-3">
+          <p className="text-xs text-zinc-400">Leave these as they are to let the scanner find your app.</p>
           <FolderInput
             field="rootDir"
             label={
@@ -147,26 +163,21 @@ export default function BranchFoldersStep({
               onChange={setField("frontendDir")}
             />
           </div>
-        </div>
+          </div>
+        </details>
       )}
 
       <div className="flex flex-col-reverse gap-2.5 border-t border-zinc-800 pt-4 sm:flex-row sm:items-center sm:justify-between">
-        <button
-          type="button"
+        <Button
+          variant="secondary"
           onClick={() => dispatch({ type: "goToStep", step: 1 })}
-          className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3.5 text-xs text-zinc-300 transition-colors hover:text-white cursor-pointer"
+          leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}
         >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          <span>Back</span>
-        </button>
-        <button
-          type="button"
-          onClick={handleContinue}
-          className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-zinc-100 px-5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-white cursor-pointer"
-        >
-          <span>Continue</span>
-          <ArrowRight className="h-3.5 w-3.5" />
-        </button>
+          Back
+        </Button>
+        <Button onClick={handleContinue} rightIcon={<ArrowRight className="h-3.5 w-3.5" />}>
+          Continue
+        </Button>
       </div>
     </div>
   );

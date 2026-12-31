@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import AgentCloudLogo from "@/components/ui/AgentCloudLogo";
 import Navbar from "@/components/layout/Navbar";
+import PageBackdrop, { sceneForPath } from "@/components/layout/PageBackdrop";
 import PublicNavbar from "@/components/layout/PublicNavbar";
 import { motion } from "motion/react";
 import Tooltip from "@/components/ui/Tooltip";
@@ -308,7 +309,8 @@ function AppShellInner({ children, contentClassName }: AppShellProps) {
       {/* Right Workspace Column */}
       <div className="flex min-w-0 flex-1 flex-col">
         <Navbar mode="topbar" />
-        <main id="main-content" className={cn("flex-1", contentClassName)}>
+        <main id="main-content" className={cn("relative isolate flex-1", contentClassName)}>
+          <PageBackdrop fallback={sceneForPath(pathname)} />
           {children}
         </main>
       </div>

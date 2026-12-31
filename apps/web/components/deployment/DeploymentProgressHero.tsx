@@ -34,6 +34,8 @@ export interface DeploymentProgressHeroProps {
   onRetry?: () => void;
   onCancel?: () => Promise<void> | void;
   hideViewLogsAction?: boolean;
+  /** Hide "Step n of 4" where a progress line above already names the steps. */
+  hideStepLabel?: boolean;
 }
 
 const ACCENT_STYLES = {
@@ -78,6 +80,7 @@ export default function DeploymentProgressHero({
   onRetry,
   onCancel,
   hideViewLogsAction = false,
+  hideStepLabel = false,
 }: DeploymentProgressHeroProps) {
   const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -251,7 +254,7 @@ export default function DeploymentProgressHero({
               />
             </div>
             <p className="flex justify-between text-xs text-zinc-400">
-              <span>{descriptor.stepLabel}</span>
+              <span>{hideStepLabel ? "Running for" : descriptor.stepLabel}</span>
               {elapsedLabel && <span className="font-mono">{elapsedLabel}</span>}
             </p>
           </div>

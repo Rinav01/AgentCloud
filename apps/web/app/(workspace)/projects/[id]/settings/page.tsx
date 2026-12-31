@@ -159,7 +159,7 @@ function ProjectSettingsContent() {
           overrideState={effectiveState}
         />
 
-        <section className="max-w-5xl space-y-6 py-5 pb-20">
+        <section className="mx-auto max-w-5xl space-y-6 py-5 pb-20">
           {loadError && (
             <div
               role="alert"

@@ -96,16 +96,14 @@ describe("wizard draft", () => {
     const toggle = await screen.findByRole("checkbox", { name: /Ask me to approve before it goes live/i });
     expect(toggle).not.toBeChecked();
 
-    // The one "what happens" panel matches the setting and names the real button.
-    expect(screen.getByText(/What happens when you click Start deployment/i)).toBeInTheDocument();
-    expect(screen.getByText(/It goes live as soon as the tests pass/i)).toBeInTheDocument();
+    // One line says what happens next, and it matches the setting.
+    expect(screen.getByText(/built and tested, then goes live\./)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start deployment" })).toBeInTheDocument();
-    expect(screen.getAllByText(/What happens when you click/i)).toHaveLength(1);
 
-    // Turning sign-off on updates the panel in place, on the same step.
+    // Turning sign-off on updates the line in place, on the same step.
     fireEvent.click(toggle);
     expect(toggle).toBeChecked();
-    expect(screen.getByText(/It waits for you to approve before going live/i)).toBeInTheDocument();
+    expect(screen.getByText(/then waits for your approval before going live/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Review Configuration/i })).not.toBeInTheDocument();
   });
 

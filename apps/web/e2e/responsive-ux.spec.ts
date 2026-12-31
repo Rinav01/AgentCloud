@@ -313,7 +313,7 @@ test.describe("Responsive Deployment Flow UX & Animated SVG Telemetry", () => {
     await page.getByRole("button", { name: /Try Demo Repositories/i }).click();
     // The separate-frontend choice is an opt-in link after the picker (declutter D4).
     await page.getByRole("button", { name: /My frontend is in a separate repository/i }).click();
-    await expect(page.getByTestId("wizard-topology-blueprint")).toBeVisible();
+    await expect(page.getByTestId("wizard-topology-blueprint")).toBeHidden();
     await page
       .getByRole("button", { name: /agentcloud\/demo-fastapi/i })
       .first()

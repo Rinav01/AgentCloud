@@ -4,6 +4,13 @@ import { Suspense, useEffect, useMemo, useState, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
 import AppShell from "@/components/layout/AppShell";
+import { useBackdropScene } from "@/components/layout/PageBackdrop";
+import StepLine from "@/components/ui/StepLine";
+import StepInsight from "@/components/deployment/steps/StepInsight";
+import { FinishedStep, RecentLog, RepairPanel } from "@/components/deployment/steps/StepPanels";
+import { getDeploymentSteps, STEP_LABELS, type StepId } from "@/lib/deployment/deploymentSteps";
+import { useStepFlow } from "@/lib/deployment/useStepFlow";
+import { StepTransition } from "@/lib/motion-engine";
 import ProjectWorkspaceHeader from "@/components/deployment/ProjectWorkspaceHeader";
 import DeploymentProgressHero from "@/components/deployment/DeploymentProgressHero";
 import GatekeeperModal from "@/components/deployment/GatekeeperModal";
@@ -65,6 +72,7 @@ function ProjectDetailContent() {
   const terminalStates = ["LIVE", "RUNNING", "FAILED", "CANCELLED", "STOPPED", "ERROR"];
   const elapsedSeconds = useElapsedSeconds(deployment, terminalStates);
   const {
+    logs,
     state: streamState,
     connectionStatus: streamConnectionStatus,
     sessionClosed,
@@ -124,10 +132,22 @@ function ProjectDetailContent() {
     prevStateRef.current = deployment.state;
   }, [id, deployment?.state]);
 
-  const scanNeedsAttention = (d: DeploymentRecord) =>
-    d.state === "BLOCKED" ||
-    (d.scan_report?.blocking_count ?? 0) > 0 ||
-    (d.scan_report?.warning_count ?? 0) > 0;
+  // One step on screen at a time; the next arrives once this one has succeeded.
+  const flow = deployment ? getDeploymentSteps(deployment, effectiveState) : null;
+  const { active, viewed, advancing, open } = useStepFlow(flow);
+  useBackdropScene(viewed);
+  const stepIds = flow?.steps ?? [];
+  const position = (step: StepId | null) => (step ? stepIds.indexOf(step) : -1);
+  const onCurrentStep = viewed === active;
+  // Where the deployment has got to: a reopened step never changes this.
+  const reached = position(active) + (advancing ? 1 : 0);
+  const [direction, setDirection] = useState<1 | -1>(1);
+  const openStep = (step: number) => {
+    const next = stepIds[step];
+    setDirection(step < position(viewed) ? -1 : 1);
+    open(next);
+  };
+
   const renderScan = (d: DeploymentRecord) => (
     <ScanSummary
       projectId={id}
@@ -170,100 +190,150 @@ function ProjectDetailContent() {
               overrideState={effectiveState}
             />
 
-            <section className="space-y-6 py-6 pb-20">
+            <section className="mx-auto max-w-4xl space-y-6 py-6 pb-20">
               {sessionClosed && <SessionClosedBanner />}
 
-              {/* The one card for this state: what is happening and the one thing to do */}
-              {deployment && (
-                <DeploymentProgressHero
-                  projectId={id}
-                  deployment={deployment}
-                  overrideState={effectiveState}
-                  elapsedSeconds={elapsedSeconds}
-                  liveUrl={deployment.url || project?.url || null}
-                  onOpenGateModal={() => setGateModalOpen(true)}
-                  onConfigureSecretsClick={() => {
-                    document
-                      .getElementById("guided-secrets")
-                      ?.scrollIntoView({ behavior: "smooth" });
-                  }}
-                  onRetry={handleRetry}
-                  onCancel={async () => {
-                    try {
-                      await deploymentsApi.cancel(id);
-                      await refresh();
-                    } catch (err) {
-                      toast({ tone: "error", title: "Couldn't cancel the deployment", description: err instanceof Error ? err.message : "Please try again." });
-                    }
-                  }}
-                />
-              )}
+              <StepLine
+                label="Deployment steps"
+                onSelect={openStep}
+                steps={stepIds.map((step, i) => ({
+                  id: i,
+                  label: STEP_LABELS[step],
+                  // Looking back never changes where the run is; the step being looked at is ringed.
+                  status: step === active && !advancing ? "current" : i < reached ? "done" : "upcoming",
+                  viewing: !onCurrentStep && step === viewed,
+                  reachable: i <= position(active),
+                }))}
+              />
 
-              <LocalhostUrlWarning warnings={guided.localhostWarnings} />
+              <StepTransition stepKey={viewed ?? "loading"} direction={direction} className="space-y-6">
+                {deployment && viewed && !onCurrentStep && (
+                  <>
+                    <FinishedStep step={viewed} projectId={id} />
+                    <StepInsight step={viewed} deployment={deployment} secrets={secretsQuery.data} />
+                    {viewed === "scan" && renderScan(deployment)}
+                    <button
+                      type="button"
+                      onClick={() => openStep(position(active))}
+                      className="text-xs text-indigo-300 hover:text-indigo-200 cursor-pointer"
+                    >
+                      Back to the current step
+                    </button>
+                  </>
+                )}
 
-              {/* Guided Inline Configure Secrets Card when AWAITING_SECRETS */}
-              {deployment?.state === "AWAITING_SECRETS" && (
-                <DeploymentSecretsGate
-                  deploymentId={id}
-                  guidedEnvInputRef={guided.guidedEnvInputRef}
-                  submittingSecrets={guided.submittingSecrets}
-                  showEnvPaste={guided.showEnvPaste}
-                  setShowEnvPaste={guided.setShowEnvPaste}
-                  envPasteText={guided.envPasteText}
-                  setEnvPasteText={guided.setEnvPasteText}
-                  onGuidedEnvFile={guided.handleGuidedEnvFile}
-                  onGuidedEnvImport={guided.handleGuidedEnvImport}
-                  savedSecretItems={guided.savedSecretItems}
-                  secretsError={guided.secretsError}
-                  secretsNotice={guided.secretsNotice}
-                  hasDetectedDatabase={guided.hasDetectedDatabase}
-                  dbMode={guided.dbMode}
-                  setDbMode={guided.setDbMode}
-                  externalDbUrl={guided.externalDbUrl}
-                  setExternalDbUrl={guided.setExternalDbUrl}
-                  visibleMissingSecrets={guided.visibleMissingSecrets}
-                  secretInputs={guided.secretInputs}
-                  setSecretInputs={guided.setSecretInputs}
-                  onSaveGuidedSecrets={guided.handleSaveGuidedSecrets}
-                  onSkipDatabase={() => void guided.handleSkipDatabase()}
-                />
-              )}
+                {onCurrentStep && (
+                  <>
+                  {/* The one card for this state: what is happening and the one thing to do */}
+                  {deployment && (
+                    <DeploymentProgressHero
+                      projectId={id}
+                      deployment={deployment}
+                      overrideState={effectiveState}
+                      hideStepLabel
+                      elapsedSeconds={elapsedSeconds}
+                      liveUrl={deployment.url || project?.url || null}
+                      onOpenGateModal={() => setGateModalOpen(true)}
+                      onConfigureSecretsClick={() => {
+                        document
+                          .getElementById("guided-secrets")
+                          ?.scrollIntoView({ behavior: "smooth" });
+                      }}
+                      onRetry={handleRetry}
+                      onCancel={async () => {
+                        try {
+                          await deploymentsApi.cancel(id);
+                          await refresh();
+                        } catch (err) {
+                          toast({ tone: "error", title: "Couldn't cancel the deployment", description: err instanceof Error ? err.message : "Please try again." });
+                        }
+                      }}
+                    />
+                  )}
 
-              {/* Fix database modal/inline panel when triggered from What To Do Next */}
-              {guided.showFixDbPanel && (
-                <DatabaseFixPanel
-                  externalDbUrl={guided.externalDbUrl}
-                  setExternalDbUrl={guided.setExternalDbUrl}
-                  submitting={guided.submittingSecrets}
-                  onApply={(mode) => void guided.handleApplyDatabaseFix(mode)}
-                  onClose={() => guided.setShowFixDbPanel(false)}
-                />
-              )}
+                  <LocalhostUrlWarning warnings={guided.localhostWarnings} />
 
-              {/* After a failure: what else can help. The AI-fix workspace itself is on AI Fixes. */}
-              {(deployment?.state === "FAILED" || deployment?.state === "ERROR") && (
-                <FailureNextSteps
-                  projectId={id}
-                  failureClass={deployment.failure_class}
-                  error={deployment.error}
-                  onFixDatabase={
-                    guided.isDatabaseRelatedFailure ? () => guided.setShowFixDbPanel(true) : undefined
-                  }
-                />
-              )}
+                  {/* Guided Inline Configure Secrets Card when AWAITING_SECRETS */}
+                  {deployment?.state === "AWAITING_SECRETS" && (
+                    <DeploymentSecretsGate
+                      deploymentId={id}
+                      guidedEnvInputRef={guided.guidedEnvInputRef}
+                      submittingSecrets={guided.submittingSecrets}
+                      showEnvPaste={guided.showEnvPaste}
+                      setShowEnvPaste={guided.setShowEnvPaste}
+                      envPasteText={guided.envPasteText}
+                      setEnvPasteText={guided.setEnvPasteText}
+                      onGuidedEnvFile={guided.handleGuidedEnvFile}
+                      onGuidedEnvImport={guided.handleGuidedEnvImport}
+                      savedSecretItems={guided.savedSecretItems}
+                      secretsError={guided.secretsError}
+                      secretsNotice={guided.secretsNotice}
+                      hasDetectedDatabase={guided.hasDetectedDatabase}
+                      dbMode={guided.dbMode}
+                      setDbMode={guided.setDbMode}
+                      externalDbUrl={guided.externalDbUrl}
+                      setExternalDbUrl={guided.setExternalDbUrl}
+                      visibleMissingSecrets={guided.visibleMissingSecrets}
+                      secretInputs={guided.secretInputs}
+                      setSecretInputs={guided.setSecretInputs}
+                      onSaveGuidedSecrets={guided.handleSaveGuidedSecrets}
+                      onSkipDatabase={() => void guided.handleSkipDatabase()}
+                    />
+                  )}
 
-              {/* The code scan is shown only when it found something; otherwise it waits under Details. */}
-              {deployment &&
-                (scanNeedsAttention(deployment) ? (
-                  renderScan(deployment)
-                ) : (
-                  <details>
-                    <summary className="cursor-pointer text-xs text-zinc-400 hover:text-zinc-200">
-                      Details
-                    </summary>
-                    <div className="pt-3">{renderScan(deployment)}</div>
-                  </details>
-                ))}
+                  {/* Fix database modal/inline panel when triggered from What To Do Next */}
+                  {guided.showFixDbPanel && (
+                    <DatabaseFixPanel
+                      externalDbUrl={guided.externalDbUrl}
+                      setExternalDbUrl={guided.setExternalDbUrl}
+                      submitting={guided.submittingSecrets}
+                      onApply={(mode) => void guided.handleApplyDatabaseFix(mode)}
+                      onClose={() => guided.setShowFixDbPanel(false)}
+                    />
+                  )}
+
+                  {/* After a failure: what else can help. The AI-fix workspace itself is on AI Fixes. */}
+                  {(deployment?.state === "FAILED" || deployment?.state === "ERROR") && (
+                    <FailureNextSteps
+                      projectId={id}
+                      failureClass={deployment.failure_class}
+                      error={deployment.error}
+                      onFixDatabase={
+                        guided.isDatabaseRelatedFailure ? () => guided.setShowFixDbPanel(true) : undefined
+                      }
+                    />
+                  )}
+
+                    {deployment && viewed === "build" && <RecentLog projectId={id} logs={logs} />}
+
+                    {deployment && viewed === "repair" && flow?.current === "repair" && !["FAILED", "ERROR", "CANCELLED"].includes(deployment.state) && (
+                      <RepairPanel
+                        projectId={id}
+                        deployment={deployment}
+                        state={effectiveState}
+                        logs={logs}
+                        connectionStatus={streamConnectionStatus}
+                        onChanged={() => void refresh()}
+                      />
+                    )}
+
+                    {deployment && viewed && (
+                      <StepInsight
+                        step={viewed}
+                        deployment={deployment}
+                        secrets={secretsQuery.data}
+                        state={effectiveState}
+                        failed={["FAILED", "ERROR", "BLOCKED"].includes(deployment.state) && deployment.block_reason !== "awaiting_signoff"}
+                      />
+                    )}
+
+                    {/* The analyser is its own step. A blocking problem stays in view wherever the run is. */}
+                    {deployment &&
+                      (viewed === "scan" || deployment.state === "BLOCKED" || (deployment.scan_report?.blocking_count ?? 0) > 0) &&
+                      renderScan(deployment)}
+                  </>
+                )}
+              </StepTransition>
             </section>
 
             <GatekeeperModal

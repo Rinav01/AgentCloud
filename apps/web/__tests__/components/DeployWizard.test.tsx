@@ -132,6 +132,17 @@ describe("deploy wizard", () => {
     expect(screen.getByRole("heading", { name: /Ready to Launch Deployment/i })).toBeInTheDocument();
   });
 
+  it("step 2: keeps the folder fields closed until one is needed", async () => {
+    await renderWizard();
+    typeRepo("octo/app");
+    fireEvent.click(screen.getByRole("button", { name: /^Continue$/ }));
+    const folders = screen.getByText("Folders (optional)").closest("details")!;
+    expect(folders.open).toBe(false);
+    fireEvent.change(screen.getByLabelText(/Root Directory/i), { target: { value: "../outside" } });
+    expect(folders.open).toBe(true);
+    expect(screen.getByTestId("wizard-topology-blueprint")).toBeInTheDocument();
+  });
+
   it("step 3: names the project after the repo and shows launch errors next to the button", async () => {
     vi.mocked(deploymentsApi.orchestrate).mockRejectedValue(new Error("Repository not accessible"));
     await renderWizard();

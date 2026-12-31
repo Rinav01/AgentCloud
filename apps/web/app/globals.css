@@ -823,3 +823,53 @@
     opacity: 0;
   }
 }
+
+/* Page backdrop: faint line art behind workspace pages (components/layout/PageBackdrop.tsx). */
+.ac-scene-enter { opacity: 0.24; animation: acSceneIn 600ms var(--ease-out) both; }
+.ac-scene-float { animation: acSceneFloat 14s var(--ease-in-out) infinite alternate; }
+.ac-scene-wire { animation: acSceneWire 6s linear infinite; }
+@keyframes acSceneIn { from { opacity: 0; } }
+@keyframes acSceneFloat { from { transform: translateY(-9px); } to { transform: translateY(9px); } }
+@keyframes acSceneWire { to { stroke-dashoffset: -84; } }
+@media (prefers-reduced-motion: reduce) {
+  .ac-scene-enter, .ac-scene-float, .ac-scene-wire { animation: none; }
+}
+
+/* Step drawings (components/deployment/steps/StepArt.tsx). */
+.ac-art { color: #818cf8; }
+.ac-art-failed { color: #fb7185; }
+.ac-art-failed * { animation: none !important; }
+.ac-art .ac-solid { fill: var(--color-canvas); }
+.ac-art .ac-fill { fill: currentColor; }
+.ac-art .ac-good { stroke: #34d399; }
+.ac-art .ac-bad { stroke: #fb7185; }
+.ac-art .ac-bright { stroke: #c7d2fe; }
+.ac-art-flow { stroke-dasharray: 5 9; animation: acArtFlow 2.4s linear infinite; }
+.ac-art-travel { animation: acArtTravel 3s linear infinite; }
+.ac-art-scan { animation: acArtScan 2.8s var(--ease-in-out) infinite alternate; }
+.ac-art-tick { stroke-dasharray: 20; animation: acArtTick 3s var(--ease-out) infinite both; }
+.ac-art-spin { transform-box: fill-box; transform-origin: center; animation: acArtSpin 9s var(--ease-in-out) infinite alternate; }
+.ac-art-orbit { animation: acArtSpin 4s linear infinite; }
+.ac-art-key { animation: acArtKey 4s var(--ease-in-out) infinite; }
+.ac-art-drop { animation: acArtDrop 3.2s var(--ease-out) infinite both; }
+.ac-art-bubble { animation: acArtBubble 2.1s ease-in-out infinite; }
+.ac-art-stamp { animation: acArtStamp 3.4s var(--ease-out) infinite; }
+.ac-art-draw { stroke-dasharray: 420; animation: acArtDraw 4s var(--ease-in-out) infinite; }
+.ac-art-blink { animation: acArtBlink 1.8s ease-in-out infinite; }
+.ac-art-pulse { transform-box: fill-box; transform-origin: center; opacity: 0; animation: acArtPulse 3s var(--ease-out) infinite; }
+@keyframes acArtFlow { to { stroke-dashoffset: -56; } }
+@keyframes acArtTravel { from { transform: translateX(0); opacity: 0; } 15%, 80% { opacity: 1; } to { transform: translateX(170px); opacity: 0; } }
+@keyframes acArtScan { to { transform: translateY(118px); } }
+@keyframes acArtTick { 0% { stroke-dashoffset: 20; } 25%, 100% { stroke-dashoffset: 0; } }
+@keyframes acArtSpin { to { transform: rotate(360deg); } }
+@keyframes acArtKey { 0% { transform: translateX(-20px); opacity: 0; } 25%, 60% { opacity: 1; } 100% { transform: translateX(150px); opacity: 0; } }
+@keyframes acArtDrop { 0% { transform: translateY(-26px); opacity: 0; } 25%, 85% { transform: translateY(0); opacity: 1; } 100% { opacity: 0; } }
+@keyframes acArtBubble { 0%, 100% { transform: translateY(4px); opacity: 0.3; } 50% { transform: translateY(-10px); opacity: 1; } }
+@keyframes acArtStamp { 0%, 100% { transform: translateY(-8px); } 30%, 70% { transform: translateY(6px); } }
+@keyframes acArtDraw { 0% { stroke-dashoffset: 420; } 55%, 100% { stroke-dashoffset: 0; } }
+@keyframes acArtBlink { 50% { opacity: 0.25; } }
+@keyframes acArtPulse { 0% { transform: scale(1); opacity: 0.7; } 100% { transform: scale(1.5); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .ac-art * { animation: none !important; }
+  .ac-art-pulse { opacity: 0; }
+}

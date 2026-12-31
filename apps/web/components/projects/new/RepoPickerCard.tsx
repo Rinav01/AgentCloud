@@ -6,13 +6,13 @@ import {
   ExternalLink,
   FolderGit2,
   GitBranch,
-  Globe,
   Lock,
   Search,
   Sparkles,
   Unlink,
 } from "lucide-react";
 import RepositoryPickerSkeleton from "@/components/skeletons/RepositoryPickerSkeleton";
+import { servicesApi } from "@/lib/api/servicesApi";
 import { RepositoryOption } from "@/lib/api/types";
 
 export interface RepoPickerCardProps {
@@ -168,15 +168,14 @@ export default function RepoPickerCard({
                   </button>
                 ) : (
                   <div className="flex items-center gap-3">
-                    <a
-                      href="https://github.com/apps/agentcloud-dev-a34656/installations/new"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-xs text-zinc-400 transition-colors hover:text-zinc-200"
+                    <button
+                      type="button"
+                      onClick={() => window.open(servicesApi.getGithubInstallUrl(false), "_blank", "noopener,noreferrer")}
+                      className="inline-flex items-center gap-1 text-xs text-zinc-400 transition-colors hover:text-zinc-200 cursor-pointer"
                     >
                       <span>Manage Repos</span>
                       <ExternalLink className="h-3 w-3" />
-                    </a>
+                    </button>
                     <button
                       type="button"
                       onClick={onDisconnect}
@@ -237,17 +236,11 @@ export default function RepoPickerCard({
                               <span className="truncate font-mono font-semibold text-zinc-100">
                                 {repo.full_name}
                               </span>
-                              <span className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-xs text-zinc-400">
-                                {repo.private ? (
-                                  <>
-                                    <Lock className="h-2.5 w-2.5" /> Private
-                                  </>
-                                ) : (
-                                  <>
-                                    <Globe className="h-2.5 w-2.5" /> Public
-                                  </>
-                                )}
-                              </span>
+                              {repo.private && (
+                                <span className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-xs text-zinc-400">
+                                  <Lock className="h-2.5 w-2.5" /> Private
+                                </span>
+                              )}
                             </div>
                             {repo.description && (
                               <p className="mt-0.5 line-clamp-1 text-xs text-zinc-400">

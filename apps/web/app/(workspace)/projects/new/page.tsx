@@ -4,6 +4,7 @@ import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronRight } from "lucide-react";
+import { useBackdropScene } from "@/components/layout/PageBackdrop";
 import AppShell from "@/components/layout/AppShell";
 import WizardStepper from "@/components/projects/new/WizardStepper";
 import WizardTopologySvg from "@/components/projects/new/WizardTopologySvg";
@@ -60,9 +61,11 @@ function NewProjectContent() {
     }
   };
 
+  useBackdropScene(step === 1 ? "repository" : step === 2 ? "branch" : "review");
+
   return (
     <AppShell>
-      <div className="mx-auto max-w-[1280px] px-4 py-6 pb-24 sm:px-6 sm:py-8">
+      <div className="mx-auto max-w-5xl px-4 py-6 pb-24 sm:px-6 sm:py-8">
         {/* Breadcrumb & Header */}
         <div className="flex items-center gap-1.5 font-mono text-xs text-zinc-400">
           <Link
@@ -75,21 +78,16 @@ function NewProjectContent() {
           <span className="text-zinc-200">Deploy New Repository</span>
         </div>
 
-        <div className="mt-2">
+        <div className="mt-2 flex items-center gap-2">
           <h1 className="font-heading text-xl font-bold tracking-tight text-zinc-50 sm:text-2xl">
-            Deploy a Git Repository
+            Deploy a repository
           </h1>
-          <div className="mt-1 flex max-w-2xl items-start gap-2">
-            <p className="text-xs text-zinc-400 sm:text-sm">
-              Pick a repository. AgentCloud checks your code, test-builds it safely, fixes common startup problems, and confirms your app responds before it goes live.
-            </p>
-            <HelpTip
-              title="Deploying a student or hackathon repo?"
-              body="You can paste any public GitHub URL or pick a 1-click demo repository. If your project doesn't use a database, simply click 'Skip Database' after the scan step."
-              docsHref="/docs#deploy-repo"
-              docsLabel="Quickstart guide"
-            />
-          </div>
+          <HelpTip
+            title="What happens here"
+            body="Pick a repository. AgentCloud checks your code, test-builds it safely, fixes common startup problems, and confirms your app responds before it goes live. Public GitHub URLs work too, and apps without a database can skip it after the scan."
+            docsHref="/docs#deploy-repo"
+            docsLabel="Quickstart guide"
+          />
         </div>
 
         <WizardNotices
@@ -105,12 +103,12 @@ function NewProjectContent() {
           onSelectStep={goToStep}
         />
 
-        {/* Responsive 12-Column Split: Active Step Form (8) + Live SVG Topology Blueprint (4) */}
+        {/* Step 1 is only the repository; the diagram joins once there is something to show. */}
         <div className="mt-5 grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
           <StepTransition
             stepKey={step}
             direction={state.stepDirection}
-            className="space-y-5 lg:col-span-8"
+            className={`space-y-5 ${step === 1 ? "lg:col-span-12" : "lg:col-span-8"}`}
           >
             {step === 1 && (
               <RepositoryStep state={state} view={view} dispatch={dispatch} github={github} />
@@ -135,20 +133,21 @@ function NewProjectContent() {
             )}
           </StepTransition>
 
-          {/* Sticky Right-Column Live SVG Architecture Blueprint */}
-          <div className="lg:sticky lg:top-16 lg:col-span-4">
-            <WizardTopologySvg
-              step={step}
-              archMode={state.archMode}
-              targetRepo={view.targetRepo}
-              targetFrontendRepo={view.targetFrontendRepo}
-              branch={state.branch}
-              frontendBranch={state.frontendBranch}
-              requireManualGate={state.requireManualGate}
-              onJumpStep={goToStep}
-              canAdvanceFromStep1={view.canContinueStep1}
-            />
-          </div>
+          {step > 1 && (
+            <div className="lg:sticky lg:top-16 lg:col-span-4">
+              <WizardTopologySvg
+                step={step}
+                archMode={state.archMode}
+                targetRepo={view.targetRepo}
+                targetFrontendRepo={view.targetFrontendRepo}
+                branch={state.branch}
+                frontendBranch={state.frontendBranch}
+                requireManualGate={state.requireManualGate}
+                onJumpStep={goToStep}
+                canAdvanceFromStep1={view.canContinueStep1}
+              />
+            </div>
+          )}
         </div>
       </div>
     </AppShell>

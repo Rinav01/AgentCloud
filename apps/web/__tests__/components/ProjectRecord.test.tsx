@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { act, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, renderHook, screen, waitFor, fireEvent } from "@testing-library/react";
 import { deploymentsApi } from "../../lib/api/deploymentsApi";
 import { projectsApi } from "../../lib/api/projectsApi";
 import { ApiError } from "../../lib/api/client";
@@ -211,6 +211,8 @@ describe("Overview and Settings", () => {
       client
     );
 
+    // The count belongs to the code scan, which is one step behind the secrets form.
+    fireEvent.click(await screen.findByRole("button", { name: /Analyse/ }));
     await waitFor(() => expect(screen.getByTestId("overview-missing-count")).toHaveTextContent("2"));
     expect(screen.getByTestId("settings-missing-count")).toHaveTextContent("2");
     expect(deploymentsApi.getSecrets).toHaveBeenCalledTimes(1);

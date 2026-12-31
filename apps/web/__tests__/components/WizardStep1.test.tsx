@@ -46,14 +46,15 @@ describe("wizard step 1 after decluttering", () => {
     expect(screen.queryByText(/Simulate Disconnect/i)).not.toBeInTheDocument();
     expect(screen.queryByText("Repository Layout")).not.toBeInTheDocument();
     expect(screen.queryByText(/Auto-detects language/)).not.toBeInTheDocument();
-    // The live topology diagram stays beside the form.
-    expect(screen.getByTestId("wizard-topology-blueprint")).toBeInTheDocument();
+    // The topology diagram waits for step 2, when there is a repository to show.
+    expect(screen.queryByTestId("wizard-topology-blueprint")).not.toBeInTheDocument();
   });
 
-  it("fixes the intro's double full stop", async () => {
+  it("keeps the introduction behind the help button", async () => {
     await renderWizard();
-    expect(screen.getByText(/before it goes live\.$/)).toBeInTheDocument();
-    expect(screen.queryByText(/goes live\.\./)).not.toBeInTheDocument();
+    expect(screen.queryByText(/before it goes live/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /help|what happens here/i }));
+    expect(screen.getByText(/before it goes live/)).toBeInTheDocument();
   });
 
   it("asks about a separate frontend repository only when the user opts in", async () => {
@@ -93,10 +94,10 @@ describe("GitHub connection diagram at the moment it describes", () => {
     expect(screen.getByTestId("github-connection-diagram")).toHaveAttribute("data-phase", "connecting");
   });
 
-  it("shows the finished link with the success notice", () => {
+  it("confirms success in one line, without the diagram", () => {
     render(<WizardNotices github={github({ connectSuccessNotice: "GitHub connected." })} showTransfer={false} />);
     expect(screen.getByText("GitHub connected.")).toBeInTheDocument();
-    expect(screen.getByTestId("github-connection-diagram")).toHaveAttribute("data-phase", "connected");
+    expect(screen.queryByTestId("github-connection-diagram")).not.toBeInTheDocument();
   });
 
   it("is absent otherwise", () => {

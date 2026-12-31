@@ -176,7 +176,8 @@ export function useGithubConnection({
     applyRepoList(DEMO_REPOS);
     setIsConnectedGithub(true);
     setGithubLogin("demo-user");
-    setConnectSuccessNotice("Loaded demo repositories — select one below.");
+    // The picker already says these are demo repositories.
+    setConnectSuccessNotice(null);
   };
 
   const handleExitDemo = () => {

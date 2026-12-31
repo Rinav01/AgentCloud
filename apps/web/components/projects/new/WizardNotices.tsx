@@ -3,8 +3,7 @@ import GithubConnectionDiagram from "@/components/projects/new/GithubConnectionD
 import type { GithubConnection } from "@/lib/projects/useGithubConnection";
 
 /**
- * GitHub connection notices and errors. The connection diagram appears at the moment
- * it describes: animated while connecting, then as the finished link with the success notice.
+ * GitHub connection notices and errors. The connection diagram appears only while connecting.
  */
 export default function WizardNotices({
   github,
@@ -18,7 +17,7 @@ export default function WizardNotices({
     <>
       {/* Notices & Alerts */}
       {github.connectSuccessNotice && (
-        <div className="mt-4 space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-950/20 p-3 text-xs text-emerald-300">
+        <div className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-950/20 p-3 text-xs text-emerald-300">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
@@ -32,7 +31,6 @@ export default function WizardNotices({
               Dismiss
             </button>
           </div>
-          <GithubConnectionDiagram phase="connected" />
         </div>
       )}
 
